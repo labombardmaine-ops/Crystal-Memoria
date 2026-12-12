@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Adds the village of Tidewell: talk to villagers, rest at the Memory Crystal, and set out
+through the east gate to Brackenfold Meadow.
+
 ### Added
 - Tidewell, the first town: a walled fishing village between the cliffs and the sea, with a
   tiled plaza, timber-framed houses with gabled roofs, fenced yards, docks and moored boats.
@@ -15,10 +20,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The Memory Crystal in the plaza fully restores HP and MP and becomes your respawn point.
 - Travel between Tidewell and Brackenfold Meadow through the gates. Level, XP, gold, HP and MP
   carry over between areas.
+- Roof cutaway: when a building stands between the camera and the hero, or the hero walks just
+  north of it, its roof and upper walls are hidden so the hero stays in view.
 - New tile types for town maps: house, plaza, fence, dock and crystal.
 
 ### Changed
 - The cliff walls south and west of the Meadow's west gate are lower, so the gate stays visible.
+- Larger HUD, dialogue and prompt text, readable at 1080p.
 
 ### Controls
 | Action | Keyboard / mouse | Gamepad |
@@ -53,5 +61,6 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/releases/tag/v0.1.0
