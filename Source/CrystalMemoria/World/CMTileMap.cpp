@@ -55,6 +55,22 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 				Spawns.Add({ FName(*Parts[0]), FIntPoint(FCString::Atoi(*Parts[1]), FCString::Atoi(*Parts[2])) });
 			}
 		}
+		else if (Section == TEXT("margin"))
+		{
+			// "<side N|E|S|W> <terrain char> <height>", e.g. "S W 0" for open sea south of the map.
+			TArray<FString> Parts;
+			Line.ParseIntoArrayWS(Parts);
+			if (Parts.Num() >= 3 && Parts[0].Len() == 1 && Parts[1].Len() == 1)
+			{
+				int32 Side = INDEX_NONE;
+				FString("NESW").FindChar(FChar::ToUpper(Parts[0][0]), Side);
+				if (Side != INDEX_NONE)
+				{
+					MarginTerrain[Side] = Parts[1][0];
+					MarginHeight[Side] = (uint8)FMath::Clamp(FCString::Atoi(*Parts[2]), 0, 9);
+				}
+			}
+		}
 		else if (Section == TEXT("exits"))
 		{
 			TArray<FString> Parts;

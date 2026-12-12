@@ -121,12 +121,94 @@ void ACMHUD::DrawHUD()
 		}
 	}
 
+	// Dialogue box, or the interaction prompt.
+	if (const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	{
+		if (GM->IsDialogueOpen())
+		{
+			DrawDialogue(GM, UI);
+			return;
+		}
+	}
+	if (Hero)
+	{
+		const FText Prompt = Hero->GetInteractPrompt();
+		if (!Prompt.IsEmpty())
+		{
+			const FString P = Prompt.ToString();
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(P, TW, TH, Font, UI);
+			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.68f;
+			DrawRect(PanelColor, X - 16.f * UI, Y - 8.f * UI, TW + 32.f * UI, TH + 16.f * UI);
+			DrawRect(EdgeColor, X - 16.f * UI, Y + TH + 6.f * UI, TW + 32.f * UI, 2.f);
+			DrawTextShadow(P, X, Y, TextColor, Font, UI);
+		}
+	}
+
 	// Controls hint for the first seconds.
 	if (GetWorld()->GetTimeSeconds() < 12.f)
 	{
-		const FString Hint = TEXT("Move: WASD / stick   Attack: J / Space / LMB (hold to charge)   Dodge: K / Shift / RMB   Heal: Q   Zoom: wheel");
+		const FString Hint = TEXT("Move: WASD / stick   Attack: J / Space / LMB (hold to charge)   Dodge: K / Shift / RMB   Heal: Q   Talk: E   Zoom: wheel");
 		float TW = 0.f, TH = 0.f;
 		GetTextSize(Hint, TW, TH, Font, UI * 0.85f);
 		DrawTextShadow(Hint, (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - 60.f * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 0.85f);
+	}
+}
+
+TArray<FString> ACMHUD::WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth)
+{
+	TArray<FString> Words, Lines;
+	Text.ParseIntoArray(Words, TEXT(" "));
+	FString Line;
+	for (const FString& W : Words)
+	{
+		const FString Try = Line.IsEmpty() ? W : Line + TEXT(" ") + W;
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Try, TW, TH, Font, Scale);
+		if (TW > MaxWidth && !Line.IsEmpty()) { Lines.Add(Line); Line = W; }
+		else { Line = Try; }
+	}
+	if (!Line.IsEmpty()) { Lines.Add(Line); }
+	return Lines;
+}
+
+void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
+{
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Large = GEngine->GetLargeFont();
+	const float W = FMath::Min(1100.f * UI, Canvas->ClipX - 80.f * UI);
+	const float H = 150.f * UI;
+	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY - H - 40.f * UI;
+	DrawPanel(X, Y, W, H);
+
+	// Speaker name tab.
+	const FString Speaker = GM->GetDialogueSpeaker().ToString();
+	float SW = 0.f, SH = 0.f;
+	GetTextSize(Speaker, SW, SH, Large, UI * 0.7f);
+	DrawPanel(X + 24.f * UI, Y - SH - 14.f * UI, SW + 32.f * UI, SH + 14.f * UI);
+	DrawTextShadow(Speaker, X + 40.f * UI, Y - SH - 7.f * UI, FLinearColor(1.f, 0.85f, 0.45f), Large, UI * 0.7f);
+
+	// Page text with a typewriter reveal.
+	const FString Page = GM->GetDialoguePage().ToString();
+	const int32 Shown = FMath::Clamp(FMath::FloorToInt(GM->GetDialoguePageAge() * 60.f), 0, Page.Len());
+	const TArray<FString> Lines = WrapText(Page, Font, UI * 1.1f, W - 64.f * UI);
+	int32 Remaining = Shown;
+	float LY = Y + 26.f * UI;
+	for (const FString& L : Lines)
+	{
+		if (Remaining <= 0) break;
+		DrawTextShadow(L.Left(Remaining), X + 32.f * UI, LY, TextColor, Font, UI * 1.1f);
+		Remaining -= L.Len() + 1;
+		LY += 34.f * UI;
+	}
+
+	// Advance hint, blinking once the page is fully shown.
+	if (Shown >= Page.Len())
+	{
+		const FString Next = GM->IsLastDialoguePage() ? TEXT("E / (B)  Close") : TEXT("E / (B)  Next");
+		const float A = 0.55f + 0.45f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.f);
+		float NW = 0.f, NH = 0.f;
+		GetTextSize(Next, NW, NH, Font, UI * 0.85f);
+		DrawTextShadow(Next, X + W - NW - 24.f * UI, Y + H - NH - 14.f * UI, TextColor * FLinearColor(1, 1, 1, A), Font, UI * 0.85f);
 	}
 }

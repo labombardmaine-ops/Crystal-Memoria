@@ -1,0 +1,238 @@
+#include "Characters/CMNPC.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/World.h"
+
+using namespace CMPal;
+
+namespace
+{
+	/** Colors and accessories for one villager. */
+	struct FLook
+	{
+		uint8 Skin = CMPal::Skin;
+		uint8 Hair = HairBrown;
+		uint8 Shirt = ClothBlue;
+		uint8 Pants = ClothBrown;
+		uint8 ApronColor = 0;      // 0 = no apron
+		uint8 BeardColor = 0;      // 0 = no beard
+		bool bRobe = false;        // legs share the shirt color, no belt
+		bool bHelmet = false;
+		bool bBun = false;
+		bool bShortSleeves = false;
+		int32 Prop = 0;            // 0 none, 1 staff, 2 spear, 3 hammer
+	};
+
+	FLook LookFor(FName NPCRole, int32 Variant)
+	{
+		FLook L;
+		if (NPCRole == TEXT("Elder")) { L.Hair = HairWhite; L.BeardColor = HairWhite; L.Shirt = ClothPurple; L.Pants = ClothPurple; L.bRobe = true; L.Prop = 1; }
+		else if (NPCRole == TEXT("Guard")) { L.Shirt = ClothBlue; L.Pants = LeatherDark; L.bHelmet = true; L.Prop = 2; }
+		else if (NPCRole == TEXT("Shopkeeper")) { L.Skin = SkinTan; L.Hair = HairBlack; L.Shirt = ClothYellow; L.ApronColor = ApronGreen; }
+		else if (NPCRole == TEXT("Smith")) { L.Hair = HairAuburn; L.BeardColor = HairAuburn; L.Shirt = ClothBrown; L.ApronColor = Apron; L.bShortSleeves = true; L.Prop = 3; }
+		else if (NPCRole == TEXT("Innkeeper")) { L.Hair = HairBlonde; L.bBun = true; L.Shirt = ClothRed; L.ApronColor = Tunic; }
+		else
+		{
+			static const uint8 Skins[2] = { CMPal::Skin, SkinTan };
+			static const uint8 Hairs[4] = { HairBrown, HairBlack, HairBlonde, HairAuburn };
+			static const uint8 Shirts[4] = { ClothGreen, ClothBlue, ClothRed, ClothYellow };
+			static const uint8 Pants[3] = { ClothBrown, LeatherDark, ClothBlue };
+			L.Skin = Skins[Variant % 2];
+			L.Hair = Hairs[(Variant + 1) % 4];
+			L.Shirt = Shirts[Variant % 4];
+			L.Pants = Pants[Variant % 3];
+			L.bBun = Variant % 2 == 1;
+		}
+		return L;
+	}
+}
+
+ACMNPC::ACMNPC()
+{
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
+	MaxHealth = 1.f;
+	BodyVoxelSize = 7.5f;
+	// NPCs are never possessed; still let gravity settle them onto the ground.
+	GetCharacterMovement()->bRunPhysicsWithNoController = true;
+	GetCharacterMovement()->MaxWalkSpeed = 0.f;
+}
+
+void ACMNPC::BeginPlay()
+{
+	BodyYaw = HomeYaw;
+	Super::BeginPlay();
+	Phase = Variant * 1.7f;
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+}
+
+void ACMNPC::BuildBody()
+{
+	const FLook L = LookFor(NPCRole, Variant);
+
+	// Legs (pivot at the hip).
+	FCMVoxelGrid Leg(4, 4, 6);
+	Leg.Box(0, 0, 0, 3, 3, 0, L.bRobe ? L.Pants : LeatherDark);
+	Leg.Box(0, 0, 1, 3, 3, 5, L.Pants);
+	AddPart(TEXT("LegL"), Leg, FVector(2, 2, 6), nullptr, FVector(0, -2.f, 6));
+	AddPart(TEXT("LegR"), Leg, FVector(2, 2, 6), nullptr, FVector(0, 2.f, 6));
+
+	// Torso: shirt, belt, optional apron on the front (+X) face.
+	FCMVoxelGrid Body(6, 10, 7);
+	Body.Box(0, 0, 0, 5, 9, 6, L.Shirt);
+	if (!L.bRobe) { Body.Box(0, 0, 1, 5, 9, 1, Leather); }
+	if (L.ApronColor) { Body.Box(5, 2, 0, 5, 7, 5, L.ApronColor); Body.Box(5, 3, 6, 5, 6, 6, L.ApronColor); }
+	if (L.bHelmet) { Body.Box(0, 0, 5, 5, 9, 6, Steel); } // shoulder plates
+	if (L.bRobe) { Body.Box(5, 4, 0, 5, 5, 6, Gold); }   // robe trim
+	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 5, 0), nullptr, FVector(0, 0, 6));
+
+	// Arms: sleeve, then skin down to the hand.
+	FCMVoxelGrid Arm(3, 3, 7);
+	Arm.Box(0, 0, 0, 2, 2, 6, L.Skin);
+	Arm.Box(0, 0, L.bShortSleeves ? 5 : 2, 2, 2, 6, L.Shirt);
+	ArmL = AddPart(TEXT("ArmL"), Arm, FVector(1.5f, 1.5f, 7), Torso, FVector(0, -6.5f, 7));
+	ArmR = AddPart(TEXT("ArmR"), Arm, FVector(1.5f, 1.5f, 7), Torso, FVector(0, 6.5f, 7));
+
+	// Head: face toward +X, hair cap and sides, optional bun, beard or helmet.
+	FCMVoxelGrid H(11, 11, 12);
+	H.Box(1, 1, 0, 9, 9, 7, L.Skin);
+	H.Box(9, 2, 3, 9, 3, 4, Eye); H.Set(9, 3, 4, EyeWhite);
+	H.Box(9, 7, 3, 9, 8, 4, Eye); H.Set(9, 7, 4, EyeWhite);
+	H.Set(9, 5, 2, SkinShade);
+	if (L.bHelmet)
+	{
+		H.Box(0, 0, 6, 10, 10, 9, Steel);
+		H.Box(10, 0, 6, 10, 10, 6, SteelShade);
+		H.Box(3, 5, 10, 7, 5, 11, ClothRed); // crest
+	}
+	else
+	{
+		H.Box(0, 0, 7, 10, 10, 8, L.Hair);
+		H.Box(0, 0, 1, 1, 10, 7, L.Hair);
+		H.Box(0, 0, 4, 6, 0, 7, L.Hair);
+		H.Box(0, 10, 4, 6, 10, 7, L.Hair);
+		H.Box(9, 1, 6, 10, 9, 6, L.Hair); // fringe
+		if (L.bBun) { H.Box(1, 4, 9, 3, 6, 10, L.Hair); }
+	}
+	if (L.BeardColor)
+	{
+		H.Box(9, 2, 0, 10, 8, 1, L.BeardColor);
+		H.Box(10, 3, 0, 10, 7, 2, L.BeardColor);
+	}
+	AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 7));
+
+	// Prop held upright in the right hand.
+	if (L.Prop == 1)
+	{
+		FCMVoxelGrid S(2, 2, 22);
+		S.Box(0, 0, 0, 1, 1, 21, Wood1);
+		S.Box(0, 0, 19, 1, 1, 21, Crystal);
+		AddPart(TEXT("Staff"), S, FVector(1, 1, 8), ArmR, FVector(1.5f, 0, -6));
+	}
+	else if (L.Prop == 2)
+	{
+		FCMVoxelGrid S(3, 3, 28);
+		S.Box(1, 1, 0, 1, 1, 24, Wood0);
+		S.Box(0, 1, 24, 2, 1, 24, SteelShade);
+		S.Box(1, 1, 25, 1, 1, 27, Steel);
+		S.Box(1, 0, 25, 1, 2, 25, Steel);
+		AddPart(TEXT("Spear"), S, FVector(1.5f, 1.5f, 10), ArmR, FVector(1.5f, 0, -6));
+	}
+	else if (L.Prop == 3)
+	{
+		FCMVoxelGrid S(4, 3, 9);
+		S.Box(1, 1, 0, 1, 1, 6, Wood1);
+		S.Box(0, 0, 6, 3, 2, 8, SteelShade);
+		AddPart(TEXT("Hammer"), S, FVector(1.5f, 1.5f, 1), ArmR, FVector(1.5f, 0, -6));
+	}
+}
+
+void ACMNPC::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Phase += DeltaSeconds;
+
+	// Idle bob and a gentle arm sway.
+	if (Torso)
+	{
+		const float Bob = (0.3f + 0.3f * FMath::Sin(Phase * 2.4f)) * BodyVoxelSize;
+		Torso->SetRelativeLocation(FVector(0, 0, 6 * BodyVoxelSize + Bob));
+		ArmL->SetRelativeRotation(FRotator(4.f * FMath::Sin(Phase * 2.4f), 0, 0));
+		ArmR->SetRelativeRotation(FRotator(-4.f * FMath::Sin(Phase * 2.4f), 0, 0));
+	}
+
+	// Turn toward the hero when they are close, back to the resting direction otherwise.
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (Hero && FVector::Dist2D(Hero->GetActorLocation(), GetActorLocation()) < 400.f)
+	{
+		FaceYaw((Hero->GetActorLocation() - GetActorLocation()).Rotation().Yaw, DeltaSeconds, 360.f, false);
+	}
+	else
+	{
+		FaceYaw(HomeYaw, DeltaSeconds, 120.f, false);
+	}
+}
+
+FText ACMNPC::GetSpeakerName() const
+{
+	if (NPCRole == TEXT("Elder")) return NSLOCTEXT("CM", "NPC_Elder", "Elder");
+	if (NPCRole == TEXT("Guard")) return NSLOCTEXT("CM", "NPC_Guard", "Gate Guard");
+	if (NPCRole == TEXT("Shopkeeper")) return NSLOCTEXT("CM", "NPC_Shop", "Shopkeeper");
+	if (NPCRole == TEXT("Smith")) return NSLOCTEXT("CM", "NPC_Smith", "Smith");
+	if (NPCRole == TEXT("Innkeeper")) return NSLOCTEXT("CM", "NPC_Inn", "Innkeeper");
+	return NSLOCTEXT("CM", "NPC_Villager", "Villager");
+}
+
+TArray<FText> ACMNPC::GetLines() const
+{
+	if (NPCRole == TEXT("Elder"))
+	{
+		return {
+			NSLOCTEXT("CM", "Elder1", "Ah, you're awake. The tide brought you to us, and that blade of living crystal with you."),
+			NSLOCTEXT("CM", "Elder2", "Monsters have crept into Brackenfold Meadow; something old stirs by the cave in the northeast."),
+			NSLOCTEXT("CM", "Elder3", "Take the east gate. If your strength fails, the crystal in the plaza will remember you."),
+		};
+	}
+	if (NPCRole == TEXT("Guard"))
+	{
+		return {
+			NSLOCTEXT("CM", "Guard1", "The meadow's past this gate. It used to be safe enough for picnics."),
+			NSLOCTEXT("CM", "Guard2", "Now it's crawling. Keep your blade up, and don't let the little ones surround you."),
+		};
+	}
+	if (NPCRole == TEXT("Shopkeeper"))
+	{
+		return {
+			NSLOCTEXT("CM", "Shop1", "Welcome! I'm afraid the shelves are bare. The supply boat is late again."),
+			NSLOCTEXT("CM", "Shop2", "Come back soon. The shop opens the moment my crates arrive."),
+		};
+	}
+	if (NPCRole == TEXT("Smith"))
+	{
+		return {
+			NSLOCTEXT("CM", "Smith1", "The forge is cold until the next load of ore comes in."),
+			NSLOCTEXT("CM", "Smith2", "My shop opens soon. Then we'll see about putting a proper edge on that crystal."),
+		};
+	}
+	if (NPCRole == TEXT("Innkeeper"))
+	{
+		return {
+			NSLOCTEXT("CM", "Inn1", "We're airing out the beds and patching the roof. The inn opens soon!"),
+			NSLOCTEXT("CM", "Inn2", "Until then, the Memory Crystal in the plaza will mend your wounds for free."),
+		};
+	}
+	switch (Variant % 4)
+	{
+	case 0:
+		return { NSLOCTEXT("CM", "Vil0", "Shoalcrabs hide behind their claws. Charge your blade and the slash wave breaks right through their guard.") };
+	case 1:
+		return { NSLOCTEXT("CM", "Vil1", "Fishing's been poor. Some days I just watch the boats."),
+		         NSLOCTEXT("CM", "Vil1b", "Tall grass hides Reedskitters. If the reeds twitch, step back.") };
+	case 2:
+		return { NSLOCTEXT("CM", "Vil2", "Thornhorns charge in a straight line. Lead one into a rock and it'll stun itself silly.") };
+	default:
+		return { NSLOCTEXT("CM", "Vil3", "Hold your attack to fill the Memory crystals. The more you fill, the bigger the wave."),
+		         NSLOCTEXT("CM", "Vil3b", "And if you get hurt, Q calls on Mending Light, as long as you have the MP.") };
+	}
+}

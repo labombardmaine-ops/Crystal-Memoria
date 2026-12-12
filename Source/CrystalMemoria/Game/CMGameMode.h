@@ -29,6 +29,17 @@ public:
 
 	FText GetMessage() const;
 	float GetMessageAlpha() const;
+
+	// --- Dialogue (one or two lines per page; interact again to advance) ---
+	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages);
+	/** Moves to the next page; closes the box after the last one. */
+	void AdvanceDialogue();
+	bool IsDialogueOpen() const { return DialoguePages.Num() > 0; }
+	FText GetDialogueSpeaker() const { return DialogueSpeaker; }
+	FText GetDialoguePage() const { return DialoguePages.IsValidIndex(DialoguePage) ? DialoguePages[DialoguePage] : FText::GetEmpty(); }
+	bool IsLastDialoguePage() const { return DialoguePage >= DialoguePages.Num() - 1; }
+	/** Seconds since the current page appeared (for the typewriter effect). */
+	float GetDialoguePageAge() const;
 	ACMArea* GetArea() const { return Area; }
 
 protected:
@@ -45,4 +56,11 @@ private:
 	float MessageEnd = 0.f;
 	float MessageStart = 0.f;
 	float LastTravelAttempt = -100.f;
+
+	FText DialogueSpeaker;
+	TArray<FText> DialoguePages;
+	int32 DialoguePage = 0;
+	float DialoguePageStart = 0.f;
+
+	FVector GetRespawnLocation() const;
 };

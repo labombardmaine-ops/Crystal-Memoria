@@ -8,7 +8,8 @@ import unreal
 
 MAT_DIR = "/Game/Voxel"
 MAT_PATH = MAT_DIR + "/M_Voxel"
-MAPS = [("/Game/Maps/L_Meadow", "Meadow", "Brackenfold Meadow")]
+MAPS = [("/Game/Maps/L_Meadow", "Meadow", "Brackenfold Meadow"),
+        ("/Game/Maps/L_Tidewell", "Tidewell", "Tidewell")]
 
 assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)

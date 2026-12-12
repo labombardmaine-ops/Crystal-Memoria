@@ -34,6 +34,12 @@ namespace CMPal
 		BossCrystal,
 		// Pickups and effects
 		Gold, GoldDark, Heart, HeartDark, Slash, SlashCore, Black,
+		// Town: buildings, plaza, boats
+		Plaster0, Plaster1, RoofRed0, RoofRed1, RoofTeal0, RoofTeal1, RoofSlate0, RoofSlate1,
+		WindowGlass, PlazaA, PlazaB, Grout, HullRed, Sail,
+		// Villagers
+		SkinTan, HairWhite, HairBrown, HairBlack, HairBlonde, HairAuburn,
+		ClothBlue, ClothGreen, ClothRed, ClothYellow, ClothPurple, ClothBrown, Apron, ApronGreen,
 		Count
 	};
 

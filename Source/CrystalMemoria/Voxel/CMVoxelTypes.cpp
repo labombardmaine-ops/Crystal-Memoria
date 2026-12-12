@@ -37,6 +37,16 @@ namespace CMPal
 			S(BossCrystal, 180, 110, 255);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
+			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);
+			S(RoofRed0, 168, 74, 52); S(RoofRed1, 140, 58, 42);
+			S(RoofTeal0, 58, 138, 134); S(RoofTeal1, 42, 112, 110);
+			S(RoofSlate0, 96, 104, 128); S(RoofSlate1, 76, 82, 104);
+			S(WindowGlass, 70, 112, 150); S(PlazaA, 168, 168, 162); S(PlazaB, 146, 146, 142); S(Grout, 118, 116, 110);
+			S(HullRed, 176, 64, 54);  S(Sail, 240, 232, 212);
+			S(SkinTan, 196, 140, 100); S(HairWhite, 232, 232, 226); S(HairBrown, 110, 70, 42); S(HairBlack, 40, 34, 36);
+			S(HairBlonde, 232, 196, 110); S(HairAuburn, 160, 70, 40);
+			S(ClothBlue, 64, 104, 180); S(ClothGreen, 76, 140, 76); S(ClothRed, 186, 60, 60); S(ClothYellow, 222, 184, 70);
+			S(ClothPurple, 112, 72, 150); S(ClothBrown, 120, 86, 56); S(Apron, 156, 110, 70); S(ApronGreen, 96, 150, 96);
 			return C;
 		}();
 		return Table;

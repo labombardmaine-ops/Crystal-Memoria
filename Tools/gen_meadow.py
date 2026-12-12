@@ -190,8 +190,16 @@ for y in range(H):
         if terrain[y][x] == "R" and height[y][x] < 4:
             height[y][x] = 4
 
+# Keep the cliffs just south of the west gate low so they don't hide the hero from the camera
+# (the camera looks north from the south).
+for y in range(42, 47):
+    for x in range(0, 4):
+        if terrain[y][x] == "R":
+            height[y][x] = 2
+
 spawns = [
     ("Start", 9, 40),
+    ("Entry_Tidewell", 4, 40),  # arrival point when coming from Tidewell
     # Zone 1
     ("Capling", 12, 34), ("Capling", 18, 46), ("Capling", 24, 36), ("Capling", 27, 20),
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
@@ -231,6 +239,9 @@ with open(out, "w", newline="\n") as f:
     f.write("[spawns]\n")
     for name, x, y in spawns:
         f.write(f"{name} {x} {y}\n")
+    f.write("[margin]\n")
+    # Outside the map: tall cliffs north/east, low ones south/west so they never block the camera.
+    f.write("N R 6\nE R 6\nS R 2\nW R 2\n")
     f.write("[exits]\n")
     f.write("X Tidewell\n")
 print("wrote", os.path.abspath(out))

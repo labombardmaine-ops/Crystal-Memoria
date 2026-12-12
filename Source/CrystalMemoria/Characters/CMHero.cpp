@@ -2,6 +2,11 @@
 #include "Characters/CMEnemy.h"
 #include "Combat/CMSlashWave.h"
 #include "Game/CMGameMode.h"
+#include "Game/CMGameInstance.h"
+#include "Characters/CMNPC.h"
+#include "World/CMMemoryCrystal.h"
+#include "World/CMArea.h"
+#include "EngineUtils.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
 #include "Camera/CameraComponent.h"
@@ -55,6 +60,10 @@ void ACMHero::BeginPlay()
 	Super::BeginPlay();
 	MP = MaxMP;
 	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("BodyBrightness"), BodyBrightness); }
+	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+	{
+		if (GI->HeroState.bValid) { LoadState(GI->HeroState); }
+	}
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
@@ -180,6 +189,7 @@ void ACMHero::CreateInput()
 	DodgeAction = MakeAction(TEXT("IA_Dodge"), EInputActionValueType::Boolean);
 	HealAction = MakeAction(TEXT("IA_Heal"), EInputActionValueType::Boolean);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D);
+	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
 
 	InputContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Hero"));
 	auto Map = [this](UInputAction* A, const FKey& Key, bool bNegate = false, bool bDeadZone = false)
@@ -200,6 +210,7 @@ void ACMHero::CreateInput()
 	Map(DodgeAction, EKeys::Gamepad_FaceButton_Bottom);
 	Map(HealAction, EKeys::Q); Map(HealAction, EKeys::Gamepad_FaceButton_Top);
 	Map(ZoomAction, EKeys::MouseWheelAxis);
+	Map(InteractAction, EKeys::E); Map(InteractAction, EKeys::Gamepad_FaceButton_Right);
 }
 
 void ACMHero::PawnClientRestart()
@@ -231,11 +242,105 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	EIC->BindAction(DodgeAction, ETriggerEvent::Started, this, &ACMHero::OnDodge);
 	EIC->BindAction(HealAction, ETriggerEvent::Started, this, &ACMHero::OnHealSpell);
 	EIC->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &ACMHero::OnZoom);
+	EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ACMHero::OnInteract);
+}
+
+bool ACMHero::IsInDialogue() const
+{
+	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	return GM && GM->IsDialogueOpen();
+}
+
+AActor* ACMHero::FindInteractTarget() const
+{
+	AActor* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	const FVector Me = GetActorLocation();
+	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It)
+	{
+		const float D = FVector::Dist2D(It->GetActorLocation(), Me);
+		if (D < 200.f && D < BestDist) { Best = *It; BestDist = D; }
+	}
+	for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It)
+	{
+		const float D = FVector::Dist2D(It->GetActorLocation(), Me) - 100.f; // pedestal radius
+		if (D < 200.f && D < BestDist) { Best = *It; BestDist = D; }
+	}
+	return Best;
+}
+
+FText ACMHero::GetInteractPrompt() const
+{
+	if (IsInDialogue()) return FText::GetEmpty();
+	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "E / (B)  Talk");
+	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "E / (B)  Touch the crystal");
+	return FText::GetEmpty();
+}
+
+void ACMHero::OnInteract(const FInputActionValue& V)
+{
+	if (bDead) return;
+	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	if (!GM) return;
+	if (GM->IsDialogueOpen())
+	{
+		GM->AdvanceDialogue();
+		return;
+	}
+	if (ACMNPC* NPC = Cast<ACMNPC>(InteractTarget.Get()))
+	{
+		// Face the speaker.
+		BodyYaw = (NPC->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines());
+	}
+	else if (ACMMemoryCrystal* Crystal = Cast<ACMMemoryCrystal>(InteractTarget.Get()))
+	{
+		Crystal->Activate(this);
+	}
+}
+
+void ACMHero::CMGoto(int32 TileX, int32 TileY)
+{
+	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	if (!GM || !GM->GetArea()) return;
+	SetActorLocation(GM->GetArea()->TileToWorld(FIntPoint(TileX, TileY)) + FVector(0, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	BodyYaw = -90.f; // face north, away from the camera
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+}
+
+void ACMHero::CMInteract()
+{
+	InteractTarget = FindInteractTarget();
+	OnInteract(FInputActionValue(true));
+}
+
+void ACMHero::CMGiveXP(int32 Amount)
+{
+	AddXP(Amount);
+	AddGold(Amount / 2);
+}
+
+void ACMHero::SaveState(FCMHeroState& Out) const
+{
+	Out.bValid = true;
+	Out.Level = Level; Out.XP = XP; Out.Gold = Gold;
+	Out.Health = Health; Out.MaxHealth = MaxHealth;
+	Out.MP = MP; Out.MaxMP = MaxMP;
+	Out.Attack = Attack; Out.ChargeSpeed = ChargeSpeed;
+}
+
+void ACMHero::LoadState(const FCMHeroState& In)
+{
+	Level = In.Level; XP = In.XP; Gold = In.Gold;
+	MaxHealth = In.MaxHealth; Health = FMath::Clamp(In.Health, 1.f, MaxHealth);
+	MaxMP = In.MaxMP; MP = FMath::Clamp(In.MP, 0.f, MaxMP);
+	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
 }
 
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
 {
-	if (bDead) return;
+	if (bDead || IsInDialogue()) return;
 	bAttackHeld = true;
 	ChargeHeldTime = 0.f;
 	ChargeProgress = 0.f;
@@ -254,7 +359,7 @@ void ACMHero::OnAttackReleased(const FInputActionValue& V)
 
 void ACMHero::OnDodge(const FInputActionValue& V)
 {
-	if (bDead || DodgeTime >= 0.f || DodgeCooldown > 0.f) return;
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f) return;
 	FVector Dir(InputRight, -InputUp, 0);
 	DodgeDir = Dir.IsNearlyZero() ? FacingVector() : Dir.GetSafeNormal();
 	DodgeTime = 0.f;
@@ -266,7 +371,7 @@ void ACMHero::OnDodge(const FInputActionValue& V)
 void ACMHero::OnHealSpell(const FInputActionValue& V)
 {
 	const float Cost = 12.f;
-	if (bDead || MP < Cost || Health >= MaxHealth) return;
+	if (bDead || IsInDialogue() || MP < Cost || Health >= MaxHealth) return;
 	MP -= Cost;
 	MPRegenDelay = 3.f;
 	Heal(MaxHealth * 0.35f);
@@ -440,9 +545,12 @@ void ACMHero::Tick(float DeltaSeconds)
 		SwordMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.4f, 0.9f, 1.f));
 	}
 
-	// Movement.
+	// Interaction target (NPCs, Memory Crystal) for the prompt and the interact key.
+	InteractTarget = FindInteractTarget();
+
+	// Movement (frozen while a dialogue box is open).
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
-	FVector MoveDir(InputRight, -InputUp, 0);
+	FVector MoveDir = IsInDialogue() ? FVector::ZeroVector : FVector(InputRight, -InputUp, 0);
 	if (MoveDir.SizeSquared() > 1.f) { MoveDir.Normalize(); }
 
 	if (DodgeTime >= 0.f)

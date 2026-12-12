@@ -3,6 +3,7 @@
 #include "CrystalMemoria.h"
 #include "World/CMArea.h"
 #include "Characters/CMHero.h"
+#include "Game/CMGameInstance.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Engine/DirectionalLight.h"
@@ -109,7 +110,8 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 {
 	ACMArea* A = FindOrCreateArea();
 	if (!A) return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
-	FTransform T(FRotator::ZeroRotator, A->GetPlayerStart());
+	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	FTransform T(FRotator::ZeroRotator, A->GetPlayerStart(GI ? GI->CameFromArea : NAME_None));
 	return SpawnDefaultPawnAtTransform(NewPlayer, T);
 }
 
@@ -144,9 +146,51 @@ void ACMGameMode::OnHeroDied(ACMHero* Hero)
 	{
 		if (WeakHero.IsValid() && Area)
 		{
-			WeakHero->Revive(Area->GetPlayerStart());
+			WeakHero->Revive(GetRespawnLocation());
 		}
 	}, 2.5f, false);
+}
+
+FVector ACMGameMode::GetRespawnLocation() const
+{
+	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	if (GI && Area && !GI->CrystalArea.IsEmpty() && GI->CrystalArea == Area->MapName)
+	{
+		return GI->CrystalRespawn; // last Memory Crystal touched in this area
+	}
+	return Area ? Area->GetPlayerStart(GI ? GI->CameFromArea : NAME_None) : FVector::ZeroVector;
+}
+
+void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages)
+{
+	if (Pages.Num() == 0) return;
+	DialogueSpeaker = Speaker;
+	DialoguePages = Pages;
+	DialoguePage = 0;
+	DialoguePageStart = GetWorld()->GetRealTimeSeconds();
+}
+
+void ACMGameMode::AdvanceDialogue()
+{
+	// First press while the line is still typing shows it in full.
+	const float FullTime = GetDialoguePage().ToString().Len() / 60.f;
+	if (GetDialoguePageAge() < FullTime)
+	{
+		DialoguePageStart -= FullTime;
+		return;
+	}
+	if (++DialoguePage >= DialoguePages.Num())
+	{
+		DialoguePages.Reset();
+		DialoguePage = 0;
+		return;
+	}
+	DialoguePageStart = GetWorld()->GetRealTimeSeconds();
+}
+
+float ACMGameMode::GetDialoguePageAge() const
+{
+	return GetWorld()->GetRealTimeSeconds() - DialoguePageStart;
 }
 
 void ACMGameMode::TravelToArea(FName AreaName)
@@ -157,6 +201,15 @@ void ACMGameMode::TravelToArea(FName AreaName)
 	const FString Package = FString::Printf(TEXT("/Game/Maps/L_%s"), *AreaName.ToString());
 	if (FPackageName::DoesPackageExist(Package))
 	{
+		// Remember where the hero came from (to arrive at the matching entrance) and their progress.
+		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+		{
+			GI->CameFromArea = Area ? FName(*Area->MapName) : NAME_None;
+			if (const ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0)))
+			{
+				Hero->SaveState(GI->HeroState);
+			}
+		}
 		UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("L_%s"), *AreaName.ToString())));
 	}
 	else

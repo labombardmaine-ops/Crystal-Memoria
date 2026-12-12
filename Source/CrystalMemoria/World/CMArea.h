@@ -20,6 +20,16 @@ namespace CMWorld
 	constexpr int32 BaseZ = 8;               // voxels of ground below height level 0
 	constexpr int32 ChunkTiles = 16;
 	constexpr float LevelHeight = LevelVoxels * VoxelSize;
+
+	/** One building generated from a rectangular cluster of 'H' tiles. */
+	struct FHouse
+	{
+		FIntPoint Min, Max;     // inclusive tile rectangle
+		int32 Door = 0;         // 0 south, 1 north, 2 east, 3 west
+		int32 Style = 0;        // roof color variant
+		int32 GroundZ = 0;      // first empty voxel above the ground under the house
+		int32 TopZ = 0;         // highest voxel of the roof
+	};
 }
 
 /**
@@ -59,7 +69,8 @@ public:
 	/** World location of the center of a tile, standing on its ground. */
 	FVector TileToWorld(FIntPoint Tile) const;
 	FIntPoint WorldToTile(const FVector& World) const;
-	FVector GetPlayerStart() const;
+	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
+	FVector GetPlayerStart(FName FromArea = NAME_None) const;
 	const FCMTileMap& GetMap() const { return Map; }
 
 	/** Builds the terrain once (safe to call repeatedly). */
@@ -104,7 +115,11 @@ private:
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UBoxComponent>, FName> ExitBoxes;
 
+	void FindHouses();
+	void SpawnTownFolk();
+
 	FCMTileMap Map;
+	TArray<CMWorld::FHouse> Houses;
 	TArray<FSpawnSlot> Slots;
 	FIntPoint StartTile = FIntPoint(1, 1);
 	bool bBuilt = false;
