@@ -6,6 +6,7 @@ DerivedDataCache/
 .vscode/
 .idea/
 *.sln
+*.slnx
 *.suo
 *.opensdf
 *.sdf
