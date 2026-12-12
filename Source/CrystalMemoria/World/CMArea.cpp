@@ -23,11 +23,12 @@ using namespace CMWorld;
 
 namespace
 {
+
 	enum EChunkSection : int32
 	{
 		SecSolid = 0,   // terrain, trees, rocks, bridges (collision)
 		SecDecor = 1,   // water, tall grass, flowers (no collision)
-		SecBlock = 2,   // invisible blockers (collision only)
+		SecBlock = 2,   // (unused: blockers are part of the collision boxes)
 	};
 
 	bool IsWalkableGround(TCHAR T)
@@ -175,7 +176,50 @@ namespace
 		FIntPoint ChunkTile;            // first tile of the chunk
 		FCMVoxelGrid Solid, Decor, Block;
 		FCMMeshData SolidMesh, DecorMesh, BlockMesh;
+		TArray<TArray<FVector>> CollisionBoxes; // convex boxes covering Solid + Block
 	};
+
+	/**
+	 * Covers every filled voxel of the grids with as few axis-aligned boxes as possible
+	 * (greedy: grow along X, then Y, then Z) and returns each box as 8 corner points.
+	 */
+	void CollisionBoxesFor(const FCMVoxelGrid& A, const FCMVoxelGrid& B, float VS, const FVector& Origin, TArray<TArray<FVector>>& Out)
+	{
+		const int32 SX = A.SX, SY = A.SY, SZ = A.SZ;
+		TBitArray<> Done(false, SX * SY * SZ);
+		auto Filled = [&](int32 X, int32 Y, int32 Z) { return A.Get(X, Y, Z) != 0 || B.Get(X, Y, Z) != 0; };
+		auto Idx = [&](int32 X, int32 Y, int32 Z) { return (Z * SY + Y) * SX + X; };
+		auto Free = [&](int32 X, int32 Y, int32 Z) { return Filled(X, Y, Z) && !Done[Idx(X, Y, Z)]; };
+		for (int32 Z = 0; Z < SZ; ++Z)
+			for (int32 Y = 0; Y < SY; ++Y)
+				for (int32 X = 0; X < SX; ++X)
+				{
+					if (!Free(X, Y, Z)) continue;
+					int32 X1 = X;
+					while (X1 + 1 < SX && Free(X1 + 1, Y, Z)) { ++X1; }
+					int32 Y1 = Y;
+					for (bool bOk = true; bOk && Y1 + 1 < SY;)
+					{
+						for (int32 I = X; I <= X1; ++I) { if (!Free(I, Y1 + 1, Z)) { bOk = false; break; } }
+						if (bOk) { ++Y1; }
+					}
+					int32 Z1 = Z;
+					for (bool bOk = true; bOk && Z1 + 1 < SZ;)
+					{
+						for (int32 J = Y; J <= Y1 && bOk; ++J)
+							for (int32 I = X; I <= X1; ++I) { if (!Free(I, J, Z1 + 1)) { bOk = false; break; } }
+						if (bOk) { ++Z1; }
+					}
+					for (int32 K = Z; K <= Z1; ++K)
+						for (int32 J = Y; J <= Y1; ++J)
+							for (int32 I = X; I <= X1; ++I) { Done[Idx(I, J, K)] = true; }
+					const FVector P0 = Origin + FVector(X, Y, Z) * VS;
+					const FVector P1 = Origin + FVector(X1 + 1, Y1 + 1, Z1 + 1) * VS;
+					TArray<FVector>& C = Out.AddDefaulted_GetRef();
+					C = { FVector(P0.X, P0.Y, P0.Z), FVector(P1.X, P0.Y, P0.Z), FVector(P1.X, P1.Y, P0.Z), FVector(P0.X, P1.Y, P0.Z),
+					      FVector(P0.X, P0.Y, P1.Z), FVector(P1.X, P0.Y, P1.Z), FVector(P1.X, P1.Y, P1.Z), FVector(P0.X, P1.Y, P1.Z) };
+				}
+	}
 
 	int32 GroundTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY)
 	{
@@ -247,6 +291,7 @@ namespace
 	struct FHouseBuild
 	{
 		FCMMeshData Walls, Roof;
+		TArray<TArray<FVector>> CollisionBoxes; // the whole house (walls, floor and roof)
 	};
 
 	/** Floorboards run across the house's long side. */
@@ -287,6 +332,7 @@ namespace
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
 		CMVoxelMesher::Build(WallGrid, VoxelSize, Origin, Out.Walls);
 		CMVoxelMesher::Build(RoofGrid, VoxelSize, Origin, Out.Roof);
+		CollisionBoxesFor(G, FCMVoxelGrid(), VoxelSize, Origin, Out.CollisionBoxes);
 	}
 
 	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C)
@@ -471,7 +517,7 @@ namespace
 						C.Solid.Set(VX, VY, Top + 2, CMPal::Wood1);
 						C.Solid.Set(VX, VY, Top + 4, CMPal::Wood0);
 					}
-					if (bPost || bRail) { C.Block.Box(VX, VY, Top, VX, VY, Top + 10, 1); }
+					if (bPost || bRail) { C.Block.Box(VX, VY, Top, VX, VY, Top + 5, 1); } // low enough to jump over
 				}
 
 				// Decoration on walkable tiles.
@@ -705,6 +751,7 @@ void ACMArea::BuildChunks()
 		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh);
 		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh);
 		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh);
+		CollisionBoxesFor(B.Solid, B.Block, VoxelSize, Origin, B.CollisionBoxes);
 		B.Solid.Data.Empty(); B.Decor.Data.Empty(); B.Block.Data.Empty();
 	});
 
@@ -716,28 +763,27 @@ void ACMArea::BuildChunks()
 		Mesh->SetupAttachment(Root);
 		Mesh->SetRelativeLocation(FVector(B.ChunkTile.X * TileSize, B.ChunkTile.Y * TileSize, 0));
 		Mesh->RegisterComponent();
+		// Collision is a set of boxes built from the voxel grids (Solid + Block). The render
+		// triangles are not used: as a trimesh their faces pointed inward for physics, so
+		// characters sank through the surface and stood about a meter inside the ground.
+		Mesh->bUseComplexAsSimpleCollision = false;
 		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 
 		if (!B.SolidMesh.IsEmpty())
 		{
 			Mesh->CreateMeshSection_LinearColor(SecSolid, B.SolidMesh.Vertices, B.SolidMesh.Triangles, B.SolidMesh.Normals,
-				B.SolidMesh.UVs, B.SolidMesh.Colors, NoTangents, true);
+				B.SolidMesh.UVs, B.SolidMesh.Colors, NoTangents, false);
 		}
 		if (!B.DecorMesh.IsEmpty())
 		{
 			Mesh->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
 				B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
 		}
-		if (!B.BlockMesh.IsEmpty())
-		{
-			Mesh->CreateMeshSection_LinearColor(SecBlock, B.BlockMesh.Vertices, B.BlockMesh.Triangles, B.BlockMesh.Normals,
-				B.BlockMesh.UVs, B.BlockMesh.Colors, NoTangents, true);
-			Mesh->SetMeshSectionVisible(SecBlock, false);
-		}
 		if (VoxelMaterial)
 		{
 			for (int32 S = 0; S < Mesh->GetNumSections(); ++S) { Mesh->SetMaterial(S, VoxelMaterial); }
 		}
+		Mesh->SetCollisionConvexMeshes(B.CollisionBoxes);
 		Mesh->SetCastShadow(true);
 		ChunkMeshes.Add(Mesh);
 	}
@@ -758,26 +804,28 @@ void ACMArea::BuildHouseMeshes()
 	ParallelFor(Builds.Num(), [&Builds, &HousesRef](int32 I) { MeshHouse(HousesRef[I], Builds[I]); });
 
 	TArray<FProcMeshTangent> NoTangents;
-	auto MakeMesh = [&](const FHouse& Hs, const FCMMeshData& Data, bool bCollide)
+	auto MakeMesh = [&](const FHouse& Hs, const FCMMeshData& Data, const TArray<TArray<FVector>>* Boxes)
 	{
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
 		Mesh->bUseAsyncCooking = false;
 		Mesh->SetupAttachment(Root);
 		Mesh->SetRelativeLocation(FVector((Hs.Min.X * TileVoxels - HousePad) * VoxelSize, (Hs.Min.Y * TileVoxels - HousePad) * VoxelSize, 0));
 		Mesh->RegisterComponent();
-		Mesh->SetCollisionProfileName(bCollide ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		Mesh->bUseComplexAsSimpleCollision = false;
+		Mesh->SetCollisionProfileName(Boxes ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		if (!Data.IsEmpty())
 		{
-			Mesh->CreateMeshSection_LinearColor(0, Data.Vertices, Data.Triangles, Data.Normals, Data.UVs, Data.Colors, NoTangents, bCollide);
+			Mesh->CreateMeshSection_LinearColor(0, Data.Vertices, Data.Triangles, Data.Normals, Data.UVs, Data.Colors, NoTangents, false);
 			if (VoxelMaterial) { Mesh->SetMaterial(0, VoxelMaterial); }
+			if (Boxes) { Mesh->SetCollisionConvexMeshes(*Boxes); }
 		}
 		Mesh->SetCastShadow(true);
 		return Mesh;
 	};
 	for (int32 I = 0; I < Builds.Num(); ++I)
 	{
-		HouseWalls.Add(MakeMesh(Houses[I], Builds[I].Walls, true));
-		HouseRoofs.Add(MakeMesh(Houses[I], Builds[I].Roof, false));
+		HouseWalls.Add(MakeMesh(Houses[I], Builds[I].Walls, &Builds[I].CollisionBoxes));
+		HouseRoofs.Add(MakeMesh(Houses[I], Builds[I].Roof, nullptr));
 	}
 }
 
@@ -788,13 +836,19 @@ void ACMArea::UpdateRoofCutaway()
 	if (!Hero || !PC->PlayerCameraManager) return;
 	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
 	const FVector HeroLoc = Hero->GetActorLocation();
-	const FIntPoint HeroTile = WorldToTile(HeroLoc);
+	const FVector ToCam2D = FVector(Cam.X - HeroLoc.X, Cam.Y - HeroLoc.Y, 0.f).GetSafeNormal();
 	const FVector A = GetActorLocation();
 	for (int32 I = 0; I < Houses.Num() && I < HouseRoofs.Num(); ++I)
 	{
 		const FHouse& Hs = Houses[I];
-		// Hero just north of (behind) the house, or the camera's line of sight passes through it.
-		bool bCut = HeroTile.X >= Hs.Min.X - 1 && HeroTile.X <= Hs.Max.X + 1 && HeroTile.Y >= Hs.Min.Y - 3 && HeroTile.Y < Hs.Min.Y;
+		// The hero stands just behind the house as seen from the camera (any camera yaw),
+		// or the camera's line of sight passes through it.
+		bool bCut = false;
+		for (int32 K = 1; K <= 3 && !bCut; ++K)
+		{
+			const FIntPoint T = WorldToTile(HeroLoc + ToCam2D * (K * TileSize));
+			bCut = T.X >= Hs.Min.X && T.X <= Hs.Max.X && T.Y >= Hs.Min.Y && T.Y <= Hs.Max.Y;
+		}
 		if (!bCut)
 		{
 			const FBox Box(A + FVector(Hs.Min.X * TileSize - VoxelSize, Hs.Min.Y * TileSize - VoxelSize, (Hs.GroundZ - BaseZ) * VoxelSize),

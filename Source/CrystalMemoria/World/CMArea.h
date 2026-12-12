@@ -72,6 +72,7 @@ public:
 	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
 	FVector GetPlayerStart(FName FromArea = NAME_None) const;
 	const FCMTileMap& GetMap() const { return Map; }
+	const TArray<CMWorld::FHouse>& GetHouses() const { return Houses; }
 
 	/** Builds the terrain once (safe to call repeatedly). */
 	void EnsureBuilt() { if (!bBuilt) { Rebuild(); } }
