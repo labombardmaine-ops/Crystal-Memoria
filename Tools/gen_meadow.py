@@ -191,7 +191,7 @@ for y in range(H):
             height[y][x] = 4
 
 spawns = [
-    ("Start", 3, 40),
+    ("Start", 9, 40),
     # Zone 1
     ("Capling", 12, 34), ("Capling", 18, 46), ("Capling", 24, 36), ("Capling", 27, 20),
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
