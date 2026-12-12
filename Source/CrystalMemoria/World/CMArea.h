@@ -116,7 +116,18 @@ private:
 	TMap<TObjectPtr<UBoxComponent>, FName> ExitBoxes;
 
 	void FindHouses();
+	void BuildHouseMeshes();
+	/** Hides the roof of any house that hides the hero from the camera. */
+	void UpdateRoofCutaway();
 	void SpawnTownFolk();
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> HouseWalls;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> HouseRoofs;
+
+	FTimerHandle RoofTimer;
 
 	FCMTileMap Map;
 	TArray<CMWorld::FHouse> Houses;

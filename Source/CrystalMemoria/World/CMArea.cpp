@@ -12,6 +12,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Async/ParallelFor.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "TimerManager.h"
 #include "Engine/World.h"
 #include "Engine/CollisionProfile.h"
 #include "UObject/ConstructorHelpers.h"
@@ -237,6 +240,55 @@ namespace
 		G.Box(CX - 1, CY - 1, Z, CX, CY, Z + 1, CMPal::Pine1);
 	}
 
+	/** Voxel extent of a house with room for the roof overhang and the door step. */
+	constexpr int32 HousePad = 2;
+
+	/** A house split into its low walls (with collision) and the part above them (hidden when it blocks the view). */
+	struct FHouseBuild
+	{
+		FCMMeshData Walls, Roof;
+	};
+
+	/** Floorboards run across the house's long side. */
+	bool bAlongXFloor(const FHouse& Hs) { return (Hs.Max.X - Hs.Min.X) < (Hs.Max.Y - Hs.Min.Y); }
+
+	void MeshHouse(const FHouse& Hs, FHouseBuild& Out)
+	{
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const int32 OX = X0 - HousePad, OY = Y0 - HousePad;
+		FCMVoxelGrid G(X1 - X0 + 1 + 2 * HousePad, Y1 - Y0 + 1 + 2 * HousePad, Hs.TopZ + 3);
+		BuildHouse(FWorldGrid{ G, OX, OY }, Hs);
+
+		// The cut-away part: the walls above knee height (1 m), the roof and its overhanging eaves.
+		// What stays is a low wall ring around a plank floor, so the hero is visible behind the house.
+		const int32 WallTop = Hs.GroundZ + 20;
+		const int32 CutZ = Hs.GroundZ + 8;
+		FCMVoxelGrid WallGrid(G.SX, G.SY, G.SZ), RoofGrid(G.SX, G.SY, G.SZ);
+		for (int32 Z = 0; Z < G.SZ; ++Z)
+			for (int32 Y = 0; Y < G.SY; ++Y)
+				for (int32 X = 0; X < G.SX; ++X)
+				{
+					uint8 V = G.Get(X, Y, Z);
+					if (!V) continue;
+					const int32 WX = X + OX, WY = Y + OY;
+					const bool bInside = WX >= X0 && WX <= X1 && WY >= Y0 && WY <= Y1;
+					const bool bCut = (bInside && Z >= CutZ) || (!bInside && Z >= WallTop - 1);
+					if (!bCut && bInside && Z == CutZ - 1)
+					{
+						const bool bWall = WX <= X0 + 1 || WX >= X1 - 1 || WY <= Y0 + 1 || WY >= Y1 - 1;
+						if (!bWall && V != CMPal::Wood0 && V != CMPal::Wood1 && V != CMPal::WoodDark)
+						{
+							V = ((bAlongXFloor(Hs) ? WY : WX) / 3) & 1 ? CMPal::Wood0 : CMPal::Wood1;
+						}
+					}
+					(bCut ? RoofGrid : WallGrid).Set(X, Y, Z, V);
+				}
+		const FVector Origin(0, 0, -BaseZ * VoxelSize);
+		CMVoxelMesher::Build(WallGrid, VoxelSize, Origin, Out.Walls);
+		CMVoxelMesher::Build(RoofGrid, VoxelSize, Origin, Out.Roof);
+	}
+
 	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C)
 	{
 		const int32 N = ChunkTiles * TileVoxels;
@@ -250,10 +302,6 @@ namespace
 			}
 		int32 SZ = MaxTop + (bHasTree ? 30 : 8);
 		const FIntRect ChunkRect(C.ChunkTile - FIntPoint(2, 2), C.ChunkTile + FIntPoint(ChunkTiles + 2, ChunkTiles + 2));
-		for (const FHouse& Hs : Houses)
-		{
-			if (ChunkRect.Intersect(FIntRect(Hs.Min, Hs.Max + FIntPoint(1, 1)))) { SZ = FMath::Max(SZ, Hs.TopZ + 2); }
-		}
 		for (const FCMSpawnEntry& E : Map.Spawns)
 		{
 			if (E.Type.ToString().StartsWith(TEXT("Boat"))) { SZ = FMath::Max(SZ, BaseZ + 20); }
@@ -492,12 +540,9 @@ namespace
 			}
 		}
 
-		// Pass 3: buildings and boats (they may spill over chunk borders; voxels outside are dropped).
+		// Pass 3: boats (they may spill over chunk borders; voxels outside are dropped).
+		// Houses are separate meshes (see BuildHouseMeshes) so their roofs can be cut away.
 		const FWorldGrid WG{ C.Solid, OX, OY };
-		for (const FHouse& Hs : Houses)
-		{
-			if (ChunkRect.Intersect(FIntRect(Hs.Min, Hs.Max + FIntPoint(1, 1)))) { BuildHouse(WG, Hs); }
-		}
 		for (const FCMSpawnEntry& E : Map.Spawns)
 		{
 			const FString Type = E.Type.ToString();
@@ -696,7 +741,75 @@ void ACMArea::BuildChunks()
 		Mesh->SetCastShadow(true);
 		ChunkMeshes.Add(Mesh);
 	}
-	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks for '%s' in %.2fs"), Builds.Num(), *MapName, FPlatformTime::Seconds() - T0);
+	BuildHouseMeshes();
+	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
+}
+
+void ACMArea::BuildHouseMeshes()
+{
+	for (UProceduralMeshComponent* C : HouseWalls) { if (C) C->DestroyComponent(); }
+	for (UProceduralMeshComponent* C : HouseRoofs) { if (C) C->DestroyComponent(); }
+	HouseWalls.Reset();
+	HouseRoofs.Reset();
+
+	TArray<FHouseBuild> Builds;
+	Builds.SetNum(Houses.Num());
+	const TArray<FHouse>& HousesRef = Houses;
+	ParallelFor(Builds.Num(), [&Builds, &HousesRef](int32 I) { MeshHouse(HousesRef[I], Builds[I]); });
+
+	TArray<FProcMeshTangent> NoTangents;
+	auto MakeMesh = [&](const FHouse& Hs, const FCMMeshData& Data, bool bCollide)
+	{
+		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
+		Mesh->bUseAsyncCooking = false;
+		Mesh->SetupAttachment(Root);
+		Mesh->SetRelativeLocation(FVector((Hs.Min.X * TileVoxels - HousePad) * VoxelSize, (Hs.Min.Y * TileVoxels - HousePad) * VoxelSize, 0));
+		Mesh->RegisterComponent();
+		Mesh->SetCollisionProfileName(bCollide ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		if (!Data.IsEmpty())
+		{
+			Mesh->CreateMeshSection_LinearColor(0, Data.Vertices, Data.Triangles, Data.Normals, Data.UVs, Data.Colors, NoTangents, bCollide);
+			if (VoxelMaterial) { Mesh->SetMaterial(0, VoxelMaterial); }
+		}
+		Mesh->SetCastShadow(true);
+		return Mesh;
+	};
+	for (int32 I = 0; I < Builds.Num(); ++I)
+	{
+		HouseWalls.Add(MakeMesh(Houses[I], Builds[I].Walls, true));
+		HouseRoofs.Add(MakeMesh(Houses[I], Builds[I].Roof, false));
+	}
+}
+
+void ACMArea::UpdateRoofCutaway()
+{
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	const APawn* Hero = PC ? PC->GetPawn() : nullptr;
+	if (!Hero || !PC->PlayerCameraManager) return;
+	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector HeroLoc = Hero->GetActorLocation();
+	const FIntPoint HeroTile = WorldToTile(HeroLoc);
+	const FVector A = GetActorLocation();
+	for (int32 I = 0; I < Houses.Num() && I < HouseRoofs.Num(); ++I)
+	{
+		const FHouse& Hs = Houses[I];
+		// Hero just north of (behind) the house, or the camera's line of sight passes through it.
+		bool bCut = HeroTile.X >= Hs.Min.X - 1 && HeroTile.X <= Hs.Max.X + 1 && HeroTile.Y >= Hs.Min.Y - 3 && HeroTile.Y < Hs.Min.Y;
+		if (!bCut)
+		{
+			const FBox Box(A + FVector(Hs.Min.X * TileSize - VoxelSize, Hs.Min.Y * TileSize - VoxelSize, (Hs.GroundZ - BaseZ) * VoxelSize),
+			               A + FVector((Hs.Max.X + 1) * TileSize + VoxelSize, (Hs.Max.Y + 1) * TileSize + VoxelSize, (Hs.TopZ + 1 - BaseZ) * VoxelSize));
+			for (const float Up : { 0.f, 60.f })
+			{
+				const FVector P = HeroLoc + FVector(0, 0, Up);
+				if (FMath::LineBoxIntersection(Box, Cam, P, P - Cam)) { bCut = true; break; }
+			}
+		}
+		if (UProceduralMeshComponent* Roof = HouseRoofs[I])
+		{
+			if (Roof->IsVisible() == bCut) { Roof->SetVisibility(!bCut); }
+		}
+	}
 }
 
 void ACMArea::BuildBounds()
@@ -775,6 +888,10 @@ void ACMArea::BeginPlay()
 	Super::BeginPlay();
 	EnsureBuilt();
 	SpawnAll();
+	if (Houses.Num() > 0)
+	{
+		GetWorldTimerManager().SetTimer(RoofTimer, this, &ACMArea::UpdateRoofCutaway, 0.1f, true);
+	}
 }
 
 void ACMArea::SpawnTownFolk()
