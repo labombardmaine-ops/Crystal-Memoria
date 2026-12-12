@@ -140,9 +140,10 @@ namespace
 			for (int32 VX = 0; VX < N; ++VX)
 			{
 				const int32 WX = OX + VX, WY = OY + VY;
-				const int32 TX = WX / TileVoxels, TY = WY / TileVoxels;
-				const int32 LX = WX % TileVoxels, LY = WY % TileVoxels;
-				if (!Map.InBounds(TX, TY)) continue;
+				// Floor division: the margin ring outside the map has negative coordinates.
+				const int32 TX = FMath::FloorToInt((float)WX / TileVoxels), TY = FMath::FloorToInt((float)WY / TileVoxels);
+				const int32 LX = WX - TX * TileVoxels, LY = WY - TY * TileVoxels;
+				// Out-of-bounds tiles read as rock (TerrainAt/HeightAt), forming a cliff margin around the map.
 				const TCHAR T = Map.TerrainAt(TX, TY);
 
 				if (T == 'W' || T == 'B')
@@ -378,13 +379,15 @@ void ACMArea::BuildChunks()
 	}
 	ChunkMeshes.Reset();
 
-	const int32 CX = FMath::DivideAndRoundUp(Map.Width, ChunkTiles);
-	const int32 CY = FMath::DivideAndRoundUp(Map.Height, ChunkTiles);
+	// One extra ring of chunks on every side renders a rock margin so no void shows past the map edge.
+	const int32 Margin = 1;
+	const int32 CX = FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 2 * Margin;
+	const int32 CY = FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 2 * Margin;
 	TArray<FChunkBuild> Builds;
 	Builds.SetNum(CX * CY);
 	for (int32 Y = 0; Y < CY; ++Y)
 		for (int32 X = 0; X < CX; ++X)
-			Builds[Y * CX + X].ChunkTile = FIntPoint(X * ChunkTiles, Y * ChunkTiles);
+			Builds[Y * CX + X].ChunkTile = FIntPoint((X - Margin) * ChunkTiles, (Y - Margin) * ChunkTiles);
 
 	const double T0 = FPlatformTime::Seconds();
 	const FCMTileMap& MapRef = Map;
