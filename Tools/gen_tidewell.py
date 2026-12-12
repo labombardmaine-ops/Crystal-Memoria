@@ -8,7 +8,8 @@ Tile legend (terrain layer), shared with the Meadow plus the town tiles:
   S sand (beach and roads)        D dirt / stair    W water
   E evergreen      X exit (to the Meadow)
   H house footprint: each rectangular cluster of H becomes one voxel building.
-    The door goes on the side nearest a road (S, D or P); ties prefer south, north, east, west.
+    The door goes on the side nearest a road (S, D or P); ties prefer south, east, west.
+    Doors never face north (away from the camera).
   P stone plaza paving
   F fence (posts and rails, blocks movement)
   K dock planks (walkable, built over water)
@@ -97,7 +98,13 @@ rect(30, 20, 42, 21, "S", 0)     # east road: plaza -> gate
 rect(38, 19, 42, 19, "S", 0)     # road widens before the gate
 rect(43, 19, 46, 21, "S", 0)     # gate passage through the east cliffs
 rect(47, 19, 47, 21, "X", 0)     # exit to Brackenfold Meadow
-rect(22, 25, 24, 27, "S", 0)     # south road: plaza -> inn
+rect(22, 25, 24, 26, "S", 0)     # south road: plaza -> inn lane
+rect(17, 27, 29, 27, "S", 0)     # lane along the inn's north wall
+rect(17, 28, 17, 33, "S", 0)     # paths down both sides of the inn to the beach
+rect(29, 28, 29, 33, "S", 0)
+rect(21, 33, 25, 33, "S", 0)     # sandy apron in front of the inn door
+rect(15, 24, 16, 25, "S", 0)     # house1 path to the plaza
+rect(30, 24, 31, 25, "S", 0)     # house2 path to the plaza
 setc(23, 20, "Y", 0)             # Memory Crystal
 
 # Low cliffs just south of the gate passage so they never hide the hero from the camera.
@@ -120,25 +127,21 @@ BUILDINGS = {
 for name, (x0, y0, x1, y1) in BUILDINGS.items():
     rect(x0, y0, x1, y1, "H", 2 if name == "elder" else 0)
 
-# Grass verge behind the inn so its door faces the plaza road rather than the beach.
-rect(17, 33, 29, 33, "G", 0)
-
 ROAD = "SDP"
 
 
 def door_side(x0, y0, x1, y1):
-    """Mirror of the renderer's rule: side whose middle third is nearest a road tile."""
+    """Mirror of the renderer's rule: side whose middle third is nearest a road tile (never north)."""
     best, best_d = None, 99
     w, h = x1 - x0 + 1, y1 - y0 + 1
     mx0, mx1 = x0 + w // 3, x1 - w // 3
     my0, my1 = y0 + h // 3, y1 - h // 3
     sides = {
         "S": [(x, y1 + 1, 0, 1) for x in range(mx0, mx1 + 1)],
-        "N": [(x, y0 - 1, 0, -1) for x in range(mx0, mx1 + 1)],
         "E": [(x1 + 1, y, 1, 0) for y in range(my0, my1 + 1)],
         "W": [(x0 - 1, y, -1, 0) for y in range(my0, my1 + 1)],
     }
-    for side in "SNEW":
+    for side in "SEW":
         for sx, sy, dx, dy in sides[side]:
             for step in range(4):
                 x, y = sx + dx * step, sy + dy * step

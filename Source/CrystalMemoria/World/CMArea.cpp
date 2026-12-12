@@ -576,12 +576,15 @@ void ACMArea::FindHouses()
 				}
 			}
 
-			// Door on the side whose middle third is nearest a road (ties: south, north, east, west).
+			// Door on the side whose middle third is nearest a road (ties: south, east, west).
+			// Never north: the camera looks north, so a north door would always face away from it.
 			const int32 W = Hs.Max.X - Hs.Min.X + 1, H = Hs.Max.Y - Hs.Min.Y + 1;
 			const int32 MX0 = Hs.Min.X + W / 3, MX1 = Hs.Max.X - W / 3, MY0 = Hs.Min.Y + H / 3, MY1 = Hs.Max.Y - H / 3;
 			int32 BestDist = 99;
+			Hs.Door = 0;
 			for (int32 Side = 0; Side < 4; ++Side)
 			{
+				if (Side == 1) continue;
 				const FIntPoint Dir = Side == 0 ? FIntPoint(0, 1) : Side == 1 ? FIntPoint(0, -1) : Side == 2 ? FIntPoint(1, 0) : FIntPoint(-1, 0);
 				const bool bHoriz = Side <= 1;
 				const int32 A0 = bHoriz ? MX0 : MY0, A1 = bHoriz ? MX1 : MY1;
