@@ -11,14 +11,16 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 - **Classic RPG growth:** earn XP, level up, collect gold and recover with MP-powered spells.
 - **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with rivers, tall grass, stepped cliffs and pine forests.
 
-*Status: early prototype. Brackenfold Meadow (combat area) is playable; Tidewell is in progress.*
+![Tidewell plaza](Docs/Images/tidewell.jpg)
+
+*Status: early prototype. The game starts in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you; the west road leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
 2. Build: open `CrystalMemoria.sln` and build *Development Editor | Win64*, or run
    `"<UE>\Engine\Build\BatchFiles\Build.bat" CrystalMemoriaEditor Win64 Development -Project="<path>\CrystalMemoria.uproject" -WaitMutex`
 3. Open the project in the editor, then Tools > Execute Python Script > `Content/Python/cm_setup.py`.
-   This creates the voxel material (`/Game/Voxel/M_Voxel`) and the level `/Game/Maps/L_Meadow`.
+   This creates the voxel material (`/Game/Voxel/M_Voxel`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
 4. Press Play.
 
 ## Controls
@@ -28,6 +30,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 | Attack (hold to charge) | J / Space / Left mouse | X (left face) / RT |
 | Dodge | K / Shift / Right mouse | A (bottom face) |
 | Heal spell (12 MP) | Q | Y (top face) |
+| Talk / next line | E | B (right face) |
 | Zoom | Mouse wheel | |
 
 ## How the world is built
