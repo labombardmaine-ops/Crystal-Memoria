@@ -6,6 +6,53 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- A new HUD:
+  - HP and MP are crystal vials of translucent red and green liquid. The liquid sloshes, bubbles
+    and drains smoothly.
+  - A gold counter, a 6-digit EXP total and your level sit beside the vials.
+  - A diamond action wheel in the top right matches the gamepad face buttons. Slots gray out when
+    unusable, show cooldowns and the potion count, and three charge pips light up by the sword
+    while you charge.
+  - A round voxel minimap in the bottom right is drawn from the area's tile map, one block per
+    tile with cliffs shaded by height. It shows enemies as red blocks and villagers as white
+    blocks, has a gold arrow for the hero, and turns with the camera.
+- A bow: fast arrows with unlimited ammo. A Shoalcrab's shell blocks them from the front.
+- A fire spell (8 MP): a fireball that explodes on the first enemy or wall it touches. It breaks
+  a Shoalcrab's guard and burns the Mossback's moss for extra damage.
+- Potions replace the heal spell:
+  - Each restores half your HP. You carry up to 5 and start with 3.
+  - Monsters sometimes drop one, and the Mossback always does.
+  - Your potion count carries over between areas.
+- Jump (Space / LB): hop onto 50 cm steps and over fences. You can swing the sword in the air.
+- Camera control:
+  - The right stick, Z / C, or a middle-mouse drag turns the camera around the hero. The stick
+    also tilts it.
+  - R3 / V toggles a slightly wider view.
+  - Movement and dodges follow the camera, and roofs still cut away from any angle.
+- Voxel death bursts:
+  - Defeated monsters blast apart into their own voxels, flying away from you, bouncing and
+    fading.
+  - The Mossback goes out with slow motion, a camera shake and a radial explosion, and its
+    crystal shatters into glowing shards.
+- Voxel dust in the color of the ground:
+  - Footsteps when running, a ring when landing, and a streak when dodging.
+  - Hopping Caplings, lunging Reedskitters, scuttling Shoalcrabs and the rolling Mossback.
+  - A trail behind a charging Thornhorn.
+
+### Changed
+- Controls match the action wheel:
+  - Gamepad: Y sword (hold to charge), X bow, B fire, A potion (or Talk next to a villager),
+    LB jump, RB dodge.
+  - Keyboard: J / LMB sword, K / RMB bow, L fire, Q potion, Space jump, Shift dodge, E talk.
+
+### Fixed
+- Characters and monsters no longer stand about a meter inside the ground. Terrain and house
+  collision is now built from boxes instead of the render mesh, whose faces pointed inward for
+  physics. You now see full bodies, and monsters on the raised plateau are no longer hidden
+  underground.
+- Arrows and fireballs fly over low ground and water and stop at cliffs, trees, rocks and walls.
+
 ## [0.2.0] - 2026-12-12
 
 Adds the village of Tidewell: talk to villagers, rest at the Memory Crystal, and set out

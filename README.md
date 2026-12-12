@@ -6,12 +6,16 @@
 
 You play a young swordsman who wakes in the seaside village of Tidewell with no memory of his past, only a blade of living crystal. Fragments of his memories are bound to crystals across the land, and the monsters stirring beyond the village gate seem drawn to them.
 
-- **Real-time combat** from a fixed 3/4 top-down camera: swing, dodge and read enemy patterns.
+- **Real-time combat** from a 3/4 top-down camera you can turn: swing, jump, dodge and read enemy patterns.
 - **Memory Charge:** hold the attack button to charge the crystal blade through three stages and release a slash wave that can break guards and stagger brutes.
-- **Classic RPG growth:** earn XP, level up, collect gold and recover with MP-powered spells.
+- **A bow, a fire spell and potions** alongside the sword, mapped to a diamond action wheel like a gamepad's face buttons.
+- **Classic RPG growth:** earn XP, level up, collect gold and potions dropped by monsters.
+- **Voxels all the way down:** defeated monsters burst into their own voxels, and feet, hooves and shells kick up voxel dust.
 - **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with rivers, tall grass, stepped cliffs and pine forests.
 
 ![Tidewell plaza](Docs/Images/tidewell.jpg)
+
+![The new HUD in Brackenfold Meadow](Docs/Images/hud.jpg)
 
 *Status: early prototype (v0.2.0). Tidewell and Brackenfold Meadow are playable: the game starts in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you, and the east gate leads to Brackenfold Meadow, the first combat area.*
 
@@ -20,18 +24,26 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 2. Build: open `CrystalMemoria.sln` and build *Development Editor | Win64*, or run
    `"<UE>\Engine\Build\BatchFiles\Build.bat" CrystalMemoriaEditor Win64 Development -Project="<path>\CrystalMemoria.uproject" -WaitMutex`
 3. Open the project in the editor, then Tools > Execute Python Script > `Content/Python/cm_setup.py`.
-   This creates the voxel material (`/Game/Voxel/M_Voxel`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
+   This creates the voxel materials (`/Game/Voxel/M_Voxel`, `/Game/Voxel/M_VoxelDebris`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
 4. Press Play.
 
 ## Controls
 | Action | Keyboard / mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD / arrows | Left stick |
-| Attack (hold to charge) | J / Space / Left mouse | X (left face) / RT |
-| Dodge | K / Shift / Right mouse | A (bottom face) |
-| Heal spell (12 MP) | Q | Y (top face) |
-| Talk / next line | E | B (right face) |
+| Sword (tap to swing, hold to charge) | J / Left mouse | Y / RT |
+| Bow | K / Right mouse | X |
+| Fire spell (8 MP) | L | B |
+| Potion (restores half your HP) | Q | A |
+| Talk / next line | E | A (next to a villager or the crystal) |
+| Jump | Space | LB |
+| Dodge | Shift | RB |
+| Turn the camera | Z / C, or hold the middle mouse button and drag | Right stick (left/right turns, up/down tilts) |
+| Zoom out a little (toggle) | V | R3 (click the right stick) |
 | Zoom | Mouse wheel | |
+
+The action wheel in the top right shows the four face-button abilities. A slot turns gray when you
+can't use it and fills back up as its cooldown ends. The potion slot shows how many you carry (up to 5).
 
 ## How the world is built
 - Areas are plain-text tile maps in `Content/MapData/*.txt` (terrain, height and spawns).
@@ -45,5 +57,6 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 | `Source/CrystalMemoria/Voxel` | Palette, voxel grid, greedy mesher |
 | `Source/CrystalMemoria/World` | Tile map loader, `ACMArea` |
 | `Source/CrystalMemoria/Characters` | Hero, enemy base, enemy types |
-| `Source/CrystalMemoria/Combat` | Slash wave, pickups |
+| `Source/CrystalMemoria/Combat` | Slash wave, arrows and fireballs, pickups |
+| `Source/CrystalMemoria/Effects` | Pooled voxel debris and dust |
 | `Source/CrystalMemoria/Game` | Game mode, HUD |
