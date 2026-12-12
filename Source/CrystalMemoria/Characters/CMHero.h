@@ -25,13 +25,18 @@ public:
 
 	// --- Camera (tweak live in the Details panel) ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float CameraPitch = -55.f;
+	float CameraPitch = -52.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float CameraYaw = -90.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float CameraDistance = 4200.f;
+	float CameraDistance = 3000.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float CameraFOV = 35.f;
+
+	/** Subtle self-lit brighten so the hero reads against the ground (M_Voxel BodyBrightness param). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Look")
+	float BodyBrightness = 0.12f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float TiltShiftFstop = 1.2f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")

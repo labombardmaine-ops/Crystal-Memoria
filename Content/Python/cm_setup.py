@@ -20,21 +20,50 @@ def log(msg):
     unreal.log("[CrystalMemoria setup] " + msg)
 
 
+def add_body_brightness(mat, vc, emissive_src):
+    """Emissive = emissive_src + VertexColor * BodyBrightness (subtle self-lit brighten, used by the hero)."""
+    bright = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -900, 550)
+    bright.set_editor_property("parameter_name", "BodyBrightness")
+    bright.set_editor_property("default_value", 0.0)
+    vc_bright = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -600, 500)
+    mel.connect_material_expressions(vc, "", vc_bright, "A")
+    mel.connect_material_expressions(bright, "", vc_bright, "B")
+    emissive = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -250, 350)
+    mel.connect_material_expressions(emissive_src, "", emissive, "A")
+    mel.connect_material_expressions(vc_bright, "", emissive, "B")
+    mel.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+
+def finish_material(mat):
+    mat.set_editor_property("used_with_static_lighting", False)
+    mel.recompile_material(mat)
+    assets.save_asset(MAT_PATH, only_if_is_dirty=False)
+
+
 def make_voxel_material():
     if assets.does_asset_exist(MAT_PATH):
+        # Migrate the existing graph in place. (Deleting all expressions of a material that is
+        # already loaded asserts in UE 5.9: "!IsRooted()" in DeleteAllMaterialExpressions.)
         mat = assets.load_asset(MAT_PATH)
-        mel.delete_all_material_expressions(mat)
-        log("updating " + MAT_PATH)
-    else:
-        tools = unreal.AssetToolsHelpers.get_asset_tools()
-        mat = tools.create_asset("M_Voxel", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
-        log("created " + MAT_PATH)
+        if "BodyBrightness" in [str(n) for n in mel.get_scalar_parameter_names(mat)]:
+            log(MAT_PATH + " is up to date")
+            return
+        vc = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+        em = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        add_body_brightness(mat, vc, em)
+        finish_material(mat)
+        log("updated " + MAT_PATH + " (added BodyBrightness)")
+        return
+
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = tools.create_asset("M_Voxel", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    log("created " + MAT_PATH)
 
     # Base color from vertex colors.
     vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -700, -100)
     mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    # Hit flash / glow: Emissive = FlashColor * Flash * 4
+    # Hit flash / glow: FlashColor * Flash * 4
     flash = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -900, 250)
     flash.set_editor_property("parameter_name", "Flash")
     flash.set_editor_property("default_value", 0.0)
@@ -47,15 +76,14 @@ def make_voxel_material():
     boost = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, 300)
     boost.set_editor_property("const_b", 4.0)
     mel.connect_material_expressions(mul, "", boost, "A")
-    mel.connect_material_property(boost, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    add_body_brightness(mat, vc, boost)
 
     rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 100)
     rough.set_editor_property("r", 0.85)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-    mat.set_editor_property("used_with_static_lighting", False)
-    mel.recompile_material(mat)
-    assets.save_asset(MAT_PATH, only_if_is_dirty=False)
+    finish_material(mat)
 
 
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):

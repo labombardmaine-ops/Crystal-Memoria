@@ -54,6 +54,7 @@ void ACMHero::BeginPlay()
 	BodyYaw = 90.f; // face screen-down (toward the camera) at start
 	Super::BeginPlay();
 	MP = MaxMP;
+	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("BodyBrightness"), BodyBrightness); }
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
