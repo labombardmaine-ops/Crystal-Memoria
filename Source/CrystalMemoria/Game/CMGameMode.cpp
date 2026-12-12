@@ -1,0 +1,166 @@
+#include "Game/CMGameMode.h"
+#include "Game/CMHUD.h"
+#include "CrystalMemoria.h"
+#include "World/CMArea.h"
+#include "Characters/CMHero.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/LightComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+#include "TimerManager.h"
+
+ACMGameMode::ACMGameMode()
+{
+	DefaultPawnClass = ACMHero::StaticClass();
+	HUDClass = ACMHUD::StaticClass();
+}
+
+void ACMGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	EnsureLighting();
+	FindOrCreateArea();
+}
+
+ACMArea* ACMGameMode::FindOrCreateArea()
+{
+	if (Area) return Area;
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	if (!Area)
+	{
+		FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
+		FString MapFile = DefaultMapName;
+		if (LevelName.StartsWith(TEXT("L_"))) { MapFile = LevelName.RightChop(2); }
+		FActorSpawnParameters P;
+		P.bDeferConstruction = true;
+		Area = GetWorld()->SpawnActor<ACMArea>(ACMArea::StaticClass(), FTransform::Identity, P);
+		if (Area)
+		{
+			Area->MapName = MapFile;
+			Area->FinishSpawning(FTransform::Identity);
+		}
+	}
+	if (Area) { Area->EnsureBuilt(); }
+	return Area;
+}
+
+void ACMGameMode::EnsureLighting()
+{
+	UWorld* World = GetWorld();
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It) { return; } // level already has lighting
+
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	// Warm late-afternoon sun with long shadows.
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-38.f, -35.f, 0.f), P);
+	if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+	{
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensity(7.f);
+		L->SetLightColor(FLinearColor(1.f, 0.9f, 0.76f));
+		L->SetAtmosphereSunLight(true);
+		L->SetDynamicShadowCascades(4);
+	}
+
+	AActor* Sky = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, P);
+	USkyAtmosphereComponent* Atmo = NewObject<USkyAtmosphereComponent>(Sky, TEXT("SkyAtmosphere"));
+	Sky->SetRootComponent(Atmo);
+	Atmo->RegisterComponent();
+
+	ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	if (USkyLightComponent* SL = SkyLight->GetLightComponent())
+	{
+		SL->SetMobility(EComponentMobility::Movable);
+		SL->bRealTimeCapture = true;
+		SL->SetIntensity(1.2f);
+		SL->RecaptureSky();
+	}
+
+	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0, 0, -200), FRotator::ZeroRotator, P);
+	if (UExponentialHeightFogComponent* F = Fog->GetComponent())
+	{
+		F->SetFogDensity(0.004f);
+		F->SetFogHeightFalloff(0.2f);
+		F->SetFogInscatteringColor(FLinearColor(0.55f, 0.7f, 0.95f));
+	}
+
+	APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	PPV->bUnbound = true;
+	FPostProcessSettings& S = PPV->Settings;
+	S.bOverride_AutoExposureMinBrightness = true; S.AutoExposureMinBrightness = 1.f;
+	S.bOverride_AutoExposureMaxBrightness = true; S.AutoExposureMaxBrightness = 1.f;
+	S.bOverride_AutoExposureBias = true; S.AutoExposureBias = 0.6f;
+	S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.5f;
+	S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.05f, 1.05f, 1.05f, 1.f);
+	S.bOverride_WhiteTemp = true; S.WhiteTemp = 6100.f;
+}
+
+APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
+{
+	ACMArea* A = FindOrCreateArea();
+	if (!A) return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
+	FTransform T(FRotator::ZeroRotator, A->GetPlayerStart());
+	return SpawnDefaultPawnAtTransform(NewPlayer, T);
+}
+
+void ACMGameMode::StartPlay()
+{
+	Super::StartPlay();
+	if (Area) { ShowMessage(Area->DisplayName, 4.f); }
+}
+
+void ACMGameMode::ShowMessage(const FText& Text, float Seconds)
+{
+	Message = Text;
+	MessageStart = GetWorld()->GetRealTimeSeconds();
+	MessageEnd = MessageStart + Seconds;
+}
+
+FText ACMGameMode::GetMessage() const { return Message; }
+
+float ACMGameMode::GetMessageAlpha() const
+{
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (T > MessageEnd) return 0.f;
+	return FMath::Clamp(FMath::Min((T - MessageStart) * 4.f, (MessageEnd - T) * 2.f), 0.f, 1.f);
+}
+
+void ACMGameMode::OnHeroDied(ACMHero* Hero)
+{
+	ShowMessage(NSLOCTEXT("CM", "Fallen", "You have fallen... the crystal remembers you."), 2.5f);
+	TWeakObjectPtr<ACMHero> WeakHero(Hero);
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, [this, WeakHero]()
+	{
+		if (WeakHero.IsValid() && Area)
+		{
+			WeakHero->Revive(Area->GetPlayerStart());
+		}
+	}, 2.5f, false);
+}
+
+void ACMGameMode::TravelToArea(FName AreaName)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastTravelAttempt < 2.f) return;
+	LastTravelAttempt = Now;
+	const FString Package = FString::Printf(TEXT("/Game/Maps/L_%s"), *AreaName.ToString());
+	if (FPackageName::DoesPackageExist(Package))
+	{
+		UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("L_%s"), *AreaName.ToString())));
+	}
+	else
+	{
+		ShowMessage(FText::Format(NSLOCTEXT("CM", "NotBuilt", "The road to {0} is not open yet."), FText::FromName(AreaName)));
+	}
+}

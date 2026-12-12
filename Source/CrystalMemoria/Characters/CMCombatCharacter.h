@@ -1,0 +1,101 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Voxel/CMVoxelTypes.h"
+#include "CMCombatCharacter.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+
+/** One hit delivered by an attack. */
+USTRUCT(BlueprintType)
+struct FCMHit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite) float Damage = 1.f;
+	UPROPERTY(BlueprintReadWrite) TObjectPtr<AActor> Source = nullptr;
+	/** Direction the hit travels (from attacker toward victim). */
+	UPROPERTY(BlueprintReadWrite) FVector Direction = FVector::ForwardVector;
+	UPROPERTY(BlueprintReadWrite) float Knockback = 400.f;
+	/** 0 for a normal swing, 1-3 for Memory Charge waves. */
+	UPROPERTY(BlueprintReadWrite) int32 ChargeLevel = 0;
+};
+
+UENUM()
+enum class ECMHitResult : uint8 { Ignored, Blocked, Damaged, Killed };
+
+/**
+ * Base for the hero and enemies: health, hit reactions and a body built from
+ * voxel parts (procedural meshes) that are animated in code.
+ */
+UCLASS(Abstract)
+class CRYSTALMEMORIA_API ACMCombatCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	ACMCombatCharacter();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float MaxHealth = 20.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
+	float Health = 20.f;
+
+	/** Invulnerability after being hit (seconds). */
+	UPROPERTY(EditAnywhere, Category = "Combat")
+	float HitInvulnerability = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float BodyVoxelSize = 7.5f;
+
+	virtual ECMHitResult ReceiveHit(const FCMHit& Hit);
+
+	bool IsDead() const { return bDead; }
+	bool IsInvulnerable() const;
+	float GetHealthFraction() const { return MaxHealth > 0.f ? Health / MaxHealth : 0.f; }
+	void Heal(float Amount);
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Subclasses create their parts here (called from BeginPlay). */
+	virtual void BuildBody() {}
+	/** Return false to block the hit (shields, invulnerable phases). */
+	virtual bool CanBeHurtBy(const FCMHit& Hit) const { return true; }
+	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const { return Damage; }
+	virtual void OnHurt(const FCMHit& Hit) {}
+	virtual void OnBlocked(const FCMHit& Hit);
+	virtual void Die(const FCMHit& Hit);
+
+	/**
+	 * Adds a voxel part. Pivot is the voxel coordinate (can be fractional) that sits at the
+	 * component origin, so rotating the part rotates about that point.
+	 */
+	UProceduralMeshComponent* AddPart(FName Name, const FCMVoxelGrid& Grid, const FVector& Pivot,
+		USceneComponent* Parent, const FVector& LocalOffsetVoxels);
+
+	/** Flash all parts (0..1 strength), decays over time. */
+	void Flash(float Strength = 1.f, FLinearColor Color = FLinearColor::White);
+
+	/** Rotates BodyRoot toward a yaw, snapping to 8 directions if requested. */
+	void FaceYaw(float TargetYaw, float DeltaSeconds, float DegreesPerSecond, bool bSnap8);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voxel")
+	TObjectPtr<USceneComponent> BodyRoot;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> Parts;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;
+
+	bool bDead = false;
+	float LastHitTime = -100.f;
+	float FlashAmount = 0.f;
+	float DeathTime = 0.f;
+	float BodyYaw = 0.f;
+};

@@ -1,0 +1,111 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/**
+ * Palette indices shared by terrain, props and characters.
+ * Index 0 is always empty space. Colors are authored in sRGB.
+ */
+namespace CMPal
+{
+	enum : uint8
+	{
+		Empty = 0,
+		// Grass
+		Grass0, Grass1, Grass2, Grass3, GrassDark0, GrassDark1, GrassDark2, GrassTip,
+		// Ground
+		Dirt0, Dirt1, Sand0, Sand1, Sand2, Path0, Path1, Pebble,
+		// Rock (striped cliffs)
+		Rock0, Rock1, Rock2, Rock3, RockDark, Stone0, Stone1, Stone2,
+		// Water
+		Water0, Water1, WaterDeep, Foam, RiverBed,
+		// Wood
+		Wood0, Wood1, WoodDark, Rope,
+		// Foliage
+		Pine0, Pine1, Pine2, Trunk,
+		// Flowers
+		FlowerPink, FlowerWhite, FlowerYellow, FlowerBlue,
+		// Characters
+		Skin, SkinShade, HairTeal, HairTealDark, Tunic, TunicShade, Scarf, ScarfShade,
+		Leather, LeatherDark, Steel, SteelShade, Crystal, CrystalGlow, Eye, EyeWhite,
+		// Enemies
+		CapBlue, CapBlueDark, CapSpot, Stalk, BeetleShell, BeetleShellDark, BeetleBelly,
+		CrabRed, CrabRedDark, CrabClaw, HornBrown, HornBrownDark, Horn, Moss0, Moss1, Shell, ShellDark,
+		BossCrystal,
+		// Pickups and effects
+		Gold, GoldDark, Heart, HeartDark, Slash, SlashCore, Black,
+		Count
+	};
+
+	/** sRGB colors for every palette index. */
+	CRYSTALMEMORIA_API const TArray<FColor>& Colors();
+
+	/** Linear colors (what the vertex color material expects). */
+	CRYSTALMEMORIA_API const TArray<FLinearColor>& LinearColors();
+}
+
+/** Dense 3D voxel volume of palette indices. */
+struct CRYSTALMEMORIA_API FCMVoxelGrid
+{
+	int32 SX = 0, SY = 0, SZ = 0;
+	TArray<uint8> Data;
+
+	FCMVoxelGrid() = default;
+	FCMVoxelGrid(int32 InX, int32 InY, int32 InZ) { Init(InX, InY, InZ); }
+
+	void Init(int32 InX, int32 InY, int32 InZ)
+	{
+		SX = InX; SY = InY; SZ = InZ;
+		Data.SetNumZeroed(SX * SY * SZ);
+	}
+
+	FORCEINLINE bool InBounds(int32 X, int32 Y, int32 Z) const
+	{
+		return X >= 0 && Y >= 0 && Z >= 0 && X < SX && Y < SY && Z < SZ;
+	}
+	FORCEINLINE uint8 Get(int32 X, int32 Y, int32 Z) const
+	{
+		return InBounds(X, Y, Z) ? Data[(Z * SY + Y) * SX + X] : 0;
+	}
+	FORCEINLINE void Set(int32 X, int32 Y, int32 Z, uint8 V)
+	{
+		if (InBounds(X, Y, Z)) { Data[(Z * SY + Y) * SX + X] = V; }
+	}
+
+	/** Fills an inclusive box. */
+	void Box(int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 V);
+	/** Fills a box only where the volume is currently empty. */
+	void BoxIfEmpty(int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 V);
+	/** Fills a solid ellipsoid. */
+	void Ellipsoid(float CX, float CY, float CZ, float RX, float RY, float RZ, uint8 V);
+	/** Mirrors the +Y half onto the -Y half (for symmetric character parts built on one side). */
+	bool IsEmpty() const;
+};
+
+/** Mesh buffers produced by the mesher. */
+struct CRYSTALMEMORIA_API FCMMeshData
+{
+	TArray<FVector> Vertices;
+	TArray<int32> Triangles;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+
+	void Reset()
+	{
+		Vertices.Reset(); Triangles.Reset(); Normals.Reset(); UVs.Reset(); Colors.Reset();
+	}
+	bool IsEmpty() const { return Triangles.Num() == 0; }
+};
+
+/** Small deterministic hash used for color variation. */
+FORCEINLINE uint32 CMHash(int32 X, int32 Y, int32 Z = 0, uint32 Seed = 0)
+{
+	uint32 H = (uint32)X * 374761393u + (uint32)Y * 668265263u + (uint32)Z * 2246822519u + Seed * 3266489917u;
+	H = (H ^ (H >> 13)) * 1274126177u;
+	return H ^ (H >> 16);
+}
+FORCEINLINE float CMHash01(int32 X, int32 Y, int32 Z = 0, uint32 Seed = 0)
+{
+	return (CMHash(X, Y, Z, Seed) & 0xFFFF) / 65535.f;
+}

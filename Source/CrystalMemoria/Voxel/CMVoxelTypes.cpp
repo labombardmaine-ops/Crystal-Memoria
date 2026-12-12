@@ -1,0 +1,88 @@
+#include "Voxel/CMVoxelTypes.h"
+
+namespace CMPal
+{
+	const TArray<FColor>& Colors()
+	{
+		static TArray<FColor> Table = []()
+		{
+			TArray<FColor> C;
+			C.SetNum(Count);
+			auto S = [&C](uint8 I, uint8 R, uint8 G, uint8 B) { C[I] = FColor(R, G, B, 255); };
+			S(Empty, 0, 0, 0);
+			S(Grass0, 92, 168, 52);   S(Grass1, 104, 182, 58);  S(Grass2, 80, 150, 46);   S(Grass3, 118, 190, 66);
+			S(GrassDark0, 46, 112, 36); S(GrassDark1, 58, 130, 40); S(GrassDark2, 38, 96, 32); S(GrassTip, 132, 196, 70);
+			S(Dirt0, 128, 86, 52);    S(Dirt1, 112, 74, 44);    S(Sand0, 226, 196, 128);  S(Sand1, 214, 182, 112);
+			S(Sand2, 236, 210, 146);  S(Path0, 196, 156, 98);   S(Path1, 182, 142, 88);   S(Pebble, 168, 164, 156);
+			S(Rock0, 150, 72, 50);    S(Rock1, 214, 170, 120);  S(Rock2, 124, 58, 42);    S(Rock3, 186, 120, 80);
+			S(RockDark, 72, 38, 30);  S(Stone0, 136, 136, 130); S(Stone1, 112, 112, 108); S(Stone2, 158, 156, 148);
+			S(Water0, 64, 156, 200);  S(Water1, 84, 176, 214);  S(WaterDeep, 40, 112, 168); S(Foam, 236, 246, 250);
+			S(RiverBed, 150, 134, 96);
+			S(Wood0, 150, 104, 62);   S(Wood1, 132, 90, 52);    S(WoodDark, 92, 60, 36);  S(Rope, 196, 170, 120);
+			S(Pine0, 38, 104, 52);    S(Pine1, 48, 124, 60);    S(Pine2, 30, 86, 44);     S(Trunk, 96, 62, 40);
+			S(FlowerPink, 240, 130, 170); S(FlowerWhite, 248, 248, 240); S(FlowerYellow, 250, 214, 80); S(FlowerBlue, 120, 150, 240);
+			S(Skin, 240, 196, 156);   S(SkinShade, 214, 162, 124);
+			S(HairTeal, 46, 132, 140); S(HairTealDark, 30, 96, 106);
+			S(Tunic, 236, 226, 200);  S(TunicShade, 204, 192, 164);
+			S(Scarf, 196, 48, 56);    S(ScarfShade, 150, 34, 44);
+			S(Leather, 128, 84, 50);  S(LeatherDark, 92, 58, 34);
+			S(Steel, 196, 204, 214);  S(SteelShade, 140, 148, 162);
+			S(Crystal, 140, 232, 255); S(CrystalGlow, 210, 250, 255);
+			S(Eye, 30, 34, 48);       S(EyeWhite, 250, 250, 250);
+			S(CapBlue, 54, 86, 200);  S(CapBlueDark, 36, 58, 150); S(CapSpot, 200, 220, 255); S(Stalk, 236, 228, 210);
+			S(BeetleShell, 92, 120, 48); S(BeetleShellDark, 62, 84, 34); S(BeetleBelly, 168, 140, 80);
+			S(CrabRed, 210, 92, 60);  S(CrabRedDark, 160, 62, 42); S(CrabClaw, 236, 140, 96);
+			S(HornBrown, 140, 82, 50); S(HornBrownDark, 100, 56, 34); S(Horn, 236, 220, 190);
+			S(Moss0, 82, 132, 58);    S(Moss1, 64, 108, 46);    S(Shell, 120, 104, 76);   S(ShellDark, 88, 74, 54);
+			S(BossCrystal, 180, 110, 255);
+			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
+			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
+			return C;
+		}();
+		return Table;
+	}
+
+	const TArray<FLinearColor>& LinearColors()
+	{
+		static TArray<FLinearColor> Table = []()
+		{
+			TArray<FLinearColor> L;
+			for (const FColor& C : Colors()) { L.Add(FLinearColor::FromSRGBColor(C)); }
+			return L;
+		}();
+		return Table;
+	}
+}
+
+void FCMVoxelGrid::Box(int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 V)
+{
+	for (int32 Z = FMath::Min(Z0, Z1); Z <= FMath::Max(Z0, Z1); ++Z)
+		for (int32 Y = FMath::Min(Y0, Y1); Y <= FMath::Max(Y0, Y1); ++Y)
+			for (int32 X = FMath::Min(X0, X1); X <= FMath::Max(X0, X1); ++X)
+				Set(X, Y, Z, V);
+}
+
+void FCMVoxelGrid::BoxIfEmpty(int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 V)
+{
+	for (int32 Z = FMath::Min(Z0, Z1); Z <= FMath::Max(Z0, Z1); ++Z)
+		for (int32 Y = FMath::Min(Y0, Y1); Y <= FMath::Max(Y0, Y1); ++Y)
+			for (int32 X = FMath::Min(X0, X1); X <= FMath::Max(X0, X1); ++X)
+				if (Get(X, Y, Z) == 0) { Set(X, Y, Z, V); }
+}
+
+void FCMVoxelGrid::Ellipsoid(float CX, float CY, float CZ, float RX, float RY, float RZ, uint8 V)
+{
+	for (int32 Z = FMath::FloorToInt(CZ - RZ); Z <= FMath::CeilToInt(CZ + RZ); ++Z)
+		for (int32 Y = FMath::FloorToInt(CY - RY); Y <= FMath::CeilToInt(CY + RY); ++Y)
+			for (int32 X = FMath::FloorToInt(CX - RX); X <= FMath::CeilToInt(CX + RX); ++X)
+			{
+				const float DX = (X + 0.5f - CX) / RX, DY = (Y + 0.5f - CY) / RY, DZ = (Z + 0.5f - CZ) / RZ;
+				if (DX * DX + DY * DY + DZ * DZ <= 1.f) { Set(X, Y, Z, V); }
+			}
+}
+
+bool FCMVoxelGrid::IsEmpty() const
+{
+	for (uint8 V : Data) { if (V) return false; }
+	return true;
+}
