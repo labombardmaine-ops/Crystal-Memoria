@@ -84,16 +84,17 @@ namespace CMVoxelMesher
 							Out.UVs.Add(FVector2D(0, 0)); Out.UVs.Add(FVector2D(W, 0));
 							Out.UVs.Add(FVector2D(W, H)); Out.UVs.Add(FVector2D(0, H));
 
-							// Winding: Unreal treats clockwise (seen from the visible side) as front-facing.
-							// In Unreal's left-handed space that is the order whose math cross product points along the normal.
+							// Winding: Unreal's front-face normal for triangle (A,B,C) is (B-C)x(A-C), i.e. the
+							// opposite of the math cross (B-A)x(C-A). So when (P1-P0)x(P3-P0) points along the
+							// face normal, emit the reversed order; otherwise the forward order.
 							const FVector Cross = FVector::CrossProduct(P1 - P0, P3 - P0);
 							if (FVector::DotProduct(Cross, Normal) > 0.f)
 							{
-								Out.Triangles.Append({ VI, VI + 1, VI + 2, VI, VI + 2, VI + 3 });
+								Out.Triangles.Append({ VI, VI + 2, VI + 1, VI, VI + 3, VI + 2 });
 							}
 							else
 							{
-								Out.Triangles.Append({ VI, VI + 2, VI + 1, VI, VI + 3, VI + 2 });
+								Out.Triangles.Append({ VI, VI + 1, VI + 2, VI, VI + 2, VI + 3 });
 							}
 
 							for (int32 HH = 0; HH < H; ++HH)
