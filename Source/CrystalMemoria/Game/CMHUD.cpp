@@ -66,7 +66,6 @@ void ACMHUD::DrawHUD()
 	if (!Canvas) return;
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 	UFont* Font = GEngine->GetMediumFont();
-	UFont* Large = GEngine->GetLargeFont();
 
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
 	if (Hero)
@@ -83,13 +82,13 @@ void ACMHUD::DrawHUD()
 		DrawBar(BX, PY + 16.f * UI, BW, 16.f * UI, DisplayedHP, HPLagColor, BarBack);
 		DrawRect(HPColor, BX, PY + 16.f * UI, BW * HPFrac, 16.f * UI);
 		DrawTextShadow(FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->Health), FMath::RoundToInt(Hero->MaxHealth)),
-			BX + BW - 90.f * UI, PY + 34.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 0.8f);
+			BX + BW - 100.f * UI, PY + 34.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 1.0f);
 
 		DrawTextShadow(TEXT("MP"), PX + 16.f * UI, PY + 50.f * UI, TextColor, Font, UI);
 		DrawBar(BX, PY + 54.f * UI, BW, 10.f * UI, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPColor, BarBack);
 
 		// Memory Charge crystals.
-		DrawTextShadow(TEXT("MEMORY"), PX + 16.f * UI, PY + 78.f * UI, TextColor * FLinearColor(1, 1, 1, 0.75f), Font, UI * 0.8f);
+		DrawTextShadow(TEXT("MEMORY"), PX + 16.f * UI, PY + 78.f * UI, TextColor * FLinearColor(1, 1, 1, 0.75f), Font, UI * 1.0f);
 		const float Charge = Hero->GetChargeProgress();
 		for (int32 I = 0; I < 3; ++I)
 		{
@@ -100,9 +99,9 @@ void ACMHUD::DrawHUD()
 		// Level, XP, gold (top right).
 		const float RW = 250.f * UI, RX = Canvas->ClipX - RW - 24.f * UI;
 		DrawPanel(RX, PY, RW, 84.f * UI);
-		DrawTextShadow(FString::Printf(TEXT("LV %d"), Hero->Level), RX + 16.f * UI, PY + 10.f * UI, TextColor, Large, UI * 0.75f);
+		DrawTextShadow(FString::Printf(TEXT("LV %d"), Hero->Level), RX + 16.f * UI, PY + 10.f * UI, TextColor, Font, UI * 1.4f);
 		DrawTextShadow(FString::Printf(TEXT("%d G"), Hero->Gold), RX + RW - 100.f * UI, PY + 14.f * UI, FLinearColor(1.f, 0.85f, 0.35f), Font, UI);
-		DrawTextShadow(FString::Printf(TEXT("XP %d / %d"), Hero->XP, Hero->XPToNextLevel()), RX + 16.f * UI, PY + 46.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 0.85f);
+		DrawTextShadow(FString::Printf(TEXT("XP %d / %d"), Hero->XP, Hero->XPToNextLevel()), RX + 16.f * UI, PY + 42.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 1.1f);
 		DrawBar(RX + 16.f * UI, PY + 68.f * UI, RW - 32.f * UI, 5.f * UI, Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel()), FLinearColor(0.75f, 0.95f, 0.5f), BarBack);
 	}
 
@@ -114,10 +113,10 @@ void ACMHUD::DrawHUD()
 		{
 			const FString Msg = GM->GetMessage().ToString();
 			float TW = 0.f, TH = 0.f;
-			GetTextSize(Msg, TW, TH, Large, UI * 0.9f);
+			GetTextSize(Msg, TW, TH, Font, UI * 1.7f);
 			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.2f;
 			DrawRect(FLinearColor(0.03f, 0.05f, 0.09f, 0.6f * A), X - 24.f * UI, Y - 10.f * UI, TW + 48.f * UI, TH + 20.f * UI);
-			DrawTextShadow(Msg, X, Y, FLinearColor(1.f, 1.f, 1.f, A), Large, UI * 0.9f);
+			DrawTextShadow(Msg, X, Y, FLinearColor(1.f, 1.f, 1.f, A), Font, UI * 1.7f);
 		}
 	}
 
@@ -137,11 +136,11 @@ void ACMHUD::DrawHUD()
 		{
 			const FString P = Prompt.ToString();
 			float TW = 0.f, TH = 0.f;
-			GetTextSize(P, TW, TH, Font, UI);
+			GetTextSize(P, TW, TH, Font, UI * 1.3f);
 			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.68f;
 			DrawRect(PanelColor, X - 16.f * UI, Y - 8.f * UI, TW + 32.f * UI, TH + 16.f * UI);
 			DrawRect(EdgeColor, X - 16.f * UI, Y + TH + 6.f * UI, TW + 32.f * UI, 2.f);
-			DrawTextShadow(P, X, Y, TextColor, Font, UI);
+			DrawTextShadow(P, X, Y, TextColor, Font, UI * 1.3f);
 		}
 	}
 
@@ -150,8 +149,8 @@ void ACMHUD::DrawHUD()
 	{
 		const FString Hint = TEXT("Move: WASD / stick   Attack: J / Space / LMB (hold to charge)   Dodge: K / Shift / RMB   Heal: Q   Talk: E   Zoom: wheel");
 		float TW = 0.f, TH = 0.f;
-		GetTextSize(Hint, TW, TH, Font, UI * 0.85f);
-		DrawTextShadow(Hint, (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - 60.f * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 0.85f);
+		GetTextSize(Hint, TW, TH, Font, UI * 1.1f);
+		DrawTextShadow(Hint, (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - 64.f * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 1.1f);
 	}
 }
 
@@ -175,31 +174,30 @@ TArray<FString> ACMHUD::WrapText(const FString& Text, UFont* Font, float Scale, 
 void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
 {
 	UFont* Font = GEngine->GetMediumFont();
-	UFont* Large = GEngine->GetLargeFont();
 	const float W = FMath::Min(1100.f * UI, Canvas->ClipX - 80.f * UI);
-	const float H = 150.f * UI;
+	const float H = 196.f * UI;
 	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY - H - 40.f * UI;
 	DrawPanel(X, Y, W, H);
 
 	// Speaker name tab.
 	const FString Speaker = GM->GetDialogueSpeaker().ToString();
 	float SW = 0.f, SH = 0.f;
-	GetTextSize(Speaker, SW, SH, Large, UI * 0.7f);
+	GetTextSize(Speaker, SW, SH, Font, UI * 1.35f);
 	DrawPanel(X + 24.f * UI, Y - SH - 14.f * UI, SW + 32.f * UI, SH + 14.f * UI);
-	DrawTextShadow(Speaker, X + 40.f * UI, Y - SH - 7.f * UI, FLinearColor(1.f, 0.85f, 0.45f), Large, UI * 0.7f);
+	DrawTextShadow(Speaker, X + 40.f * UI, Y - SH - 7.f * UI, FLinearColor(1.f, 0.85f, 0.45f), Font, UI * 1.35f);
 
 	// Page text with a typewriter reveal.
 	const FString Page = GM->GetDialoguePage().ToString();
 	const int32 Shown = FMath::Clamp(FMath::FloorToInt(GM->GetDialoguePageAge() * 60.f), 0, Page.Len());
-	const TArray<FString> Lines = WrapText(Page, Font, UI * 1.1f, W - 64.f * UI);
+	const TArray<FString> Lines = WrapText(Page, Font, UI * 1.45f, W - 64.f * UI);
 	int32 Remaining = Shown;
-	float LY = Y + 26.f * UI;
+	float LY = Y + 24.f * UI;
 	for (const FString& L : Lines)
 	{
 		if (Remaining <= 0) break;
-		DrawTextShadow(L.Left(Remaining), X + 32.f * UI, LY, TextColor, Font, UI * 1.1f);
+		DrawTextShadow(L.Left(Remaining), X + 32.f * UI, LY, TextColor, Font, UI * 1.45f);
 		Remaining -= L.Len() + 1;
-		LY += 34.f * UI;
+		LY += 44.f * UI;
 	}
 
 	// Advance hint, blinking once the page is fully shown.
@@ -208,7 +206,7 @@ void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
 		const FString Next = GM->IsLastDialoguePage() ? TEXT("E / (B)  Close") : TEXT("E / (B)  Next");
 		const float A = 0.55f + 0.45f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.f);
 		float NW = 0.f, NH = 0.f;
-		GetTextSize(Next, NW, NH, Font, UI * 0.85f);
-		DrawTextShadow(Next, X + W - NW - 24.f * UI, Y + H - NH - 14.f * UI, TextColor * FLinearColor(1, 1, 1, A), Font, UI * 0.85f);
+		GetTextSize(Next, NW, NH, Font, UI * 1.1f);
+		DrawTextShadow(Next, X + W - NW - 24.f * UI, Y + H - NH - 14.f * UI, TextColor * FLinearColor(1, 1, 1, A), Font, UI * 1.1f);
 	}
 }
