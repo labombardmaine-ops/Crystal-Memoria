@@ -40,6 +40,8 @@ namespace CMPal
 		// Villagers
 		SkinTan, HairWhite, HairBrown, HairBlack, HairBlonde, HairAuburn,
 		ClothBlue, ClothGreen, ClothRed, ClothYellow, ClothPurple, ClothBrown, Apron, ApronGreen,
+		// Projectiles and potions
+		FireRed, FireOrange, FireYellow, FireCore, Feather, PotionRed, PotionRedDark, PotionGlass, Cork,
 		Count
 	};
 

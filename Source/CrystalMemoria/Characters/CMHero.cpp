@@ -1,6 +1,9 @@
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
 #include "Combat/CMSlashWave.h"
+#include "Combat/CMProjectile.h"
+#include "CrystalMemoria.h"
+#include "Effects/CMVoxelFX.h"
 #include "Game/CMGameMode.h"
 #include "Game/CMGameInstance.h"
 #include "Characters/CMNPC.h"
@@ -50,6 +53,11 @@ ACMHero::ACMHero()
 	Move->MaxWalkSpeed = WalkSpeed;
 	Move->MaxAcceleration = 6000.f;
 	Move->BrakingDecelerationWalking = 6000.f;
+	// Jump: about 80 cm apex, so 50 cm steps and 75 cm fences can be hopped but 1 m ledges cannot.
+	Move->JumpZVelocity = 400.f;
+	Move->AirControl = 0.45f;
+	Move->BrakingDecelerationFalling = 600.f;
+	JumpMaxHoldTime = 0.f;
 
 	AutoPossessPlayer = EAutoReceiveInput::Player0;
 }
@@ -187,7 +195,17 @@ void ACMHero::CreateInput()
 	MoveRightAction = MakeAction(TEXT("IA_MoveRight"), EInputActionValueType::Axis1D);
 	AttackAction = MakeAction(TEXT("IA_Attack"), EInputActionValueType::Boolean);
 	DodgeAction = MakeAction(TEXT("IA_Dodge"), EInputActionValueType::Boolean);
-	HealAction = MakeAction(TEXT("IA_Heal"), EInputActionValueType::Boolean);
+	BowAction = MakeAction(TEXT("IA_Bow"), EInputActionValueType::Boolean);
+	FireAction = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
+	PotionAction = MakeAction(TEXT("IA_Potion"), EInputActionValueType::Boolean);
+	ContextAction = MakeAction(TEXT("IA_Context"), EInputActionValueType::Boolean);
+	JumpAction = MakeAction(TEXT("IA_Jump"), EInputActionValueType::Boolean);
+	LookYawAction = MakeAction(TEXT("IA_LookYaw"), EInputActionValueType::Axis1D);
+	LookPitchAction = MakeAction(TEXT("IA_LookPitch"), EInputActionValueType::Axis1D);
+	OrbitHoldAction = MakeAction(TEXT("IA_OrbitHold"), EInputActionValueType::Boolean);
+	MouseXAction = MakeAction(TEXT("IA_MouseX"), EInputActionValueType::Axis1D);
+	ZoomToggleAction = MakeAction(TEXT("IA_ZoomToggle"), EInputActionValueType::Boolean);
+	DevKillAction = MakeAction(TEXT("IA_DevKill"), EInputActionValueType::Boolean);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
 
@@ -204,13 +222,27 @@ void ACMHero::CreateInput()
 	Map(MoveRightAction, EKeys::D); Map(MoveRightAction, EKeys::Right);
 	Map(MoveRightAction, EKeys::A, true); Map(MoveRightAction, EKeys::Left, true);
 	Map(MoveRightAction, EKeys::Gamepad_LeftX, false, true);
-	Map(AttackAction, EKeys::J); Map(AttackAction, EKeys::LeftMouseButton); Map(AttackAction, EKeys::SpaceBar);
-	Map(AttackAction, EKeys::Gamepad_FaceButton_Left); Map(AttackAction, EKeys::Gamepad_RightTrigger);
-	Map(DodgeAction, EKeys::K); Map(DodgeAction, EKeys::LeftShift); Map(DodgeAction, EKeys::RightMouseButton);
-	Map(DodgeAction, EKeys::Gamepad_FaceButton_Bottom);
-	Map(HealAction, EKeys::Q); Map(HealAction, EKeys::Gamepad_FaceButton_Top);
+	// Matches the HUD's action wheel: Y sword (top), X bow (left), B fire (right), A potion/talk (bottom).
+	Map(AttackAction, EKeys::J); Map(AttackAction, EKeys::LeftMouseButton);
+	Map(AttackAction, EKeys::Gamepad_FaceButton_Top); Map(AttackAction, EKeys::Gamepad_RightTrigger);
+	Map(BowAction, EKeys::K); Map(BowAction, EKeys::RightMouseButton); Map(BowAction, EKeys::Gamepad_FaceButton_Left);
+	Map(FireAction, EKeys::L); Map(FireAction, EKeys::Gamepad_FaceButton_Right);
+	Map(PotionAction, EKeys::Q);
+	Map(ContextAction, EKeys::Gamepad_FaceButton_Bottom);
+	Map(DodgeAction, EKeys::LeftShift); Map(DodgeAction, EKeys::Gamepad_RightShoulder);
+	Map(JumpAction, EKeys::SpaceBar); Map(JumpAction, EKeys::Gamepad_LeftShoulder);
+	// Camera: right stick orbits (X) and tilts (Y); Z / C or middle-mouse drag orbit; R3 / V zoom out.
+	Map(LookYawAction, EKeys::Gamepad_RightX, false, true);
+	Map(LookYawAction, EKeys::Z, true); Map(LookYawAction, EKeys::C);
+	Map(LookPitchAction, EKeys::Gamepad_RightY, false, true);
+	Map(OrbitHoldAction, EKeys::MiddleMouseButton);
+	Map(MouseXAction, EKeys::MouseX);
+	Map(ZoomToggleAction, EKeys::Gamepad_RightThumbstick); Map(ZoomToggleAction, EKeys::V);
+#if !UE_BUILD_SHIPPING
+	Map(DevKillAction, EKeys::F9);
+#endif
 	Map(ZoomAction, EKeys::MouseWheelAxis);
-	Map(InteractAction, EKeys::E); Map(InteractAction, EKeys::Gamepad_FaceButton_Right);
+	Map(InteractAction, EKeys::E);
 }
 
 void ACMHero::PawnClientRestart()
@@ -240,7 +272,22 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	EIC->BindAction(AttackAction, ETriggerEvent::Started, this, &ACMHero::OnAttackPressed);
 	EIC->BindAction(AttackAction, ETriggerEvent::Completed, this, &ACMHero::OnAttackReleased);
 	EIC->BindAction(DodgeAction, ETriggerEvent::Started, this, &ACMHero::OnDodge);
-	EIC->BindAction(HealAction, ETriggerEvent::Started, this, &ACMHero::OnHealSpell);
+	EIC->BindAction(BowAction, ETriggerEvent::Started, this, &ACMHero::OnBow);
+	EIC->BindAction(FireAction, ETriggerEvent::Started, this, &ACMHero::OnFireSpell);
+	EIC->BindAction(PotionAction, ETriggerEvent::Started, this, &ACMHero::OnPotion);
+	EIC->BindAction(ContextAction, ETriggerEvent::Started, this, &ACMHero::OnContext);
+	EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &ACMHero::OnJumpPressed);
+	EIC->BindAction(LookYawAction, ETriggerEvent::Triggered, this, &ACMHero::OnLookYaw);
+	EIC->BindAction(LookYawAction, ETriggerEvent::Completed, this, &ACMHero::OnLookYawDone);
+	EIC->BindAction(LookPitchAction, ETriggerEvent::Triggered, this, &ACMHero::OnLookPitch);
+	EIC->BindAction(LookPitchAction, ETriggerEvent::Completed, this, &ACMHero::OnLookPitchDone);
+	EIC->BindAction(OrbitHoldAction, ETriggerEvent::Started, this, &ACMHero::OnOrbitHold);
+	EIC->BindAction(OrbitHoldAction, ETriggerEvent::Completed, this, &ACMHero::OnOrbitRelease);
+	EIC->BindAction(MouseXAction, ETriggerEvent::Triggered, this, &ACMHero::OnMouseX);
+	EIC->BindAction(ZoomToggleAction, ETriggerEvent::Started, this, &ACMHero::OnZoomToggle);
+#if !UE_BUILD_SHIPPING
+	EIC->BindAction(DevKillAction, ETriggerEvent::Started, this, &ACMHero::OnDevKill);
+#endif
 	EIC->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &ACMHero::OnZoom);
 	EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ACMHero::OnInteract);
 }
@@ -272,8 +319,8 @@ AActor* ACMHero::FindInteractTarget() const
 FText ACMHero::GetInteractPrompt() const
 {
 	if (IsInDialogue()) return FText::GetEmpty();
-	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "E / (B)  Talk");
-	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "E / (B)  Touch the crystal");
+	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "E / (A)  Talk");
+	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "E / (A)  Touch the crystal");
 	return FText::GetEmpty();
 }
 
@@ -321,6 +368,47 @@ void ACMHero::CMGiveXP(int32 Amount)
 	AddGold(Amount / 2);
 }
 
+void ACMHero::CMUse(FName Ability, float Yaw)
+{
+	if (Yaw > -999.f)
+	{
+		BodyYaw = Yaw;
+		LastMoveDir = FRotator(0, Yaw, 0).Vector();
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+	}
+	const FInputActionValue V(true);
+	if (Ability == TEXT("Bow")) { OnBow(V); }
+	else if (Ability == TEXT("Fire")) { OnFireSpell(V); }
+	else if (Ability == TEXT("Potion")) { OnPotion(V); }
+	else if (Ability == TEXT("Sword")) { if (SwingTime < 0.f) { StartSwing(); } }
+}
+
+void ACMHero::CMKillLater(float Delay, float Radius)
+{
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateUObject(this, &ACMHero::CMKillNear, Radius), FMath::Max(0.01f, Delay), false);
+}
+
+void ACMHero::CMKillNear(float Radius)
+{
+	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) > Radius) continue;
+		FCMHit Hit;
+		Hit.Damage = 9999.f;
+		Hit.Source = this;
+		Hit.Direction = (It->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Hit.ChargeLevel = 3;
+		It->ReceiveHit(Hit);
+	}
+}
+
+void ACMHero::CMRepeat(FName Ability, float Interval, float Yaw)
+{
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &ACMHero::CMUse, Ability, Yaw), FMath::Max(0.1f, Interval), true);
+}
+
 void ACMHero::SaveState(FCMHeroState& Out) const
 {
 	Out.bValid = true;
@@ -328,6 +416,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.Health = Health; Out.MaxHealth = MaxHealth;
 	Out.MP = MP; Out.MaxMP = MaxMP;
 	Out.Attack = Attack; Out.ChargeSpeed = ChargeSpeed;
+	Out.TotalXP = TotalXP; Out.Potions = Potions;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -336,6 +425,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	MaxHealth = In.MaxHealth; Health = FMath::Clamp(In.Health, 1.f, MaxHealth);
 	MaxMP = In.MaxMP; MP = FMath::Clamp(In.MP, 0.f, MaxMP);
 	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
+	TotalXP = In.TotalXP; Potions = In.Potions;
 }
 
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
@@ -360,7 +450,7 @@ void ACMHero::OnAttackReleased(const FInputActionValue& V)
 void ACMHero::OnDodge(const FInputActionValue& V)
 {
 	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f) return;
-	FVector Dir(InputRight, -InputUp, 0);
+	const FVector Dir = CameraRelative(InputRight, InputUp);
 	DodgeDir = Dir.IsNearlyZero() ? FacingVector() : Dir.GetSafeNormal();
 	DodgeTime = 0.f;
 	bAttackHeld = false;
@@ -368,14 +458,86 @@ void ACMHero::OnDodge(const FInputActionValue& V)
 	LastHitTime = GetWorld()->GetTimeSeconds() - HitInvulnerability + DodgeDuration + 0.05f; // i-frames
 }
 
-void ACMHero::OnHealSpell(const FInputActionValue& V)
+FVector ACMHero::CameraRelative(float Right, float Up) const
 {
-	const float Cost = 12.f;
-	if (bDead || IsInDialogue() || MP < Cost || Health >= MaxHealth) return;
-	MP -= Cost;
+	// The default camera (yaw -90) looks north, where screen-up is world -Y.
+	return FRotator(0, CameraYaw + 90.f, 0).RotateVector(FVector(Right, -Up, 0));
+}
+
+void ACMHero::OnJumpPressed(const FInputActionValue& V)
+{
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f) return;
+	Jump();
+}
+
+void ACMHero::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	LandSquash = FMath::Clamp(FallSpeed / 500.f, 0.4f, 1.f);
+	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+	{
+		const int32 Count = FMath::Clamp(FMath::RoundToInt(FallSpeed / 45.f), 5, 18);
+		FX->DustRing(FeetLocation(), Count, 90.f + FallSpeed * 0.25f, 5.5f, 0.55f);
+	}
+	FallSpeed = 0.f;
+}
+
+bool ACMHero::CanAct() const
+{
+	return !bDead && !IsInDialogue() && DodgeTime < 0.f;
+}
+
+void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
+{
+	const FVector Facing = FacingVector();
+	const FVector Loc = GetActorLocation() + Facing * 70.f + FVector(0, 0, 10.f);
+	const FTransform T(Facing.Rotation(), Loc);
+	if (ACMProjectile* P = GetWorld()->SpawnActorDeferred<ACMProjectile>(ACMProjectile::StaticClass(), T, this, this,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		P->Setup(Kind, Attack);
+		UGameplayStatics::FinishSpawningActor(P, T);
+	}
+}
+
+void ACMHero::OnBow(const FInputActionValue& V)
+{
+	if (!CanAct() || BowCooldown > 0.f) return;
+	BowCooldown = BowCooldownTime;
+	bAttackHeld = false;
+	ChargeProgress = 0.f;
+	SpawnProjectile(ECMProjectileKind::Arrow);
+}
+
+void ACMHero::OnFireSpell(const FInputActionValue& V)
+{
+	if (!CanAct() || FireCooldown > 0.f) return;
+	if (MP < FireCost)
+	{
+		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "NoMP", "Not enough MP")); }
+		return;
+	}
+	MP -= FireCost;
 	MPRegenDelay = 3.f;
-	Heal(MaxHealth * 0.35f);
-	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "Heal", "Mending Light")); }
+	FireCooldown = FireCooldownTime;
+	bAttackHeld = false;
+	ChargeProgress = 0.f;
+	SpawnProjectile(ECMProjectileKind::Fireball);
+	Flash(0.4f, FLinearColor(1.f, 0.6f, 0.2f));
+}
+
+void ACMHero::OnPotion(const FInputActionValue& V)
+{
+	if (bDead || IsInDialogue() || Potions <= 0 || Health >= MaxHealth) return;
+	--Potions;
+	Heal(MaxHealth * 0.5f);
+	Flash(0.5f, FLinearColor(1.f, 0.4f, 0.5f));
+}
+
+void ACMHero::OnContext(const FInputActionValue& V)
+{
+	if (IsInDialogue() || InteractTarget.IsValid()) { OnInteract(V); }
+	else { OnPotion(V); }
 }
 
 void ACMHero::OnZoom(const FInputActionValue& V)
@@ -470,9 +632,47 @@ int32 ACMHero::XPToNextLevel() const
 	return FMath::RoundToInt(20.f * FMath::Pow((float)Level, 1.6f));
 }
 
+ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
+{
+	FAbilityStatus S;
+	const bool bFree = !bDead && !IsInDialogue();
+	if (Ability == TEXT("Sword"))
+	{
+		S.bKnown = true;
+		S.bUsable = bFree;
+		S.Cooldown = SwingTime >= 0.f ? 1.f - FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f) : 0.f;
+	}
+	else if (Ability == TEXT("Bow"))
+	{
+		S.bKnown = true;
+		S.bUsable = bFree;
+		S.Cooldown = BowCooldown / BowCooldownTime;
+	}
+	else if (Ability == TEXT("Fire"))
+	{
+		S.bKnown = true;
+		S.bUsable = bFree && MP >= FireCost;
+		S.Cooldown = FireCooldown / FireCooldownTime;
+	}
+	else if (Ability == TEXT("Dodge"))
+	{
+		S.bKnown = true;
+		S.bUsable = bFree && DodgeTime < 0.f;
+		S.Cooldown = FMath::Clamp(DodgeCooldown / 0.25f, 0.f, 1.f);
+	}
+	else if (Ability == TEXT("Potion"))
+	{
+		S.bKnown = true;
+		S.Count = Potions;
+		S.bUsable = bFree && Potions > 0 && Health < MaxHealth;
+	}
+	return S;
+}
+
 void ACMHero::AddXP(int32 Amount)
 {
 	XP += Amount;
+	TotalXP += Amount;
 	while (XP >= XPToNextLevel())
 	{
 		XP -= XPToNextLevel();
@@ -520,8 +720,33 @@ void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, CameraDistance, DeltaSeconds, 6.f);
+	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
+	CameraYaw = FMath::UnwindDegrees(CameraYaw + LookYawInput * 120.f * DeltaSeconds + MouseOrbitDelta * 0.4f);
+	MouseOrbitDelta = 0.f;
+	if (LookPitchInput != 0.f) { CameraPitch = FMath::Clamp(CameraPitch + LookPitchInput * 50.f * DeltaSeconds, -65.f, -40.f); }
+	const float TargetDistance = CameraDistance * (bZoomedOut ? 1.35f : 1.f);
+	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetDistance, DeltaSeconds, 6.f);
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
+	if (ShakeTime > 0.f)
+	{
+		ShakeTime = FMath::Max(0.f, ShakeTime - FApp::GetDeltaTime());
+		const float A = ShakeStrength * 35.f * (ShakeTime / ShakeDuration);
+		CameraArm->SocketOffset = FVector(0, FMath::FRandRange(-A, A), FMath::FRandRange(-A, A));
+		if (ShakeTime <= 0.f) { CameraArm->SocketOffset = FVector::ZeroVector; ShakeStrength = 0.f; }
+	}
+
+	// Jump feel: lighter gravity near the apex for a short hang, and a squash on landing.
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->GravityScale = (Move->IsFalling() && FMath::Abs(Move->Velocity.Z) < 90.f) ? 0.55f : 1.f;
+		if (Move->IsFalling()) { FallSpeed = FMath::Max(FallSpeed, -Move->Velocity.Z); }
+	}
+	if (LandSquash > 0.f && !bDead)
+	{
+		LandSquash = FMath::Max(0.f, LandSquash - DeltaSeconds / 0.16f);
+		const float Sq = FMath::Sin(LandSquash * PI) * 0.18f;
+		BodyRoot->SetRelativeScale3D(FVector(1.f + Sq, 1.f + Sq, 1.f - Sq));
+	}
 	Camera->PostProcessSettings.DepthOfFieldFocalDistance = CameraArm->TargetArmLength;
 
 	if (bDead) return;
@@ -550,7 +775,9 @@ void ACMHero::Tick(float DeltaSeconds)
 
 	// Movement (frozen while a dialogue box is open).
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
-	FVector MoveDir = IsInDialogue() ? FVector::ZeroVector : FVector(InputRight, -InputUp, 0);
+	BowCooldown = FMath::Max(0.f, BowCooldown - DeltaSeconds);
+	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
+	FVector MoveDir = IsInDialogue() ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
 	if (MoveDir.SizeSquared() > 1.f) { MoveDir.Normalize(); }
 
 	if (DodgeTime >= 0.f)
@@ -562,6 +789,10 @@ void ACMHero::Tick(float DeltaSeconds)
 		{
 			DodgeTime = -1.f;
 			DodgeCooldown = 0.25f;
+		}
+		else if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+		{
+			if (GetCharacterMovement()->IsMovingOnGround()) { FX->Dust(FeetLocation(), 1, 30.f, 6.f, 0.5f, -DodgeDir * 130.f); }
 		}
 	}
 	else if (!MoveDir.IsNearlyZero())
@@ -597,6 +828,18 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	WalkPhase += DeltaSeconds * (4.f + 8.f * Moving);
 	const float S = FMath::Sin(WalkPhase);
 	const float Leg = 38.f * S * Moving;
+
+	// A small puff from each footstep when running.
+	const float StepSign = FMath::Sign(S);
+	if (StepSign != LastStepSign && Moving > 0.6f && GetCharacterMovement()->IsMovingOnGround() && DodgeTime < 0.f)
+	{
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+		{
+			const FVector Side = FRotator(0, BodyYaw, 0).RotateVector(FVector(0, StepSign * 12.f, 0));
+			FX->Dust(FeetLocation() + Side, 3, 45.f, 5.f, 0.5f, -GetVelocity() * 0.12f);
+		}
+	}
+	LastStepSign = StepSign;
 
 	LegL->SetRelativeRotation(FRotator(Leg, 0, 0));
 	LegR->SetRelativeRotation(FRotator(-Leg, 0, 0));

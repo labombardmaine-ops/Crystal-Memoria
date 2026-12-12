@@ -21,6 +21,8 @@ struct FCMHit
 	UPROPERTY(BlueprintReadWrite) float Knockback = 400.f;
 	/** 0 for a normal swing, 1-3 for Memory Charge waves. */
 	UPROPERTY(BlueprintReadWrite) int32 ChargeLevel = 0;
+	/** Fire spell damage (the Mossback takes extra). */
+	UPROPERTY(BlueprintReadWrite) bool bFire = false;
 };
 
 UENUM()
@@ -78,6 +80,16 @@ protected:
 	UProceduralMeshComponent* AddPart(FName Name, const FCMVoxelGrid& Grid, const FVector& Pivot,
 		USceneComponent* Parent, const FVector& LocalOffsetVoxels);
 
+	/**
+	 * Hides the body and throws every voxel of it into the voxel FX pool.
+	 * Away: point the burst flies away from (the hero). Radial bursts fly out in every direction.
+	 * GlowColor: palette index whose voxels become glowing shards that fly highest and fade last.
+	 */
+	void BurstIntoVoxels(const FVector& Away, int32 MaxVoxels, bool bRadial, float Power, float LifeScale, uint8 GlowColor = 0);
+
+	/** Ground point under the capsule, for dust. */
+	FVector FeetLocation() const;
+
 	/** Flash all parts (0..1 strength), decays over time. */
 	void Flash(float Strength = 1.f, FLinearColor Color = FLinearColor::White);
 
@@ -89,6 +101,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UProceduralMeshComponent>> Parts;
+	/** Voxel grids and pivots of each part, kept for death bursts. */
+	TArray<FCMVoxelGrid> PartGrids;
+	TArray<FVector> PartPivots;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;

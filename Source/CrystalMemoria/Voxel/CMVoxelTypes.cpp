@@ -47,6 +47,8 @@ namespace CMPal
 			S(HairBlonde, 232, 196, 110); S(HairAuburn, 160, 70, 40);
 			S(ClothBlue, 64, 104, 180); S(ClothGreen, 76, 140, 76); S(ClothRed, 186, 60, 60); S(ClothYellow, 222, 184, 70);
 			S(ClothPurple, 112, 72, 150); S(ClothBrown, 120, 86, 56); S(Apron, 156, 110, 70); S(ApronGreen, 96, 150, 96);
+			S(FireRed, 220, 60, 30); S(FireOrange, 255, 140, 40); S(FireYellow, 255, 220, 90); S(FireCore, 255, 250, 210);
+			S(Feather, 235, 235, 225); S(PotionRed, 225, 40, 70); S(PotionRedDark, 150, 20, 50); S(PotionGlass, 200, 235, 245); S(Cork, 170, 120, 70);
 			return C;
 		}();
 		return Table;

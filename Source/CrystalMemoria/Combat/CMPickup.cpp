@@ -43,6 +43,17 @@ void ACMPickup::BeginPlay()
 		G.Box(0, 1, 0, 0, 3, 4, Gold); G.Box(0, 0, 1, 0, 4, 3, Gold);
 		G.Box(0, 2, 1, 0, 2, 3, GoldDark);
 	}
+	else if (Type == ECMPickupType::Potion)
+	{
+		// Round red bottle with a glass neck and a cork.
+		G.Init(5, 5, 8);
+		G.Box(0, 1, 0, 4, 3, 3, PotionRed); G.Box(1, 0, 0, 3, 4, 3, PotionRed);
+		G.Box(1, 1, 0, 3, 3, 0, PotionRedDark);
+		G.Box(1, 1, 4, 3, 3, 4, PotionGlass);
+		G.Box(2, 2, 5, 2, 2, 5, PotionGlass);
+		G.Box(2, 2, 6, 2, 2, 7, Cork);
+		G.Set(0, 1, 2, FireCore);
+	}
 	else
 	{
 		G.Init(1, 7, 6);
@@ -52,7 +63,7 @@ void ACMPickup::BeginPlay()
 		G.Set(0, 1, 5, Empty); G.Set(0, 5, 5, Empty);
 	}
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel"));
-	CMVoxelMesher::BuildSection(Mesh, 0, G, 7.f, FVector(-3.5f, -G.SY * 3.5f, 0), false, Mat);
+	CMVoxelMesher::BuildSection(Mesh, 0, G, 7.f, FVector(-G.SX * 3.5f, -G.SY * 3.5f, 0), false, Mat);
 
 	// Pop out with a little random velocity.
 	const FVector2D R = FMath::RandPointInCircle(220.f);
@@ -70,12 +81,14 @@ void ACMPickup::Tick(float DeltaSeconds)
 	FVector Loc = GetActorLocation();
 
 	ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0));
-	if (Hero && !Hero->IsDead() && Age > 0.4f)
+	const bool bWanted = Type != ECMPickupType::Potion || (Hero && Hero->Potions < ACMHero::MaxPotions);
+	if (Hero && !Hero->IsDead() && Age > 0.4f && bWanted)
 	{
 		const FVector To = Hero->GetActorLocation() - Loc;
 		if (To.Size2D() < 60.f && FMath::Abs(To.Z) < 150.f)
 		{
 			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); }
+			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); }
 			else { Hero->Heal(Amount); }
 			Destroy();
 			return;
@@ -103,6 +116,7 @@ void ACMPickup::Tick(float DeltaSeconds)
 	}
 	Mesh->SetRelativeLocation(FVector(0, 0, 6.f + FMath::Sin(Age * 4.f) * 5.f));
 	Mesh->SetRelativeRotation(FRotator(0, Age * 180.f, 0));
-	if (Age > 18.f) { Mesh->SetVisibility(FMath::Fmod(Age, 0.2f) < 0.1f); }
-	if (Age > 22.f) { Destroy(); }
+	const float Life = Type == ECMPickupType::Potion ? 45.f : 22.f; // potions linger so a full bag can come back for them
+	if (Age > Life - 4.f) { Mesh->SetVisibility(FMath::Fmod(Age, 0.2f) < 0.1f); }
+	if (Age > Life) { Destroy(); }
 }

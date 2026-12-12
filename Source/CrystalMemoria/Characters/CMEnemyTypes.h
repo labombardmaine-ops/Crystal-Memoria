@@ -17,6 +17,7 @@ protected:
 	virtual void BuildBody() override;
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void Landed(const FHitResult& Hit) override;
 	float NextHop = 0.f;
 };
 
@@ -50,6 +51,7 @@ protected:
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool CanBeHurtBy(const FCMHit& Hit) const override;
+	float DustTimer = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ClawL;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ClawR;
 	float StrafeSign = 1.f;
@@ -92,6 +94,7 @@ protected:
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
 	virtual float CurrentContactDamage() const override { return State == EState::Roll ? ContactDamage * 1.5f : ContactDamage; }
 	virtual void Die(const FCMHit& Hit) override;
+	virtual void DeathBurst(const FCMHit& Hit) override;
 	void SetState(EState S);
 	EState State = EState::Sleep;
 	FVector RollDir = FVector::ForwardVector;

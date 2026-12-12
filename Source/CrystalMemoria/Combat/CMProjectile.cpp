@@ -1,0 +1,235 @@
+#include "Combat/CMProjectile.h"
+#include "CrystalMemoria.h"
+#include "Characters/CMEnemy.h"
+#include "World/CMArea.h"
+#include "EngineUtils.h"
+#include "Voxel/CMVoxelMesher.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/World.h"
+#include "Engine/OverlapResult.h"
+
+namespace
+{
+	constexpr float FireballRadius = 150.f;
+	constexpr float BurstDuration = 0.3f;
+}
+
+ACMProjectile::ACMProjectile()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCastShadow(false);
+	InitialLifeSpan = 5.f;
+}
+
+void ACMProjectile::Setup(ECMProjectileKind InKind, float InAttack)
+{
+	Kind = InKind;
+	AttackPower = InAttack;
+	Speed = Kind == ECMProjectileKind::Arrow ? 1800.f : 1100.f;
+	Range = Kind == ECMProjectileKind::Arrow ? 900.f : 1000.f;
+}
+
+void ACMProjectile::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel")))
+	{
+		Material = UMaterialInstanceDynamic::Create(Base, this);
+	}
+	if (Kind == ECMProjectileKind::Arrow) { BuildArrow(); } else { BuildFireball(); }
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+}
+
+void ACMProjectile::BuildArrow()
+{
+	// Along +X: fletching, wooden shaft, steel head.
+	using namespace CMPal;
+	FCMVoxelGrid G(16, 3, 3);
+	G.Box(2, 1, 1, 12, 1, 1, Wood0);
+	G.Box(0, 0, 1, 2, 0, 1, Feather); G.Box(0, 2, 1, 2, 2, 1, Feather);
+	G.Box(0, 1, 0, 2, 1, 0, Feather); G.Box(0, 1, 2, 2, 1, 2, Feather);
+	G.Box(13, 0, 1, 13, 2, 1, Steel); G.Box(13, 1, 0, 13, 1, 2, Steel);
+	G.Set(14, 1, 1, Steel); G.Set(15, 1, 1, SteelShade);
+	// A faint glow so the arrow reads at the game's camera distance.
+	if (Material)
+	{
+		Material->SetScalarParameterValue(TEXT("Flash"), 0.3f);
+		Material->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.95f, 0.8f));
+	}
+	const float VS = 9.f;
+	CMVoxelMesher::BuildSection(Mesh, 0, G, VS, FVector(-8 * VS, -1.5f * VS, -1.5f * VS), false, Material);
+}
+
+void ACMProjectile::BuildFireball()
+{
+	// A ball of flame: white-hot core, yellow and orange shell, red flecks.
+	using namespace CMPal;
+	const int32 N = 9;
+	FCMVoxelGrid G(N, N, N);
+	const float C = (N - 1) * 0.5f;
+	for (int32 Z = 0; Z < N; ++Z)
+		for (int32 Y = 0; Y < N; ++Y)
+			for (int32 X = 0; X < N; ++X)
+			{
+				const float D = FVector(X - C, Y - C, Z - C).Size();
+				if (D > 4.3f) continue;
+				const float Noise = CMHash01(X, Y, Z, 91);
+				uint8 V = D < 1.6f ? FireCore : D < 2.8f ? FireYellow : D < 3.7f ? FireOrange : FireRed;
+				if (D >= 3.7f && Noise < 0.35f) continue; // ragged edge
+				if (V == FireOrange && Noise < 0.2f) V = FireRed;
+				G.Set(X, Y, Z, V);
+			}
+	if (Material)
+	{
+		Material->SetScalarParameterValue(TEXT("Flash"), 0.25f);
+		Material->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.35f, 0.05f));
+	}
+	CMVoxelMesher::BuildSection(Mesh, 0, G, 10.f, FVector(-C - 0.5f, -C - 0.5f, -C - 0.5f) * 10.f, false, Material);
+	Light = NewObject<UPointLightComponent>(this);
+	Light->SetupAttachment(Root);
+	Light->SetIntensity(9000.f);
+	Light->SetAttenuationRadius(450.f);
+	Light->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+	Light->SetCastShadows(false);
+	Light->RegisterComponent();
+}
+
+void ACMProjectile::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Age += DeltaSeconds;
+
+	if (BurstTime >= 0.f)
+	{
+		// Expanding, fading burst.
+		BurstTime += DeltaSeconds;
+		const float T = FMath::Clamp(BurstTime / BurstDuration, 0.f, 1.f);
+		Mesh->SetRelativeScale3D(FVector(1.f + T * 2.2f));
+		if (Material) { Material->SetScalarParameterValue(TEXT("Flash"), 0.35f - T * 0.25f); }
+		if (Light) { Light->SetIntensity(14000.f * (1.f - T)); }
+		Mesh->SetVisibility(T < 0.85f || FMath::Fmod(BurstTime, 0.06f) < 0.03f);
+		if (T >= 1.f) { Destroy(); }
+		return;
+	}
+
+	const FVector Fwd = GetActorForwardVector();
+	const FVector From = GetActorLocation();
+	const float Step = Speed * DeltaSeconds;
+	const FVector To = From + Fwd * Step;
+
+	// Walls and terrain come from the tile map, so shots fly over water and low steps
+	// but stop at cliffs, ledges, trees, rocks, fences and houses.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CMProjectile), false, this);
+	Params.AddIgnoredActor(GetOwner());
+	float WallDist = -1.f;
+	for (int32 I = 1; I <= 4; ++I)
+	{
+		const float D = Step * I / 4.f;
+		if (IsBlocked(From + Fwd * D)) { WallDist = D; break; }
+	}
+	const bool bWall = WallDist >= 0.f;
+
+	// Enemies along this step.
+	TArray<FOverlapResult> Overlaps;
+	const FVector Mid = (From + To) * 0.5f;
+	const float HalfLen = Step * 0.5f + (Kind == ECMProjectileKind::Arrow ? 30.f : 40.f);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Mid, GetActorQuat(), FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeBox(FVector(HalfLen, 30.f, 70.f)), Params);
+	ACMEnemy* Target = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	for (const FOverlapResult& O : Overlaps)
+	{
+		ACMEnemy* Enemy = Cast<ACMEnemy>(O.GetActor());
+		if (!Enemy || Enemy->IsDead()) continue;
+		const float D = FVector::Dist(From, Enemy->GetActorLocation());
+		if (D < Best) { Best = D; Target = Enemy; }
+	}
+	if (Target && (!bWall || Best <= WallDist + 40.f))
+	{
+		HitEnemy(Target);
+		return;
+	}
+	if (bWall)
+	{
+		if (Kind == ECMProjectileKind::Fireball) { Explode(From + Fwd * FMath::Max(0.f, WallDist - 20.f)); }
+		else { Destroy(); }
+		return;
+	}
+
+	SetActorLocation(To);
+	Traveled += Step;
+	if (Kind == ECMProjectileKind::Fireball)
+	{
+		Mesh->SetRelativeRotation(FRotator(Age * 300.f, Age * 420.f, 0));
+		if (Material) { Material->SetScalarParameterValue(TEXT("Flash"), 0.2f + 0.1f * FMath::Sin(Age * 30.f)); }
+	}
+	if (Traveled >= Range)
+	{
+		if (Kind == ECMProjectileKind::Fireball) { Explode(To); } else { Destroy(); }
+	}
+}
+
+bool ACMProjectile::IsBlocked(const FVector& P) const
+{
+	const ACMArea* A = Area.Get();
+	if (!A) return false;
+	const FIntPoint T = A->WorldToTile(P);
+	const FCMTileMap& Map = A->GetMap();
+	if (!Map.InBounds(T.X, T.Y)) return true;
+	const TCHAR C = Map.TerrainAt(T.X, T.Y);
+	if (C == 'R' || C == 'E' || C == 'O' || C == 'H' || C == 'F' || C == 'C') return true;
+	return A->TileToWorld(T).Z + 30.f > P.Z; // ground rising above the shot
+}
+
+void ACMProjectile::HitEnemy(ACMEnemy* Enemy)
+{
+	if (Kind == ECMProjectileKind::Fireball)
+	{
+		Explode(GetActorLocation());
+		return;
+	}
+	FCMHit Hit;
+	Hit.Damage = AttackPower * 0.6f;
+	Hit.Source = GetOwner();
+	Hit.Direction = GetActorForwardVector();
+	Hit.Knockback = 250.f;
+	Hit.ChargeLevel = 0; // a guarding Shoalcrab blocks arrows from the front
+	Enemy->ReceiveHit(Hit);
+	UE_LOG(LogCrystal, Log, TEXT("Arrow hit %s for %.1f"), *Enemy->GetName(), Hit.Damage);
+	Destroy();
+}
+
+void ACMProjectile::Explode(const FVector& At)
+{
+	SetActorLocation(At);
+	BurstTime = 0.f;
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CMFireball), false, this);
+	Params.AddIgnoredActor(GetOwner());
+	GetWorld()->OverlapMultiByObjectType(Overlaps, At, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(FireballRadius), Params);
+	TSet<ACMEnemy*> Done;
+	for (const FOverlapResult& O : Overlaps)
+	{
+		ACMEnemy* Enemy = Cast<ACMEnemy>(O.GetActor());
+		if (!Enemy || Enemy->IsDead() || Done.Contains(Enemy)) continue;
+		Done.Add(Enemy);
+		FCMHit Hit;
+		Hit.Damage = AttackPower * 1.6f;
+		Hit.Source = GetOwner();
+		const FVector Away = (Enemy->GetActorLocation() - At).GetSafeNormal2D();
+		Hit.Direction = Away.IsNearlyZero() ? GetActorForwardVector() : Away;
+		Hit.Knockback = 650.f;
+		Hit.ChargeLevel = 2; // breaks a Shoalcrab's guard
+		Hit.bFire = true;
+		Enemy->ReceiveHit(Hit);
+		UE_LOG(LogCrystal, Log, TEXT("Fireball hit %s for %.1f"), *Enemy->GetName(), Hit.Damage);
+	}
+}

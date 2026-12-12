@@ -11,6 +11,7 @@ class UInputAction;
 class UInputMappingContext;
 class UProceduralMeshComponent;
 struct FCMHeroState;
+enum class ECMProjectileKind : uint8;
 
 /**
  * The player: a chunky voxel swordsman. Original design for Crystal Memoria:
@@ -66,6 +67,24 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float MaxMP = 30.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float MP = 30.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float ChargeSpeed = 1.f;
+	/** All XP ever earned (XP above is progress within the current level). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 TotalXP = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Potions = 3;
+	static constexpr int32 MaxPotions = 5;
+	static constexpr float FireCost = 8.f;
+	static constexpr float BowCooldownTime = 0.45f;
+	static constexpr float FireCooldownTime = 0.8f;
+
+	/** HUD view of one ability: whether it can be used now, its cooldown and a count (-1 = none). */
+	struct FAbilityStatus
+	{
+		bool bKnown = false;
+		bool bUsable = false;
+		float Cooldown = 0.f;   // 0 ready .. 1 just used
+		int32 Count = -1;
+	};
+	/** Abilities: Sword, Bow, Fire, Potion, Dodge. Unknown names report bKnown = false. */
+	FAbilityStatus GetAbilityStatus(FName Ability) const;
 
 	int32 XPToNextLevel() const;
 	void AddXP(int32 Amount);
@@ -75,6 +94,13 @@ public:
 	/** 0..3 charge stages plus fraction toward the next one (for the HUD). */
 	float GetChargeProgress() const { return ChargeProgress; }
 	bool IsCharging() const { return bAttackHeld && ChargeHeldTime > 0.2f; }
+	/** Direction the hero faces (for the minimap arrow). */
+	FVector GetFacing() const { return FacingVector(); }
+	/** Shakes the camera (0..1 strength) for a while. */
+	void AddCameraShake(float Strength, float Duration) { ShakeStrength = FMath::Max(ShakeStrength, Strength); ShakeTime = ShakeDuration = Duration; }
+
+	/** Current camera yaw (the minimap turns with it). */
+	float GetCameraYaw() const { return CameraYaw; }
 
 	/** Full heal and move to a location (used on respawn). */
 	void Revive(const FVector& Location);
@@ -93,6 +119,21 @@ public:
 	/** Interacts with whatever is in reach (or advances the dialogue). */
 	UFUNCTION(Exec) void CMInteract();
 	UFUNCTION(Exec) void CMGiveXP(int32 Amount);
+	/** Uses an ability by name: Bow, Fire, Potion, Sword. Optional yaw turns the hero first. */
+	UFUNCTION(Exec) void CMUse(FName Ability, float Yaw = -1000.f);
+	/** Repeats CMUse every Interval seconds (for test runs). */
+	UFUNCTION(Exec) void CMRepeat(FName Ability, float Interval, float Yaw = -1000.f);
+	/** Dev: defeats every enemy within Radius (also F9 in development builds). */
+	UFUNCTION(Exec) void CMKillNear(float Radius = 600.f);
+	/** Dev: CMKillNear after a delay (seconds of game time). */
+	UFUNCTION(Exec) void CMKillLater(float Delay, float Radius = 600.f);
+	/** Dev: jump now. */
+	UFUNCTION(Exec) void CMJump() { OnJumpPressed(FInputActionValue()); }
+	/** Dev: orbit the camera to a yaw (degrees, default view is -90). */
+	UFUNCTION(Exec) void CMCameraYaw(float Yaw) { CameraYaw = Yaw; }
+	UFUNCTION(Exec) void CMCameraPitch(float Pitch, float Distance = 0.f) { CameraPitch = Pitch; if (Distance > 0.f) { CameraDistance = Distance; } }
+	/** Dev: toggle the zoomed-out view. */
+	UFUNCTION(Exec) void CMZoomOut() { bZoomedOut = !bZoomedOut; }
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 
@@ -103,6 +144,7 @@ protected:
 	virtual void PawnClientRestart() override;
 	virtual void BuildBody() override;
 	virtual void Die(const FCMHit& Hit) override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 private:
 	void CreateInput();
@@ -113,8 +155,26 @@ private:
 	void OnAttackPressed(const FInputActionValue& V);
 	void OnAttackReleased(const FInputActionValue& V);
 	void OnDodge(const FInputActionValue& V);
-	void OnHealSpell(const FInputActionValue& V);
+	void OnBow(const FInputActionValue& V);
+	void OnFireSpell(const FInputActionValue& V);
+	void OnPotion(const FInputActionValue& V);
+	/** Gamepad A: talk when someone is in reach (or a dialogue is open), otherwise drink a potion. */
+	void OnContext(const FInputActionValue& V);
+	bool CanAct() const;
+	void SpawnProjectile(ECMProjectileKind Kind);
 	void OnZoom(const FInputActionValue& V);
+	void OnJumpPressed(const FInputActionValue& V);
+	void OnLookYaw(const FInputActionValue& V) { LookYawInput = V.Get<float>(); }
+	void OnLookYawDone(const FInputActionValue& V) { LookYawInput = 0.f; }
+	void OnLookPitch(const FInputActionValue& V) { LookPitchInput = V.Get<float>(); }
+	void OnLookPitchDone(const FInputActionValue& V) { LookPitchInput = 0.f; }
+	void OnOrbitHold(const FInputActionValue& V) { bOrbitHeld = true; }
+	void OnOrbitRelease(const FInputActionValue& V) { bOrbitHeld = false; }
+	void OnMouseX(const FInputActionValue& V) { if (bOrbitHeld) { MouseOrbitDelta += V.Get<float>(); } }
+	void OnZoomToggle(const FInputActionValue& V) { bZoomedOut = !bZoomedOut; }
+	void OnDevKill(const FInputActionValue& V) { CMKillNear(600.f); }
+	/** Turns screen-relative stick input into a world direction for the current camera yaw. */
+	FVector CameraRelative(float Right, float Up) const;
 	void OnInteract(const FInputActionValue& V);
 	bool IsInDialogue() const;
 	AActor* FindInteractTarget() const;
@@ -136,7 +196,17 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> MoveRightAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> AttackAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> DodgeAction;
-	UPROPERTY(Transient) TObjectPtr<UInputAction> HealAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> BowAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> FireAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> PotionAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ContextAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> JumpAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> LookYawAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> LookPitchAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> OrbitHoldAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> MouseXAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ZoomToggleAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> DevKillAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ZoomAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> InteractAction;
 	TWeakObjectPtr<AActor> InteractTarget;
@@ -166,6 +236,19 @@ private:
 	float DodgeTime = -1.f;
 	float DodgeCooldown = 0.f;
 	FVector DodgeDir = FVector::ZeroVector;
+
+	float LookYawInput = 0.f;
+	float LookPitchInput = 0.f;
+	float MouseOrbitDelta = 0.f;
+	bool bOrbitHeld = false;
+	bool bZoomedOut = false;
+	float LandSquash = 0.f;
+	float FallSpeed = 0.f;
+	float LastStepSign = 0.f;
+	float ShakeStrength = 0.f, ShakeTime = 0.f, ShakeDuration = 1.f;
+
+	float BowCooldown = 0.f;
+	float FireCooldown = 0.f;
 
 	float WalkPhase = 0.f;
 	float MPRegenDelay = 0.f;

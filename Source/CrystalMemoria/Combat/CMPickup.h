@@ -7,7 +7,7 @@
 class UProceduralMeshComponent;
 
 UENUM()
-enum class ECMPickupType : uint8 { Gold, Heart };
+enum class ECMPickupType : uint8 { Gold, Heart, Potion };
 
 /** Dropped coin or heart. Bobs, drifts toward the hero when close, and expires after a while. */
 UCLASS()

@@ -24,6 +24,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Enemy") int32 GoldMin = 1;
 	UPROPERTY(EditAnywhere, Category = "Enemy") int32 GoldMax = 3;
 	UPROPERTY(EditAnywhere, Category = "Enemy") float HeartChance = 0.15f;
+	UPROPERTY(EditAnywhere, Category = "Enemy") float PotionChance = 0.1f;
 
 	UPROPERTY() FVector HomeLocation = FVector::ZeroVector;
 
@@ -31,6 +32,8 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Die(const FCMHit& Hit) override;
+	/** Default death: the body blasts away from the hero in its own voxels. */
+	virtual void DeathBurst(const FCMHit& Hit);
 
 	/** Per-type behavior. Default: wander, chase when the hero is in range. */
 	virtual void UpdateAI(float DeltaSeconds);

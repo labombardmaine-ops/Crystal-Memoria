@@ -1,23 +1,237 @@
 #include "Game/CMHUD.h"
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
+#include "Characters/CMEnemy.h"
+#include "Characters/CMNPC.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
+#include "World/CMArea.h"
+#include "EngineUtils.h"
 #include "CanvasItem.h"
+#include "RenderUtils.h"
 
 namespace
 {
 	const FLinearColor PanelColor(0.03f, 0.05f, 0.09f, 0.72f);
 	const FLinearColor EdgeColor(0.55f, 0.85f, 0.95f, 0.9f);
-	const FLinearColor HPColor(0.92f, 0.28f, 0.32f, 1.f);
-	const FLinearColor HPLagColor(1.f, 0.85f, 0.6f, 1.f);
-	const FLinearColor MPColor(0.32f, 0.62f, 1.f, 1.f);
-	const FLinearColor BarBack(0.f, 0.f, 0.f, 0.55f);
 	const FLinearColor TextColor(0.95f, 0.96f, 0.9f, 1.f);
 	const FLinearColor CrystalOn(0.55f, 0.95f, 1.f, 1.f);
 	const FLinearColor CrystalOff(0.15f, 0.25f, 0.3f, 0.9f);
+	const FLinearColor GlassBack(0.03f, 0.05f, 0.09f, 0.62f);
+	const FLinearColor Outline(0.97f, 0.98f, 1.f, 0.95f);
+	const FLinearColor HPLiquid(0.7f, 0.0f, 0.03f, 1.f);
+	const FLinearColor MPLiquid(0.02f, 0.55f, 0.08f, 1.f);
+	const FLinearColor ExpBlue(0.35f, 0.62f, 1.f, 1.f);
+
+	/** Keeps the part of a convex polygon on one side of the line Axis = Value (Axis 0 = x, 1 = y). */
+	TArray<FVector2D> ClipHalf(const TArray<FVector2D>& In, int32 Axis, float Value, bool bKeepGreater)
+	{
+		TArray<FVector2D> Out;
+		const int32 N = In.Num();
+		auto Inside = [&](const FVector2D& P) { return bKeepGreater ? P[Axis] >= Value : P[Axis] <= Value; };
+		for (int32 I = 0; I < N; ++I)
+		{
+			const FVector2D& A = In[I];
+			const FVector2D& B = In[(I + 1) % N];
+			const bool bA = Inside(A), bB = Inside(B);
+			if (bA) { Out.Add(A); }
+			if (bA != bB)
+			{
+				const float T = (Value - A[Axis]) / (B[Axis] - A[Axis]);
+				Out.Add(A + (B - A) * T);
+			}
+		}
+		return Out;
+	}
+
+	TArray<FVector2D> ClipRange(const TArray<FVector2D>& In, int32 Axis, float Min, float Max)
+	{
+		return ClipHalf(ClipHalf(In, Axis, Min, true), Axis, Max, false);
+	}
+
+	/** 12x12 pixel-art icons. Each character picks a color from IconColor. */
+	const TCHAR* const SwordIcon[12] = {
+		TEXT("..........KK"),
+		TEXT(".........KWK"),
+		TEXT("........KWLK"),
+		TEXT(".......KWLK."),
+		TEXT("......KWLK.."),
+		TEXT(".KK..KWLK..."),
+		TEXT(".KGKKWLK...."),
+		TEXT("..KGGLK....."),
+		TEXT("..KBGGK....."),
+		TEXT(".KBKKGGK...."),
+		TEXT("KBK..KK....."),
+		TEXT("KK.........."),
+	};
+	const TCHAR* const BowIcon[12] = {
+		TEXT("..KK........"),
+		TEXT(".KBBKS......"),
+		TEXT(".KB..S......"),
+		TEXT("KB...S......"),
+		TEXT("KB...S...K.."),
+		TEXT("KB...S...KK."),
+		TEXT("FFbbbbbbbWWK"),
+		TEXT("KB...S...KK."),
+		TEXT("KB...S...K.."),
+		TEXT(".KB..S......"),
+		TEXT(".KBBKS......"),
+		TEXT("..KK........"),
+	};
+	const TCHAR* const FireIcon[12] = {
+		TEXT("......R....."),
+		TEXT("....R.RR...."),
+		TEXT("...RROR..R.."),
+		TEXT("..RROOORR..."),
+		TEXT(".RROOYOORR.."),
+		TEXT(".ROOYYYOOR.."),
+		TEXT("RROYYWYYORR."),
+		TEXT(".ROOYYYOOR.."),
+		TEXT(".RROOYOORR.."),
+		TEXT("..RROOORR..."),
+		TEXT("...RRRRR...."),
+		TEXT("............"),
+	};
+	const TCHAR* const PotionIcon[12] = {
+		TEXT("....KKKK...."),
+		TEXT("....BBBB...."),
+		TEXT(".....SS....."),
+		TEXT("....KSSK...."),
+		TEXT("...KSSSSK..."),
+		TEXT("..KSPPPPSK.."),
+		TEXT(".KSPPPPPPSK."),
+		TEXT(".KPPWPPPPPK."),
+		TEXT(".KPWPPPPPPK."),
+		TEXT(".KPPPPPPPPK."),
+		TEXT("..KPPPPPPK.."),
+		TEXT("...KKKKKK..."),
+	};
+
+	bool IconColor(TCHAR C, FLinearColor& Out)
+	{
+		switch (C)
+		{
+		case 'K': Out = FLinearColor(0.05f, 0.06f, 0.09f); return true;   // outline
+		case 'W': Out = FLinearColor(0.97f, 0.98f, 1.f); return true;      // white
+		case 'L': Out = FLinearColor(0.55f, 0.9f, 1.f); return true;       // crystal blade
+		case 'G': Out = FLinearColor(1.f, 0.78f, 0.22f); return true;      // gold
+		case 'B': Out = FLinearColor(0.5f, 0.3f, 0.14f); return true;      // wood
+		case 'b': Out = FLinearColor(0.7f, 0.5f, 0.28f); return true;      // light wood
+		case 'S': Out = FLinearColor(0.82f, 0.86f, 0.9f); return true;     // string / glass
+		case 'F': Out = FLinearColor(0.95f, 0.3f, 0.3f); return true;      // fletching
+		case 'R': Out = FLinearColor(0.85f, 0.18f, 0.08f); return true;    // flame red
+		case 'O': Out = FLinearColor(1.f, 0.5f, 0.1f); return true;        // flame orange
+		case 'Y': Out = FLinearColor(1.f, 0.86f, 0.3f); return true;       // flame yellow
+		case 'P': Out = FLinearColor(0.9f, 0.16f, 0.32f); return true;     // potion
+		default: return false;
+		}
+	}
+
+	const TCHAR* const* IconRows(FName Icon)
+	{
+		if (Icon == TEXT("Sword")) return SwordIcon;
+		if (Icon == TEXT("Bow")) return BowIcon;
+		if (Icon == TEXT("Fire")) return FireIcon;
+		if (Icon == TEXT("Potion")) return PotionIcon;
+		return nullptr;
+	}
+}
+
+ACMHUD::ACMHUD()
+{
+	// Default layout from the HUD mockup: Y sword (top), X bow (left), B fire (right), A potion (bottom).
+	auto Slot = [](const TCHAR* Ability, const TCHAR* Button, const FLinearColor& Color, bool bCharge = false)
+	{
+		FCMActionSlot S;
+		S.Ability = Ability;
+		S.Icon = Ability;
+		S.Button = Button;
+		S.ButtonColor = Color;
+		S.bShowCharge = bCharge;
+		return S;
+	};
+	ActionSlots.Add(Slot(TEXT("Sword"), TEXT("Y"), FLinearColor(1.f, 0.82f, 0.15f), true));
+	ActionSlots.Add(Slot(TEXT("Bow"), TEXT("X"), FLinearColor(0.25f, 0.5f, 1.f)));
+	ActionSlots.Add(Slot(TEXT("Fire"), TEXT("B"), FLinearColor(0.95f, 0.22f, 0.2f)));
+	ActionSlots.Add(Slot(TEXT("Potion"), TEXT("A"), FLinearColor(0.25f, 0.8f, 0.3f)));
+}
+
+// -------------------------------------------------------------------------------------------------
+// Shapes
+// -------------------------------------------------------------------------------------------------
+
+void ACMHUD::DrawPoly(const TArray<FVector2D>& Pts, const FLinearColor& Color)
+{
+	if (Pts.Num() < 3) return;
+	TArray<FCanvasUVTri> Tris;
+	for (int32 I = 1; I + 1 < Pts.Num(); ++I)
+	{
+		FCanvasUVTri T;
+		T.V0_Pos = Pts[0]; T.V1_Pos = Pts[I]; T.V2_Pos = Pts[I + 1];
+		T.V0_Color = T.V1_Color = T.V2_Color = Color;
+		Tris.Add(T);
+	}
+	FCanvasTriangleItem Item(Tris, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+void ACMHUD::DrawOutline(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness)
+{
+	for (int32 I = 0; I < Pts.Num(); ++I)
+	{
+		const FVector2D& A = Pts[I];
+		const FVector2D& B = Pts[(I + 1) % Pts.Num()];
+		DrawLine(A.X, A.Y, B.X, B.Y, Color, Thickness);
+	}
+}
+
+void ACMHUD::DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments)
+{
+	TArray<FVector2D> Pts;
+	for (int32 I = 0; I < Segments; ++I)
+	{
+		const float A = I * 2.f * PI / Segments;
+		Pts.Add(C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
+	}
+	DrawPoly(Pts, Color);
+}
+
+void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments)
+{
+	TArray<FCanvasUVTri> Tris;
+	for (int32 I = 0; I < Segments; ++I)
+	{
+		const float A0 = I * 2.f * PI / Segments, A1 = (I + 1) * 2.f * PI / Segments;
+		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+		FCanvasUVTri T;
+		T.V0_Color = T.V1_Color = T.V2_Color = Color;
+		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D0 * R1; T.V2_Pos = C + D1 * R1; Tris.Add(T);
+		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D1 * R1; T.V2_Pos = C + D1 * R0; Tris.Add(T);
+	}
+	FCanvasTriangleItem Item(Tris, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+void ACMHUD::DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray)
+{
+	const TCHAR* const* Rows = IconRows(Icon);
+	if (!Rows) return;
+	for (int32 R = 0; R < 12; ++R)
+		for (int32 C = 0; C < 12 && Rows[R][C]; ++C)
+		{
+			FLinearColor Col;
+			if (!IconColor(Rows[R][C], Col)) continue;
+			if (bGray)
+			{
+				const float L = 0.25f + 0.45f * Col.GetLuminance();
+				Col = FLinearColor(L, L, L, 0.75f);
+			}
+			DrawRect(Col, X + C * Pixel, Y + R * Pixel, Pixel, Pixel);
+		}
 }
 
 void ACMHUD::DrawPanel(float X, float Y, float W, float H)
@@ -27,13 +241,6 @@ void ACMHUD::DrawPanel(float X, float Y, float W, float H)
 	DrawRect(EdgeColor, X, Y + H - 2.f, W, 2.f);
 	DrawRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X, Y, 2.f, H);
 	DrawRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X + W - 2.f, Y, 2.f, H);
-}
-
-void ACMHUD::DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Fill, const FLinearColor& Back)
-{
-	DrawRect(Back, X, Y, W, H);
-	DrawRect(Fill, X, Y, W * FMath::Clamp(Fraction, 0.f, 1.f), H);
-	DrawRect(FLinearColor(1, 1, 1, 0.18f), X, Y, W * FMath::Clamp(Fraction, 0.f, 1.f), H * 0.35f); // shine
 }
 
 void ACMHUD::DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull)
@@ -60,6 +267,374 @@ void ACMHUD::DrawTextShadow(const FString& Text, float X, float Y, const FLinear
 	DrawText(Text, Color, X, Y, Font, Scale);
 }
 
+void ACMHUD::DrawTextBold(const FString& Text, float X, float Y, const FLinearColor& Color, UFont* Font, float Scale)
+{
+	DrawText(Text, FLinearColor(0, 0, 0, Color.A * 0.85f), X + 2.f, Y + 2.f, Font, Scale);
+	DrawText(Text, Color, X, Y, Font, Scale);
+	DrawText(Text, Color, X + 1.f, Y, Font, Scale);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Widgets
+// -------------------------------------------------------------------------------------------------
+
+void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float HalfW, float Target, const FLinearColor& Liquid, const FString& Label, float UI)
+{
+	// A hexagonal crystal vial (pointed top and bottom) holding a translucent liquid that sloshes.
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	Target = FMath::Clamp(Target, 0.f, 1.f);
+	float& Level = VialLevel[Index];
+	float& Lag = VialLag[Index];
+	float& Slosh = VialSlosh[Index];
+	if (Level < 0.f) { Level = Lag = Target; }
+	if (FMath::Abs(Target - Level) > 0.004f) { Slosh = FMath::Min(1.f, Slosh + FMath::Abs(Target - Level) * 4.f); }
+	Level = FMath::FInterpTo(Level, Target, Dt, 6.f);
+	Lag = Target > Lag ? Target : FMath::FInterpTo(Lag, Target, Dt, 2.f);
+	Slosh = FMath::Max(0.f, Slosh - Dt * 0.7f);
+
+	const float Tip = HalfW * 1.1f;
+	const TArray<FVector2D> P = {
+		FVector2D(CX, Top), FVector2D(CX + HalfW, Top + Tip), FVector2D(CX + HalfW, Bottom - Tip),
+		FVector2D(CX, Bottom), FVector2D(CX - HalfW, Bottom - Tip), FVector2D(CX - HalfW, Top + Tip) };
+	const float LX = CX - HalfW * 0.38f, RX = CX + HalfW * 0.38f;
+	const float H = Bottom - Top;
+	// Full sits a little below the top point so the surface line stays inside the glass.
+	auto LevelY = [&](float F) { return Bottom - F * (H - Tip * 0.55f); };
+
+	DrawPoly(P, GlassBack);
+
+	// Recent-loss trail: a faint pale film above the liquid.
+	if (Lag > Level + 0.004f)
+	{
+		DrawPoly(ClipRange(P, 1, LevelY(Lag), LevelY(Level)), FLinearColor(1.f, 0.9f, 0.8f, 0.28f));
+	}
+
+	if (Level > 0.002f)
+	{
+		const float Amp = (1.2f + 5.f * Slosh) * UI;
+		const float BaseY = LevelY(Level) + Amp; // flat body sits below the wave crests
+		auto WaveY = [&](float X) { const float U = (X - CX) / HalfW; return LevelY(Level) + Amp * FMath::Sin(U * 2.6f + Now * 3.2f) * (0.6f + 0.4f * FMath::Sin(Now * 1.7f + Index)); };
+
+		// Body: translucent, darker toward the bottom (bands), each facet shaded.
+		const int32 Bands = 8;
+		const float Span = FMath::Max(1.f, Bottom - BaseY);
+		for (int32 B = 0; B < Bands; ++B)
+		{
+			const float Y0 = BaseY + Span * B / Bands, Y1 = BaseY + Span * (B + 1) / Bands + 0.5f;
+			const float Depth = (B + 0.5f) / Bands;
+			const FLinearColor C = FMath::Lerp(Liquid, Liquid * FLinearColor(0.35f, 0.35f, 0.35f, 1.f), Depth) * FLinearColor(1, 1, 1, 0.78f + 0.14f * Depth);
+			const TArray<FVector2D> Band = ClipRange(P, 1, Y0, Y1);
+			DrawPoly(ClipHalf(Band, 0, LX, false), C * FLinearColor(0.75f, 0.75f, 0.75f, 1.f));
+			DrawPoly(ClipRange(Band, 0, LX, RX), C);
+			DrawPoly(ClipHalf(Band, 0, RX, true), C * FLinearColor(0.88f, 0.88f, 0.88f, 1.f));
+		}
+		// Wave crest: thin columns from the wave down to the body.
+		const int32 Cols = 14;
+		const FLinearColor Crest = Liquid * FLinearColor(1, 1, 1, 0.75f);
+		TArray<FVector2D> Surface;
+		for (int32 K = 0; K <= Cols; ++K)
+		{
+			const float X = CX - HalfW + 2.f * HalfW * K / Cols;
+			Surface.Add(FVector2D(X, WaveY(X)));
+		}
+		for (int32 K = 0; K < Cols; ++K)
+		{
+			const TArray<FVector2D> Q = { Surface[K], Surface[K + 1], FVector2D(Surface[K + 1].X, BaseY + 0.5f), FVector2D(Surface[K].X, BaseY + 0.5f) };
+			TArray<FVector2D> Clipped = Q;
+			for (int32 E = 0; E < P.Num() && Clipped.Num() >= 3; ++E)
+			{
+				// Clip against each vial edge (the vial is convex and wound clockwise on screen).
+				const FVector2D A = P[E], Bv = P[(E + 1) % P.Num()];
+				const FVector2D N(Bv.Y - A.Y, A.X - Bv.X); // inward normal for clockwise winding
+				TArray<FVector2D> Out;
+				for (int32 I = 0; I < Clipped.Num(); ++I)
+				{
+					const FVector2D& C0 = Clipped[I];
+					const FVector2D& C1 = Clipped[(I + 1) % Clipped.Num()];
+					const float D0 = FVector2D::DotProduct(C0 - A, N), D1 = FVector2D::DotProduct(C1 - A, N);
+					if (D0 >= 0.f) { Out.Add(C0); }
+					if ((D0 >= 0.f) != (D1 >= 0.f)) { Out.Add(C0 + (C1 - C0) * (D0 / (D0 - D1))); }
+				}
+				Clipped = Out;
+			}
+			DrawPoly(Clipped, Crest);
+		}
+		// Bright surface line.
+		const FLinearColor Shine = FLinearColor::LerpUsingHSV(Liquid, FLinearColor::White, 0.6f) * FLinearColor(1, 1, 1, 0.9f);
+		for (int32 K = 0; K < Cols; ++K)
+		{
+			const FVector2D& A = Surface[K];
+			const FVector2D& B = Surface[K + 1];
+			const float Inset = FMath::Abs(A.X - CX) > HalfW * 0.93f || FMath::Abs(B.X - CX) > HalfW * 0.93f;
+			if (!Inset) { DrawLine(A.X, A.Y, B.X, B.Y, Shine, 2.f * UI); }
+		}
+
+		// Rising bubbles.
+		for (int32 K = 0; K < 6; ++K)
+		{
+			const float Seed = K * 12.9898f + Index * 78.233f;
+			const float Rnd = FMath::Frac(FMath::Sin(Seed) * 43758.5453f);
+			const float Speed = 0.18f + 0.22f * FMath::Frac(Rnd * 7.1f);
+			const float Phase = FMath::Frac(Now * Speed + Rnd);
+			const float Y = Bottom - Tip * 0.6f - Phase * (Bottom - Tip * 0.6f - BaseY);
+			const float X = CX + (Rnd - 0.5f) * HalfW * 1.1f + FMath::Sin(Now * 3.f + Seed) * 2.f * UI;
+			if (Y < BaseY + 4.f * UI) continue;
+			const float R = (1.6f + 1.6f * FMath::Frac(Rnd * 3.3f)) * UI;
+			DrawDisc(FVector2D(X, Y), R, FLinearColor(1, 1, 1, 0.35f), 10);
+			DrawDisc(FVector2D(X - R * 0.3f, Y - R * 0.3f), R * 0.35f, FLinearColor(1, 1, 1, 0.6f), 6);
+		}
+	}
+
+	// Glass over the liquid: highlight stripe, facet edges, outline.
+	DrawPoly(ClipRange(ClipRange(P, 0, CX - HalfW * 0.7f, CX - HalfW * 0.52f), 1, Top + Tip * 0.6f, Bottom - Tip * 1.4f), FLinearColor(1, 1, 1, 0.3f));
+	DrawPoly(ClipRange(ClipRange(P, 0, CX + HalfW * 0.55f, CX + HalfW * 0.65f), 1, Top + Tip * 1.2f, Top + Tip * 2.4f), FLinearColor(1, 1, 1, 0.22f));
+	for (const float X : { LX, RX })
+	{
+		const float D = FMath::Abs(X - CX) / HalfW;
+		DrawLine(X, Top + Tip * D, X, Bottom - Tip * D, FLinearColor(1, 1, 1, 0.22f), 1.5f * UI);
+	}
+	DrawOutline(P, Outline, 2.5f * UI);
+
+	UFont* Font = GEngine->GetMediumFont();
+	float TW = 0.f, TH = 0.f;
+	GetTextSize(Label, TW, TH, Font, UI * 1.35f);
+	DrawTextBold(Label, CX - TW * 0.5f, Bottom + 8.f * UI, FLinearColor::White, Font, UI * 1.35f);
+}
+
+void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
+{
+	UFont* Font = GEngine->GetMediumFont();
+
+	// Level (small, above the coin).
+	DrawTextBold(FString::Printf(TEXT("LV %d"), Hero->Level), X, Bottom - 118.f * UI, TextColor, Font, UI * 1.15f);
+
+	// Gold: a coin and a 4-digit count.
+	const FVector2D Coin(X + 16.f * UI, Bottom - 62.f * UI);
+	const float R = 15.f * UI;
+	DrawDisc(Coin + FVector2D(2.f, 2.f), R, FLinearColor(0, 0, 0, 0.5f));
+	DrawDisc(Coin, R, FLinearColor(0.62f, 0.4f, 0.06f));
+	DrawDisc(Coin, R * 0.8f, FLinearColor(1.f, 0.78f, 0.2f));
+	DrawRect(FLinearColor(0.72f, 0.48f, 0.08f), Coin.X - R * 0.16f, Coin.Y - R * 0.45f, R * 0.32f, R * 0.9f);
+	DrawDisc(Coin + FVector2D(-R * 0.38f, -R * 0.38f), R * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12);
+	const FString GoldText = FString::Printf(TEXT("%04d"), FMath::Clamp(Hero->Gold, 0, 9999));
+	float TW = 0.f, TH = 0.f;
+	GetTextSize(GoldText, TW, TH, Font, UI * 1.7f);
+	DrawTextBold(GoldText, X + 40.f * UI, Coin.Y - TH * 0.5f, FLinearColor(1.f, 0.92f, 0.6f), Font, UI * 1.7f);
+
+	// Experience: "EXP" in blue and a 6-digit total.
+	const float EY = Bottom - 30.f * UI;
+	DrawTextBold(TEXT("EXP"), X, EY, ExpBlue, Font, UI * 1.45f);
+	float EW = 0.f, EH = 0.f;
+	GetTextSize(TEXT("EXP "), EW, EH, Font, UI * 1.45f);
+	DrawTextBold(FString::Printf(TEXT("%06d"), FMath::Clamp(Hero->TotalXP, 0, 999999)), X + EW + 4.f * UI, EY, FLinearColor::White, Font, UI * 1.45f);
+}
+
+void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
+{
+	if (ActionSlots.Num() == 0) return;
+	UFont* Font = GEngine->GetMediumFont();
+	const float R = 64.f * UI;            // half-diagonal of a slot
+	const float D = R * 1.1f;             // slot center distance from the wheel center
+	const FVector2D C(Canvas->ClipX - 30.f * UI - D - R, 30.f * UI + 26.f * UI + D + R);
+	static const FVector2D Dirs[4] = { FVector2D(0, -1), FVector2D(-1, 0), FVector2D(1, 0), FVector2D(0, 1) };
+
+	for (int32 I = 0; I < FMath::Min(4, ActionSlots.Num()); ++I)
+	{
+		const FCMActionSlot& Slot = ActionSlots[I];
+		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Slot.Ability);
+		const bool bGray = !St.bKnown || !St.bUsable;
+		const FVector2D S = C + Dirs[I] * D;
+		const TArray<FVector2D> Diamond = { S + FVector2D(0, -R), S + FVector2D(R, 0), S + FVector2D(0, R), S + FVector2D(-R, 0) };
+
+		DrawPoly(Diamond, FLinearColor(0.03f, 0.05f, 0.09f, 0.68f));
+		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(R * 0.075f));
+		const FName Icon = Slot.Icon.IsNone() ? Slot.Ability : Slot.Icon;
+		const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
+		DrawPixelIcon(Icon, IconPos.X, IconPos.Y, Pixel, bGray);
+
+		// Cooldown: a dark veil over the part still recovering, shrinking from the bottom up.
+		if (St.Cooldown > 0.f)
+		{
+			DrawPoly(ClipHalf(Diamond, 1, S.Y - R + 2.f * R * FMath::Clamp(St.Cooldown, 0.f, 1.f), false), FLinearColor(0.f, 0.f, 0.f, 0.55f));
+		}
+		DrawOutline(Diamond, bGray ? Outline * FLinearColor(0.7f, 0.7f, 0.7f, 0.8f) : Outline, 2.f * UI);
+
+		// Count badge (potions).
+		if (St.Count >= 0)
+		{
+			const FString N = FString::Printf(TEXT("%d"), St.Count);
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(N, TW, TH, Font, UI * 1.2f);
+			const FVector2D B = S + FVector2D(R * 0.42f, R * 0.12f);
+			DrawDisc(B + FVector2D(TW * 0.5f, TH * 0.5f), FMath::Max(TW, TH) * 0.62f, FLinearColor(0.03f, 0.05f, 0.09f, 0.85f), 16);
+			DrawTextBold(N, B.X, B.Y, St.Count > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.2f);
+		}
+
+		// Button letter, toward the wheel's center.
+		const FVector2D BP = C + Dirs[I] * (D - R * 0.6f);
+		const float BR = 11.f * UI;
+		DrawDisc(BP, BR + 1.5f * UI, FLinearColor(0.02f, 0.02f, 0.04f, 0.9f), 20);
+		DrawDisc(BP, BR, Slot.ButtonColor * (bGray ? FLinearColor(0.6f, 0.6f, 0.6f, 1.f) : FLinearColor::White), 20);
+		float LW = 0.f, LH = 0.f;
+		GetTextSize(Slot.Button, LW, LH, Font, UI * 0.95f);
+		DrawTextBold(Slot.Button, BP.X - LW * 0.5f - 0.5f, BP.Y - LH * 0.5f, FLinearColor(0.05f, 0.05f, 0.08f), Font, UI * 0.95f);
+
+		// Memory Charge pips above the slot while charging.
+		if (Slot.bShowCharge && Hero->GetChargeProgress() > 0.f)
+		{
+			const float Charge = Hero->GetChargeProgress();
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const float Fill = FMath::Clamp(Charge - K, 0.f, 1.f);
+				DrawCrystal(S.X + (K - 1) * 22.f * UI, S.Y - R - 16.f * UI, 20.f * UI, Fill, Fill >= 1.f && Hero->IsCharging());
+			}
+		}
+	}
+}
+
+namespace
+{
+	/** Minimap color for a tile: terrain palette, shaded by height so ledges and cliff steps read. */
+	FLinearColor TileColor(TCHAR T, int32 Height, int32 X, int32 Y)
+	{
+		FLinearColor C;
+		switch (T)
+		{
+		case 'G': C = FLinearColor(0.22f, 0.55f, 0.16f); break;
+		case 'g': C = FLinearColor(0.26f, 0.58f, 0.2f); break;
+		case 'T': C = FLinearColor(0.15f, 0.45f, 0.12f); break;
+		case 'S': case 'X': C = FLinearColor(0.82f, 0.72f, 0.46f); break;
+		case 'D': C = FLinearColor(0.55f, 0.4f, 0.24f); break;
+		case 'W': C = FLinearColor(0.12f, 0.35f, 0.78f); break;
+		case 'B': case 'K': C = FLinearColor(0.5f, 0.33f, 0.18f); break;
+		case 'E': C = FLinearColor(0.06f, 0.3f, 0.14f); break;
+		case 'O': C = FLinearColor(0.55f, 0.56f, 0.58f); break;
+		case 'R': C = FLinearColor(0.66f, 0.48f, 0.32f); break;
+		case 'P': C = FLinearColor(0.72f, 0.74f, 0.78f); break;
+		case 'F': C = FLinearColor(0.42f, 0.27f, 0.13f); break;
+		case 'C': C = FLinearColor(0.08f, 0.07f, 0.07f); break;
+		case 'Y': return FLinearColor(0.35f, 0.95f, 1.f);
+		default: C = FLinearColor(0.3f, 0.3f, 0.3f); break;
+		}
+		const float Shade = T == 'W' ? 1.f : FMath::Clamp(0.72f + 0.07f * Height, 0.6f, 1.25f);
+		const float Grain = 0.94f + 0.12f * FMath::Frac(FMath::Sin(X * 12.9898f + Y * 78.233f) * 43758.5453f);
+		return FLinearColor(C.R * Shade * Grain, C.G * Shade * Grain, C.B * Shade * Grain, 1.f);
+	}
+}
+
+void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
+{
+	const float R = 115.f * UI;
+	const FVector2D C(Canvas->ClipX - 32.f * UI - R - 10.f * UI, Canvas->ClipY - 32.f * UI - R - 10.f * UI);
+	DrawDisc(C, R + 1.f, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f), 48);
+
+	if (!Area.IsValid())
+	{
+		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	}
+
+	// The map turns with the camera: screen-up is the direction the camera looks.
+	const float Yaw = FMath::DegreesToRadians(Hero->GetCameraYaw());
+	const FVector2D Fwd(FMath::Cos(Yaw), FMath::Sin(Yaw)), Right(-FMath::Sin(Yaw), FMath::Cos(Yaw));
+	const FVector HeroLoc = Hero->GetActorLocation();
+	const float Scale = R / (MinimapWorldWidth * 0.5f);
+	auto ToScreen = [&](float WX, float WY) { const FVector2D D(WX - HeroLoc.X, WY - HeroLoc.Y); return C + FVector2D(FVector2D::DotProduct(D, Right), -FVector2D::DotProduct(D, Fwd)) * Scale; };
+
+	if (const ACMArea* A = Area.Get())
+	{
+		// One chunky block per tile.
+		const FCMTileMap& Map = A->GetMap();
+		const FVector Origin = A->GetActorLocation();
+		const float TS = CMWorld::TileSize;
+		const FIntPoint HT = A->WorldToTile(HeroLoc);
+		const int32 Reach = FMath::CeilToInt(MinimapWorldWidth * 0.5f / TS) + 2;
+		const TArray<CMWorld::FHouse>& Houses = A->GetHouses();
+		static const FLinearColor Roofs[3] = { FLinearColor(0.7f, 0.22f, 0.17f), FLinearColor(0.16f, 0.5f, 0.55f), FLinearColor(0.38f, 0.42f, 0.52f) };
+		TArray<FCanvasUVTri> Tris;
+		Tris.Reserve(Reach * Reach * 8);
+		const float Inner = R - TS * Scale * 0.75f;
+		for (int32 TY = HT.Y - Reach; TY <= HT.Y + Reach; ++TY)
+			for (int32 TX = HT.X - Reach; TX <= HT.X + Reach; ++TX)
+			{
+				const float WX = Origin.X + (TX + 0.5f) * TS, WY = Origin.Y + (TY + 0.5f) * TS;
+				const FVector2D Center = ToScreen(WX, WY);
+				if (FVector2D::Distance(Center, C) > Inner) continue;
+				const TCHAR T = Map.TerrainAt(TX, TY);
+				FLinearColor Col = TileColor(T, Map.HeightAt(TX, TY), TX, TY);
+				if (T == 'H')
+				{
+					for (const CMWorld::FHouse& Hs : Houses)
+					{
+						if (TX >= Hs.Min.X && TX <= Hs.Max.X && TY >= Hs.Min.Y && TY <= Hs.Max.Y)
+						{
+							Col = Roofs[Hs.Style % 3] * (((TX + TY) & 1) ? 0.92f : 1.f);
+							Col.A = 1.f;
+							break;
+						}
+					}
+				}
+				const float X0 = Origin.X + TX * TS, Y0 = Origin.Y + TY * TS;
+				const FVector2D P0 = ToScreen(X0, Y0), P1 = ToScreen(X0 + TS, Y0), P2 = ToScreen(X0 + TS, Y0 + TS), P3 = ToScreen(X0, Y0 + TS);
+				FCanvasUVTri A0, A1;
+				A0.V0_Pos = P0; A0.V1_Pos = P1; A0.V2_Pos = P2;
+				A1.V0_Pos = P0; A1.V1_Pos = P2; A1.V2_Pos = P3;
+				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Col;
+				Tris.Add(A0); Tris.Add(A1);
+			}
+		FCanvasTriangleItem Item(Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Opaque;
+		Canvas->DrawItem(Item);
+	}
+
+	// Enemies as red blocks, villagers as white blocks.
+	auto Block = [&](const FVector& World, const FLinearColor& Col)
+	{
+		const FVector2D P = ToScreen(World.X, World.Y);
+		if (FVector2D::Distance(P, C) > R - 7.f * UI) return;
+		const float S = 4.f * UI;
+		DrawRect(FLinearColor(0, 0, 0, 0.85f), P.X - S - 1.5f * UI, P.Y - S - 1.5f * UI, 2.f * S + 3.f * UI, 2.f * S + 3.f * UI);
+		DrawRect(Col, P.X - S, P.Y - S, 2.f * S, 2.f * S);
+	};
+	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { Block(It->GetActorLocation(), FLinearColor::White); }
+	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead()) { Block(It->GetActorLocation(), FLinearColor(1.f, 0.12f, 0.1f)); }
+	}
+
+	// Hero: a gold arrow pointing where he faces.
+	const FVector Facing = Hero->GetFacing();
+	FVector2D F(FVector2D::DotProduct(FVector2D(Facing.X, Facing.Y), Right), -FVector2D::DotProduct(FVector2D(Facing.X, Facing.Y), Fwd));
+	F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();
+	const FVector2D Side(-F.Y, F.X);
+	const TArray<FVector2D> Arrow = { C + F * 12.f * UI, C - F * 7.f * UI + Side * 8.f * UI, C - F * 3.f * UI, C - F * 7.f * UI - Side * 8.f * UI };
+	TArray<FVector2D> Shadow;
+	for (const FVector2D& P : Arrow) { Shadow.Add(P + FVector2D(1.5f, 1.5f) * UI); }
+	DrawPoly({ Shadow[0], Shadow[1], Shadow[2] }, FLinearColor(0, 0, 0, 0.7f));
+	DrawPoly({ Shadow[0], Shadow[2], Shadow[3] }, FLinearColor(0, 0, 0, 0.7f));
+	DrawPoly({ Arrow[0], Arrow[1], Arrow[2] }, FLinearColor(1.f, 0.8f, 0.2f));
+	DrawPoly({ Arrow[0], Arrow[2], Arrow[3] }, FLinearColor(0.9f, 0.62f, 0.1f));
+
+	// Bronze ring with a darker inner edge, a light outer rim and four studs.
+	DrawRing(C, R - 3.f * UI, R + 10.f * UI, FLinearColor(0.56f, 0.36f, 0.17f));
+	DrawRing(C, R - 3.f * UI, R + 1.f * UI, FLinearColor(0.24f, 0.14f, 0.06f));
+	DrawRing(C, R + 7.5f * UI, R + 10.f * UI, FLinearColor(0.86f, 0.62f, 0.34f));
+	for (const FVector2D& Dir : { FVector2D(1, 1), FVector2D(-1, 1), FVector2D(1, -1), FVector2D(-1, -1) })
+	{
+		DrawDisc(C + Dir.GetSafeNormal() * (R + 4.f * UI), 4.f * UI, FLinearColor(1.f, 0.82f, 0.4f), 12);
+	}
+	// North marker rides the ring as the camera turns.
+	const FVector2D North = FVector2D(FVector2D::DotProduct(FVector2D(0, -1), Right), -FVector2D::DotProduct(FVector2D(0, -1), Fwd)).GetSafeNormal();
+	const FVector2D NP = C + North * (R + 4.f * UI);
+	UFont* Font = GEngine->GetMediumFont();
+	float TW = 0.f, TH = 0.f;
+	GetTextSize(TEXT("N"), TW, TH, Font, UI * 1.0f);
+	DrawDisc(NP, 11.f * UI, FLinearColor(0.24f, 0.14f, 0.06f), 16);
+	DrawTextBold(TEXT("N"), NP.X - TW * 0.5f, NP.Y - TH * 0.5f, FLinearColor(1.f, 0.9f, 0.6f), Font, UI * 1.0f);
+}
+
+// -------------------------------------------------------------------------------------------------
+
 void ACMHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -70,39 +645,16 @@ void ACMHUD::DrawHUD()
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
 	if (Hero)
 	{
-		const float PX = 24.f * UI, PY = 24.f * UI, PW = 380.f * UI, PH = 112.f * UI;
-		DrawPanel(PX, PY, PW, PH);
+		// HP and MP vials, bottom left.
+		const float VH = Canvas->ClipY * 0.25f, HW = 30.f * UI;
+		const float Bottom = Canvas->ClipY - 62.f * UI, Top = Bottom - VH;
+		const float X1 = 30.f * UI + HW, X2 = X1 + 2.f * HW + 22.f * UI;
+		DrawVial(0, X1, Top, Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
+		DrawVial(1, X2, Top, Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
+		DrawCounters(Hero, X2 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
 
-		// HP with a lagging "damage" segment.
-		const float HPFrac = Hero->GetHealthFraction();
-		if (DisplayedHP < 0.f || DisplayedHP < HPFrac) { DisplayedHP = HPFrac; }
-		DisplayedHP = FMath::FInterpTo(DisplayedHP, HPFrac, GetWorld()->GetDeltaSeconds(), 3.f);
-		const float BX = PX + 110.f * UI, BW = PW - 130.f * UI;
-		DrawTextShadow(TEXT("HP"), PX + 16.f * UI, PY + 14.f * UI, TextColor, Font, UI);
-		DrawBar(BX, PY + 16.f * UI, BW, 16.f * UI, DisplayedHP, HPLagColor, BarBack);
-		DrawRect(HPColor, BX, PY + 16.f * UI, BW * HPFrac, 16.f * UI);
-		DrawTextShadow(FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->Health), FMath::RoundToInt(Hero->MaxHealth)),
-			BX + BW - 100.f * UI, PY + 34.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 1.0f);
-
-		DrawTextShadow(TEXT("MP"), PX + 16.f * UI, PY + 50.f * UI, TextColor, Font, UI);
-		DrawBar(BX, PY + 54.f * UI, BW, 10.f * UI, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPColor, BarBack);
-
-		// Memory Charge crystals.
-		DrawTextShadow(TEXT("MEMORY"), PX + 16.f * UI, PY + 78.f * UI, TextColor * FLinearColor(1, 1, 1, 0.75f), Font, UI * 1.0f);
-		const float Charge = Hero->GetChargeProgress();
-		for (int32 I = 0; I < 3; ++I)
-		{
-			const float Fill = FMath::Clamp(Charge - I, 0.f, 1.f);
-			DrawCrystal(BX + 14.f * UI + I * 34.f * UI, PY + 88.f * UI, 26.f * UI, Fill, Fill >= 1.f && Hero->IsCharging());
-		}
-
-		// Level, XP, gold (top right).
-		const float RW = 250.f * UI, RX = Canvas->ClipX - RW - 24.f * UI;
-		DrawPanel(RX, PY, RW, 84.f * UI);
-		DrawTextShadow(FString::Printf(TEXT("LV %d"), Hero->Level), RX + 16.f * UI, PY + 10.f * UI, TextColor, Font, UI * 1.4f);
-		DrawTextShadow(FString::Printf(TEXT("%d G"), Hero->Gold), RX + RW - 100.f * UI, PY + 14.f * UI, FLinearColor(1.f, 0.85f, 0.35f), Font, UI);
-		DrawTextShadow(FString::Printf(TEXT("XP %d / %d"), Hero->XP, Hero->XPToNextLevel()), RX + 16.f * UI, PY + 42.f * UI, TextColor * FLinearColor(1, 1, 1, 0.8f), Font, UI * 1.1f);
-		DrawBar(RX + 16.f * UI, PY + 68.f * UI, RW - 32.f * UI, 5.f * UI, Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel()), FLinearColor(0.75f, 0.95f, 0.5f), BarBack);
+		DrawActionWheel(Hero, UI);
+		DrawMinimap(Hero, UI);
 	}
 
 	// Centered message.
@@ -144,13 +696,18 @@ void ACMHUD::DrawHUD()
 		}
 	}
 
-	// Controls hint for the first seconds.
+	// Controls hint for the first seconds (two short lines, clear of the vials and the minimap).
 	if (GetWorld()->GetTimeSeconds() < 12.f)
 	{
-		const FString Hint = TEXT("Move: WASD / stick   Attack: J / Space / LMB (hold to charge)   Dodge: K / Shift / RMB   Heal: Q   Talk: E   Zoom: wheel");
-		float TW = 0.f, TH = 0.f;
-		GetTextSize(Hint, TW, TH, Font, UI * 1.1f);
-		DrawTextShadow(Hint, (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - 64.f * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 1.1f);
+		const FString Lines[2] = {
+			TEXT("Move: WASD / stick    Sword: J / LMB / (Y), hold to charge    Bow: K / RMB / (X)    Fire: L / (B)    Potion: Q / (A)"),
+			TEXT("Jump: Space / LB    Dodge: Shift / RB    Talk: E / (A)    Camera: Z C / middle drag / R stick    Zoom out: V / R3") };
+		for (int32 I = 0; I < 2; ++I)
+		{
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(Lines[I], TW, TH, Font, UI * 1.05f);
+			DrawTextShadow(Lines[I], (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - (96.f - I * 34.f) * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 1.05f);
+		}
 	}
 }
 
@@ -174,7 +731,7 @@ TArray<FString> ACMHUD::WrapText(const FString& Text, UFont* Font, float Scale, 
 void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
 {
 	UFont* Font = GEngine->GetMediumFont();
-	const float W = FMath::Min(1100.f * UI, Canvas->ClipX - 80.f * UI);
+	const float W = FMath::Min(980.f * UI, Canvas->ClipX - 80.f * UI);
 	const float H = 196.f * UI;
 	const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY - H - 40.f * UI;
 	DrawPanel(X, Y, W, H);
@@ -203,7 +760,7 @@ void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
 	// Advance hint, blinking once the page is fully shown.
 	if (Shown >= Page.Len())
 	{
-		const FString Next = GM->IsLastDialoguePage() ? TEXT("E / (B)  Close") : TEXT("E / (B)  Next");
+		const FString Next = GM->IsLastDialoguePage() ? TEXT("E / (A)  Close") : TEXT("E / (A)  Next");
 		const float A = 0.55f + 0.45f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.f);
 		float NW = 0.f, NH = 0.f;
 		GetTextSize(Next, NW, NH, Font, UI * 1.1f);

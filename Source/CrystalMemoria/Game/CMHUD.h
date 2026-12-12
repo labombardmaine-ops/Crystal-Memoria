@@ -4,10 +4,30 @@
 #include "GameFramework/HUD.h"
 #include "CMHUD.generated.h"
 
+class ACMArea;
+
+/** One slot of the action wheel: which ability it shows and which button triggers it. */
+USTRUCT(BlueprintType)
+struct FCMActionSlot
+{
+	GENERATED_BODY()
+
+	/** Ability name asked of the hero (Sword, Bow, Fire, Potion, Heal, Dodge). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD") FName Ability;
+	/** Pixel-art icon: Sword, Bow, Fire, Potion. Defaults to the ability name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD") FName Icon;
+	/** Button letter shown at the wheel's center. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD") FString Button;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD") FLinearColor ButtonColor = FLinearColor::White;
+	/** Shows the Memory Charge pips beside this slot while charging. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD") bool bShowCharge = false;
+};
+
 /**
- * Crystal Memoria HUD, drawn with Canvas (no assets needed):
- * top-left panel with HP and MP bars and three Memory Charge crystals,
- * top-right level, XP and gold, plus centered area/event messages.
+ * Crystal Memoria HUD, drawn with Canvas (no texture assets needed):
+ * HP and MP crystal vials and the gold/EXP counters (bottom left), the four-slot action wheel
+ * (top right), a circular voxel minimap drawn from the area's tile map (bottom right),
+ * plus centered messages, the interaction prompt and the dialogue box.
  */
 UCLASS()
 class CRYSTALMEMORIA_API ACMHUD : public AHUD
@@ -15,15 +35,42 @@ class CRYSTALMEMORIA_API ACMHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	ACMHUD();
 	virtual void DrawHUD() override;
 
+	/** Wheel slots in order: top, left, right, bottom. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
+	TArray<FCMActionSlot> ActionSlots;
+
+	/** World width shown by the minimap, in cm. */
+	UPROPERTY(EditAnywhere, Category = "HUD")
+	float MinimapWorldWidth = 3000.f;
+
 private:
+	// Shapes
+	void DrawPoly(const TArray<FVector2D>& Pts, const FLinearColor& Color);
+	void DrawOutline(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness);
+	void DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 32);
+	void DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments = 48);
+	void DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray);
 	void DrawPanel(float X, float Y, float W, float H);
-	void DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Fill, const FLinearColor& Back);
 	void DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull);
 	void DrawTextShadow(const FString& Text, float X, float Y, const FLinearColor& Color, UFont* Font, float Scale = 1.f);
+	void DrawTextBold(const FString& Text, float X, float Y, const FLinearColor& Color, UFont* Font, float Scale);
+
+	// Widgets
+	/** Index 0 = HP, 1 = MP (each vial keeps its own animated level and slosh). */
+	void DrawVial(int32 Index, float CX, float Top, float Bottom, float HalfW, float Target, const FLinearColor& Liquid, const FString& Label, float UI);
+	void DrawCounters(const class ACMHero* Hero, float X, float Bottom, float UI);
+	void DrawActionWheel(const class ACMHero* Hero, float UI);
+	void DrawMinimap(const class ACMHero* Hero, float UI);
 	void DrawDialogue(const class ACMGameMode* GM, float UI);
+
 	/** Splits text into lines that fit MaxWidth. */
 	TArray<FString> WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth);
-	float DisplayedHP = -1.f;
+
+	TWeakObjectPtr<ACMArea> Area;
+	float VialLevel[2] = { -1.f, -1.f };
+	float VialLag[2] = { -1.f, -1.f };
+	float VialSlosh[2] = { 0.f, 0.f };
 };

@@ -1,0 +1,52 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "CMProjectile.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
+
+UENUM()
+enum class ECMProjectileKind : uint8 { Arrow, Fireball };
+
+/** The hero's ranged attacks: a voxel arrow, or a fireball that bursts on the first enemy or wall. */
+UCLASS()
+class CRYSTALMEMORIA_API ACMProjectile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ACMProjectile();
+	/** Call between deferred spawn and FinishSpawning. */
+	void Setup(ECMProjectileKind InKind, float InAttack);
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	void HitEnemy(class ACMEnemy* Enemy);
+	void Explode(const FVector& At);
+	void BuildArrow();
+	void BuildFireball();
+	/** True if the tile map has something solid at this point: cliffs, ledges, trees, rocks, fences, houses. */
+	bool IsBlocked(const FVector& P) const;
+
+	TWeakObjectPtr<class ACMArea> Area;
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Material;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Light;
+
+	ECMProjectileKind Kind = ECMProjectileKind::Arrow;
+	float AttackPower = 6.f;
+	float Speed = 1800.f;
+	float Range = 900.f;
+	float Traveled = 0.f;
+	float Age = 0.f;
+	/** Time since the fireball burst; negative while flying. */
+	float BurstTime = -1.f;
+};

@@ -114,13 +114,21 @@ void ACMEnemy::Tick(float DeltaSeconds)
 	}
 }
 
+void ACMEnemy::DeathBurst(const FCMHit& Hit)
+{
+	const FVector Away = Hero ? Hero->GetActorLocation() : GetActorLocation() - Hit.Direction * 100.f;
+	BurstIntoVoxels(Away, 600, false, 1.f, 1.f);
+}
+
 void ACMEnemy::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
+	DeathBurst(Hit);
 	if (Hero) { Hero->AddXP(XPReward); }
 
 	const FVector Loc = GetActorLocation();
 	const int32 Gold = FMath::RandRange(GoldMin, GoldMax);
 	if (Gold > 0) { ACMPickup::SpawnPickup(GetWorld(), Loc, ECMPickupType::Gold, Gold); }
 	if (FMath::FRand() < HeartChance) { ACMPickup::SpawnPickup(GetWorld(), Loc + FVector(30, 30, 0), ECMPickupType::Heart, 8); }
+	if (FMath::FRand() < PotionChance) { ACMPickup::SpawnPickup(GetWorld(), Loc + FVector(-30, 30, 0), ECMPickupType::Potion, 1); }
 }

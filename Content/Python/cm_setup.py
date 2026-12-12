@@ -1,4 +1,4 @@
-"""Crystal Memoria project setup. Creates the voxel material and the Meadow level.
+"""Crystal Memoria project setup. Creates the voxel materials and the levels.
 
 Run from the editor: Tools > Execute Python Script... and pick this file, or headless:
   UnrealEditor-Cmd.exe "<path>\\CrystalMemoria.uproject" -ExecutePythonScript="<path>\\Content\\Python\\cm_setup.py" -unattended -nosplash
@@ -87,6 +87,70 @@ def make_voxel_material():
     finish_material(mat)
 
 
+DEBRIS_PATH = MAT_DIR + "/M_VoxelDebris"
+
+
+def make_debris_material():
+    """Material for voxel debris and dust: instanced cubes colored per instance.
+
+    Per-instance custom data: 0-2 = RGB, 3 = fade (0 solid .. 1 gone, dithered), 4 = glow.
+    """
+    if assets.does_asset_exist(DEBRIS_PATH):
+        log(DEBRIS_PATH + " exists")
+        return
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = tools.create_asset("M_VoxelDebris", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    mat.set_editor_property("used_with_static_lighting", False)
+
+    def data(index, x, y):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionPerInstanceCustomData, x, y)
+        e.set_editor_property("data_index", index)
+        return e
+
+    r, g, b = data(0, -1100, -200), data(1, -1100, -80), data(2, -1100, 40)
+    rg = mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, -850, -150)
+    mel.connect_material_expressions(r, "", rg, "A")
+    mel.connect_material_expressions(g, "", rg, "B")
+    rgb = mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, -650, -100)
+    mel.connect_material_expressions(rg, "", rgb, "A")
+    mel.connect_material_expressions(b, "", rgb, "B")
+    mel.connect_material_property(rgb, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # Emissive = (color + 0.25) * glow * 4: white-hot on the killing hit, crystal shards keep a glow.
+    glow = data(4, -1100, 300)
+    lift = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -650, 150)
+    lift.set_editor_property("const_b", 0.25)
+    mel.connect_material_expressions(rgb, "", lift, "A")
+    em = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, 200)
+    mel.connect_material_expressions(lift, "", em, "A")
+    mel.connect_material_expressions(glow, "", em, "B")
+    em4 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -250, 200)
+    em4.set_editor_property("const_b", 4.0)
+    mel.connect_material_expressions(em, "", em4, "A")
+    mel.connect_material_property(em4, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    # Opacity mask = dither(1 - fade).
+    fade = data(3, -1100, 500)
+    inv = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -850, 500)
+    mel.connect_material_expressions(fade, "", inv, "")
+    dither = mel.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, -600, 500)
+    dither.set_editor_property("material_function", unreal.load_asset(
+        "/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
+    if not mel.connect_material_expressions(inv, "", dither, "Alpha Threshold"):
+        log("could not wire the dither input")
+    mel.connect_material_property(dither, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 0)
+    rough.set_editor_property("r", 0.85)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    mel.recompile_material(mat)
+    assets.save_asset(DEBRIS_PATH, only_if_is_dirty=False)
+    log("created " + DEBRIS_PATH)
+
+
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):
     return actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
 
@@ -141,6 +205,7 @@ def make_level(path, map_name, display):
 
 
 make_voxel_material()
+make_debris_material()
 for path, map_name, display in MAPS:
     make_level(path, map_name, display)
 log("done")

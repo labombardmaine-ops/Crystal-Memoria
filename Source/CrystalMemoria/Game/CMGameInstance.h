@@ -20,6 +20,8 @@ struct FCMHeroState
 	UPROPERTY() float MaxMP = 0.f;
 	UPROPERTY() float Attack = 0.f;
 	UPROPERTY() float ChargeSpeed = 1.f;
+	UPROPERTY() int32 TotalXP = 0;
+	UPROPERTY() int32 Potions = 0;
 };
 
 /** Lives for the whole session: remembers where the hero came from, their stats and the last Memory Crystal. */

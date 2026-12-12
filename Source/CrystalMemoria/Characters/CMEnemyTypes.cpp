@@ -6,6 +6,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
+#include "Effects/CMVoxelFX.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 
 using namespace CMPal;
 
@@ -52,6 +55,12 @@ void ACMCapling::UpdateAI(float DeltaSeconds)
 	LaunchCharacter(Dir * MoveSpeed * 1.3f + FVector(0, 0, 520.f), true, true);
 	FaceYaw(Dir.Rotation().Yaw, 1.f, 9999.f, false);
 	NextHop = Now() + FMath::FRandRange(0.7f, 1.1f);
+}
+
+void ACMCapling::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 8, 130.f, 5.f, 0.55f); }
 }
 
 void ACMCapling::Tick(float DeltaSeconds)
@@ -108,6 +117,7 @@ void ACMReedskitter::UpdateAI(float DeltaSeconds)
 			State = EState::Lunge; StateTime = 0.f;
 			LungeDir = DirToHero();
 			FaceYaw(LungeDir.Rotation().Yaw, 1.f, 9999.f, false);
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation(), 12, 150.f, 6.f, 0.65f, -LungeDir * 140.f); }
 		}
 		else if (FVector::Dist2D(GetActorLocation(), HomeLocation) > 60.f) { MoveToward(HomeLocation, 0.6f); }
 		break;
@@ -210,6 +220,13 @@ void ACMShoalcrab::Tick(float DeltaSeconds)
 	const float Snap = FMath::Max(0.f, FMath::Sin(AnimTime * 6.f)) * 20.f;
 	ClawL->SetRelativeRotation(FRotator(Snap, 0, 0));
 	ClawR->SetRelativeRotation(FRotator(Snap, 0, 0));
+	// Tiny puffs as it scuttles.
+	DustTimer -= DeltaSeconds;
+	if (DustTimer <= 0.f && GetVelocity().Size2D() > 40.f)
+	{
+		DustTimer = 0.18f;
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation(), 1, 40.f, 4.f, 0.4f); }
+	}
 }
 
 // =============================================================================================
@@ -293,9 +310,11 @@ void ACMThornhorn::UpdateAI(float DeltaSeconds)
 			M->MaxWalkSpeed = MoveSpeed;
 			LaunchCharacter(-ChargeDir * 300.f + FVector(0, 0, 300.f), true, true);
 			Flash(0.5f, FLinearColor(1.f, 1.f, 0.4f));
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() + ChargeDir * 40.f, 26, 260.f, 10.f, 1.f, FVector(0, 0, 90.f)); }
 		}
 		else if (StateTime > 1.4f)
 		{
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 14, 180.f, 9.f, 0.9f); }
 			State = EState::Roam; StateTime = 0.f;
 			M->MaxWalkSpeed = MoveSpeed;
 		}
@@ -312,6 +331,11 @@ void ACMThornhorn::Tick(float DeltaSeconds)
 	if (bDead) return;
 	const float Speed = GetVelocity().Size2D();
 	const float Rate = State == EState::Charge ? 22.f : 10.f;
+	// Charging: a thick trail of dust kicked up behind the hooves.
+	if (State == EState::Charge && Speed > 400.f)
+	{
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() - ChargeDir * 35.f, 3, 60.f, 9.f, 1.2f, -ChargeDir * 140.f); }
+	}
 	const float Amp = FMath::Min(1.f, Speed / 200.f) * 35.f;
 	for (int32 I = 0; I < Legs.Num(); ++I)
 	{
@@ -335,7 +359,7 @@ ACMMossback::ACMMossback()
 {
 	GetCapsuleComponent()->InitCapsuleSize(110.f, 80.f);
 	MaxHealth = 220.f; ContactDamage = 10.f; MoveSpeed = 150.f; XPReward = 120; GoldMin = 50; GoldMax = 70;
-	AggroRadius = 900.f; HeartChance = 1.f;
+	AggroRadius = 900.f; HeartChance = 1.f; PotionChance = 1.f;
 	BodyVoxelSize = 10.f;
 	HitInvulnerability = 0.25f;
 }
@@ -387,6 +411,10 @@ void ACMMossback::BuildBody()
 
 void ACMMossback::SetState(EState S)
 {
+	if (State == EState::Roll && S == EState::Rest)
+	{
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 28, 320.f, 12.f, 1.f); }
+	}
 	State = S;
 	StateTime = 0.f;
 	UCharacterMovementComponent* M = GetCharacterMovement();
@@ -402,6 +430,7 @@ float ACMMossback::ModifyDamage(const FCMHit& Hit, float Damage) const
 	float D = Damage;
 	if (State == EState::Rest) { D *= 1.5f; }
 	if (Hit.ChargeLevel >= 3) { D *= 1.5f; }
+	if (Hit.bFire) { D *= 1.3f; } // dry moss burns
 	return D;
 }
 
@@ -448,6 +477,7 @@ void ACMMossback::Tick(float DeltaSeconds)
 	if (State == EState::Roll)
 	{
 		ShellPart->AddLocalRotation(FRotator(0, 720.f * DeltaSeconds, 0));
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() - RollDir * 80.f, 2, 70.f, 10.f, 1.f, -RollDir * 100.f); }
 	}
 	else
 	{
@@ -465,6 +495,28 @@ void ACMMossback::Tick(float DeltaSeconds)
 		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.8f, 0.5f, 1.f));
 	}
 	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, State == EState::Sleep ? 0.92f + 0.03f * FMath::Sin(AnimTime * 1.5f) : 1.f));
+}
+
+void ACMMossback::DeathBurst(const FCMHit& Hit)
+{
+	// Slow motion and a shake, the shell flashes, then the whole body explodes outward.
+	UWorld* World = GetWorld();
+	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f);
+	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); }
+	Flash(1.f, FLinearColor::White);
+	FTimerHandle Burst, Restore;
+	TWeakObjectPtr<ACMMossback> Self(this);
+	World->GetTimerManager().SetTimer(Burst, FTimerDelegate::CreateWeakLambda(World, [Self]()
+	{
+		if (!Self.IsValid()) return;
+		Self->BurstIntoVoxels(Self->GetActorLocation() - FVector(0, 0, 100.f), 3000, true, 1.f, 2.f, BossCrystal);
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(Self.Get())) { FX->DustRing(Self->FeetLocation(), 32, 420.f, 14.f, 1.3f); }
+	}), 0.06f, false);
+	// 0.6 s of real time at 0.3 dilation.
+	World->GetTimerManager().SetTimer(Restore, FTimerDelegate::CreateWeakLambda(World, [World]()
+	{
+		UGameplayStatics::SetGlobalTimeDilation(World, 1.f);
+	}), 0.18f, false);
 }
 
 void ACMMossback::Die(const FCMHit& Hit)
