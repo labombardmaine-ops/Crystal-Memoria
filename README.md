@@ -1,7 +1,17 @@
 # Crystal Memoria
 
-An original 3D voxel action RPG for Unreal Engine 5.9: third-person 3/4 top-down camera,
-real-time sword combat with a three-stage Memory Charge, and a diorama-style voxel world.
+![Brackenfold Meadow](Docs/Images/polish_run.jpg)
+
+**Crystal Memoria** is an action RPG built in Unreal Engine 5.9 with a handcrafted voxel look. It is inspired by the fast, real-time adventure games of the 8-bit and 16-bit era, rebuilt as a sunlit 3D diorama.
+
+You play a young swordsman who wakes in the seaside village of Tidewell with no memory of his past, only a blade of living crystal. Fragments of his memories are bound to crystals across the land, and the monsters stirring beyond the village gate seem drawn to them.
+
+- **Real-time combat** from a fixed 3/4 top-down camera: swing, dodge and read enemy patterns.
+- **Memory Charge:** hold the attack button to charge the crystal blade through three stages and release a slash wave that can break guards and stagger brutes.
+- **Classic RPG growth:** earn XP, level up, collect gold and recover with MP-powered spells.
+- **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with rivers, tall grass, stepped cliffs and pine forests.
+
+*Status: early prototype. Brackenfold Meadow (combat area) is playable; Tidewell is in progress.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
