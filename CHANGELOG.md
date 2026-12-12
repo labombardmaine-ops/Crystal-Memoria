@@ -7,7 +7,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
-- Tidewell, the first town (in progress).
+- Tidewell, the first town: a walled fishing village between the cliffs and the sea, with a
+  tiled plaza, timber-framed houses with gabled roofs, fenced yards, docks and moored boats.
+  The game now starts here.
+- Villagers you can talk to (E / B): the Elder, the Gate Guard, the Shopkeeper, the Smith, the
+  Innkeeper and four villagers, shown in a dialogue box at the bottom of the screen.
+- The Memory Crystal in the plaza fully restores HP and MP and becomes your respawn point.
+- Travel between Tidewell and Brackenfold Meadow through the gates. Level, XP, gold, HP and MP
+  carry over between areas.
+- New tile types for town maps: house, plaza, fence, dock and crystal.
+
+### Changed
+- The cliff walls south and west of the Meadow's west gate are lower, so the gate stays visible.
+
+### Controls
+| Action | Keyboard / mouse | Gamepad |
+| --- | --- | --- |
+| Talk / next line | E | B (right face) |
 
 ## [0.1.0] - 2026-12-12
 
