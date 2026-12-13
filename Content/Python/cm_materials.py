@@ -139,10 +139,90 @@ def make_residue_material():
     log("created " + RESIDUE_PATH)
 
 
+SWOOSH_PATH = "/Game/Voxel/M_Swoosh"
+
+
+def make_swoosh_material():
+    """Unlit, two-sided, additive-looking translucent ribbon for blade swooshes and flame trails:
+    emissive = vertex color * Glow, opacity = vertex alpha * (1 - Fade)."""
+    mat = fresh(SWOOSH_PATH)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_static_lighting", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
+    glow = scalar(mat, "Glow", 2.0, -900, 150)
+    fade = scalar(mat, "Fade", 0.0, -900, 300)
+    emis = custom(mat, "return VC.rgb * G;", unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["VC", "G"], -500, -50)
+    mel.connect_material_expressions(vc, "", emis, "VC")
+    mel.connect_material_expressions(glow, "", emis, "G")
+    alpha = custom(mat, "return saturate(A * (1.0 - F));", unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["A", "F"], -500, 250)
+    mel.connect_material_expressions(vc, "A", alpha, "A")
+    mel.connect_material_expressions(fade, "", alpha, "F")
+    mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    assets.save_asset(SWOOSH_PATH, only_if_is_dirty=False)
+    log("created " + SWOOSH_PATH)
+
+
+OUTLINE_PATH = "/Game/Voxel/M_HeroOutline"
+OUTLINE_HLSL = """
+float2 uv = GetDefaultSceneTextureUV(Parameters, 14);
+float3 col = SceneTextureLookup(uv, 14, false).rgb;
+float sd = SceneTextureLookup(uv, 1, false).r;
+float cd = SceneTextureLookup(uv, 13, false).r;
+// The hero writes custom depth; where it lies behind the scene, he is hidden.
+bool hero = cd < 1e6;
+bool hidden = hero && cd > sd + 8.0;
+if (!hidden) return col;
+// Rim: a neighbor without the hero means this is his outline.
+float2 px = View.BufferSizeAndInvSize.zw * max(1.0, View.BufferSizeAndInvSize.y / 720.0) * 1.5;
+float edge = 0;
+edge += SceneTextureLookup(uv + float2(px.x, 0), 13, false).r > 1e6 ? 1 : 0;
+edge += SceneTextureLookup(uv - float2(px.x, 0), 13, false).r > 1e6 ? 1 : 0;
+edge += SceneTextureLookup(uv + float2(0, px.y), 13, false).r > 1e6 ? 1 : 0;
+edge += SceneTextureLookup(uv - float2(0, px.y), 13, false).r > 1e6 ? 1 : 0;
+float3 tint = Tint.rgb * max(dot(col, float3(0.3, 0.59, 0.11)), 0.05) * 0.6 + Tint.rgb * 0.25;
+float3 fill = lerp(col, tint, 0.55 * Amount);
+return edge > 0 ? lerp(fill, Tint.rgb * 2.2, Amount) : fill;
+"""
+
+
+def make_outline_material():
+    """Post-process: where the hero (custom depth) is hidden behind a house, cliff or tree,
+    draw his silhouette tinted with a bright rim so he is never lost."""
+    mat = fresh(OUTLINE_PATH)
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    loc = unreal.BlendableLocation
+    mat.set_editor_property("blendable_location", getattr(loc, "BL_SCENE_COLOR_BEFORE_DOF", None) or getattr(loc, "BL_BEFORE_TRANSLUCENCY"))
+    ids = []
+    for k, tid in enumerate((unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0, unreal.SceneTextureId.PPI_SCENE_DEPTH, unreal.SceneTextureId.PPI_CUSTOM_DEPTH)):
+        t = mel.create_material_expression(mat, unreal.MaterialExpressionSceneTexture, -1100, k * 160)
+        t.set_editor_property("scene_texture_id", tid)
+        ids.append(t)
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1100, 520)
+    tint.set_editor_property("parameter_name", "Tint")
+    tint.set_editor_property("default_value", unreal.LinearColor(0.45, 0.85, 1.0, 1.0))
+    amount = scalar(mat, "Amount", 1.0, -1100, 700)
+    c = custom(mat, OUTLINE_HLSL, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["S0", "S1", "S2", "Tint", "Amount"], -600, 200)
+    mel.connect_material_expressions(ids[0], "Color", c, "S0")
+    mel.connect_material_expressions(ids[1], "Color", c, "S1")
+    mel.connect_material_expressions(ids[2], "Color", c, "S2")
+    mel.connect_material_expressions(tint, "", c, "Tint")
+    mel.connect_material_expressions(amount, "", c, "Amount")
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    assets.save_asset(OUTLINE_PATH, only_if_is_dirty=False)
+    log("created " + OUTLINE_PATH)
+
+
 def make_all():
     make_fade_material()
     make_slime_material()
     make_residue_material()
+    make_swoosh_material()
+    make_outline_material()
 
 
 if __name__ == "__main__":

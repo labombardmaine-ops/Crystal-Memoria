@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -18,7 +18,7 @@ namespace CMWorld
 	constexpr float VoxelSize = 12.5f;       // cm
 	constexpr float TileSize = 100.f;        // cm
 	constexpr int32 LevelVoxels = 4;         // one height level = 4 voxels = 50 cm
-	constexpr int32 BaseZ = 8;               // voxels of ground below height level 0
+	constexpr int32 BaseZ = 20;              // voxels of ground below height level 0 (room for deep water)
 	constexpr int32 ChunkTiles = 16;
 	constexpr float LevelHeight = LevelVoxels * VoxelSize;
 
@@ -32,6 +32,7 @@ namespace CMWorld
 		int32 TopZ = 0;         // highest voxel of the roof
 		int32 Shop = 0;         // 0 home, 1 item shop, 2 weapons and armor
 		FIntPoint KeeperVoxel = FIntPoint(-1, -1); // where a shop's keeper stands (world voxels)
+		bool bHiddenChest = false;  // a home with a treasure chest tucked behind a folding screen
 	};
 	/** Wall height of a house above its floor, in voxels (2.75 m). */
 	constexpr int32 HouseWallH = 22;
@@ -179,6 +180,13 @@ private:
 	FTimerHandle GrassTimer;
 	void BuildGrass();
 	void BuildDeepWaterBlocker();
+	/** Open sea out to the horizon beyond the water margins, so the edge of the world never shows. */
+	void BuildFarSea();
+	/** Gatherable crystal clusters in the grass (they grow back each time the area is entered). */
+	void SpawnShardClusters();
+	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */
+	void SpawnSwayTrees();
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;
 	void UpdateGrass();

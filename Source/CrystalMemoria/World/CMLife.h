@@ -120,9 +120,49 @@ public:
 	ACMFoam();
 	/** World points along shores (surface level) and at waterfall feet. */
 	TArray<FVector> ShorePoints;
+	/** For each shore point, the direction from the water to the land (unit, flat). */
+	TArray<FVector> ShoreDirs;
+	/** False where the land is a dock: the swell rolls under it instead of breaking. */
+	TArray<bool> ShoreBeach;
 	TArray<FVector> FallPoints;
+	/** The sea: slow swells roll in and break on the shore in white foam. */
+	bool bOcean = false;
 protected:
 	virtual void Tick(float DeltaSeconds) override;
 private:
 	float Acc = 0.f;
+	struct FWave { FVector Center; FVector Dir; FVector Side; float HalfLen = 150.f; float T = 0.f; float Dur = 3.f; bool bBroke = false; };
+	TArray<FWave> Waves;
+	float NextWave = 1.f;
+	void TickWaves(float Dt, const FVector& HeroLoc, class UCMVoxelFX* FX);
+};
+
+/**
+ * The evergreens' canopies, each its own mesh pivoting at the top of its trunk: a gentle wind
+ * sway, every tree a little out of step, and a shiver and lean away when the hero or an enemy
+ * brushes past.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMTreeSway : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMTreeSway();
+	/** Adds a canopy (grid pivot at its trunk's centre, canopy base) at a world location. */
+	void AddTree(const struct FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, class UMaterialInterface* Mat);
+	int32 Num() const { return Trees.Num(); }
+protected:
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	struct FTree
+	{
+		TObjectPtr<UProceduralMeshComponent> Mesh;
+		FVector Loc;
+		float Phase = 0.f, Rate = 1.f;
+		FVector2D Lean = FVector2D::ZeroVector, LeanVel = FVector2D::ZeroVector; // degrees (pitch-ish, roll-ish)
+	};
+	TArray<FTree> Trees;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	float Time = 0.f;
 };

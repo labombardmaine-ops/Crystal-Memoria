@@ -1,4 +1,4 @@
-﻿#include "World/CMArea.h"
+#include "World/CMArea.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
 #include "Game/CMGameInstance.h"
@@ -14,7 +14,10 @@
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
+#include "World/CMShardCluster.h"
 #include "World/CMLife.h"
+#include "World/CMArena.h"
+#include "World/CMTunnel.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -50,7 +53,7 @@ namespace
 
 	bool IsWalkableGround(TCHAR T)
 	{
-		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
+		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'N' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
 	}
 
 	/**
@@ -285,7 +288,23 @@ namespace
 					}
 				}
 				W.Set(X, Y, RoofZ - 1, Roof[1]);
-				W.Set(X, Y, RoofZ, ((D / 2) & 1) ? Roof[0] : Roof[1]);
+				// Shingles: courses two voxels deep up the slope, each course split into tiles four
+				// voxels wide, staggered half a tile course to course. The seams between tiles are
+				// left open down to the darker underlayer, so they read as real gaps.
+				{
+					const int32 MaxD = bAlongX ? ((Y1 + 1) - (Y0 - 1)) / 2 : ((X1 + 1) - (X0 - 1)) / 2;
+					const int32 A = bAlongX ? X : Y;
+					const int32 Course = D / 2;
+					const int32 Shift = (Course & 1) * 2;
+					const int32 Tile = (A + Shift + 64) / 4, Pos = (A + Shift + 64) % 4;
+					const bool bGable = bAlongX ? (X == X0 - 1 || X == X1 + 1) : (Y == Y0 - 1 || Y == Y1 + 1);
+					const bool bSeam = Pos == 0 && !bGable && D < MaxD - 1 && D > 0;
+					if (!bSeam)
+					{
+						const float Hh = CMHash01(Tile, Course, Hs.Min.X + Hs.Min.Y * 31, 57);
+						W.Set(X, Y, RoofZ, Hh < 0.62f ? Roof[0] : Roof[1]);
+					}
+				}
 			}
 		}
 
@@ -342,6 +361,23 @@ namespace
 			Window(0, LS / 3);
 			Window(0, LS - 1 - LS / 3);
 		}
+	}
+
+	/** Whether a home's layout is mirrored (bed on the east wall). Shared with the hidden chest. */
+	bool HouseMirror(const FHouse& Hs)
+	{
+		const uint32 Seed = (uint32)(Hs.Min.X * 73856093 ^ Hs.Min.Y * 19349663);
+		bool bMirror = CMHash01((int32)(Seed & 0xffff), (int32)(Seed >> 16), 1, 211) < 0.5f;
+		if (Hs.Door == 2) { bMirror = false; }
+		else if (Hs.Door == 3) { bMirror = true; }
+		return bMirror;
+	}
+
+	/** The hidden chest's corner in a home: the south corner on the side away from the bed, x0..x0+5, y0..y0+8. */
+	FIntPoint HiddenChestCorner(const FHouse& Hs)
+	{
+		const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3, IY1 = (Hs.Max.Y + 1) * TileVoxels - 3;
+		return FIntPoint(HouseMirror(Hs) ? IX0 : IX1 - 5, IY1 - 8);
 	}
 
 	/**
@@ -624,6 +660,31 @@ namespace
 		}
 
 		// --- Home ---
+		// A treasure chest hidden in a south corner behind a folding screen (the chest itself is an actor).
+		if (Hs.bHiddenChest)
+		{
+			const FIntPoint HC = HiddenChestCorner(Hs);
+			const bool bEast = !bMirror;
+			// The screen: a north panel and a short side panel facing the room, three hinged leaves each.
+			const int32 SY = HC.Y - 1;
+			const int32 SX = bEast ? HC.X - 2 : HC.X + 7;
+			const int32 NX0 = bEast ? SX : IX0, NX1 = bEast ? IX1 : SX;
+			for (int32 X = NX0; X <= NX1; ++X)
+			{
+				const int32 Leaf = (X - NX0) / 3;
+				const int32 Y = SY - (Leaf & 1);
+				const bool bFrame = (X - NX0) % 3 == 0;
+				for (int32 Z = F; Z <= F + 13; ++Z) { W.Set(X, Y, Z, (bFrame || Z == F + 13 || Z == F) ? WoodDark : (Z > F + 8 ? Linen : ((X + Z) % 5 == 0 ? RugRed : Linen))); }
+			}
+			for (int32 Y = SY; Y <= SY + 4; ++Y)
+			{
+				const bool bFrame = Y == SY || Y == SY + 4;
+				for (int32 Z = F; Z <= F + 13; ++Z) { W.Set(SX, Y, Z, (bFrame || Z == F + 13 || Z == F) ? WoodDark : Linen); }
+			}
+			// Keep the corner, the screen and a way round its open end clear of other furniture.
+			Reserve(FMath::Min(NX0, SX) - 1, SY - 2, FMath::Max(NX1, SX) + 1, IY1);
+			Reserve(bEast ? SX - 6 : SX, IY1 - 5, bEast ? SX : SX + 6, IY1);
+		}
 		// Bed in a north corner, a stove and kitchen counter in the other north corner.
 		const int32 BedX = bMirror ? IX1 - 6 : IX0;
 		Bed(BedX, IY0, Blankets[(int32)(Rnd(2) * 4.f) & 3]);
@@ -937,6 +998,37 @@ namespace
 		return ((TX + TY) & 1) ? PlazaA : PlazaB;
 	}
 
+	/**
+	 * v0.7: cliffs that slope back instead of standing as straight layered walls. Within a rock tile
+	 * next to lower ground, the drawn top drops toward that edge in rough two-voxel ledges, with
+	 * noise so the face breaks up into outcrops. Only the look changes: the collision keeps the
+	 * full block (see the Block fill in BuildChunkGrids), so nobody can climb the ledges.
+	 */
+	int32 CliffSlopeTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY, int32 FullTop)
+	{
+		if (IsWaterfallSource(Map, TX, TY)) return FullTop;
+		const int32 H = Map.HeightAt(TX, TY);
+		const int32 WX = TX * TileVoxels + LX, WY = TY * TileVoxels + LY;
+		int32 Best = FullTop;
+		static const int32 Sides[4][2] = { {0, 1}, {1, 0}, {-1, 0}, {0, -1} };
+		for (const auto& S : Sides)
+		{
+			const TCHAR NT = Map.TerrainAt(TX + S[0], TY + S[1]);
+			if (NT == 'R' || NT == 'C' || NT == 0) continue;
+			const int32 DropV = (H - Map.HeightAt(TX + S[0], TY + S[1])) * LevelVoxels;
+			if (DropV <= 8) continue;
+			const int32 D = S[0] == 1 ? TileVoxels - 1 - LX : S[0] == -1 ? LX : S[1] == 1 ? TileVoxels - 1 - LY : LY;
+			const float N = CMHash01(WX >> 1, WY >> 1, 0, 331) - 0.5f;
+			const float Frac = FMath::Clamp((D + N * 3.2f) / (TileVoxels - 1.f), 0.f, 1.f);
+			const int32 EdgeH = FMath::Max(6, FMath::RoundToInt(DropV * 0.45f));
+			int32 Hh = FMath::FloorToInt((EdgeH + (DropV - EdgeH) * FMath::Pow(Frac, 0.8f)) / 2.f) * 2;
+			Hh = FMath::Clamp(Hh, EdgeH, DropV);
+			const int32 BelowTop = BaseZ + Map.HeightAt(TX + S[0], TY + S[1]) * LevelVoxels;
+			Best = FMath::Min(Best, Hh >= DropV ? FullTop : BelowTop + Hh);
+		}
+		return Best;
+	}
+
 	int32 GroundTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY)
 	{
 		const TCHAR T = Map.TerrainAt(TX, TY);
@@ -1077,23 +1169,6 @@ namespace
 			}
 		}
 		G.Set(CX, CY, Z0 + 1, CMPal::Fern1);
-	}
-
-	/** A cluster of crystal spikes growing out of the ground near cliffs. */
-	void BuildCrystalCluster(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed)
-	{
-		const int32 Spikes[4][3] = { { 0, 0, 6 }, { 2, 1, 4 }, { -2, 1, 3 }, { 1, -2, 3 } };
-		for (const auto& Sp : Spikes)
-		{
-			const int32 H = Sp[2] + (int32)((Seed >> (Sp[0] + 4)) % 2);
-			for (int32 Z = 0; Z < H; ++Z)
-			{
-				const int32 W = Z < H - 2 ? 1 : 0;
-				const uint8 Col = Z >= H - 2 ? CMPal::CrystalGlow : CMPal::Crystal;
-				G.Box(CX + Sp[0], CY + Sp[1], Z0 + Z, CX + Sp[0] + W, CY + Sp[1] + W, Z0 + Z, Col);
-			}
-		}
-		G.Box(CX - 2, CY - 2, Z0, CX + 2, CY + 2, Z0, CMPal::Stone1);
 	}
 
 	/** Old stone ruins: a broken wall and toppled pillars, mossy, about two tiles across. */
@@ -1270,14 +1345,18 @@ namespace
 					// its own grid (M_VoxelWater), tinted lighter near the banks with foam at the edge.
 					const float Dist = WaterDistance(Map, TX, TY, LX, LY);
 					// Shallows ('w') stay wadeable: at most two voxels deep. Deep water ('W') drops away.
-					const int32 Steps = T == 'w' ? (Dist < 2.5f ? 1 : 2) : FMath::Max(Dist < 2.5f ? 1 : Dist < 6.f ? 2 : Dist < 11.f ? 3 : 4, 3);
+					// Deep water ('W') shelves away from the shore: three voxels at the edge, down to
+					// fifteen (almost 2 m) a few tiles out, so the sea and lakes really get deep.
+					const int32 Steps = T == 'w' ? (Dist < 2.5f ? 1 : 2)
+						: FMath::Clamp(FMath::RoundToInt(2.f + Dist * 0.55f + 2.f * CMHash01(WX >> 2, WY >> 2, 9, 77)), 3, 15);
 					const int32 BedTop = BaseZ - 2 - Steps;
-					const int32 Bed = BaseZ - 4; // dock and bridge posts reach down to here
+					const int32 Bed = BedTop; // dock and bridge posts reach down to the bed
 					const float BH = CMHash01(WX, WY, 5, 61);
 					uint8 BedCol;
 					if (Steps == 1) { BedCol = BH < 0.5f ? CMPal::BedSand : CMPal::Sand1; }
 					else if (Steps == 2) { BedCol = BH < 0.12f ? CMPal::Pebble : BH < 0.2f ? CMPal::Stone1 : BH < 0.6f ? CMPal::RiverBed : CMPal::BedSand; }
-					else { BedCol = BH < 0.1f ? CMPal::Stone0 : BH < 0.35f ? CMPal::BedMoss : CMPal::RiverBed; }
+					else if (Steps < 8) { BedCol = BH < 0.1f ? CMPal::Stone0 : BH < 0.35f ? CMPal::BedMoss : CMPal::RiverBed; }
+					else { BedCol = BH < 0.25f ? CMPal::BedMoss : BH < 0.3f ? CMPal::Stone0 : CMPal::WaterAbyss; } // dim, far down
 					C.Solid.Box(VX, VY, 0, VX, VY, BedTop - 1, CMPal::RiverBed);
 					C.Solid.Set(VX, VY, BedTop, BedCol);
 					// The odd rock on the bed.
@@ -1365,7 +1444,9 @@ namespace
 					continue;
 				}
 
-				const int32 Top = GroundTop(Map, TX, TY, LX, LY); // first empty voxel
+				const int32 FullTop = GroundTop(Map, TX, TY, LX, LY); // first empty voxel
+				const int32 Top = T == 'R' ? CliffSlopeTop(Map, TX, TY, LX, LY, FullTop) : FullTop;
+				if (Top < FullTop) { C.Block.Box(VX, VY, Top, VX, VY, FullTop - 1, 1); } // the cliff still blocks as a full block
 				// Is this column on a cliff face (an edge over lower ground)?
 				bool bOnFace = false;
 				int32 FaceDX = 0, FaceDY = 0, FaceDrop = 0;
@@ -1409,6 +1490,13 @@ namespace
 					{
 						switch (T)
 						{
+						case 'N':
+						{
+							// The tunnel floor: packed dark dirt with stones and the odd plank.
+							const float S = CMHash01(WX, WY, 0, 19);
+							Col = S < 0.08f ? CMPal::Pebble : S < 0.5f ? CMPal::Dirt0 : S < 0.85f ? CMPal::Dirt1 : CMPal::Path1;
+							break;
+						}
 						case 'S': case 'X':
 						{
 							const float S = CMHash01(WX, WY, 0, 17);
@@ -1465,11 +1553,11 @@ namespace
 					{
 						Col = Depth <= 1 ? CMPal::Wood1 : CMPal::WoodDark; // risers and the frame under the treads
 					}
-					else if (Depth <= 2 && T != 'S' && T != 'X')
+					else if (Depth <= 2 && T != 'S' && T != 'X' && T != 'N')
 					{
 						Col = (Depth == 1 && (T == 'G' || T == 'g' || T == 'T' || T == 'E' || T == 'O')) ? CMPal::GrassDark1 : CMPal::Dirt0;
 					}
-					else if (T == 'S' || T == 'X')
+					else if (T == 'S' || T == 'X' || T == 'N')
 					{
 						Col = CMPal::Sand1;
 					}
@@ -1672,7 +1760,7 @@ namespace
 					}
 					const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
 						|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
-					if (bNearCliff && R < 0.06f) { BuildCrystalCluster(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 3, 137)); }
+					if ((bNearCliff && R < 0.06f) || (bFreshwater && !bNearWater && R < 0.014f)) { /* a gatherable crystal cluster (ACMShardCluster) */ }
 					else if (!bNearWater && R > 0.06f && R < 0.095f) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
 					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
 					continue;
@@ -1686,7 +1774,12 @@ namespace
 				{
 					const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
 					if ((Seed >> 8) % 5 < 2) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed); }
-					else { BuildTree(C.Solid, CX + JX, CY + JY, Z0, Seed); }
+					else
+					{
+						// Only the trunk is terrain; the canopy sways on its own (SpawnSwayTrees).
+						const int32 TrunkH = 5 + (Seed % 2);
+						C.Solid.Box(CX + JX - 1, CY + JY - 1, Z0, CX + JX, CY + JY, Z0 + TrunkH, CMPal::Trunk);
+					}
 				}
 				else
 				{
@@ -1857,6 +1950,15 @@ void ACMArea::FindHouses()
 			}
 			Houses.Add(Hs);
 		}
+	// A spawn "ChestHidden" inside a home puts that home's treasure behind a folding screen.
+	for (const FCMSpawnEntry& E : Map.Spawns)
+	{
+		if (E.Type != TEXT("ChestHidden")) continue;
+		for (FHouse& Hs : Houses)
+		{
+			if (!Hs.Shop && E.Tile.X >= Hs.Min.X && E.Tile.X <= Hs.Max.X && E.Tile.Y >= Hs.Min.Y && E.Tile.Y <= Hs.Max.Y) { Hs.bHiddenChest = true; }
+		}
+	}
 }
 
 void ACMArea::OnConstruction(const FTransform& Transform)
@@ -1956,6 +2058,7 @@ void ACMArea::BuildChunks()
 	BuildHouseMeshes();
 	BuildGrass();
 	BuildDeepWaterBlocker();
+	BuildFarSea();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -2376,8 +2479,13 @@ void ACMArea::SpawnTownFolk()
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	int32 VillagerIndex = 0;
 	int32 AnimalIndex = 0;
+	int32 ArenaRockIndex = 0;
+	TArray<FIntPoint> TunnelCorners;
+	int32 FisherIndex = 0;
 	Secrets.Reset();
 	SpawnFoam();
+	SpawnShardClusters();
+	SpawnSwayTrees();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
@@ -2419,6 +2527,28 @@ void ACMArea::SpawnTownFolk()
 			{
 				St->Flag = FName(*FString::Printf(TEXT("Statue_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
 				St->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("Tunnel")) { TunnelCorners.Add(E.Tile); continue; }
+		if (Type == TEXT("ArenaRock"))
+		{
+			const FTransform T(FRotator(0, 37.f * E.Tile.X + 61.f * E.Tile.Y, 0), TileToWorld(E.Tile));
+			if (ACMArenaRock* Rk = World->SpawnActorDeferred<ACMArenaRock>(ACMArenaRock::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Rk->Variant = ArenaRockIndex++ % 3;
+				Rk->Flag = FName(*FString::Printf(TEXT("ArenaRock_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
+				Rk->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("ArenaTree"))
+		{
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			if (ACMArenaTree* Tr = World->SpawnActorDeferred<ACMArenaTree>(ACMArenaTree::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Tr->FallYaw = 0.f; // east, across the forest path
+				Tr->FinishSpawning(T);
 			}
 			continue;
 		}
@@ -2472,6 +2602,25 @@ void ACMArea::SpawnTownFolk()
 			}
 			continue;
 		}
+		if (Type == TEXT("ChestHidden"))
+		{
+			const FHouse* Home = Houses.FindByPredicate([](const FHouse& Hs) { return Hs.bHiddenChest; });
+			if (!Home) continue;
+			const FIntPoint HC = HiddenChestCorner(*Home);
+			const bool bEast = !HouseMirror(*Home);
+			// Faces into the room, its back to the side wall.
+			const FVector Loc = GetActorLocation() + FVector((HC.X + 3.f) * VoxelSize, (HC.Y + 5.f) * VoxelSize, (Home->GroundZ + 1 - BaseZ) * VoxelSize);
+			const FTransform T(FRotator(0, bEast ? 180.f : 0.f, 0), Loc);
+			if (ACMChest* Chest = World->SpawnActorDeferred<ACMChest>(ACMChest::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
+			{
+				// The chest that used to sit on the Tidewell beach: same id, so opened saves stay opened.
+				const FIntPoint IdTile = MapName == TEXT("Tidewell") ? FIntPoint(36, 34) : E.Tile;
+				Chest->ChestId = FName(*FString::Printf(TEXT("%s_%d_%d"), *MapName, IdTile.X, IdTile.Y));
+				Chest->GoldReward = 30 + (IdTile.X * 7 + IdTile.Y * 13) % 4 * 10;
+				Chest->FinishSpawning(T);
+			}
+			continue;
+		}
 		if (Type.StartsWith(TEXT("Chest")))
 		{
 			// "Chest" faces south (toward the camera); ChestE / ChestW / ChestN turn it.
@@ -2501,8 +2650,25 @@ void ACMArea::SpawnTownFolk()
 		if (ACMNPC* NPC = World->SpawnActorDeferred<ACMNPC>(ACMNPC::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			NPC->NPCRole = RoleName;
-			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : 0;
+			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : (RoleName == TEXT("Fisher") ? FisherIndex++ : 0);
 			NPC->FinishSpawning(T);
+		}
+	}
+	// The gate tunnel (v0.7), from its two floor corners.
+	if (TunnelCorners.Num() >= 2)
+	{
+		const FIntPoint A(FMath::Min(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Min(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		const FIntPoint B(FMath::Max(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Max(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		const FTransform T(FRotator::ZeroRotator, TileToWorld(A) - FVector(TileSize * 0.5f, TileSize * 0.5f, 0.f));
+		if (ACMTunnel* Tn = World->SpawnActorDeferred<ACMTunnel>(ACMTunnel::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Tn->LenTiles = B.X - A.X + 1;
+			Tn->WidthTiles = B.Y - A.Y + 1;
+			Tn->MouthSide = A.X == 0 ? 1 : -1; // the map edge end runs on into the dark
+			Tn->BoardText = MapName == TEXT("Tidewell") ? TEXT("Meadow") : TEXT("Tidewell");
+			Tn->VoxelMat = VoxelMaterial;
+			Tn->FadeMat = FadeMaterial;
+			Tn->FinishSpawning(T);
 		}
 	}
 	// Front doors that shut and lock at night.
@@ -2531,6 +2697,37 @@ void ACMArea::SpawnTownFolk()
 			Door->Width = 8.f * VoxelSize;
 			Door->Height = 20.f * VoxelSize;
 			Door->FinishSpawning(T);
+		}
+	}
+	// A lamp hangs from every ceiling over the middle of the room, lit in the evening.
+	for (const FHouse& Hs : Houses)
+	{
+		const float CX = ((Hs.Min.X + Hs.Max.X + 1) * 0.5f) * TileSize, CY = ((Hs.Min.Y + Hs.Max.Y + 1) * 0.5f) * TileSize + (Hs.Shop ? -150.f : 25.f);
+		const FTransform T(FRotator::ZeroRotator, GetActorLocation() + FVector(CX, CY, (Hs.GroundZ + 15 - BaseZ) * VoxelSize));
+		if (ACMHouseLamp* Lamp = World->SpawnActorDeferred<ACMHouseLamp>(ACMHouseLamp::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Lamp->bShop = Hs.Shop != 0;
+			// The same windows the house builder cuts: two on the door's side, two on the south side.
+			const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+			const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+			auto SideLen = [&](int32 Side) { return Side <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1; };
+			auto AddWin = [&](int32 Side, int32 C)
+			{
+				FVector V; float Yaw;
+				switch (Side)
+				{
+				case 0: V = FVector(X0 + C - 2, Y1, 0); Yaw = 0.f; break;
+				case 1: V = FVector(X0 + C + 3, Y0 + 1, 0); Yaw = 180.f; break;
+				case 2: V = FVector(X1, Y0 + C + 3, 0); Yaw = -90.f; break;
+				default: V = FVector(X0 + 1, Y0 + C - 2, 0); Yaw = 90.f; break;
+				}
+				const FVector Loc = GetActorLocation() + FVector(V.X * VoxelSize, V.Y * VoxelSize, (Hs.GroundZ + 8 - BaseZ) * VoxelSize);
+				Lamp->Windows.Add(FTransform(FRotator(0, Yaw, 0), Loc, FVector(1.f, 0.15f, 1.f)));
+			};
+			const int32 L = SideLen(Hs.Door);
+			AddWin(Hs.Door, L / 4); AddWin(Hs.Door, L - 1 - L / 4);
+			if (Hs.Door != 0) { const int32 LS = SideLen(0); AddWin(0, LS / 3); AddWin(0, LS - 1 - LS / 3); }
+			Lamp->FinishSpawning(T);
 		}
 	}
 	// Shop signs hang beside the door: a potion for the item shop, a sword and shield for the smith.
@@ -2623,8 +2820,11 @@ void ACMArea::SpawnFoam()
 				if (O == 'W' || O == 'w' || O == 0) continue;
 				// On the water side of the edge between the two tiles.
 				Foam->ShorePoints.Add(TileToWorld(FIntPoint(TX, TY)) + FVector(D[0] * 38.f, D[1] * 38.f, Surface));
+				Foam->ShoreDirs.Add(FVector(D[0], D[1], 0.f));
+				Foam->ShoreBeach.Add(O != 'K'); // waves break on the beach, not against the dock planks
 			}
 		}
+	Foam->bOcean = MapName == TEXT("Tidewell");
 	UE_LOG(LogCrystal, Log, TEXT("Foam: %d shore points, %d falls"), Foam->ShorePoints.Num(), Foam->FallPoints.Num());
 
 }
@@ -2672,17 +2872,8 @@ void ACMArea::Tick(float DeltaSeconds)
 			}
 		}
 	}
-	const float Now = World->GetTimeSeconds();
-	for (FSpawnSlot& Slot : Slots)
-	{
-		if (Slot.Enemy.IsValid() && !Slot.Enemy->IsDead()) continue;
-		if (Slot.DeadTime < 0.f) { Slot.DeadTime = Now; continue; }
-		if (Now - Slot.DeadTime < RespawnDelay) continue;
-		if (Slot.Entry.Type == TEXT("CrystalSnapper") || Slot.Entry.Type == TEXT("Mossback")) continue; // mini-boss stays defeated
-		if (Player && FVector::Dist2D(Player->GetActorLocation(), TileToWorld(Slot.Entry.Tile)) < 2000.f) continue;
-		Slot.Enemy = SpawnEnemy(Slot.Entry);
-		Slot.DeadTime = -1.f;
-	}
+	// Defeated enemies stay down until the hero leaves the area and comes back (the area is rebuilt
+	// on entry, which spawns every slot afresh).
 }
 
 void ACMArea::OnExitOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -2695,4 +2886,111 @@ void ACMArea::OnExitOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherAc
 	{
 		GM->TravelToArea(*Target);
 	}
+}
+
+void ACMArea::BuildFarSea()
+{
+	if (FarSea) { FarSea->DestroyComponent(); FarSea = nullptr; }
+	bool bSide[4];
+	bool bAny = false;
+	for (int32 I = 0; I < 4; ++I) { bSide[I] = IsWaterish(Map.MarginTerrain[I]); bAny |= bSide[I]; }
+	if (!bAny) { return; }
+
+	// The built chunks reach one chunk past the map on every side; the far sea starts there.
+	const float X0 = -ChunkTiles * TileSize;
+	const float Y0 = -ChunkTiles * TileSize;
+	const float X1 = (FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 1) * ChunkTiles * TileSize;
+	const float Y1 = (FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 1) * ChunkTiles * TileSize;
+	const float R = 60000.f; // 600 m: well past the fog
+	const float Z = -VoxelSize; // the top of the water voxels
+	const float XS[4] = { X0 - R, X0, X1, X1 + R };
+	const float YS[4] = { Y0 - R, Y0, Y1, Y1 + R };
+
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	const FLinearColor Deep = CMPal::LinearColors()[CMPal::WaterAbyss];
+	for (int32 IY = 0; IY < 3; ++IY)
+		for (int32 IX = 0; IX < 3; ++IX)
+		{
+			if (IX == 1 && IY == 1) { continue; } // the area itself
+			// Which sides this cell lies beyond: N = small Y, S = large Y, W = small X, E = large X.
+			const bool bN = IY == 0, bS = IY == 2, bW = IX == 0, bE = IX == 2;
+			const bool bWater = (bN && bSide[0]) || (bS && bSide[2]) || (bW && bSide[3]) || (bE && bSide[1]);
+			if (!bWater) { continue; }
+			const int32 B = V.Num();
+			V.Add(FVector(XS[IX], YS[IY], Z)); V.Add(FVector(XS[IX + 1], YS[IY], Z));
+			V.Add(FVector(XS[IX + 1], YS[IY + 1], Z)); V.Add(FVector(XS[IX], YS[IY + 1], Z));
+			for (int32 K = 0; K < 4; ++K) { N.Add(FVector::UpVector); Col.Add(Deep); Tan.Add(FProcMeshTangent(1, 0, 0)); }
+			UV.Add(FVector2D(0, 0)); UV.Add(FVector2D(1, 0)); UV.Add(FVector2D(1, 1)); UV.Add(FVector2D(0, 1));
+			Tri.Append({ B, B + 2, B + 1, B, B + 3, B + 2 });
+		}
+	FarSea = NewObject<UProceduralMeshComponent>(this, TEXT("FarSea"), RF_Transient);
+	FarSea->SetupAttachment(Root);
+	FarSea->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FarSea->SetCastShadow(false);
+	FarSea->RegisterComponent();
+	// Section 0: the same translucent water as the near sea; section 1: a dark floor below it,
+	// as deep as the deepest voxel sea bed, so both read alike.
+	TArray<FLinearColor> SurfCol; SurfCol.Init(CMPal::LinearColors()[CMPal::WaterAbyss], Col.Num());
+	FarSea->CreateMeshSection_LinearColor(0, V, Tri, N, UV, SurfCol, Tan, false);
+	TArray<FVector> VB = V;
+	for (FVector& P : VB) { P.Z = -18.f * VoxelSize; }
+	FarSea->CreateMeshSection_LinearColor(1, VB, Tri, N, UV, Col, Tan, false);
+	FarSea->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
+	if (VoxelMaterial) { FarSea->SetMaterial(1, VoxelMaterial); }
+	UE_LOG(LogCrystal, Log, TEXT("Far sea: %d panels"), V.Num() / 4);
+}
+
+void ACMArea::SpawnShardClusters()
+{
+	// Same placement rule as the grass pass in BuildChunkGrids: near cliffs, plus a few in the open.
+	int32 N = 0;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			const TCHAR T = Map.TerrainAt(TX, TY);
+			if (T != 'G' && T != 'g') continue;
+			const float R = CMHash01(TX, TY, 9, 113);
+			bool bNearCliff = false;
+			static const int32 N4[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (int32 D = 0; D < 4; ++D) { bNearCliff |= Map.TerrainAt(TX + N4[D][0], TY + N4[D][1]) == 'R'; }
+			const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
+				|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
+			const bool bOpen = MapName != TEXT("Tidewell") && !bNearWater && R < 0.014f; // a few out in the open fields
+			if (!((bNearCliff && R < 0.06f) || bOpen)) continue;
+			const int32 SX = TX * TileVoxels + 2 + (int32)(CMHash(TX, TY, 1, 127) % 4);
+			const int32 SY = TY * TileVoxels + 2 + (int32)(CMHash(TX, TY, 2, 131) % 4);
+			const FVector Loc = GetActorLocation() + FVector((SX + 0.5f) * VoxelSize, (SY + 0.5f) * VoxelSize, Map.HeightAt(TX, TY) * LevelHeight);
+			const FTransform Tr(FRotator(0, (CMHash(TX, TY, 6, 151) % 4) * 90.f, 0), Loc);
+			if (ACMShardCluster* SC = GetWorld()->SpawnActorDeferred<ACMShardCluster>(ACMShardCluster::StaticClass(), Tr, this))
+			{
+				SC->Seed = CMHash(TX, TY, 3, 137);
+				SC->FinishSpawning(Tr);
+				++N;
+			}
+		}
+	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), N);
+}
+
+void ACMArea::SpawnSwayTrees()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+	FActorSpawnParameters P; P.Owner = this;
+	ACMTreeSway* Sway = World->SpawnActor<ACMTreeSway>(ACMTreeSway::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
+	if (!Sway) return;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			if (Map.TerrainAt(TX, TY) != 'E') continue;
+			const uint32 Seed = CMHash(TX, TY, 0, 53);
+			if ((Seed >> 8) % 5 < 2) continue; // a broadleaf
+			const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
+			const int32 Z0 = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
+			FCMVoxelGrid G(14, 14, 26);
+			BuildTree(G, 7, 7, 0, Seed);
+			for (int32 Z = 0; Z < 3; ++Z) for (int32 Y = 0; Y < 14; ++Y) for (int32 X = 0; X < 14; ++X) { G.Set(X, Y, Z, CMPal::Empty); }
+			const FVector Loc = GetActorLocation() + FVector((TX * TileVoxels + TileVoxels / 2 + JX) * VoxelSize, (TY * TileVoxels + TileVoxels / 2 + JY) * VoxelSize, (Z0 + 3 - BaseZ) * VoxelSize);
+			Sway->AddTree(G, FVector(7.f, 7.f, 3.f), Loc, VoxelSize, VoxelMaterial);
+		}
+	UE_LOG(LogCrystal, Log, TEXT("Swaying evergreens: %d"), Sway->Num());
 }

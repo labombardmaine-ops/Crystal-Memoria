@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMEnemy.h"
@@ -238,5 +238,21 @@ protected:
 	float LightFlash = 0.f;
 	void AddCrystalLights();
 	float TailYaw = 180.f, TailPitch = -8.f;
+
+	// --- The arena (v0.7): boulders, the falling tree, the leash and a reset when the hero falls ---
+	TArray<TWeakObjectPtr<class ACMArenaRock>> Rocks;
+	TWeakObjectPtr<class ACMArenaTree> ExitTree;
+	bool bArenaFound = false, bFightOn = false, bAwaitReset = false;
+	FVector Home = FVector::ZeroVector;
+	float HomeYaw = 0.f;
+	TArray<FCMVoxelGrid> CrystalGridsBlue;
+	void FindArena();
+	/** The nearest standing boulder in front, within Reach and a lane HalfWidth wide. */
+	class ACMArenaRock* RockAhead(float Reach, float HalfWidth) const;
+	/** Smash a rock with the body and reel from it. */
+	void SmashRock(class ACMArenaRock* Rock);
+	/** Keeps a point inside the clearing. */
+	FVector ClampToArena(const FVector& P) const;
+	void ResetFight();
 };
 

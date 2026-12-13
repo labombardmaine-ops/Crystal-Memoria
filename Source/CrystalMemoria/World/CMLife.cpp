@@ -10,6 +10,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "EngineUtils.h"
 
 using namespace CMPal;
 
@@ -529,6 +531,7 @@ void ACMFoam::Tick(float DeltaSeconds)
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
 	if (!Hero || !FX) return;
 	const FVector HL = Hero->GetActorLocation();
+	if (bOcean) { TickWaves(FMath::Min(DeltaSeconds, 0.1f), HL, FX); }
 	Acc += FMath::Min(DeltaSeconds, 0.1f);
 	const float Every = 0.03f;
 	while (Acc > Every)
@@ -558,5 +561,164 @@ void ACMFoam::Tick(float DeltaSeconds)
 			FX->Add(Pt);
 			break;
 		}
+	}
+}
+
+void ACMFoam::TickWaves(float Dt, const FVector& HL, UCMVoxelFX* FX)
+{
+	// Start a swell now and then at a stretch of shore near the hero; never two on the same stretch,
+	// and the gaps are irregular so they don't arrive in step.
+	NextWave -= Dt;
+	if (NextWave <= 0.f && ShorePoints.Num() == ShoreDirs.Num() && ShorePoints.Num() > 0)
+	{
+		NextWave = FMath::FRandRange(0.6f, 2.2f);
+		for (int32 Try = 0; Try < 12; ++Try)
+		{
+			const int32 I = FMath::RandRange(0, ShorePoints.Num() - 1);
+			const FVector P = ShorePoints[I];
+			if (ShoreBeach.IsValidIndex(I) && !ShoreBeach[I]) continue;
+			if (FVector::DistSquared2D(P, HL) > FMath::Square(1900.f)) continue;
+			if (Waves.ContainsByPredicate([&](const FWave& W) { return FVector::DistSquared2D(W.Center, P) < FMath::Square(420.f); })) continue;
+			FWave W;
+			W.Center = P;
+			W.Dir = ShoreDirs[I];
+			W.Side = FVector(-W.Dir.Y, W.Dir.X, 0.f);
+			W.HalfLen = FMath::FRandRange(110.f, 230.f);
+			W.Dur = FMath::FRandRange(2.6f, 4.2f);
+			Waves.Add(W);
+			break;
+		}
+	}
+	const FLinearColor White(0.95f, 0.98f, 1.f), Crest(0.75f, 0.9f, 1.f);
+	for (int32 K = Waves.Num() - 1; K >= 0; --K)
+	{
+		FWave& W = Waves[K];
+		W.T += Dt / W.Dur;
+		// Rolls in from about two tiles out, easing as it reaches the sand.
+		const float E = 1.f - FMath::Square(1.f - FMath::Min(W.T, 1.f));
+		const float Out = (1.f - E) * 210.f;
+		if (!W.bBroke)
+		{
+			// The crest: a ragged line of pale voxels that rises as it nears the shore.
+			const int32 N = FMath::RoundToInt(W.HalfLen / 8.f);
+			for (int32 J = -N; J <= N; ++J)
+			for (int32 Row = 0; Row < 2; ++Row)
+			{
+				if (FMath::FRand() > 0.8f - 0.3f * Row) continue;
+				const float Along = J * 8.f + FMath::FRandRange(-3.f, 3.f);
+				const float Bow = FMath::Square(Along / W.HalfLen) * 30.f; // the middle runs ahead
+				FCMVoxelParticle Pt;
+				Pt.Location = W.Center - W.Dir * (Out + Bow + Row * 10.f) + W.Side * Along + FVector(0, 0, 3.f + E * 9.f - Row * 4.f);
+				Pt.Velocity = W.Dir * 60.f + FVector(0, 0, 6.f);
+				Pt.Color = (E > 0.5f || Row == 0) ? White : Crest;
+				Pt.Size = FMath::FRandRange(8.f, 10.f + E * 5.f);
+				Pt.Life = 0.3f; Pt.FadeStart = 0.5f; Pt.Gravity = 0.f; Pt.Drag = 1.f;
+				Pt.Glow = 0.3f; Pt.GlowDecay = 0.5f; Pt.MinGlow = 0.2f;
+				FX->Add(Pt);
+			}
+			if (W.T >= 1.f)
+			{
+				W.bBroke = true;
+				// Break: a burst of white foam that splashes up and spills onto the sand, then lingers.
+				for (int32 J = 0; J < FMath::RoundToInt(W.HalfLen * 0.6f); ++J)
+				{
+					const float Along = FMath::FRandRange(-W.HalfLen, W.HalfLen);
+					FCMVoxelParticle Pt;
+					Pt.Location = W.Center + W.Side * Along + FVector(0, 0, 4.f);
+					Pt.Velocity = W.Dir * FMath::FRandRange(40.f, 120.f) + W.Side * FMath::FRandRange(-25.f, 25.f) + FVector(0, 0, FMath::FRandRange(60.f, 170.f));
+					Pt.Color = White; Pt.Size = FMath::FRandRange(5.f, 10.f);
+					Pt.Life = FMath::FRandRange(0.5f, 0.9f); Pt.FadeStart = 0.3f; Pt.Gravity = 600.f; Pt.Drag = 0.8f;
+					Pt.Glow = 0.4f; Pt.GlowDecay = 0.6f; Pt.MinGlow = 0.2f;
+					FX->Add(Pt);
+				}
+				for (int32 J = 0; J < FMath::RoundToInt(W.HalfLen * 0.5f); ++J)
+				{
+					const float Along = FMath::FRandRange(-W.HalfLen, W.HalfLen);
+					FCMVoxelParticle Pt;
+					Pt.Location = W.Center + W.Side * Along + W.Dir * FMath::FRandRange(0.f, 45.f) + FVector(0, 0, 3.f);
+					Pt.Velocity = W.Dir * FMath::FRandRange(10.f, 30.f);
+					Pt.Color = White; Pt.Size = FMath::FRandRange(8.f, 12.f);
+					Pt.Life = FMath::FRandRange(1.6f, 2.8f); Pt.FadeStart = 0.35f; Pt.Gravity = 0.f; Pt.Drag = 1.5f; Pt.Grow = -2.f;
+					Pt.Glow = 0.3f; Pt.GlowDecay = 0.3f; Pt.MinGlow = 0.15f;
+					FX->Add(Pt);
+				}
+			}
+		}
+		if (W.T > 1.4f) { Waves.RemoveAtSwap(K); }
+	}
+}
+
+// =============================================================================================
+// Swaying evergreens
+// =============================================================================================
+
+ACMTreeSway::ACMTreeSway()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+}
+
+void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VSize, UMaterialInterface* Mat)
+{
+	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Canopy%d"), Trees.Num()));
+	M->SetupAttachment(Root);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetWorldLocation(Location);
+	M->RegisterComponent();
+	M->SetWorldLocation(Location);
+	CMVoxelMesher::BuildSection(M, 0, Grid, VSize, -PivotVoxel * VSize, false, Mat);
+	FTree T;
+	T.Mesh = M;
+	T.Loc = Location;
+	T.Phase = FMath::Frac(Location.X * 0.00137f + Location.Y * 0.00071f) * 2.f * PI * 3.f;
+	T.Rate = 0.8f + 0.4f * FMath::Frac(Location.X * 0.0031f - Location.Y * 0.0027f);
+	Trees.Add(T);
+	Meshes.Add(M);
+}
+
+void ACMTreeSway::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Hero) return;
+	const FVector HL = Hero->GetActorLocation();
+	// Who might brush a tree: every character near the hero.
+	TArray<const ACharacter*, TInlineAllocator<32>> Movers;
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsHidden() && FVector::DistSquared2D(It->GetActorLocation(), HL) < FMath::Square(2600.f)) { Movers.Add(*It); }
+	}
+	// The wind gusts slowly, so the whole wood breathes rather than ticking like a metronome.
+	const float Gust = 0.7f + 0.3f * FMath::Sin(Time * 0.23f) + 0.15f * FMath::Sin(Time * 0.61f + 1.f);
+	for (FTree& T : Trees)
+	{
+		if (FVector::DistSquared2D(T.Loc, HL) > FMath::Square(3000.f)) continue;
+		// Brushing: a character passing within reach of the canopy shoves it away and sets it shivering.
+		for (const ACharacter* C : Movers)
+		{
+			const FVector D = C->GetActorLocation() - T.Loc;
+			const float R = FVector(D.X, D.Y, 0.f).Size();
+			const float Reach = 85.f + C->GetSimpleCollisionRadius();
+			if (R > Reach || R < 1.f) continue;
+			const float Speed = C->GetVelocity().Size2D();
+			if (Speed < 20.f) continue;
+			const FVector2D Away(-D.X / R, -D.Y / R);
+			const float Push = (1.f - R / Reach) * FMath::Min(Speed, 600.f) * 0.09f;
+			T.LeanVel += Away * Push * Dt * 60.f;
+		}
+		// Spring back to upright with a little wobble.
+		const FVector2D Acc = -T.Lean * 55.f - T.LeanVel * 4.f;
+		T.LeanVel += Acc * Dt;
+		T.Lean += T.LeanVel * Dt;
+		T.Lean.X = FMath::Clamp(T.Lean.X, -9.f, 9.f); T.Lean.Y = FMath::Clamp(T.Lean.Y, -9.f, 9.f);
+		// Wind: a slow lean one way plus a faster flutter, each tree on its own phase and pace.
+		const float W = Gust * (1.1f * FMath::Sin(Time * 0.9f * T.Rate + T.Phase) + 0.35f * FMath::Sin(Time * 2.3f * T.Rate + T.Phase * 1.7f));
+		const float Wy = Gust * 0.5f * FMath::Sin(Time * 0.7f * T.Rate + T.Phase * 0.6f);
+		// Lean.X tilts toward +X (pitch about Y), Lean.Y toward +Y (roll about X).
+		const float TiltX = T.Lean.X + W, TiltY = T.Lean.Y + Wy;
+		T.Mesh->SetRelativeRotation(FRotator(-TiltX, 0.f, TiltY));
 	}
 }

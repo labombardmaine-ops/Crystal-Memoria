@@ -108,9 +108,10 @@ for fx, fy in along(corridor):
     if terrain[y][x] == "G":
         setc(x, y, "D", 2)
 ARENA = (128, 21)
-for x, y in blob(ARENA[0], ARENA[1], 8.5, 7, wobble=0.12, seed=17):
+# v0.7: a bigger clearing, room to dodge round the boulders.
+for x, y in blob(ARENA[0], ARENA[1], 10.5, 8.2, wobble=0.12, seed=17):
     setc(x, y, "G", 2)
-for x, y in blob(ARENA[0], ARENA[1], 10.5, 9, wobble=0.15, seed=18):
+for x, y in blob(ARENA[0], ARENA[1], 12.5, 10.2, wobble=0.15, seed=18):
     if terrain[y][x] == "R":
         setc(x, y, "E", 2)
 # The cave: a wide dark mouth in a tall rock face on the north side of the clearing.
@@ -257,9 +258,23 @@ for y in range(42, 47):
         if terrain[y][x] == "R":
             height[y][x] = 2
 
+# v0.7: the west gate is a timber-framed stone tunnel (the ACMTunnel actor builds the roof,
+# frames and walls). N = tunnel floor. Tall rock on the north side, low rock on the south side
+# (the tunnel's own south wall fades when the hero is inside, so nothing hides him).
+for y in (37, 38):
+    for x in range(0, 7):
+        setc(x, y, "R", 6)
+for y in (42, 43):
+    for x in range(0, 7):
+        setc(x, y, "R", 2)
+for y in (39, 40, 41):
+    for x in range(1, 6):
+        setc(x, y, "N", 0)
+
 spawns = [
     ("Start", 9, 40),
-    ("Entry_Tidewell", 4, 40),  # arrival point when coming from Tidewell
+    ("Entry_Tidewell", 3, 40),  # arrival point when coming from Tidewell (inside the tunnel)
+    ("Tunnel", 0, 39), ("Tunnel", 5, 41),  # the tunnel's floor rectangle (first corner, last corner)
     # Zone 1
     ("Capling", 12, 34), ("Capling", 18, 46), ("Capling", 24, 36), ("Capling", 27, 20),
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
@@ -271,6 +286,10 @@ spawns = [
     # Mini-boss
     ("CrystalSnapper", 128, 16),
     ("BossChest", 128, 21),   # appears once the Snapper is beaten
+    # v0.7: three boulders to hide behind (the Snapper smashes them), and a dead pine at the
+    # mouth of the clearing that comes down across the path when it roars.
+    ("ArenaRock", 122, 19), ("ArenaRock", 134, 23), ("ArenaRock", 127, 26),
+    ("ArenaTree", 111, 12),
     # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
     ("Chest50", 31, 8), ("Secret", 31, 8),
     ("GuardianStatue", 9, 67), ("Secret", 9, 67),
@@ -280,7 +299,7 @@ spawns = [
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

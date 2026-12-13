@@ -1,4 +1,4 @@
-﻿#include "Characters/CMEnemyTypes.h"
+#include "Characters/CMEnemyTypes.h"
 #include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Characters/CMHero.h"
@@ -22,6 +22,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "World/CMChest.h"
+#include "World/CMArena.h"
 
 using namespace CMPal;
 
@@ -471,6 +472,7 @@ namespace
 
 ACMTuskboar::ACMTuskboar()
 {
+	SpringAmount = 0.6f; // heavy: a firmer spring
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 60.f);
 	MaxHealth = 44.f; ContactDamage = 9.f; MoveSpeed = 200.f; XPReward = 16; GoldMin = 5; GoldMax = 10;
 	AggroRadius = 850.f; WanderRadius = 300.f; HeartChance = 0.3f;
@@ -996,6 +998,7 @@ namespace
 
 ACMCrystalSnapper::ACMCrystalSnapper()
 {
+	SpringAmount = 0.25f; // the boss barely jiggles
 	GetCapsuleComponent()->InitCapsuleSize(120.f, 100.f);
 	MaxHealth = 300.f; ContactDamage = 9.f; MoveSpeed = 140.f; XPReward = 150; GoldMin = 60; GoldMax = 80;
 	AggroRadius = 1000.f; ContactRadius = 110.f; HeartChance = 1.f; PotionChance = 1.f;
@@ -1275,7 +1278,7 @@ void ACMCrystalSnapper::SetState(EState S)
 		LungeDir = (LungeTarget - GetActorLocation()).GetSafeNormal2D();
 		if (LungeDir.IsNearlyZero()) { LungeDir = Forward(); }
 		const float Dist = FMath::Clamp(FVector::Dist2D(LungeTarget, GetActorLocation()), 350.f, 680.f);
-		LungeTarget = GetActorLocation() + LungeDir * Dist;
+		LungeTarget = ClampToArena(GetActorLocation() + LungeDir * Dist);
 		BodyYaw = LungeDir.Rotation().Yaw;
 		break;
 	}
@@ -1369,7 +1372,9 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 		break;
 	case EState::Walk:
 		if (Hero->IsDead()) { break; }
-		if (DistToHero() > 230.f) { MoveToward(Hero->GetActorLocation(), 1.f); }
+		// A boulder in the way gets bitten to pieces.
+		if (RockAhead(260.f, 80.f) && Now() > NextBite) { SetState(EState::Bite); break; }
+		if (DistToHero() > 230.f) { MoveToward(ClampToArena(Hero->GetActorLocation()), 1.f); }
 		if (DistToHero() < 330.f && Now() > NextBite) { SetState(EState::Bite); break; }
 		if (IsPhase3() && Now() > NextStrike && DistToHero() > 300.f && DistToHero() < 700.f) { SetState(EState::Strike); break; }
 		if (Now() > NextSignature && DistToHero() < 1100.f) { SetState(EState::Rear); }
@@ -1379,6 +1384,11 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 		FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 300.f, false);
 		if (!bBiteHit && StateTime > 0.42f && StateTime < 0.55f && Hero)
 		{
+			// A boulder between the jaws and the hero takes the bite instead.
+			if (ACMArenaRock* Rk = RockAhead(360.f, 90.f))
+			{
+				if (FVector::Dist2D(Rk->GetActorLocation(), GetActorLocation()) < DistToHero() + 40.f) { bBiteHit = true; SmashRock(Rk); break; }
+			}
 			const FVector Mouth = GetActorLocation() + Forward() * 300.f;
 			if (FVector::Dist2D(Mouth, Hero->GetActorLocation()) < 170.f) { bBiteHit = true; HurtHero(11.f, GetActorLocation(), 650.f); }
 		}
@@ -1397,6 +1407,7 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 	{
 		// A heavy, stomping charge: each step surges, then the weight lands (about 20% slower
 		// than before, a little longer, so it covers the same ground).
+		if (ACMArenaRock* Rk = RockAhead(250.f, 130.f)) { SmashRock(Rk); break; }
 		const float Surge = 0.75f + 0.25f * FMath::Abs(FMath::Sin(StepPhase));
 		M->Velocity = FVector(LungeDir * 1150.f * Surge) + FVector(0, 0, M->Velocity.Z);
 		const float Left = FVector::DotProduct(LungeTarget - GetActorLocation(), LungeDir);
@@ -1428,6 +1439,13 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 					P.Size = 6.f; P.Life = 0.3f; P.Gravity = 600.f; P.Glow = 2.f; P.GlowDecay = 4.f;
 					FX->Add(P);
 				}
+			}
+		}
+		if (!bStrikeHit && Hero && StateTime > 0.62f && StateTime < 0.7f)
+		{
+			if (ACMArenaRock* Rk = RockAhead(FVector::Dist2D(HeadPart->Bounds.Origin, GetActorLocation()) + 80.f, 80.f))
+			{
+				if (FVector::Dist2D(Rk->GetActorLocation(), GetActorLocation()) < DistToHero()) { bStrikeHit = true; SmashRock(Rk); break; }
 			}
 		}
 		if (!bStrikeHit && Hero && StateTime > 0.66f && StateTime < 0.85f)
@@ -1487,6 +1505,17 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 	{
 		if (Sh.bDone || T < Sh.Time) continue;
 		Sh.bDone = true;
+		// A boulder stops the line: it cracks, and the shards beyond it never come up.
+		{
+			ACMArenaRock* Hit = nullptr;
+			for (const TWeakObjectPtr<ACMArenaRock>& R : Rocks) { if (R.IsValid() && R->IsIntact() && FVector::Dist2D(R->GetActorLocation(), Sh.Location) < R->Radius() + 20.f) { Hit = R.Get(); break; } }
+			if (Hit)
+			{
+				Hit->Crack(GetActorLocation());
+				for (FCMSnapperShard& Later : Shards) { if (!Later.bDone && Later.Time >= Sh.Time) { Later.bDone = true; } }
+				break;
+			}
+		}
 		const float GZ = FX->GroundZ(Sh.Location);
 		for (int32 I = 0; I < 7; ++I)
 		{
@@ -1775,12 +1804,108 @@ void ACMCrystalSnapper::EndIntro()
 	if (SnoreSound) { SnoreSound->Stop(); SnoreSound = nullptr; }
 	SetState(EState::Walk);
 	NextSignature = Now() + 2.5f;
+	// Behind the hero, the dead pine at the mouth of the clearing comes crashing down.
+	FindArena();
+	bFightOn = true;
+	if (ExitTree.IsValid()) { ExitTree->Fall(); }
+}
+
+void ACMCrystalSnapper::FindArena()
+{
+	if (bArenaFound) return;
+	bArenaFound = true;
+	Home = GetActorLocation();
+	HomeYaw = BodyRoot ? BodyRoot->GetRelativeRotation().Yaw : BodyYaw;
+	for (TActorIterator<ACMArenaRock> It(GetWorld()); It; ++It) { if (FVector::Dist2D(It->GetActorLocation(), Home) < 2500.f) { Rocks.Add(*It); } }
+	float Best = 4000.f;
+	for (TActorIterator<ACMArenaTree> It(GetWorld()); It; ++It)
+	{
+		const float D = FVector::Dist2D(It->GetActorLocation(), Home);
+		if (D < Best) { Best = D; ExitTree = *It; }
+	}
+}
+
+ACMArenaRock* ACMCrystalSnapper::RockAhead(float Reach, float HalfWidth) const
+{
+	const FVector F = Forward(), L = GetActorLocation();
+	ACMArenaRock* Best = nullptr;
+	float BestD = Reach + 1.f;
+	for (const TWeakObjectPtr<ACMArenaRock>& R : Rocks)
+	{
+		if (!R.IsValid() || !R->IsIntact()) continue;
+		const FVector D = R->GetActorLocation() - L;
+		const float Along = FVector::DotProduct(FVector(D.X, D.Y, 0.f), F);
+		const float Side = FMath::Abs(F.X * D.Y - F.Y * D.X);
+		if (Along < 0.f || Along > Reach + R->Radius() || Side > HalfWidth + R->Radius()) continue;
+		if (Along < BestD) { BestD = Along; Best = R.Get(); }
+	}
+	return Best;
+}
+
+void ACMCrystalSnapper::SmashRock(ACMArenaRock* Rock)
+{
+	if (!Rock) return;
+	Rock->Smash(GetActorLocation());
+	// It reels from the blow for about a second: a window to hit it.
+	GetCharacterMovement()->StopMovementImmediately();
+	SetState(EState::Recover);
+	StateTime = 1.45f;
+	CMSfx::PlayAt(this, TEXT("Dizzy"), GetActorLocation(), 0.8f, 0.8f);
+	UE_LOG(LogCrystal, Log, TEXT("Snapper smashed a rock and staggers"));
+}
+
+FVector ACMCrystalSnapper::ClampToArena(const FVector& P) const
+{
+	if (!bArenaFound) return P;
+	// The clearing is an oval about 10 x 8 m around a point five tiles in front of its bed.
+	const FVector C = Home + FVector(0.f, 500.f, 0.f);
+	const FVector2D R(880.f, 700.f);
+	const FVector2D D((P.X - C.X) / R.X, (P.Y - C.Y) / R.Y);
+	const float Len = D.Size();
+	if (Len <= 1.f) return P;
+	return FVector(C.X + D.X / Len * R.X, C.Y + D.Y / Len * R.Y, P.Z);
+}
+
+void ACMCrystalSnapper::ResetFight()
+{
+	// The hero fell: the Snapper goes back to its bed whole, the clearing is as it was.
+	bAwaitReset = false;
+	bFightOn = false;
+	Health = MaxHealth;
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorLocation(Home, false, nullptr, ETeleportType::TeleportPhysics);
+	BodyYaw = HomeYaw;
+	if (BodyRoot) { BodyRoot->SetRelativeRotation(FRotator(0, HomeYaw, 0)); }
+	State = EState::Sleep; StateTime = 0.f;
+	IntroTime = -1.f;
+	bRoared = bBlendBack = bRoarTitle = bRoarMusic = bEnrageRoared = false;
+	EnrageRoarTime = -1.f;
+	WaveAge = -1.f; Shards.Empty();
+	NeckStretch = 1.f;
+	if (bPhase3Started && CrystalGridsBlue.Num() == Crystals.Num())
+	{
+		for (int32 I = 0; I < Crystals.Num(); ++I)
+		{
+			const int32 Idx = Parts.IndexOfByKey(Crystals[I]);
+			if (Idx == INDEX_NONE) continue;
+			PartGrids[Idx] = CrystalGridsBlue[I];
+			CMVoxelMesher::BuildSection(Crystals[I], 0, PartGrids[Idx], BodyVoxelSize, -PartPivots[Idx] * BodyVoxelSize, false, CrystalMaterial ? (UMaterialInterface*)CrystalMaterial : BodyMaterial);
+		}
+	}
+	bPhase3Started = false;
+	for (const TWeakObjectPtr<ACMArenaRock>& R : Rocks) { if (R.IsValid()) { R->Restore(); } }
+	if (ExitTree.IsValid()) { ExitTree->Raise(); }
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { if (GI->Music) { GI->Music->SetAreaFade(1.f); GI->Music->Play(TEXT("Field"), 2.f); } }
+	UE_LOG(LogCrystal, Log, TEXT("Snapper fight reset"));
 }
 
 void ACMCrystalSnapper::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bDead) return;
+	if (!bArenaFound) { FindArena(); }
+	if (bFightOn && Hero && Hero->IsDead()) { bAwaitReset = true; }
+	if (bAwaitReset && Hero && !Hero->IsDead()) { ResetFight(); return; }
 	TickEffects(DeltaSeconds);
 	if (IntroTime >= 0.f && IntroTime < 999.f) { TickIntro(DeltaSeconds); }
 	// Below half health: a shorter, half-strength roar as it enrages.
@@ -1804,6 +1929,10 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 		StartRoarImpact(1.8f, 0.6f);
 		// Recolor the crystal voxels red (light, mid and dark by brightness) and rebuild them.
 		{
+			if (CrystalGridsBlue.Num() == 0)
+			{
+				for (UProceduralMeshComponent* C : Crystals) { const int32 Idx = Parts.IndexOfByKey(C); CrystalGridsBlue.Add(Idx != INDEX_NONE ? PartGrids[Idx] : FCMVoxelGrid()); }
+			}
 			const TArray<FLinearColor>& Pal = CMPal::LinearColors();
 			for (UProceduralMeshComponent* C : Crystals)
 			{
@@ -2041,6 +2170,15 @@ void ACMCrystalSnapper::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	CMSfx::PlayAt(this, TEXT("CrystalShatter"), GetActorLocation(), 1.f, 1.f, 0.f);
+	// The broken boulders stay broken; the fallen pine splinters apart a moment later, opening the path.
+	bFightOn = false;
+	for (const TWeakObjectPtr<ACMArenaRock>& R : Rocks) { if (R.IsValid()) { R->Commit(); } }
+	if (ExitTree.IsValid())
+	{
+		TWeakObjectPtr<ACMArenaTree> T = ExitTree;
+		FTimerHandle TH;
+		GetWorldTimerManager().SetTimer(TH, [T]() { if (T.IsValid()) { T->Splinter(); } }, 3.5f, false);
+	}
 	// The boss music ends with it; the meadow's music returns once the chest is opened.
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { if (GI->Music) { GI->Music->Stop(2.f); } }
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())

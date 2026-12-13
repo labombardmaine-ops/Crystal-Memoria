@@ -1,4 +1,5 @@
-﻿#include "Characters/CMHero.h"
+#include "Characters/CMHero.h"
+#include "Characters/CMSkelBody.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMenu.h"
 #include "World/CMDayNight.h"
@@ -36,7 +37,15 @@
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Game/CMItems.h"
+#include "World/CMTunnel.h"
+#include "World/CMShardCluster.h"
+#include "World/CMDayNight.h"
+#include "Components/PointLightComponent.h"
+#include "ProceduralMeshComponent.h"
+#include "Voxel/CMVoxelMesher.h"
 #include "Game/CMPlayerController.h"
 
 ACMHero::ACMHero()
@@ -47,6 +56,8 @@ ACMHero::ACMHero()
 	BodyVoxelSize = 6.f;
 
 	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SwooshFinder(TEXT("/Game/Voxel/M_Swoosh.M_Swoosh"));
+	if (SwooshFinder.Succeeded()) { SwooshBase = SwooshFinder.Object; }
 	// Deep-water blockers keep enemies out of rivers and the sea (object type Vehicle); the hero
 	// can wade in, and drowns.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
@@ -121,6 +132,12 @@ void ACMHero::BeginPlay()
 	PP.VignetteIntensity = 0.35f;
 	PP.bOverride_ColorSaturation = true;
 	PP.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	// v0.7: the hero's silhouette shows through houses, cliffs and trees that hide him.
+	if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_HeroOutline.M_HeroOutline")))
+	{
+		PP.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
+	}
+	MarkOutlineParts();
 	// Water reflects the world: Lumen reflections on the front translucent layer (just the water
 	// surface uses it), mirror-sharp thanks to the low water roughness.
 	PP.bOverride_LumenFrontLayerTranslucencyReflections = true;
@@ -215,7 +232,7 @@ FName ACMHero::StepSound() const
 		case 'w': case 'W': return TEXT("StepWater");
 		case 'B': case 'K': case 'Z': return TEXT("StepWood");
 		case 'P': case 'Y': case 'C': return TEXT("StepStone");
-		case 'D': case 'U': case 'S': case 'X': return TEXT("StepDirt");
+		case 'D': case 'U': case 'S': case 'X': case 'N': return TEXT("StepDirt");
 		default: return TEXT("StepGrass");
 		}
 	}
@@ -243,8 +260,21 @@ float ACMHero::ModifyDamage(const FCMHit& Hit, float Damage) const
 	return Damage * 12.f / (12.f + GetDefense());
 }
 
+void ACMHero::MarkOutlineParts()
+{
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (!P || P == GetCapsuleComponent()) continue;
+		if (P->GetCollisionEnabled() != ECollisionEnabled::NoCollision && !P->IsA<USkeletalMeshComponent>() && !P->IsA<UProceduralMeshComponent>()) continue;
+		P->SetRenderCustomDepth(true);
+	}
+}
+
 void ACMHero::RefreshEquipmentLook()
 {
+	if (GetWorld() && !bPreviewModel) { GetWorldTimerManager().SetTimerForNextTick(this, &ACMHero::MarkOutlineParts); }
 	if (bPreviewModel)
 	{
 		// Wear whatever the player wears.
@@ -375,7 +405,8 @@ FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
 	FCMVoxelGrid Sh(9, 2, 9);
 	if (Look == 1)
 	{
-		// Iron-banded kite: oak boards, iron rim and cross band, steel boss.
+		// Steel kite: polished plate with a bright diagonal sheen, a dark raised rim, rivets,
+		// a raised boss and a gold crest. Two layers so the rim stands proud of the face.
 		for (int32 Z = 0; Z < 9; ++Z)
 			for (int32 X = 0; X < 9; ++X)
 			{
@@ -383,11 +414,20 @@ FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
 				const float DX = FMath::Abs(X - 4.f);
 				if (DX > HalfW) continue;
 				const bool bRim = DX > HalfW - 1.f || Z == 8;
-				const bool bBand = Z == 5 || X == 4;
-				Sh.Set(X, 1, Z, bRim ? SteelShade : (bBand ? Steel : (X % 2 ? Wood0 : Wood1)));
-				Sh.Set(X, 0, Z, WoodDark);
+				const int32 Diag = X + Z;                       // sheen runs corner to corner
+				uint8 C = SteelShade;
+				if (Diag == 9 || Diag == 10) C = EyeWhite;      // the bright streak
+				else if (Diag >= 8 && Diag <= 11) C = Steel;
+				else if (Diag <= 4) C = Iron;                   // the far corner falls into shadow
+				if (bRim) C = (Z == 8 || X < 4) ? Iron : SteelShade;
+				Sh.Set(X, 1, Z, C);
+				Sh.Set(X, 0, Z, bRim ? SteelShade : Iron);
 			}
-		Sh.Set(4, 1, 5, CMPal::Gold);
+		// Rivets around the rim.
+		Sh.Set(1, 1, 7, Steel); Sh.Set(7, 1, 7, Steel); Sh.Set(1, 1, 5, Steel); Sh.Set(7, 1, 5, Steel); Sh.Set(4, 1, 1, Steel);
+		// The boss and a little gold crest above it.
+		Sh.Set(4, 1, 4, EyeWhite); Sh.Set(3, 1, 4, Steel); Sh.Set(5, 1, 4, Steel); Sh.Set(4, 1, 3, Steel);
+		Sh.Set(4, 1, 6, CMPal::Gold); Sh.Set(3, 1, 6, CMPal::GoldDark); Sh.Set(5, 1, 6, CMPal::GoldDark); Sh.Set(4, 1, 7, CMPal::GoldDark);
 		return Sh;
 	}
 	if (Look == 2)
@@ -472,7 +512,7 @@ void ACMHero::BuildBody()
 	ForearmL = AddPart(TEXT("ForearmL"), Fore, FVector(1.5f, 1.5f, 6), ArmL, FVector(0, 0, -6));
 	ForearmR = AddPart(TEXT("ForearmR"), Fore, FVector(1.5f, 1.5f, 6), ArmR, FVector(0, 0, -6));
 
-	// Head: chestnut hair with a full fringe, silver circlet with a red gem,
+	// Head: chestnut hair with a full fringe,
 	// large violet eyes.
 	FCMVoxelGrid H(11, 11, 11);
 	H.Box(1, 1, 0, 9, 9, 7, Skin);
@@ -492,11 +532,6 @@ void ACMHero::BuildBody()
 	for (int32 Y : { 1, 2, 3, 4, 6, 7, 8, 9 }) { H.Set(10, Y, 6, HeroHair); } // fringe
 	for (int32 Y : { 1, 3, 4, 7, 8, 9 }) { H.Set(10, Y, 5, HeroHair); }
 	H.Set(10, 1, 4, HeroHairDark); H.Set(10, 9, 4, HeroHairDark);
-	// Silver circlet around the head with a red gem at the front.
-	H.Box(10, 1, 7, 10, 9, 7, Steel);
-	H.Box(1, 0, 7, 9, 0, 7, SteelShade); H.Box(1, 10, 7, 9, 10, 7, SteelShade);
-	H.Box(0, 1, 7, 0, 9, 7, SteelShade);
-	H.Set(10, 5, 7, Heart); H.Set(10, 5, 8, Steel); H.Set(10, 4, 7, Steel); H.Set(10, 6, 7, Steel);
 	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
 	// Weapon, scabbard and shield meshes are rebuilt from the worn gear (RefreshEquipmentLook).
@@ -507,6 +542,7 @@ void ACMHero::BuildBody()
 
 	FCMVoxelGrid Sh = MakeShieldGrid(0);
 	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ForearmL, FVector(0.f, -1.3f, -1.f));
+	SetupSkelBody();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -731,7 +767,9 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 			// Shop keepers greet you, then offer their wares.
 			TWeakObjectPtr<ACMHero> Self(this);
 			const FText Title = Shop == TEXT("Item") ? NSLOCTEXT("CM", "ItemShop", "Item Shop") : NSLOCTEXT("CM", "WeaponShop", "Weapons & Armor");
-			GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(),
+			TArray<FText> Lines = NPC->GetLines();
+			if (Shop == TEXT("Item")) { LanternTalk(Lines); }
+			GM->StartDialogue(NPC->GetSpeakerName(), Lines,
 				{ NSLOCTEXT("CM", "ShopBuy", "Buy"), NSLOCTEXT("CM", "ShopLeave", "Leave") },
 				[Self, Shop, Title](int32 Choice)
 				{
@@ -798,6 +836,7 @@ void ACMHero::CMUse(FName Ability, float Yaw)
 	if (Ability == TEXT("Bow")) { OnBow(V); }
 	else if (Ability == TEXT("Fire")) { OnFireSpell(V); }
 	else if (Ability == TEXT("Potion")) { OnPotion(V); }
+	else if (Ability == TEXT("Herb")) { OnHerb(V); }
 	else if (Ability == TEXT("Sword")) { if (SwingTime < 0.f) { StartSwing(); } }
 }
 
@@ -841,6 +880,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.Binds.Reset();
 	for (int32 I = 0; I < NumBinds; ++I) { Out.Binds.Add(Binds[I]); }
 	Out.bHasBoots = bHasBoots;
+	Out.Herbs = Herbs; Out.Shards = Shards; Out.LanternStage = LanternStage;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -850,6 +890,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	MaxMP = In.MaxMP; MP = FMath::Clamp(In.MP, 0.f, MaxMP);
 	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
 	TotalXP = In.TotalXP; Potions = In.Potions;
+	Herbs = In.Herbs; Shards = In.Shards; LanternStage = In.LanternStage;
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.
@@ -1182,6 +1223,115 @@ void ACMHero::OnPotion(const FInputActionValue& V)
 	Flash(0.5f, FLinearColor(1.f, 0.4f, 0.5f));
 }
 
+void ACMHero::OnHerb(const FInputActionValue& V)
+{
+	if (bDead || IsInDialogue() || Herbs <= 0 || MP >= MaxMP) return;
+	--Herbs;
+	RestoreMP(MaxMP * 0.4f);
+	CMSfx::Play(this, TEXT("Potion"), 0.7f, 1.35f, 0.02f);
+	Flash(0.5f, FLinearColor(0.35f, 0.6f, 1.f));
+}
+
+void ACMHero::AddShards(int32 N)
+{
+	Shards += N;
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	{
+		const FText T = LanternStage < 2
+			? FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern))
+			: FText::Format(NSLOCTEXT("CM", "ShardsCount", "Crystal Shards x{0}"), FText::AsNumber(Shards));
+		GM->ShowMessage(T, 2.5f);
+	}
+}
+
+void ACMHero::LanternTalk(TArray<FText>& Lines)
+{
+	if (LanternStage >= 2) return;
+	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	if (LanternStage == 1 && Shards >= ShardsForLantern)
+	{
+		Shards -= ShardsForLantern;
+		LanternStage = 2;
+		Lines.Add(NSLOCTEXT("CM", "Lantern3", "Fifteen Crystal Shards! Hold on, this won't take a moment..."));
+		Lines.Add(NSLOCTEXT("CM", "Lantern4", "*tink* *tink* ... There! A crystal lantern. Hang it on your belt; it lights itself when the sun goes down."));
+		SetupLantern();
+		CMSfx::Play(this, TEXT("Fanfare"), 0.6f, 1.f, 0.f);
+		if (GM) { GM->ShowMessage(NSLOCTEXT("CM", "GotLantern", "You got the Lantern!"), 3.5f); }
+		return;
+	}
+	if (LanternStage == 0)
+	{
+		LanternStage = 1;
+		Lines.Add(NSLOCTEXT("CM", "Lantern1", "After a lantern? Sold my last one to the fisher boy, I'm afraid."));
+		Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern2", "Tell you what: bring me {0} Crystal Shards from those little crystals out in the meadow, and I'll make you a new one."), FText::AsNumber(ShardsForLantern)));
+		if (GM) { GM->ShowMessage(FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)), 3.f); }
+		return;
+	}
+	Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern5", "Still after that lantern? You've got {0} of the {1} Crystal Shards I need."), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)));
+}
+
+void ACMHero::SetupLantern()
+{
+	if (!HasLantern() || LanternPivot || !Torso) return;
+	// Hangs from the belt on the right hip (the pouch is on the left).
+	LanternPivot = NewObject<USceneComponent>(this, TEXT("LanternPivot"));
+	LanternPivot->SetupAttachment(Torso);
+	LanternPivot->SetRelativeLocation(FVector(4.f, 27.f, 17.f));
+	LanternPivot->RegisterComponent();
+	FCMVoxelGrid G(5, 5, 9);
+	G.Box(2, 2, 8, 2, 2, 8, CMPal::LeatherDark);            // strap
+	G.Box(1, 1, 7, 3, 3, 7, CMPal::Steel);                  // cap
+	G.Box(1, 1, 1, 3, 3, 6, CMPal::Gold);                   // glow inside
+	for (int32 Z = 1; Z <= 6; ++Z) { G.Set(0, 0, Z, CMPal::SteelShade); G.Set(4, 0, Z, CMPal::SteelShade); G.Set(0, 4, Z, CMPal::SteelShade); G.Set(4, 4, Z, CMPal::SteelShade); }
+	G.Box(0, 0, 0, 4, 4, 0, CMPal::SteelShade);             // base
+	G.Box(0, 0, 6, 4, 4, 6, CMPal::Steel);
+	LanternMesh = NewObject<UProceduralMeshComponent>(this, TEXT("LanternMesh"));
+	LanternMesh->SetupAttachment(LanternPivot);
+	LanternMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LanternMesh->RegisterComponent();
+	CMVoxelMesher::BuildSection(LanternMesh, 0, G, 2.6f, FVector(-2.5f * 2.6f, -2.5f * 2.6f, -9.f * 2.6f), false, BodyMaterial);
+	LanternLight = NewObject<UPointLightComponent>(this, TEXT("LanternLight"));
+	LanternLight->SetupAttachment(LanternMesh);
+	LanternLight->SetRelativeLocation(FVector(0, 0, -12.f));
+	LanternLight->SetLightColor(FLinearColor(1.f, 0.72f, 0.42f));
+	LanternLight->SetAttenuationRadius(600.f);
+	LanternLight->SetSourceRadius(4.f);
+	LanternLight->SetCastShadows(false);
+	LanternLight->SetIntensityUnits(ELightUnits::Candelas);
+	LanternLight->SetIntensity(0.f);
+	LanternLight->RegisterComponent();
+	LanternPrevVel = GetVelocity();
+}
+
+void ACMHero::TickLantern(float Dt)
+{
+	if (!LanternPivot) { SetupLantern(); if (!LanternPivot) return; }
+	Dt = FMath::Clamp(Dt, 0.001f, 0.05f);
+	// Swing: a damped pendulum pushed by the hero's acceleration (in the body's frame) and turns.
+	const FVector Vel = GetVelocity();
+	const FVector Acc = (Vel - LanternPrevVel) / Dt;
+	LanternPrevVel = Vel;
+	const FVector LocalAcc = BodyRoot->GetComponentQuat().UnrotateVector(Acc);
+	const float W = 2.f * PI * 1.6f;
+	const FVector2D Push(-LocalAcc.X * 0.012f, -LocalAcc.Y * 0.012f);
+	const FVector2D A = (Push - LanternSwing) * W * W - LanternSwingV * 2.f * 0.18f * W;
+	LanternSwingV += A * Dt;
+	LanternSwing += LanternSwingV * Dt;
+	LanternSwing.X = FMath::Clamp(LanternSwing.X, -40.f, 40.f);
+	LanternSwing.Y = FMath::Clamp(LanternSwing.Y, -40.f, 40.f);
+	// Undo the torso's own tilt so the lantern keeps hanging down.
+	const FRotator TorsoRel = Torso->GetRelativeRotation();
+	LanternPivot->SetRelativeRotation(FRotator(-TorsoRel.Pitch + LanternSwing.X, 0.f, -TorsoRel.Roll - LanternSwing.Y));
+	// Lit from dusk to dawn, with a gentle flicker.
+	const float H = ACMDayNight::GetHour(this);
+	const bool bOn = H >= 18.5f || H < 5.75f || ACMTunnel::IsInside(this, GetActorLocation()); // and in the dark of the gate tunnel
+	LanternGlow = FMath::FInterpConstantTo(LanternGlow, bOn ? 1.f : 0.f, Dt, 0.8f);
+	LanternTime += Dt;
+	const float Flicker = 0.9f + 0.06f * FMath::Sin(LanternTime * 13.f) + 0.04f * FMath::Sin(LanternTime * 29.f + 1.3f);
+	LanternLight->SetIntensity(LanternGlow * 9.f * Flicker);
+	LanternLight->SetVisibility(LanternGlow > 0.01f);
+}
+
 void ACMHero::OnContext(const FInputActionValue& V)
 {
 	// A is the interact button only (potions moved to D-pad up / Q).
@@ -1217,6 +1367,10 @@ void ACMHero::ApplySwingHits()
 	const FVector Facing = FacingVector();
 	const FVector Center = GetActorLocation() + Facing * SwingReach * 0.5f;
 	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { if (It->CutGrass(Center, SwingReach * 0.55f) > 0) { CMSfx::PlayAt(this, TEXT("GrassCut"), Center, 0.6f); } }
+	for (TActorIterator<ACMShardCluster> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGathered() && FVector::Dist2D(It->GetActorLocation(), Center) < SwingReach * 0.7f) { It->Gather(this); }
+	}
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HeroSwing), false, this);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
@@ -1255,10 +1409,10 @@ void ACMHero::ReleaseCharge(int32 Stage)
 	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
 	{
 		// A ring of blade light sweeping out to the edge of the spin.
-		const int32 N = 28 + 10 * SpinStage;
+		const int32 N = 10 + 4 * SpinStage; // a few sparks flung off the blade; the swoosh does the rest
 		for (int32 I = 0; I < N; ++I)
 		{
-			const float A = 2.f * PI * I / N;
+			const float A = 2.f * PI * (I + FMath::FRand()) / N;
 			const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
 			FCMVoxelParticle P;
 			P.Location = Feet + Dir * 50.f + FVector(0, 0, 60.f);
@@ -1311,7 +1465,63 @@ void ACMHero::UpdateSpin(float DeltaSeconds)
 		bHitAny |= (R == ECMHitResult::Damaged || R == ECMHitResult::Killed);
 	}
 	if (bHitAny) { CMSfx::Play(this, TEXT("Hit"), 0.6f); }
-	if (T >= 1.f) { SpinTime = -1.f; }
+	SwooshHead = SpinStartYaw + 360.f * Ease;
+	SwooshArc = FMath::Min(360.f * Ease, 250.f);
+	DrawSwoosh(SwooshHead, SwooshArc, Radius, 0.85f);
+	if (T >= 1.f) { SpinTime = -1.f; SwooshFade = 0.f; }
+}
+
+void ACMHero::DrawSwoosh(float HeadYaw, float Arc, float Radius, float Alpha)
+{
+	if (!Swoosh)
+	{
+		Swoosh = NewObject<UProceduralMeshComponent>(this, TEXT("Swoosh"));
+		Swoosh->SetupAttachment(RootComponent);
+		Swoosh->SetUsingAbsoluteRotation(true);
+		Swoosh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Swoosh->SetCastShadow(false);
+		Swoosh->RegisterComponent();
+		if (SwooshBase) { SwooshMat = UMaterialInstanceDynamic::Create(SwooshBase, this); }
+	}
+	Swoosh->SetWorldRotation(FRotator::ZeroRotator);
+	Swoosh->SetVisibility(Arc > 1.f && Alpha > 0.01f);
+	if (Arc <= 1.f || Alpha <= 0.01f) return;
+	// A flat band from just outside the hero to the edge of the spin at blade height, plus a short
+	// upright lip along its outer edge, brightest at the head and fading to nothing at the tail.
+	const int32 N = FMath::Max(4, FMath::RoundToInt(Arc / 8.f));
+	const float Inner = 45.f, Outer = FMath::Max(Radius * 0.92f, 90.f);
+	const float Z = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 62.f;
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> Nrm; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	for (int32 I = 0; I <= N; ++I)
+	{
+		const float K = (float)I / N; // 0 tail .. 1 head
+		const float A = FMath::DegreesToRadians(HeadYaw - Arc * (1.f - K));
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f);
+		const float Fa = FMath::Pow(K, 1.6f) * Alpha;
+		const float R0 = FMath::Lerp(Outer * 0.75f, Inner, K); // the band widens toward the head
+		V.Add(D * R0 + FVector(0, 0, Z));               Col.Add(FLinearColor(0.35f, 0.75f, 1.f, Fa * 0.15f));
+		V.Add(D * Outer + FVector(0, 0, Z + 4.f));      Col.Add(FLinearColor(0.7f, 0.93f, 1.f, Fa * 0.8f));
+		V.Add(D * Outer + FVector(0, 0, Z + 4.f + 26.f * K)); Col.Add(FLinearColor(0.6f, 0.92f, 1.f, Fa * 0.35f));
+		for (int32 J = 0; J < 3; ++J) { Nrm.Add(FVector::UpVector); UV.Add(FVector2D(K, J * 0.5f)); }
+		if (I > 0)
+		{
+			const int32 B = (I - 1) * 3, C = I * 3;
+			Tri.Append({ B, C, B + 1, B + 1, C, C + 1 });
+			Tri.Append({ B + 1, C + 1, B + 2, B + 2, C + 1, C + 2 });
+		}
+	}
+	Swoosh->CreateMeshSection_LinearColor(0, V, Tri, Nrm, UV, Col, Tan, false);
+	// Bright enough to read against sunlit grass, gentler at night when the eye has adapted.
+	if (SwooshMat) { Swoosh->SetMaterial(0, SwooshMat); SwooshMat->SetScalarParameterValue(TEXT("Glow"), FMath::Lerp(7.f, 2.2f, ACMDayNight::GetNight(this))); }
+}
+
+void ACMHero::UpdateSwoosh(float DeltaSeconds)
+{
+	if (SwooshFade < 0.f) return;
+	// After the spin the ribbon's tail catches up with its head as it fades.
+	SwooshFade += DeltaSeconds / 0.22f;
+	if (SwooshFade >= 1.f) { SwooshFade = -1.f; if (Swoosh) { Swoosh->SetVisibility(false); } return; }
+	DrawSwoosh(SwooshHead + 40.f * SwooshFade, SwooshArc * (1.f - SwooshFade), SpinRadius(), 0.85f * (1.f - SwooshFade));
 }
 
 void ACMHero::ChargeBurst()
@@ -1514,6 +1724,12 @@ ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
 		S.Count = Potions;
 		S.bUsable = bFree && Potions > 0 && Health < MaxHealth;
 	}
+	else if (Ability == TEXT("Herb"))
+	{
+		S.bKnown = true;
+		S.Count = Herbs;
+		S.bUsable = bFree && Herbs > 0 && MP < MaxMP;
+	}
 	else if (Ability == TEXT("Boots"))
 	{
 		S.bKnown = bHasBoots;
@@ -1558,7 +1774,7 @@ void ACMHero::ApplyLevelChoice(int32 Choice)
 
 const TArray<FName>& ACMHero::BindableAbilities()
 {
-	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Boots") };
+	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Herb"), TEXT("Boots") };
 	return L;
 }
 
@@ -1593,6 +1809,7 @@ void ACMHero::SetDefaultBinds()
 	Binds[BindX] = TEXT("Bow");
 	Binds[BindB] = TEXT("Fire");
 	Binds[BindDUp] = TEXT("Potion");
+	Binds[BindDRight] = TEXT("Herb");
 }
 
 void ACMHero::GiveBoots()
@@ -1613,6 +1830,7 @@ void ACMHero::OnSlot(int32 Slot, bool bPressed)
 	if (A == TEXT("Bow")) { OnBow(V); }
 	else if (A == TEXT("Fire")) { OnFireSpell(V); }
 	else if (A == TEXT("Potion")) { OnPotion(V); }
+	else if (A == TEXT("Herb")) { OnHerb(V); }
 	else if (A == TEXT("Boots")) { OnJumpPressed(V); }
 }
 
@@ -1647,6 +1865,14 @@ void ACMHero::Die(const FCMHit& Hit)
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->OnHeroDied(this); }
 }
 
+void ACMHero::CMDie()
+{
+	if (bDead) return;
+	FCMHit H; H.Damage = 9999.f; H.Source = this; H.Direction = FVector::ForwardVector;
+	Health = 0.f;
+	Die(H);
+}
+
 void ACMHero::Revive(const FVector& Location)
 {
 	bDead = false;
@@ -1668,6 +1894,7 @@ void ACMHero::Revive(const FVector& Location)
 void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (HasLantern()) { TickLantern(DeltaSeconds); }
 
 	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
 	// The title screen slowly circles the town.
@@ -1809,6 +2036,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	}
 
 	UpdateSpin(DeltaSeconds);
+	UpdateSwoosh(DeltaSeconds);
 
 	// Swing timing.
 	if (SwingTime >= 0.f)
@@ -1843,6 +2071,17 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 			FX->Dust(FeetLocation() + Side, 3, 45.f, 5.f, 0.5f, -GetVelocity() * 0.12f);
 		}
 		CMSfx::Play(this, StepSound(), 0.32f, 1.f, 0.1f);
+		if (ACMTunnel::IsInside(this, GetActorLocation()))
+		{
+			// In the tunnel each step comes back off the stone, twice, fainter each time.
+			const FName Step = StepSound();
+			TWeakObjectPtr<ACMHero> Self(this);
+			for (int32 K = 1; K <= 2; ++K)
+			{
+				FTimerHandle TH;
+				GetWorldTimerManager().SetTimer(TH, [Self, Step, K]() { if (Self.IsValid()) { CMSfx::Play(Self.Get(), Step, 0.16f / K, 0.93f, 0.04f); } }, 0.13f * K, false);
+			}
+		}
 	}
 	LastStepSign = StepSign;
 
@@ -1973,6 +2212,77 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	// Dodge squash.
 	const float Squash = DodgeTime >= 0.f ? 0.75f : 1.f;
 	BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(1.f, 1.f, Squash), DeltaSeconds, 25.f));
+
+	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
+}
+
+void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase)
+{
+	if (!Torso || !Head || DeltaSeconds <= 0.f) { return; }
+	const float Dt = FMath::Min(DeltaSeconds, 1.f / 30.f);
+
+	// Motion in the body's own frame: forward/side acceleration and how fast it is turning.
+	const FVector Vel = GetVelocity();
+	const FVector Acc = (Vel - PrevVelocity) / DeltaSeconds;
+	PrevVelocity = Vel;
+	const FRotator Facing(0, BodyYaw, 0);
+	const float AccFwd = FVector::DotProduct(Acc, Facing.Vector());
+	const float YawRate = FMath::FindDeltaAngleDegrees(PrevBodyYaw, BodyYaw) / DeltaSeconds;
+	PrevBodyYaw = BodyYaw;
+	const float Turn = FMath::Clamp(YawRate / 500.f, -1.f, 1.f);
+	const float S = FMath::Sin(Phase);
+	const bool bGround = GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround();
+
+	// Torso: lean into speed and acceleration, bank into turns, shift weight over the standing
+	// leg, and twist the shoulders against the hips.
+	float TP = -6.f * Moving - 7.f * FMath::Clamp(AccFwd / 2500.f, -1.f, 1.f);
+	float TR = 7.f * Turn * Moving + 2.5f * S * Moving;
+	float TY = -7.f * S * Moving;
+	// Breathing and a slow weight shift at rest.
+	const float Idle = 1.f - Moving;
+	const float T = GetWorld()->GetTimeSeconds();
+	TP += Idle * 1.4f * FMath::Sin(T * 1.7f);
+	TR += Idle * 1.2f * FMath::Sin(T * 0.6f);
+
+	// The whole upper body joins the swing: wound up toward the blade, then carried through.
+	if (SwingTime >= 0.f)
+	{
+		const float K = FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f);
+		const float Ease = 1.f - FMath::Square(1.f - K);
+		TY += FMath::Lerp(28.f, -32.f, Ease) * (Equipped[(int32)ECMEquipSlot::Weapon] == TEXT("Dagger") ? SwingSide * 0.6f : 1.f);
+		TP += -10.f * FMath::Sin(K * PI);
+	}
+	else if (bAttackHeld && ChargeHeldTime > 0.2f)
+	{
+		TY += 22.f; // shoulders turned back, coiled for the spin
+		TP += -5.f;
+	}
+	if (BlockPose > 0.01f) { TP += -6.f * BlockPose; TY += -10.f * BlockPose; }
+	if (DodgeTime >= 0.f || !bGround) { TY *= 0.3f; TR *= 0.3f; }
+
+	const float TPx = SpTorsoPitch.Step(TP, Dt, 6.f, 0.55f);
+	const float TRx = SpTorsoRoll.Step(TR, Dt, 5.f, 0.5f);
+	const float TYx = SpTorsoYaw.Step(TY, Dt, 6.5f, 0.6f);
+	Torso->SetRelativeRotation(FRotator(TPx, TYx, TRx));
+
+	// Head: keeps the eyes level against the lean, looks into turns, glances around when idle,
+	// and trails the body a little so it settles after each move.
+	if (Moving < 0.05f && SwingTime < 0.f && !bAttackHeld)
+	{
+		IdleLookTime += DeltaSeconds;
+		if (IdleLookTime > IdleLookNext)
+		{
+			IdleLookTime = 0.f;
+			IdleLookNext = FMath::FRandRange(3.5f, 7.f);
+			IdleLookYaw = FMath::Abs(IdleLookYaw) > 1.f ? 0.f : FMath::FRandRange(-28.f, 28.f);
+		}
+	}
+	else { IdleLookTime = 0.f; IdleLookYaw = 0.f; }
+	const float HP = -0.7f * TPx + (SwingTime >= 0.f ? 4.f : 0.f);
+	const float HY = 14.f * Turn - 0.6f * TYx + IdleLookYaw;
+	const float HR = -0.6f * TRx;
+	Head->SetRelativeRotation(FRotator(SpHeadPitch.Step(HP, Dt, 4.5f, 0.45f), SpHeadYaw.Step(HY, Dt, 3.5f, 0.55f),
+		SpHeadRoll.Step(HR, Dt, 4.f, 0.4f)));
 }
 
 void ACMHero::SetSwordSheathed(bool bSheathed)
@@ -2016,4 +2326,50 @@ void ACMHero::CMTiltShift(float Fstop, float SensorWidth)
 	TiltShiftSensorWidth = SensorWidth;
 	Camera->PostProcessSettings.DepthOfFieldFstop = Fstop;
 	Camera->PostProcessSettings.DepthOfFieldSensorWidth = SensorWidth;
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.7: skinned body
+
+void ACMHero::SetupSkelBody()
+{
+	SkelBody = UCMSkelBody::Create(this, BodyRoot, TEXT("/Game/Characters/Hero/SK_Hero/SkeletalMeshes/SK_Hero.SK_Hero"), BodyMaterial);
+	if (!SkelBody) { return; }
+	SkelBody->Bind(TEXT("Torso"), Torso);
+	SkelBody->Bind(TEXT("Head"), Head);
+	SkelBody->Bind(TEXT("ArmL"), ArmL); SkelBody->Bind(TEXT("ForearmL"), ForearmL);
+	SkelBody->Bind(TEXT("ArmR"), ArmR); SkelBody->Bind(TEXT("ForearmR"), ForearmR);
+	SkelBody->Bind(TEXT("LegL"), LegL); SkelBody->Bind(TEXT("ShinL"), ShinL);
+	SkelBody->Bind(TEXT("LegR"), LegR); SkelBody->Bind(TEXT("ShinR"), ShinR);
+	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, 3.2f, 0.3f, 18.f);
+	SkelBody->AddSpring(TEXT("Hem"), Torso, -30.f, 3.6f, 0.35f, 16.f);
+	SkelBody->Sync();
+}
+
+void ACMHero::CMSkelHero(int32 On)
+{
+	if (SkelBody) { SkelBody->SetShown(On != 0); }
+}
+
+void ACMHero::CMShop()
+{
+	if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController()))
+	{
+		if (UCMMenu* Menu = PC->GetMenu()) { Menu->OpenShop(TEXT("Item"), NSLOCTEXT("CM", "ItemShop", "Item Shop")); }
+	}
+}
+
+void ACMHero::CMNearestCrystal()
+{
+	ACMShardCluster* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	int32 N = 0;
+	for (TActorIterator<ACMShardCluster> It(GetWorld()); It; ++It)
+	{
+		++N;
+		const float D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+		if (!It->IsGathered() && D < BestD) { BestD = D; Best = *It; }
+	}
+	UE_LOG(LogTemp, Log, TEXT("CMNearestCrystal: %d clusters"), N);
+	if (Best) { SetActorLocation(Best->GetActorLocation() + FVector(-70.f, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics); BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator::ZeroRotator); }
 }

@@ -1,4 +1,4 @@
-﻿#include "Game/CMUIKit.h"
+#include "Game/CMUIKit.h"
 #include "Game/CMPixelFontData.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
@@ -62,6 +62,9 @@ namespace
 		switch (C)
 		{
 		case 'K': Out = FLinearColor(0.05f, 0.06f, 0.09f); return true;   // outline
+		case 'H': Out = FLinearColor(0.32f, 0.58f, 1.f); return true;      // herb blue
+		case 'h': Out = FLinearColor(0.16f, 0.32f, 0.72f); return true;    // herb shade
+		case 'J': Out = FLinearColor(0.3f, 0.6f, 0.3f); return true;       // stem
 		case 'W': Out = FLinearColor(0.97f, 0.98f, 1.f); return true;      // white
 		case 'L': Out = FLinearColor(0.55f, 0.9f, 1.f); return true;       // crystal
 		case 'D': Out = FLinearColor(0.25f, 0.6f, 0.85f); return true;     // crystal shade
@@ -100,8 +103,55 @@ namespace
 		TEXT("..KKKKKKKK.."),
 	};
 
+	const TCHAR* const KitHerbIcon[12] = {
+		TEXT("......J....."),
+		TEXT("....HHJ....."),
+		TEXT("...HHHJHH..."),
+		TEXT("..HhHJHHhH.."),
+		TEXT("..HHhJhHH..."),
+		TEXT("...HHJHH...."),
+		TEXT(".HH..J..HH.."),
+		TEXT("HHhH.J.HhHH."),
+		TEXT(".HHHhJhHHH.."),
+		TEXT("...HHJHH...."),
+		TEXT(".....J......"),
+		TEXT("....JJJ....."),
+	};
+	const TCHAR* const KitShardIcon[12] = {
+		TEXT("......KK...."),
+		TEXT(".....KLLK..."),
+		TEXT("....KWLDK..."),
+		TEXT("....KWLDK..."),
+		TEXT("...KWLLDDK.."),
+		TEXT("...KWLLDDK.."),
+		TEXT("..KWLLLDDK.."),
+		TEXT("..KLLLDDK..."),
+		TEXT("...KLLDDK..."),
+		TEXT("....KLDK...."),
+		TEXT(".....KK....."),
+		TEXT("............"),
+	};
+	const TCHAR* const KitLanternIcon[12] = {
+		TEXT("....KKKK...."),
+		TEXT("...K....K..."),
+		TEXT("....KBBK...."),
+		TEXT("...KBBBBK..."),
+		TEXT("..KBSYYSBK.."),
+		TEXT("..KBYOOYBK.."),
+		TEXT("..KBYOOYBK.."),
+		TEXT("..KBSYYSBK.."),
+		TEXT("..KBBBBBBK.."),
+		TEXT("...KBBBBK..."),
+		TEXT("....KKKK...."),
+		TEXT("............"),
+	};
+
 	const TCHAR* const* KitIconRows(FName Icon)
 	{
+		if (Icon == TEXT("Herb")) return KitHerbIcon;
+		if (Icon == TEXT("Shard")) return KitShardIcon;
+		if (Icon == TEXT("Lantern")) return KitLanternIcon;
+
 		if (Icon == TEXT("Boots")) return KitBootsIcon;
 		if (Icon == TEXT("Sword")) return KitSwordIcon;
 		if (Icon == TEXT("Bow")) return KitBowIcon;

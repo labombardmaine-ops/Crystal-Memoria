@@ -1,0 +1,128 @@
+#include "Characters/CMSkelBody.h"
+#include "Engine/SkeletalMesh.h"
+#include "ReferenceSkeleton.h"
+#include "GameFramework/Actor.h"
+
+static TAutoConsoleVariable<int32> CVarSkelBodies(TEXT("cm.SkelBodies"), 1,
+	TEXT("1 = draw the hero and villagers with the rounded skinned bodies, 0 = the classic voxel parts."));
+
+UCMSkelBody::UCMSkelBody()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetCastShadow(true);
+	bCastDynamicShadow = true;
+}
+
+UCMSkelBody* UCMSkelBody::Create(AActor* Owner, USceneComponent* RigRoot, const TCHAR* MeshPath, UMaterialInterface* Material)
+{
+	if (!Owner || !RigRoot) { return nullptr; }
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, MeshPath);
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SkelBody: %s not found, keeping the voxel parts"), MeshPath);
+		return nullptr;
+	}
+	UCMSkelBody* Body = NewObject<UCMSkelBody>(Owner, TEXT("SkelBody"));
+	Body->SetupAttachment(RigRoot);
+	Body->SetSkinnedAssetAndUpdate(Mesh);
+	Body->RegisterComponent();
+	if (Material) { Body->SetMaterial(0, Material); }
+	// Tick after the owner so the parts are already posed for this frame.
+	Body->AddTickPrerequisiteActor(Owner);
+	Body->Root = RigRoot;
+	Body->bShown = CVarSkelBodies.GetValueOnGameThread() != 0;
+	Body->SetHiddenInGame(!Body->bShown);
+	return Body;
+}
+
+void UCMSkelBody::Bind(FName Bone, USceneComponent* Part)
+{
+	if (!Part) { return; }
+	if (GetBoneIndex(Bone) == INDEX_NONE)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SkelBody: %s has no bone %s"), *GetNameSafe(GetSkinnedAsset()), *Bone.ToString());
+		return;
+	}
+	Drivers.Add({ Bone, Part });
+	Part->SetHiddenInGame(bShown);
+}
+
+void UCMSkelBody::AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq, float Damp, float MaxDeg)
+{
+	const int32 I = GetBoneIndex(Bone);
+	if (!Parent || I == INDEX_NONE || !GetSkinnedAsset()) { return; }
+	FSpring S;
+	S.Index = I; S.Parent = Parent; S.Ref = GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose()[I];
+	S.Reach = Reach; S.Freq = Freq; S.Damp = Damp; S.MaxDeg = MaxDeg;
+	Springs.Add(S);
+}
+
+void UCMSkelBody::StepSprings(float Dt)
+{
+	if (Springs.Num() == 0 || Dt <= 0.f) { return; }
+	Dt = FMath::Min(Dt, 1.f / 20.f);
+	for (FSpring& S : Springs)
+	{
+		const USceneComponent* Par = S.Parent.Get();
+		if (!Par || !BoneSpaceTransforms.IsValidIndex(S.Index)) { continue; }
+		const FQuat PQ = Par->GetComponentQuat();
+		// Where the tip would be if the bone were rigid with its parent.
+		const FVector Target = Par->GetComponentLocation() + PQ.GetUpVector() * S.Reach * GetComponentScale().Z;
+		if (!S.bInit) { S.P = Target; S.V = FVector::ZeroVector; S.bInit = true; }
+		const float W = 2.f * PI * S.Freq;
+		const FVector Acc = (Target - S.P) * W * W - S.V * 2.f * S.Damp * W;
+		S.V += Acc * Dt;
+		S.P += S.V * Dt;
+		// Lag in the parent's frame becomes a tilt that swings the tip toward where it trails.
+		FVector D = PQ.UnrotateVector(S.P - Target);
+		D.Z = 0.f;
+		const float Len = D.Size();
+		FQuat Tilt = FQuat::Identity;
+		if (Len > 0.01f)
+		{
+			const float Ang = FMath::Min(FMath::Atan2(Len, FMath::Abs(S.Reach)), FMath::DegreesToRadians(S.MaxDeg));
+			const FVector Axis = FVector::CrossProduct(FVector::UpVector * FMath::Sign(S.Reach), D / Len);
+			Tilt = FQuat(Axis.GetSafeNormal(), Ang);
+		}
+		BoneSpaceTransforms[S.Index] = FTransform(Tilt * S.Ref.GetRotation(), S.Ref.GetTranslation(), S.Ref.GetScale3D());
+	}
+	MarkRefreshTransformDirty();
+}
+
+void UCMSkelBody::SetShown(bool bOn)
+{
+	bShown = bOn;
+	SetHiddenInGame(!bOn);
+	for (const FDriver& D : Drivers)
+	{
+		if (USceneComponent* P = D.Part.Get()) { P->SetHiddenInGame(bOn); }
+	}
+	Sync();
+}
+
+void UCMSkelBody::Sync()
+{
+	USceneComponent* R = Root.Get();
+	if (!bShown || !R) { return; }
+	const FTransform RootT = R->GetComponentTransform();
+	// The body may be scaled (the fishing boy is drawn smaller); bone offsets are in its unscaled space.
+	const FVector Scale = GetRelativeScale3D();
+	for (const FDriver& D : Drivers)
+	{
+		if (const USceneComponent* P = D.Part.Get())
+		{
+			FTransform T = P->GetComponentTransform().GetRelativeTransform(RootT);
+			T.SetTranslation(T.GetTranslation() / Scale);
+			SetBoneTransformByName(D.Bone, T, EBoneSpaces::ComponentSpace);
+		}
+	}
+}
+
+void UCMSkelBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Sync();
+	if (bShown) { StepSprings(DeltaTime); }
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+}

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -54,4 +54,7 @@ private:
 	float StuckTime = -1.f;
 	float StuckLife = 7.f;
 	bool bStuckToActor = false;
+	/** Flames, embers and smoke shed while the fireball flies. */
+	float FlameAcc = 0.f, SmokeAcc = 0.f;
+	void ShedFlames(float DeltaSeconds, const FVector& Fwd);
 };

@@ -1,4 +1,4 @@
-﻿#include "Game/CMGameMode.h"
+#include "Game/CMGameMode.h"
 #include "Game/CMHUD.h"
 #include "CrystalMemoria.h"
 #include "World/CMArea.h"
@@ -94,8 +94,11 @@ void ACMGameMode::EnsureLighting()
 	AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0, 0, -200), FRotator::ZeroRotator, P);
 	if (UExponentialHeightFogComponent* F = Fog->GetComponent())
 	{
-		F->SetFogDensity(0.004f);
+		// Clear around the player, thickening with distance so the far sea melts into the sky.
+		F->SetFogDensity(0.03f);
 		F->SetFogHeightFalloff(0.2f);
+		F->SetStartDistance(3500.f);
+		F->SetFogMaxOpacity(1.f);
 		F->SetFogInscatteringColor(FLinearColor(0.55f, 0.7f, 0.95f));
 	}
 
