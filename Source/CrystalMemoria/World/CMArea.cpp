@@ -997,6 +997,37 @@ namespace
 		return ((TX + TY) & 1) ? PlazaA : PlazaB;
 	}
 
+	/**
+	 * v0.7: cliffs that slope back instead of standing as straight layered walls. Within a rock tile
+	 * next to lower ground, the drawn top drops toward that edge in rough two-voxel ledges, with
+	 * noise so the face breaks up into outcrops. Only the look changes: the collision keeps the
+	 * full block (see the Block fill in BuildChunkGrids), so nobody can climb the ledges.
+	 */
+	int32 CliffSlopeTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY, int32 FullTop)
+	{
+		if (IsWaterfallSource(Map, TX, TY)) return FullTop;
+		const int32 H = Map.HeightAt(TX, TY);
+		const int32 WX = TX * TileVoxels + LX, WY = TY * TileVoxels + LY;
+		int32 Best = FullTop;
+		static const int32 Sides[4][2] = { {0, 1}, {1, 0}, {-1, 0}, {0, -1} };
+		for (const auto& S : Sides)
+		{
+			const TCHAR NT = Map.TerrainAt(TX + S[0], TY + S[1]);
+			if (NT == 'R' || NT == 'C' || NT == 0) continue;
+			const int32 DropV = (H - Map.HeightAt(TX + S[0], TY + S[1])) * LevelVoxels;
+			if (DropV <= 8) continue;
+			const int32 D = S[0] == 1 ? TileVoxels - 1 - LX : S[0] == -1 ? LX : S[1] == 1 ? TileVoxels - 1 - LY : LY;
+			const float N = CMHash01(WX >> 1, WY >> 1, 0, 331) - 0.5f;
+			const float Frac = FMath::Clamp((D + N * 3.2f) / (TileVoxels - 1.f), 0.f, 1.f);
+			const int32 EdgeH = FMath::Max(6, FMath::RoundToInt(DropV * 0.45f));
+			int32 Hh = FMath::FloorToInt((EdgeH + (DropV - EdgeH) * FMath::Pow(Frac, 0.8f)) / 2.f) * 2;
+			Hh = FMath::Clamp(Hh, EdgeH, DropV);
+			const int32 BelowTop = BaseZ + Map.HeightAt(TX + S[0], TY + S[1]) * LevelVoxels;
+			Best = FMath::Min(Best, Hh >= DropV ? FullTop : BelowTop + Hh);
+		}
+		return Best;
+	}
+
 	int32 GroundTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY)
 	{
 		const TCHAR T = Map.TerrainAt(TX, TY);
@@ -1412,7 +1443,9 @@ namespace
 					continue;
 				}
 
-				const int32 Top = GroundTop(Map, TX, TY, LX, LY); // first empty voxel
+				const int32 FullTop = GroundTop(Map, TX, TY, LX, LY); // first empty voxel
+				const int32 Top = T == 'R' ? CliffSlopeTop(Map, TX, TY, LX, LY, FullTop) : FullTop;
+				if (Top < FullTop) { C.Block.Box(VX, VY, Top, VX, VY, FullTop - 1, 1); } // the cliff still blocks as a full block
 				// Is this column on a cliff face (an edge over lower ground)?
 				bool bOnFace = false;
 				int32 FaceDX = 0, FaceDY = 0, FaceDrop = 0;
@@ -2439,6 +2472,7 @@ void ACMArea::SpawnTownFolk()
 	int32 VillagerIndex = 0;
 	int32 AnimalIndex = 0;
 	int32 ArenaRockIndex = 0;
+	int32 FisherIndex = 0;
 	Secrets.Reset();
 	SpawnFoam();
 	SpawnShardClusters();
@@ -2606,7 +2640,7 @@ void ACMArea::SpawnTownFolk()
 		if (ACMNPC* NPC = World->SpawnActorDeferred<ACMNPC>(ACMNPC::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			NPC->NPCRole = RoleName;
-			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : 0;
+			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : (RoleName == TEXT("Fisher") ? FisherIndex++ : 0);
 			NPC->FinishSpawning(T);
 		}
 	}
@@ -2760,6 +2794,7 @@ void ACMArea::SpawnFoam()
 				// On the water side of the edge between the two tiles.
 				Foam->ShorePoints.Add(TileToWorld(FIntPoint(TX, TY)) + FVector(D[0] * 38.f, D[1] * 38.f, Surface));
 				Foam->ShoreDirs.Add(FVector(D[0], D[1], 0.f));
+				Foam->ShoreBeach.Add(O != 'K'); // waves break on the beach, not against the dock planks
 			}
 		}
 	Foam->bOcean = MapName == TEXT("Tidewell");

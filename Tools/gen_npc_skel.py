@@ -58,6 +58,9 @@ def look_for(role, variant):
         L.update(Hair='HairAuburn', Beard='HairAuburn', Shirt='ClothBrown', Apron='Apron', Short=True, Style='spiky')
     elif role == 'Fisher':
         L.update(Hair='HairAuburn', Shirt='ClothBlue', Pants='ClothBrown', Short=True, Straw=True, Style='spiky', Scarf='ClothRed')
+    elif role == 'Fisher2':
+        # v0.7: the fishing boy's sister, out on the long pier with him.
+        L.update(Skin='SkinTan', Hair='HairBlack', Shirt='ClothYellow', Pants='ClothBlue', Short=True, Straw=True, Style='pony', Scarf='ClothGreen')
     elif role == 'Innkeeper':
         L.update(Hair='HairBlonde', Bun=True, Shirt='ClothRed', Apron='Tunic', Style='locks')
     else:
@@ -382,7 +385,7 @@ def build(L):
 
 
 def looks():
-    for role in ['Elder', 'Guard', 'Shopkeeper', 'Smith', 'Fisher', 'Innkeeper']:
+    for role in ['Elder', 'Guard', 'Shopkeeper', 'Smith', 'Fisher', 'Fisher2', 'Innkeeper']:
         yield f'SK_NPC_{role}', look_for(role, 0)
     for v in range(12):
         yield f'SK_NPC_Villager{v}', look_for('Villager', v)

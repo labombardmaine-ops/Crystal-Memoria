@@ -25,7 +25,7 @@ import math
 from shallows import mark_shallows
 import os
 
-W, H = 48, 40
+W, H = 48, 52  # v0.7: twelve more rows of sea to the south for the long pier
 
 terrain = [["G"] * W for _ in range(H)]
 height = [[0] * W for _ in range(H)]
@@ -187,10 +187,14 @@ for y in (20, 21):
     for x in range(0, W):
         if terrain[y][x] == "W" and x <= west_coast(y):
             setc(x, y, "K", 0)
+# v0.7: one long L-shaped pier: south from the beach, then a long arm east over deep water.
 for y in range(H):
     for x in (14, 15):
-        if terrain[y][x] == "W" and y <= 38:
+        if terrain[y][x] in "Ww" and y <= 46:
             setc(x, y, "K", 0)
+for y in (45, 46):
+    for x in range(14, 29):
+        setc(x, y, "K", 0)
 
 # --- Evergreens and a patch of tall grass on the quieter edges ---
 for x, y in [(31, 6), (41, 8), (41, 14), (41, 26), (39, 30), (9, 30), (30, 9), (16, 6)]:
@@ -222,9 +226,12 @@ spawns = [
     ("Lamp", 8, 19),
     ("Sign", 40, 18),
     # Docks: the fishing boy at the end of the south pier, crates, barrels and mooring cleats.
-    ("NPC_Fisher", 14, 37),
+    # v0.7: the fishing boy at the far end of the long pier's arm, his sister halfway along.
+    ("NPC_Fisher", 27, 46),
+    ("NPC_Fisher", 20, 46),
     ("DockCleatN", 3, 20), ("DockBarrels", 5, 21), ("DockCrates", 1, 21),
     ("DockCleatE", 15, 36), ("DockBarrels", 15, 38), ("DockCrates", 14, 35),
+    ("DockCleatE", 15, 42), ("DockCrates", 23, 45), ("DockBarrels", 28, 45), ("DockCleatN", 17, 45),
     # Animals and birds.
     ("Cat", 18, 19), ("Cat", 40, 25), ("Chicken", 12, 30), ("Chicken", 14, 31), ("Dog", 36, 20),
     ("Birds", 25, 18), ("Gulls", 4, 21), ("Gulls", 11, 33),
@@ -240,7 +247,7 @@ for name, x, y in spawns:
     elif name == "Fish":
         ok = t in "Ww"
     else:
-        ok = t in "GgSDPTZU" or (name in ("Gulls", "Birds") and t == "K") or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
+        ok = t in "GgSDPTZU" or (name in ("Gulls", "Birds") and t == "K") or (name in ("NPC_Shopkeeper", "NPC_Smith", "ChestHidden") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
 

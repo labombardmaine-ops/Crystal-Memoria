@@ -576,6 +576,7 @@ void ACMFoam::TickWaves(float Dt, const FVector& HL, UCMVoxelFX* FX)
 		{
 			const int32 I = FMath::RandRange(0, ShorePoints.Num() - 1);
 			const FVector P = ShorePoints[I];
+			if (ShoreBeach.IsValidIndex(I) && !ShoreBeach[I]) continue;
 			if (FVector::DistSquared2D(P, HL) > FMath::Square(1900.f)) continue;
 			if (Waves.ContainsByPredicate([&](const FWave& W) { return FVector::DistSquared2D(W.Center, P) < FMath::Square(420.f); })) continue;
 			FWave W;

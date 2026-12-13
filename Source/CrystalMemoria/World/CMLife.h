@@ -122,6 +122,8 @@ public:
 	TArray<FVector> ShorePoints;
 	/** For each shore point, the direction from the water to the land (unit, flat). */
 	TArray<FVector> ShoreDirs;
+	/** False where the land is a dock: the swell rolls under it instead of breaking. */
+	TArray<bool> ShoreBeach;
 	TArray<FVector> FallPoints;
 	/** The sea: slow swells roll in and break on the shore in white foam. */
 	bool bOcean = false;

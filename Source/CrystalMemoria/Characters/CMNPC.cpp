@@ -36,6 +36,7 @@ namespace
 		else if (NPCRole == TEXT("Guard")) { L.Shirt = ClothBlue; L.Pants = LeatherDark; L.bHelmet = true; L.Prop = 2; }
 		else if (NPCRole == TEXT("Shopkeeper")) { L.Skin = SkinTan; L.Hair = HairBlack; L.Shirt = ClothYellow; L.ApronColor = ApronGreen; }
 		else if (NPCRole == TEXT("Smith")) { L.Hair = HairAuburn; L.BeardColor = HairAuburn; L.Shirt = ClothBrown; L.ApronColor = Apron; L.bShortSleeves = true; L.Prop = 3; }
+		else if (NPCRole == TEXT("Fisher") && Variant == 1) { L.Skin = SkinTan; L.Hair = HairBlack; L.Shirt = ClothYellow; L.Pants = ClothBlue; L.bShortSleeves = true; L.bStrawHat = true; L.Prop = 4; }
 		else if (NPCRole == TEXT("Fisher")) { L.Hair = HairAuburn; L.Shirt = ClothBlue; L.Pants = ClothBrown; L.bShortSleeves = true; L.bStrawHat = true; L.Prop = 4; }
 		else if (NPCRole == TEXT("Innkeeper")) { L.Hair = HairBlonde; L.bBun = true; L.Shirt = ClothRed; L.ApronColor = Tunic; }
 		else
@@ -219,7 +220,7 @@ void ACMNPC::BuildBody()
 	{
 		const FString Look = (NPCRole == TEXT("Elder") || NPCRole == TEXT("Guard") || NPCRole == TEXT("Shopkeeper") ||
 			NPCRole == TEXT("Smith") || NPCRole == TEXT("Fisher") || NPCRole == TEXT("Innkeeper"))
-			? NPCRole.ToString() : FString::Printf(TEXT("Villager%d"), ((Variant % 12) + 12) % 12);
+			? (NPCRole == TEXT("Fisher") && Variant == 1 ? FString(TEXT("Fisher2")) : NPCRole.ToString()) : FString::Printf(TEXT("Villager%d"), ((Variant % 12) + 12) % 12);
 		const FString Path = FString::Printf(TEXT("/Game/Characters/NPC/SK_NPC_%s/SK_NPC_%s/SkeletalMeshes/SK_NPC_%s.SK_NPC_%s"),
 			*Look, *Look, *Look, *Look);
 		if ((SkelBody = UCMSkelBody::Create(this, BodyRoot, *Path, BodyMaterial)) != nullptr)
@@ -252,7 +253,7 @@ void ACMNPC::Tick(float DeltaSeconds)
 	// and one villager likes a late stroll. Shop keepers stay until closing time.
 	{
 		const float H = ACMDayNight::GetHour(this);
-		const bool bNightOwl = NPCRole == TEXT("Guard") || NPCRole == TEXT("Innkeeper") || NPCRole == TEXT("Fisher") || (NPCRole == TEXT("Villager") && Variant == 2);
+		const bool bNightOwl = NPCRole == TEXT("Guard") || NPCRole == TEXT("Innkeeper") || (NPCRole == TEXT("Fisher") && Variant == 0) || (NPCRole == TEXT("Villager") && Variant == 2);
 		const bool bShopkeep = !GetShopKind().IsNone();
 		const bool bAsleep = !bNightOwl && (bShopkeep ? !ACMDayNight::AreShopsOpen(this) : (H >= 21.f || H < ACMDayNight::ShopsOpen));
 		if (bAsleep != IsHidden())
@@ -342,7 +343,7 @@ FText ACMNPC::GetSpeakerName() const
 	if (NPCRole == TEXT("Shopkeeper")) return NSLOCTEXT("CM", "NPC_Shop", "Shopkeeper");
 	if (NPCRole == TEXT("Smith")) return NSLOCTEXT("CM", "NPC_Smith", "Smith");
 	if (NPCRole == TEXT("Innkeeper")) return NSLOCTEXT("CM", "NPC_Inn", "Innkeeper");
-	if (NPCRole == TEXT("Fisher")) return NSLOCTEXT("CM", "NPC_Fisher", "Fishing Boy");
+	if (NPCRole == TEXT("Fisher")) return Variant == 1 ? NSLOCTEXT("CM", "NPC_Fisher2", "Fishing Girl") : NSLOCTEXT("CM", "NPC_Fisher", "Fishing Boy");
 	return NSLOCTEXT("CM", "NPC_Villager", "Villager");
 }
 
@@ -383,6 +384,13 @@ TArray<FText> ACMNPC::GetLines() const
 		return {
 			NSLOCTEXT("CM", "Inn1", "We're airing out the beds and patching the roof. The inn opens soon!"),
 			NSLOCTEXT("CM", "Inn2", "Until then, the Memory Crystal in the plaza will mend your wounds for free."),
+		};
+	}
+	if (NPCRole == TEXT("Fisher") && Variant == 1)
+	{
+		return {
+			NSLOCTEXT("CM", "FishG1", "My brother thinks he's the best fisher in Tidewell. I've caught twice as many as him this week!"),
+			NSLOCTEXT("CM", "FishG2", "The long pier's the best spot. The deep water's right under us, and that's where the big ones swim."),
 		};
 	}
 	if (NPCRole == TEXT("Fisher"))
