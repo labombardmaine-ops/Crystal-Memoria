@@ -702,23 +702,7 @@ void ACMHUD::DrawHUD()
 			Kit->Text(P, X, Y, Px, UCMUIKit::TextColor);
 		}
 	}
-
-	// Controls hint for the first seconds: two lines at the top center, clear of the vials, wheel and minimap.
-	if (HintStart < 0.f && Menu && Menu->HasCheckedTitle() && !Menu->IsOpen()) { HintStart = GetWorld()->GetTimeSeconds(); }
-	const float HintAge = HintStart < 0.f ? 0.f : GetWorld()->GetTimeSeconds() - HintStart;
-	if (Kit && HintStart >= 0.f && HintAge < 12.f)
-	{
-		const FString Lines[2] = {
-			TEXT("Move: WASD / stick    Sword: J / LMB / (Y)    Bow: K / RMB / (X)    Fire: L / (B)    Potion: Q / (A)"),
-			TEXT("Jump: Space / LB    Dodge: Shift / RB    Talk: E / (A)    Camera: Z C / R stick    Menu: Esc / Start    Map: M") };
-		const float Px = Kit->FontPx(2.f);
-		const float HW = FMath::Max(Kit->TextWidth(Lines[0], Px), Kit->TextWidth(Lines[1], Px)) + 48.f * UI;
-		Kit->Glass((Canvas->ClipX - HW) * 0.5f, 12.f * UI, HW, 76.f * UI, FMath::Clamp(12.f - HintAge, 0.f, 1.f), 0.f, 12.f * UI);
-		for (int32 I = 0; I < 2; ++I)
-		{
-			Kit->TextCentered(Lines[I], Canvas->ClipX * 0.5f, (26.f + I * 32.f) * UI, Px, FLinearColor(0.95f, 0.97f, 1.f, 0.9f * FMath::Clamp(12.f - HintAge, 0.f, 1.f)));
-		}
-	}
+	// (The controls list lives in Options > Controls; nothing is printed over the game.)
 }
 
 TArray<FString> ACMHUD::WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth)

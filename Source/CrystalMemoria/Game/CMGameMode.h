@@ -32,7 +32,9 @@ public:
 
 	// --- Dialogue (one or two lines per page; interact again to advance) ---
 	/** Choices (e.g. Yes / No) appear on the last page; OnChoice gets the picked index after the box closes. */
-	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices = TArray<FText>(), TFunction<void(int32)> OnChoice = nullptr);
+	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices = TArray<FText>(), TFunction<void(int32)> OnChoice = nullptr, AActor* SpeakerActor = nullptr);
+	/** Who is talking: the speech bubble floats above them (null: above the hero). */
+	AActor* GetDialogueActor() const { return DialogueActor.Get(); }
 	/** Moves to the next page; closes the box after the last one. */
 	void AdvanceDialogue();
 	bool IsDialogueOpen() const { return DialoguePages.Num() > 0; }
@@ -56,6 +58,7 @@ protected:
 	virtual void StartPlay() override;
 
 private:
+	TWeakObjectPtr<AActor> DialogueActor;
 	ACMArea* FindOrCreateArea();
 	void EnsureLighting();
 

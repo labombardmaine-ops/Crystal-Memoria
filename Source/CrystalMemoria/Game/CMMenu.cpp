@@ -123,6 +123,7 @@ void UCMMenu::Open(ECMScreen NewScreen)
 {
 	const bool bWasOpen = IsOpen();
 	Screen = NewScreen;
+	bShowControls = false;
 	OpenTime = HUD.IsValid() ? HUD->GetWorld()->GetRealTimeSeconds() : 0.f;
 	Focus = NAME_None;
 	DefaultFocus = NAME_None;
@@ -299,6 +300,11 @@ void UCMMenu::OnAction(EAction A)
 			Confirm = FConfirm();
 			if (Cb) { Cb(false); }
 		}
+		else if (bShowControls && (Screen == ECMScreen::TitleOptions || Screen == ECMScreen::Pause))
+		{
+			bShowControls = false;
+			Focus = TEXT("OptControls");
+		}
 		else if (Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions)
 		{
 			const FName Back = Screen == ECMScreen::TitleLoad ? MenuTitleItems[2] : MenuTitleItems[3];
@@ -313,6 +319,7 @@ void UCMMenu::OnAction(EAction A)
 		{
 			Tab = (Tab + (A == EAction::NextTab ? 1 : TabCount - 1)) % TabCount;
 			Focus = NAME_None;
+			bShowControls = false;
 		}
 		break;
 	case EAction::Menu:
@@ -447,8 +454,7 @@ float UCMMenu::Slider(FName Id, float X, float Y, float W, float H, const FStrin
 
 void UCMMenu::DrawHint(const FString& Text)
 {
-	UCanvas* C = Kit->GetCanvas();
-	Kit->TextCentered(Text, C->ClipX * 0.5f, C->ClipY - 46.f * Kit->Scale(), Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	// Key hints are no longer printed on screen; the full list is in Options > Controls.
 }
 
 // =================================================================================================
@@ -663,12 +669,12 @@ void UCMMenu::DrawTitleOptions()
 {
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale();
-	const float PW = 1100.f * S, PH = 700.f * S;
+	const float PW = 1100.f * S, PH = FMath::Min(860.f * S, C->ClipY - 40.f * S);
 	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
 	Kit->Glass(PX, PY, PW, PH, Appear);
 	Kit->TextCentered(TEXT("OPTIONS"), PX + PW * 0.5f, PY + 34.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
-	DrawOptions(PX + 40.f * S, PY + 100.f * S, PW - 80.f * S, PH - 220.f * S);
-	if (Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
+	DrawOptions(PX + 40.f * S, PY + 100.f * S, PW - 80.f * S, PH - 140.f * S);
+	if (!bShowControls && Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
 	{
 		Open(ECMScreen::Title);
 		Focus = MenuTitleItems[3];
@@ -716,11 +722,7 @@ void UCMMenu::DrawPause()
 		Kit->TextCentered(Names[I], BX + TW * 0.5f, TY + (TH - 8.f * Px) * 0.5f, Px, Fade(bSel ? FLinearColor::White : UCMUIKit::TextDim));
 		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; Tab = I; Focus = NAME_None; }
 	}
-	const float HPx = Kit->FontPx(2.f);
-	Kit->TextRight(TEXT("Q / LB"), TX - 22.f * S, TY + (TH - 8.f * HPx) * 0.5f, HPx, Fade(UCMUIKit::TextDim));
-	Kit->Text(TEXT("E / RB"), TX + Total + 22.f * S, TY + (TH - 8.f * HPx) * 0.5f, HPx, Fade(UCMUIKit::TextDim));
 	Kit->Rect(X + 40.f * S, Y + 96.f * S, PW - 80.f * S, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
-	Kit->TextCentered(TEXT("Esc / (B)  Close      Q E / LB RB  Tabs      Enter / (A)  Select"), X + PW * 0.5f, Y + PH - 42.f * S, HPx, Fade(UCMUIKit::TextDim));
 }
 
 void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
@@ -859,7 +861,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	if (bPotionFocused)
 	{
 		Title = TEXT("Potion");
-		Desc = TEXT("Restores half your HP. Drink with Q or (A). Monsters sometimes drop them.");
+		Desc = TEXT("Restores half your HP. Monsters sometimes drop them.");
 	}
 	else
 	{
@@ -869,7 +871,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			Title = FocusedItem->Name.ToString();
 			Desc = FocusedItem->Description.ToString();
 			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
-			Foot = bWorn ? TEXT("Equipped") : TEXT("Enter / (A)  Equip");
+			Foot = bWorn ? TEXT("Equipped") : TEXT("Select to equip");
 			FootCol = bWorn ? UCMUIKit::Accent : UCMUIKit::GoldText;
 		}
 	}
@@ -1200,6 +1202,7 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
 	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
 	if (!GI || !GUS) return;
+	if (bShowControls) { DrawControls(X, Y, W, H); return; }
 	const float RH = 70.f * S, RG = 14.f * S;
 	float RY = Y;
 
@@ -1257,10 +1260,60 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	}
 	RY += RH + RG;
 	Kit->TextCentered(TEXT("Changes apply right away and are remembered next time."), X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
-	if (Screen == ECMScreen::Pause)
+	RY += 50.f * S;
+	const float BW2 = 400.f * S, BG2 = 24.f * S;
+	const bool bPause = Screen == ECMScreen::Pause;
+	const float BX0 = bPause ? X + W * 0.5f - BW2 - BG2 * 0.5f : X + W * 0.5f - BW2 * 0.5f;
+	if (Button(TEXT("OptControls"), BX0, RY, BW2, RH * 0.85f, TEXT("Controls")))
 	{
-		RY += 50.f * S;
-		if (Button(TEXT("OptReturnTitle"), X + W * 0.5f - 220.f * S, RY, 440.f * S, RH * 0.85f, TEXT("Return to Title"))) { ReturnToTitle(); }
+		bShowControls = true;
+		Focus = TEXT("CtlBack");
+		return;
+	}
+	if (bPause && Button(TEXT("OptReturnTitle"), BX0 + BW2 + BG2, RY, BW2, RH * 0.85f, TEXT("Return to Title"))) { ReturnToTitle(); }
+}
+
+void UCMMenu::DrawControls(float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
+	struct FRow { const TCHAR* Action; const TCHAR* Keys; const TCHAR* Pad; };
+	static const FRow Rows[] = {
+		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("Left stick") },
+		{ TEXT("Sword (hold to charge)"), TEXT("J / Left mouse"), TEXT("Y / RT") },
+		{ TEXT("Block with the shield"), TEXT("Left Ctrl / Middle mouse"), TEXT("LT (L2)") },
+		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("X") },
+		{ TEXT("Fire spell"), TEXT("L"), TEXT("B") },
+		{ TEXT("Potion"), TEXT("Q"), TEXT("A") },
+		{ TEXT("Talk / open / next"), TEXT("E"), TEXT("A (next to it)") },
+		{ TEXT("Jump"), TEXT("Space"), TEXT("LB") },
+		{ TEXT("Dodge"), TEXT("Shift"), TEXT("RB") },
+		{ TEXT("Turn the camera"), TEXT("Z / C, middle-mouse drag"), TEXT("Right stick") },
+		{ TEXT("Zoom"), TEXT("V / mouse wheel"), TEXT("R3") },
+		{ TEXT("Menu"), TEXT("Esc / Tab"), TEXT("Start") },
+		{ TEXT("World map"), TEXT("M"), TEXT("Back / View") },
+		{ TEXT("Menu tabs"), TEXT("Q / E"), TEXT("LB / RB") },
+		{ TEXT("In menus"), TEXT("Arrows, Enter, Esc, mouse"), TEXT("D-pad, A, B") },
+	};
+	const int32 N = UE_ARRAY_COUNT(Rows);
+	const float Px = Kit->FontPx(2.f);
+	const float LineH = FMath::Min(36.f * S, (H - 120.f * S) / (N + 1));
+	const float C0 = X + 20.f * S, C1 = X + W * 0.38f, C2 = X + W * 0.74f;
+	Kit->Text(TEXT("ACTION"), C0, Y, Px, Fade(UCMUIKit::Accent));
+	Kit->Text(TEXT("KEYBOARD / MOUSE"), C1, Y, Px, Fade(UCMUIKit::Accent));
+	Kit->Text(TEXT("GAMEPAD"), C2, Y, Px, Fade(UCMUIKit::Accent));
+	float RY = Y + LineH;
+	for (int32 I = 0; I < N; ++I)
+	{
+		if (I % 2 == 0) { Kit->Rect(X, RY - 6.f * S, W, LineH, Fade(FLinearColor(1.f, 1.f, 1.f, 0.04f))); }
+		Kit->Text(Rows[I].Action, C0, RY, Px, Fade(UCMUIKit::TextColor));
+		Kit->Text(Rows[I].Keys, C1, RY, Px, Fade(UCMUIKit::TextDim));
+		Kit->Text(Rows[I].Pad, C2, RY, Px, Fade(UCMUIKit::TextDim));
+		RY += LineH;
+	}
+	if (Button(TEXT("CtlBack"), X + W * 0.5f - 150.f * S, RY + 12.f * S, 300.f * S, 56.f * S, TEXT("Back")))
+	{
+		bShowControls = false;
+		Focus = TEXT("OptControls");
 	}
 }
 
@@ -1306,60 +1359,107 @@ void UCMMenu::DrawDialogue()
 	ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale();
-	const float W = FMath::Min(1180.f * S, C->ClipX - 120.f * S), H = 210.f * S;
-	const float X = (C->ClipX - W) * 0.5f, Y = C->ClipY - H - 46.f * S;
 	const float SaveAppear = Appear;
 	Appear = 1.f;
-	Kit->Glass(X, Y, W, H);
 
-	// Name tab.
-	const FString Speaker = GM->GetDialogueSpeaker().ToString();
+	// Speech bubble floating above whoever is talking, with a tail pointing at them.
 	const float Px3 = Kit->FontPx(3.f);
-	if (!Speaker.IsEmpty())
-	{
-		const float NW = Kit->TextWidth(Speaker, Px3) + 48.f * S, NH = 52.f * S;
-		Kit->Glass(X + 30.f * S, Y - NH + 12.f * S, NW, NH, 1.f, 0.35f, 10.f * S);
-		Kit->Text(Speaker, X + 54.f * S, Y - NH + 12.f * S + (NH - 8.f * Px3) * 0.5f, Px3, UCMUIKit::GoldText);
-	}
-
-	// Typewriter text.
+	const FString Speaker = GM->GetDialogueSpeaker().ToString();
 	const FString Page = GM->GetDialoguePage().ToString();
+	const float MaxTextW = FMath::Min(620.f * S, C->ClipX * 0.6f);
+	const TArray<FString> Lines = Kit->Wrap(Page, Px3, MaxTextW);
+	float TextW = Speaker.IsEmpty() ? 0.f : Kit->TextWidth(Speaker, Kit->FontPx(2.f));
+	for (const FString& L : Lines) { TextW = FMath::Max(TextW, Kit->TextWidth(L, Px3)); }
+	const float PadX = 30.f * S, PadY = 22.f * S, LineH = 40.f * S;
+	const float NameH = Speaker.IsEmpty() ? 0.f : 30.f * S;
+	const float BW = FMath::Max(TextW + PadX * 2.f, 220.f * S);
+	const float BH = PadY * 2.f + NameH + Lines.Num() * LineH - (LineH - 8.f * Px3);
+
+	// Anchor: the top of the speaker (or the hero) on screen.
+	FVector2D Anchor(C->ClipX * 0.5f, C->ClipY * 0.4f);
+	AActor* Who = GM->GetDialogueActor();
+	if (!Who) { Who = HUD->GetOwningPawn(); }
+	if (Who)
+	{
+		FVector Origin, Extent;
+		Who->GetActorBounds(true, Origin, Extent);
+		const FVector Top(Who->GetActorLocation().X, Who->GetActorLocation().Y, Origin.Z + FMath::Min(Extent.Z, 160.f) + 20.f);
+		const FVector P = C->Project(Top);
+		if (P.Z > 0.f) { Anchor = FVector2D(P.X, P.Y); }
+	}
+	const float TailH = 26.f * S;
+	const float Margin = 24.f * S;
+	float BX = FMath::Clamp(Anchor.X - BW * 0.5f, Margin, C->ClipX - BW - Margin);
+	float BY = Anchor.Y - TailH - BH;
+	bool bBelow = false;
+	if (BY < Margin) { BY = FMath::Min(Anchor.Y + TailH + 60.f * S, C->ClipY - BH - Margin); bBelow = true; }
+	BY = FMath::Clamp(BY, Margin, C->ClipY - BH - Margin);
+
+	// Pop in on each new page.
+	const float Pop = FMath::Clamp(GM->GetDialoguePageAge() / 0.12f, 0.f, 1.f);
+	const float Grow = 0.85f + 0.15f * Pop;
+	const float CXb = BX + BW * 0.5f, CYb = BY + BH * 0.5f;
+	const float DW = BW * Grow, DH = BH * Grow;
+	const float DX = CXb - DW * 0.5f, DY = CYb - DH * 0.5f;
+
+	// Tail: a triangle from the bubble edge toward the speaker.
+	const float TX = FMath::Clamp(Anchor.X, DX + 30.f * S, DX + DW - 30.f * S);
+	const FLinearColor Fill(0.05f, 0.09f, 0.16f, 0.9f * Pop);
+	const FLinearColor Rim(0.62f, 0.9f, 1.f, 0.85f * Pop);
+	if (bBelow)
+	{
+		Kit->Poly({ FVector2D(TX - 18.f * S, DY + 2.f), FVector2D(TX + 18.f * S, DY + 2.f), FVector2D(Anchor.X, DY - TailH) }, Rim);
+		Kit->Poly({ FVector2D(TX - 14.f * S, DY + 4.f), FVector2D(TX + 14.f * S, DY + 4.f), FVector2D(Anchor.X, DY - TailH + 4.f * S) }, Fill);
+	}
+	else
+	{
+		Kit->Poly({ FVector2D(TX - 18.f * S, DY + DH - 2.f), FVector2D(TX + 18.f * S, DY + DH - 2.f), FVector2D(Anchor.X, DY + DH + TailH) }, Rim);
+		Kit->Poly({ FVector2D(TX - 14.f * S, DY + DH - 4.f), FVector2D(TX + 14.f * S, DY + DH - 4.f), FVector2D(Anchor.X, DY + DH + TailH - 4.f * S) }, Fill);
+	}
+	const float R = 22.f * S;
+	Kit->RoundRect(DX, DY, DW, DH, R, Fill, Fill * FLinearColor(0.8f, 0.85f, 0.95f, 1.f));
+	Kit->RoundOutline(DX, DY, DW, DH, R, Rim, 2.f * S);
+	if (Pop < 1.f) { Appear = SaveAppear; return; }
+
+	// Speaker name, then the typewriter text.
+	if (!Speaker.IsEmpty()) { Kit->Text(Speaker, BX + PadX, BY + PadY - 4.f * S, Kit->FontPx(2.f), UCMUIKit::GoldText); }
 	const int32 Shown = FMath::Clamp(FMath::FloorToInt(GM->GetDialoguePageAge() * ACMGameMode::TypeSpeed), 0, Page.Len());
 	int32 Remaining = Shown;
-	float LY = Y + 44.f * S;
-	for (const FString& L : Kit->Wrap(Page, Px3, W - 96.f * S))
+	float LY = BY + PadY + NameH;
+	for (const FString& L : Lines)
 	{
 		if (Remaining <= 0) break;
-		Kit->Text(L.Left(Remaining), X + 48.f * S, LY, Px3, UCMUIKit::TextColor);
+		Kit->Text(L.Left(Remaining), BX + PadX, LY, Px3, UCMUIKit::TextColor);
 		Remaining -= L.Len() + 1;
-		LY += 44.f * S;
+		LY += LineH;
 	}
 
 	if (GM->IsDialogueChoosing())
 	{
 		const TArray<FText>& Choices = GM->GetDialogueChoices();
-		const float BW = 260.f * S, BH = 58.f * S, BG = 12.f * S;
-		const float BX = X + W - BW - 24.f * S;
-		float BY = Y - 24.f * S - Choices.Num() * (BH + BG);
+		const float CW = 200.f * S, CH = 52.f * S, CG = 10.f * S;
+		float CX = BX + BW + 16.f * S;
+		if (CX + CW > C->ClipX - Margin) { CX = BX - CW - 16.f * S; }
+		float CY = FMath::Clamp(BY + (BH - Choices.Num() * (CH + CG) + CG) * 0.5f, Margin, C->ClipY - Choices.Num() * (CH + CG) - Margin);
 		DefaultFocus = TEXT("Choice0");
 		for (int32 I = 0; I < Choices.Num(); ++I)
 		{
-			if (Button(FName(*FString::Printf(TEXT("Choice%d"), I)), BX, BY, BW, BH, Choices[I].ToString()))
+			if (Button(FName(*FString::Printf(TEXT("Choice%d"), I)), CX, CY, CW, CH, Choices[I].ToString()))
 			{
 				Appear = SaveAppear;
 				GM->ChooseDialogue(I);
 				return;
 			}
-			BY += BH + BG;
+			CY += CH + CG;
 		}
 	}
 	else if (Shown >= Page.Len())
 	{
-		// Blinking, bobbing advance arrow.
+		// Blinking, bobbing advance arrow in the bubble's corner.
 		const float A = 0.55f + 0.45f * FMath::Sin(Now * 5.f);
-		const float AX = X + W - 46.f * S, AY = Y + H - 40.f * S + FMath::Sin(Now * 4.f) * 4.f * S;
+		const float AX = BX + BW - 26.f * S, AY = BY + BH - 20.f * S + FMath::Sin(Now * 4.f) * 3.f * S;
 		FLinearColor Col = UCMUIKit::Accent; Col.A = A;
-		Kit->Poly({ FVector2D(AX - 12.f * S, AY - 7.f * S), FVector2D(AX + 12.f * S, AY - 7.f * S), FVector2D(AX, AY + 9.f * S) }, Col);
+		Kit->Poly({ FVector2D(AX - 9.f * S, AY - 5.f * S), FVector2D(AX + 9.f * S, AY - 5.f * S), FVector2D(AX, AY + 7.f * S) }, Col);
 	}
 	Appear = SaveAppear;
 }

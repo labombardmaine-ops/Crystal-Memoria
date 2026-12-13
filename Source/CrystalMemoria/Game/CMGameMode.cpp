@@ -174,9 +174,10 @@ FVector ACMGameMode::GetRespawnLocation() const
 	return Area ? Area->GetPlayerStart(GI ? GI->CameFromArea : NAME_None) : FVector::ZeroVector;
 }
 
-void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices, TFunction<void(int32)> OnChoice)
+void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices, TFunction<void(int32)> OnChoice, AActor* SpeakerActor)
 {
 	if (Pages.Num() == 0) return;
+	DialogueActor = SpeakerActor;
 	DialogueSpeaker = Speaker;
 	DialoguePages = Pages;
 	DialoguePage = 0;

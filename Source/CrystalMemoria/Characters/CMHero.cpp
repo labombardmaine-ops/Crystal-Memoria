@@ -458,9 +458,9 @@ AActor* ACMHero::FindInteractTarget() const
 FText ACMHero::GetInteractPrompt() const
 {
 	if (IsInDialogue()) return FText::GetEmpty();
-	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "E / (A)  Talk");
-	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "E / (A)  Touch the crystal");
-	if (Cast<ACMChest>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptChest", "E / (A)  Open");
+	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "Talk");
+	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "Touch the crystal");
+	if (Cast<ACMChest>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptChest", "Open");
 	return FText::GetEmpty();
 }
 
@@ -479,7 +479,7 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 		// Face the speaker.
 		BodyYaw = (NPC->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
-		GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines());
+		GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(), TArray<FText>(), nullptr, NPC);
 	}
 	else if (ACMMemoryCrystal* Crystal = Cast<ACMMemoryCrystal>(InteractTarget.Get()))
 	{

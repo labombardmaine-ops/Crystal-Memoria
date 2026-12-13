@@ -169,7 +169,13 @@ void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinea
 			CX += Adv * Px;
 		}
 	};
-	if (bShadow) { Pass(Px, Px, FLinearColor(0.01f, 0.03f, 0.06f, 0.75f * Color.A)); }
+	// Drop shadow: a dark copy one font pixel down-right, plus a softer one further out.
+	if (bShadow)
+	{
+		const float D = FMath::Max(1.f, FMath::RoundToFloat(Px * 0.5f));
+		Pass(Px + D, Px + D, FLinearColor(0.f, 0.01f, 0.03f, 0.35f * Color.A));
+		Pass(Px, Px, FLinearColor(0.f, 0.02f, 0.05f, 0.92f * Color.A));
+	}
 	Pass(0.f, 0.f, Color);
 }
 

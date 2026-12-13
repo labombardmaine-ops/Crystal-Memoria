@@ -139,6 +139,6 @@ void ACMMemoryCrystal::Activate(ACMHero* Hero)
 				{
 					if (UCMMenu* Menu = PC->GetMenu()) { Menu->OpenSavePicker(); }
 				}
-			});
+			}, this);
 	}
 }

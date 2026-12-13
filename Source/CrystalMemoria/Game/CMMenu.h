@@ -85,6 +85,9 @@ private:
 	void DrawMap(float X, float Y, float W, float H);
 	void DrawFiles(float X, float Y, float W, float H, bool bSave);
 	void DrawOptions(float X, float Y, float W, float H);
+	/** The full list of keyboard / mouse and gamepad bindings (Options > Controls). */
+	void DrawControls(float X, float Y, float W, float H);
+	bool bShowControls = false;
 	void DrawConfirm();
 	/** Asks to confirm, then fades out and reloads the start town with the title screen open. */
 	void ReturnToTitle();
