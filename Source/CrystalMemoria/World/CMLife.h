@@ -120,9 +120,17 @@ public:
 	ACMFoam();
 	/** World points along shores (surface level) and at waterfall feet. */
 	TArray<FVector> ShorePoints;
+	/** For each shore point, the direction from the water to the land (unit, flat). */
+	TArray<FVector> ShoreDirs;
 	TArray<FVector> FallPoints;
+	/** The sea: slow swells roll in and break on the shore in white foam. */
+	bool bOcean = false;
 protected:
 	virtual void Tick(float DeltaSeconds) override;
 private:
 	float Acc = 0.f;
+	struct FWave { FVector Center; FVector Dir; FVector Side; float HalfLen = 150.f; float T = 0.f; float Dur = 3.f; bool bBroke = false; };
+	TArray<FWave> Waves;
+	float NextWave = 1.f;
+	void TickWaves(float Dt, const FVector& HeroLoc, class UCMVoxelFX* FX);
 };

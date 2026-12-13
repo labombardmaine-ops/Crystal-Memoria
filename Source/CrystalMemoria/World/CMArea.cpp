@@ -2683,8 +2683,10 @@ void ACMArea::SpawnFoam()
 				if (O == 'W' || O == 'w' || O == 0) continue;
 				// On the water side of the edge between the two tiles.
 				Foam->ShorePoints.Add(TileToWorld(FIntPoint(TX, TY)) + FVector(D[0] * 38.f, D[1] * 38.f, Surface));
+				Foam->ShoreDirs.Add(FVector(D[0], D[1], 0.f));
 			}
 		}
+	Foam->bOcean = MapName == TEXT("Tidewell");
 	UE_LOG(LogCrystal, Log, TEXT("Foam: %d shore points, %d falls"), Foam->ShorePoints.Num(), Foam->FallPoints.Num());
 
 }

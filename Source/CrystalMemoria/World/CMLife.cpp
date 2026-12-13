@@ -529,6 +529,7 @@ void ACMFoam::Tick(float DeltaSeconds)
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
 	if (!Hero || !FX) return;
 	const FVector HL = Hero->GetActorLocation();
+	if (bOcean) { TickWaves(FMath::Min(DeltaSeconds, 0.1f), HL, FX); }
 	Acc += FMath::Min(DeltaSeconds, 0.1f);
 	const float Every = 0.03f;
 	while (Acc > Every)
@@ -558,5 +559,88 @@ void ACMFoam::Tick(float DeltaSeconds)
 			FX->Add(Pt);
 			break;
 		}
+	}
+}
+
+void ACMFoam::TickWaves(float Dt, const FVector& HL, UCMVoxelFX* FX)
+{
+	// Start a swell now and then at a stretch of shore near the hero; never two on the same stretch,
+	// and the gaps are irregular so they don't arrive in step.
+	NextWave -= Dt;
+	if (NextWave <= 0.f && ShorePoints.Num() == ShoreDirs.Num() && ShorePoints.Num() > 0)
+	{
+		NextWave = FMath::FRandRange(0.6f, 2.2f);
+		for (int32 Try = 0; Try < 12; ++Try)
+		{
+			const int32 I = FMath::RandRange(0, ShorePoints.Num() - 1);
+			const FVector P = ShorePoints[I];
+			if (FVector::DistSquared2D(P, HL) > FMath::Square(1900.f)) continue;
+			if (Waves.ContainsByPredicate([&](const FWave& W) { return FVector::DistSquared2D(W.Center, P) < FMath::Square(420.f); })) continue;
+			FWave W;
+			W.Center = P;
+			W.Dir = ShoreDirs[I];
+			W.Side = FVector(-W.Dir.Y, W.Dir.X, 0.f);
+			W.HalfLen = FMath::FRandRange(110.f, 230.f);
+			W.Dur = FMath::FRandRange(2.6f, 4.2f);
+			Waves.Add(W);
+			break;
+		}
+	}
+	const FLinearColor White(0.95f, 0.98f, 1.f), Crest(0.75f, 0.9f, 1.f);
+	for (int32 K = Waves.Num() - 1; K >= 0; --K)
+	{
+		FWave& W = Waves[K];
+		W.T += Dt / W.Dur;
+		// Rolls in from about two tiles out, easing as it reaches the sand.
+		const float E = 1.f - FMath::Square(1.f - FMath::Min(W.T, 1.f));
+		const float Out = (1.f - E) * 210.f;
+		if (!W.bBroke)
+		{
+			// The crest: a ragged line of pale voxels that rises as it nears the shore.
+			const int32 N = FMath::RoundToInt(W.HalfLen / 8.f);
+			for (int32 J = -N; J <= N; ++J)
+			for (int32 Row = 0; Row < 2; ++Row)
+			{
+				if (FMath::FRand() > 0.8f - 0.3f * Row) continue;
+				const float Along = J * 8.f + FMath::FRandRange(-3.f, 3.f);
+				const float Bow = FMath::Square(Along / W.HalfLen) * 30.f; // the middle runs ahead
+				FCMVoxelParticle Pt;
+				Pt.Location = W.Center - W.Dir * (Out + Bow + Row * 10.f) + W.Side * Along + FVector(0, 0, 3.f + E * 9.f - Row * 4.f);
+				Pt.Velocity = W.Dir * 60.f + FVector(0, 0, 6.f);
+				Pt.Color = (E > 0.5f || Row == 0) ? White : Crest;
+				Pt.Size = FMath::FRandRange(8.f, 10.f + E * 5.f);
+				Pt.Life = 0.3f; Pt.FadeStart = 0.5f; Pt.Gravity = 0.f; Pt.Drag = 1.f;
+				Pt.Glow = 0.3f; Pt.GlowDecay = 0.5f; Pt.MinGlow = 0.2f;
+				FX->Add(Pt);
+			}
+			if (W.T >= 1.f)
+			{
+				W.bBroke = true;
+				// Break: a burst of white foam that splashes up and spills onto the sand, then lingers.
+				for (int32 J = 0; J < FMath::RoundToInt(W.HalfLen * 0.6f); ++J)
+				{
+					const float Along = FMath::FRandRange(-W.HalfLen, W.HalfLen);
+					FCMVoxelParticle Pt;
+					Pt.Location = W.Center + W.Side * Along + FVector(0, 0, 4.f);
+					Pt.Velocity = W.Dir * FMath::FRandRange(40.f, 120.f) + W.Side * FMath::FRandRange(-25.f, 25.f) + FVector(0, 0, FMath::FRandRange(60.f, 170.f));
+					Pt.Color = White; Pt.Size = FMath::FRandRange(5.f, 10.f);
+					Pt.Life = FMath::FRandRange(0.5f, 0.9f); Pt.FadeStart = 0.3f; Pt.Gravity = 600.f; Pt.Drag = 0.8f;
+					Pt.Glow = 0.4f; Pt.GlowDecay = 0.6f; Pt.MinGlow = 0.2f;
+					FX->Add(Pt);
+				}
+				for (int32 J = 0; J < FMath::RoundToInt(W.HalfLen * 0.5f); ++J)
+				{
+					const float Along = FMath::FRandRange(-W.HalfLen, W.HalfLen);
+					FCMVoxelParticle Pt;
+					Pt.Location = W.Center + W.Side * Along + W.Dir * FMath::FRandRange(0.f, 45.f) + FVector(0, 0, 3.f);
+					Pt.Velocity = W.Dir * FMath::FRandRange(10.f, 30.f);
+					Pt.Color = White; Pt.Size = FMath::FRandRange(8.f, 12.f);
+					Pt.Life = FMath::FRandRange(1.6f, 2.8f); Pt.FadeStart = 0.35f; Pt.Gravity = 0.f; Pt.Drag = 1.5f; Pt.Grow = -2.f;
+					Pt.Glow = 0.3f; Pt.GlowDecay = 0.3f; Pt.MinGlow = 0.15f;
+					FX->Add(Pt);
+				}
+			}
+		}
+		if (W.T > 1.4f) { Waves.RemoveAtSwap(K); }
 	}
 }
