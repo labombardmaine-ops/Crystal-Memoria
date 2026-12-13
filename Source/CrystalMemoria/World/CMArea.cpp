@@ -506,7 +506,7 @@ namespace
 		CollisionBoxesFor(G, FCMVoxelGrid(), VoxelSize, Origin, Out.CollisionBoxes);
 	}
 
-	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C)
+	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C, bool bFreshwater)
 	{
 		const int32 N = ChunkTiles * TileVoxels;
 		int32 MaxTop = BaseZ;
@@ -568,8 +568,8 @@ namespace
 					else if (Dist < 9.f) { Surface = WN < 0.5f ? CMPal::WaterMid : CMPal::Water0; }
 					else { Surface = WN < 0.6f ? CMPal::WaterDeep : CMPal::WaterAbyss; }
 					C.Water.Set(VX, VY, BaseZ - 2, Surface);
-					// Lily pads drifting in calm water away from the banks.
-					if (T == 'W' && Dist >= 5.f)
+					// Lily pads drifting in calm fresh water away from the banks.
+					if (bFreshwater && T == 'W' && Dist >= 5.f)
 					{
 						const int32 CellX = WX >> 3, CellY = WY >> 3;
 						const uint32 LH = CMHash(CellX, CellY, 7, 71);
@@ -1038,10 +1038,11 @@ void ACMArea::BuildChunks()
 	const double T0 = FPlatformTime::Seconds();
 	const FCMTileMap& MapRef = Map;
 	const TArray<FHouse>& HousesRef = Houses;
-	ParallelFor(Builds.Num(), [&Builds, &MapRef, &HousesRef](int32 I)
+	const bool bFreshwater = MapName != TEXT("Tidewell"); // lily pads in rivers and ponds, not the sea
+	ParallelFor(Builds.Num(), [&Builds, &MapRef, &HousesRef, bFreshwater](int32 I)
 	{
 		FChunkBuild& B = Builds[I];
-		BuildChunkGrids(MapRef, HousesRef, B);
+		BuildChunkGrids(MapRef, HousesRef, B, bFreshwater);
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
 		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh);
 		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh);
