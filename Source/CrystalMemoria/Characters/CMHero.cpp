@@ -28,6 +28,8 @@
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
+#include "Game/CMItems.h"
+#include "Game/CMPlayerController.h"
 
 ACMHero::ACMHero()
 {
@@ -72,7 +74,25 @@ void ACMHero::BeginPlay()
 	{
 		if (GI->HeroState.bValid) { LoadState(GI->HeroState); }
 	}
+	if (Inventory.Num() == 0)
+	{
+		// New journey: starting gear.
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Equipped[I] = CMItems::StartingItem((ECMEquipSlot)I);
+			Inventory.Add(Equipped[I]);
+		}
+	}
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	if (bPreviewModel)
+	{
+		SetActorTickEnabled(false);
+		SetActorEnableCollision(false);
+		GetCharacterMovement()->DisableMovement();
+		GetCharacterMovement()->SetComponentTickEnabled(false);
+		RefreshEquipmentLook();
+		return;
+	}
 
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
 	CameraArm->TargetArmLength = CameraDistance;
@@ -89,6 +109,69 @@ void ACMHero::BeginPlay()
 	PP.VignetteIntensity = 0.35f;
 	PP.bOverride_ColorSaturation = true;
 	PP.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	ApplyDepthOfField();
+	RefreshEquipmentLook();
+}
+
+void ACMHero::ApplyDepthOfField()
+{
+	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	const bool bOn = !GI || GI->bDepthOfField;
+	// A focal distance of 0 turns depth of field off.
+	Camera->PostProcessSettings.DepthOfFieldFocalDistance = bOn ? CameraArm->TargetArmLength : 0.f;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Equipment
+// ---------------------------------------------------------------------------------------------
+
+FName ACMHero::GetEquipped(ECMEquipSlot Slot) const
+{
+	const int32 I = (int32)Slot;
+	return I >= 0 && I < 3 ? Equipped[I] : NAME_None;
+}
+
+bool ACMHero::Equip(FName ItemId)
+{
+	const FCMItemDef* Def = CMItems::Find(ItemId);
+	if (!Def || !Inventory.Contains(ItemId)) return false;
+	Equipped[(int32)Def->Slot] = ItemId;
+	RefreshEquipmentLook();
+	return true;
+}
+
+float ACMHero::GetAttackPower() const
+{
+	const FCMItemDef* W = CMItems::Find(Equipped[(int32)ECMEquipSlot::Weapon]);
+	return Attack + (W ? W->Attack : 0);
+}
+
+int32 ACMHero::GetDefense() const
+{
+	int32 D = 0;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		if (const FCMItemDef* Def = CMItems::Find(Equipped[I])) { D += Def->Defense; }
+	}
+	return D;
+}
+
+float ACMHero::ModifyDamage(const FCMHit& Hit, float Damage) const
+{
+	return Damage * 12.f / (12.f + GetDefense());
+}
+
+void ACMHero::RefreshEquipmentLook()
+{
+	if (bPreviewModel)
+	{
+		// Wear whatever the player wears.
+		if (const ACMHero* Player = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			for (int32 I = 0; I < 3; ++I) { Equipped[I] = Player->Equipped[I]; }
+		}
+	}
+	if (ShieldPart) { ShieldPart->SetVisibility(!Equipped[(int32)ECMEquipSlot::Shield].IsNone()); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -170,6 +253,19 @@ void ACMHero::BuildBody()
 	S.Box(4, 1, 1, 13, 1, 1, CrystalGlow);
 	S.Set(15, 1, 1, CrystalGlow);
 	Sword = AddPart(TEXT("Sword"), S, FVector(1, 1.5f, 1.5f), ArmR, FVector(0.5f, 0, -6));
+
+	// Driftwood buckler on the left forearm: round, banded, with a crystal stud.
+	FCMVoxelGrid Sh(6, 2, 6);
+	for (int32 Z = 0; Z < 6; ++Z)
+		for (int32 X = 0; X < 6; ++X)
+		{
+			const bool bCorner = (X == 0 || X == 5) && (Z == 0 || Z == 5);
+			if (bCorner) continue;
+			const bool bRim = X == 0 || X == 5 || Z == 0 || Z == 5;
+			Sh.Set(X, 1, Z, bRim ? WoodDark : ((X == 2 || X == 3) ? Wood1 : Wood0));
+		}
+	Sh.Set(2, 0, 2, Crystal); Sh.Set(3, 0, 3, CrystalGlow); Sh.Set(2, 0, 3, Crystal); Sh.Set(3, 0, 2, Crystal);
+	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(3.f, 2.f, 3.f), ArmL, FVector(0.f, -1.2f, -4.f));
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -417,6 +513,8 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.MP = MP; Out.MaxMP = MaxMP;
 	Out.Attack = Attack; Out.ChargeSpeed = ChargeSpeed;
 	Out.TotalXP = TotalXP; Out.Potions = Potions;
+	Out.Inventory = Inventory;
+	Out.Weapon = Equipped[0]; Out.Armor = Equipped[1]; Out.Shield = Equipped[2];
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -426,6 +524,8 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	MaxMP = In.MaxMP; MP = FMath::Clamp(In.MP, 0.f, MaxMP);
 	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
 	TotalXP = In.TotalXP; Potions = In.Potions;
+	Inventory = In.Inventory;
+	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 }
 
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
@@ -495,7 +595,7 @@ void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
 	if (ACMProjectile* P = GetWorld()->SpawnActorDeferred<ACMProjectile>(ACMProjectile::StaticClass(), T, this, this,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
-		P->Setup(Kind, Attack);
+		P->Setup(Kind, GetAttackPower());
 		UGameplayStatics::FinishSpawningActor(P, T);
 	}
 }
@@ -580,7 +680,7 @@ void ACMHero::ApplySwingHits()
 		if (To.Size2D() > 80.f && FVector::DotProduct(To.GetSafeNormal2D(), Facing) < 0.25f) continue;
 		SwingVictims.Add(Enemy);
 		FCMHit Hit;
-		Hit.Damage = Attack * FMath::FRandRange(0.9f, 1.1f);
+		Hit.Damage = GetAttackPower() * FMath::FRandRange(0.9f, 1.1f);
 		Hit.Source = this;
 		Hit.Direction = To.GetSafeNormal2D();
 		Hit.Knockback = 650.f;
@@ -598,7 +698,7 @@ void ACMHero::ReleaseCharge(int32 Stage)
 	if (ACMSlashWave* Wave = GetWorld()->SpawnActorDeferred<ACMSlashWave>(ACMSlashWave::StaticClass(),
 		FTransform(Facing.Rotation(), Loc), this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
-		Wave->Setup(Stage, Attack);
+		Wave->Setup(Stage, GetAttackPower());
 		UGameplayStatics::FinishSpawningActor(Wave, FTransform(Facing.Rotation(), Loc));
 	}
 	Flash(0.6f, FLinearColor(0.5f, 0.9f, 1.f));
@@ -721,7 +821,10 @@ void ACMHero::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
-	CameraYaw = FMath::UnwindDegrees(CameraYaw + LookYawInput * 120.f * DeltaSeconds + MouseOrbitDelta * 0.4f);
+	// The title screen slowly circles the town.
+	const ACMPlayerController* PC = Cast<ACMPlayerController>(GetController());
+	const float TitleSpin = (PC && PC->IsTitleOpen()) ? 5.f : 0.f;
+	CameraYaw = FMath::UnwindDegrees(CameraYaw + LookYawInput * 120.f * DeltaSeconds + MouseOrbitDelta * 0.4f + TitleSpin * DeltaSeconds);
 	MouseOrbitDelta = 0.f;
 	if (LookPitchInput != 0.f) { CameraPitch = FMath::Clamp(CameraPitch + LookPitchInput * 50.f * DeltaSeconds, -65.f, -40.f); }
 	const float TargetDistance = CameraDistance * (bZoomedOut ? 1.35f : 1.f);
@@ -747,7 +850,8 @@ void ACMHero::Tick(float DeltaSeconds)
 		const float Sq = FMath::Sin(LandSquash * PI) * 0.18f;
 		BodyRoot->SetRelativeScale3D(FVector(1.f + Sq, 1.f + Sq, 1.f - Sq));
 	}
-	Camera->PostProcessSettings.DepthOfFieldFocalDistance = CameraArm->TargetArmLength;
+	ApplyDepthOfField();
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->PlayTime += DeltaSeconds; }
 
 	if (bDead) return;
 

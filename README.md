@@ -17,14 +17,18 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The new HUD in Brackenfold Meadow](Docs/Images/hud.jpg)
 
-*Status: early prototype (v0.3.0). Tidewell and Brackenfold Meadow are playable: the game starts in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you, and the east gate leads to Brackenfold Meadow, the first combat area.*
+![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
+
+*Status: early prototype (v0.4.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
 2. Build: open `CrystalMemoria.sln` and build *Development Editor | Win64*, or run
    `"<UE>\Engine\Build\BatchFiles\Build.bat" CrystalMemoriaEditor Win64 Development -Project="<path>\CrystalMemoria.uproject" -WaitMutex`
 3. Open the project in the editor, then Tools > Execute Python Script > `Content/Python/cm_setup.py`.
-   This creates the voxel materials (`/Game/Voxel/M_Voxel`, `/Game/Voxel/M_VoxelDebris`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
+   This creates the voxel materials (`/Game/Voxel/M_Voxel`, `/Game/Voxel/M_VoxelDebris`), the menu blur (`/Game/UI/M_MenuBlur`),
+   the volume sound classes (`/Game/Audio`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
+   If `Docs/Images/logo.jpg` or `Content/Movies/title_loop.mp4` exist it also imports the title logo and the looping title video.
 4. Press Play.
 
 ## Controls
@@ -41,12 +45,21 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 | Turn the camera | Z / C, or hold the middle mouse button and drag | Right stick (left/right turns, up/down tilts) |
 | Zoom out a little (toggle) | V | R3 (click the right stick) |
 | Zoom | Mouse wheel | |
+| Menu (Equipment, Map, Files, Options) | Esc / Tab | Start |
+| World map | M | Back / View |
+| Switch menu tabs | Q / E | LB / RB |
+| Menu: choose / select / back | Arrows or WASD / Enter / Esc, or the mouse | D-pad or left stick / A / B |
 
 The action wheel in the top right shows the four face-button abilities. A slot turns gray when you
 can't use it and fills back up as its cooldown ends. The potion slot shows how many you carry (up to 5).
 
+Touch a Memory Crystal to rest and save your journey to File 1, 2 or 3. Load a file from the title
+screen or from the Files tab of the menu. Settings (depth of field, music and sound volume, window
+mode and resolution) apply right away and are kept between sessions.
+
 ## How the world is built
 - Areas are plain-text tile maps in `Content/MapData/*.txt` (terrain, height and spawns).
+  `Content/MapData/World.txt` places the areas on the world map and says which start uncovered.
   `Tools/gen_meadow.py` generates Brackenfold Meadow; the output can be hand-edited.
 - `ACMArea` turns a map into greedy-meshed voxel chunks (1 m tiles, 8 voxels per tile, 12.5 cm voxels).
 - Characters and enemies are built from voxel parts in C++ and animated procedurally.
@@ -59,4 +72,4 @@ can't use it and fills back up as its cooldown ends. The potion slot shows how m
 | `Source/CrystalMemoria/Characters` | Hero, enemy base, enemy types |
 | `Source/CrystalMemoria/Combat` | Slash wave, arrows and fireballs, pickups |
 | `Source/CrystalMemoria/Effects` | Pooled voxel debris and dust |
-| `Source/CrystalMemoria/Game` | Game mode, HUD |
+| `Source/CrystalMemoria/Game` | Game mode, game instance and saves, HUD, menus (`CMMenu`, drawn with `CMUIKit` and an original 5x8 pixel font made by `Tools/gen_pixel_font.py`), items |

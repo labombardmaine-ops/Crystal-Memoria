@@ -11,6 +11,8 @@
 #include "EngineUtils.h"
 #include "CanvasItem.h"
 #include "RenderUtils.h"
+#include "Game/CMMenu.h"
+#include "Game/CMUIKit.h"
 
 namespace
 {
@@ -523,6 +525,8 @@ namespace
 	}
 }
 
+FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y) { return TileColor(T, Height, X, Y); }
+
 void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 {
 	const float R = 115.f * UI;
@@ -635,12 +639,25 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 
 // -------------------------------------------------------------------------------------------------
 
+void ACMHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	Menu = NewObject<UCMMenu>(this);
+	Menu->Init(this);
+}
+
 void ACMHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas) return;
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
-	UFont* Font = GEngine->GetMediumFont();
+
+	// Full menus replace the HUD (the game behind them is blurred).
+	if (Menu && Menu->IsOpen())
+	{
+		Menu->Draw(Canvas);
+		return;
+	}
 
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
 	if (Hero)
@@ -657,56 +674,56 @@ void ACMHUD::DrawHUD()
 		DrawMinimap(Hero, UI);
 	}
 
-	// Centered message.
-	if (const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	if (Kit) { Kit->Begin(Canvas); }
+	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+
+	// Centered message on a small glass panel.
+	if (GM && Kit)
 	{
 		const float A = GM->GetMessageAlpha();
 		if (A > 0.f)
 		{
 			const FString Msg = GM->GetMessage().ToString();
-			float TW = 0.f, TH = 0.f;
-			GetTextSize(Msg, TW, TH, Font, UI * 1.7f);
+			const float Px = Kit->FontPx(3.f);
+			const float TW = Kit->TextWidth(Msg, Px);
 			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.2f;
-			DrawRect(FLinearColor(0.03f, 0.05f, 0.09f, 0.6f * A), X - 24.f * UI, Y - 10.f * UI, TW + 48.f * UI, TH + 20.f * UI);
-			DrawTextShadow(Msg, X, Y, FLinearColor(1.f, 1.f, 1.f, A), Font, UI * 1.7f);
+			Kit->Glass(X - 32.f * UI, Y - 18.f * UI, TW + 64.f * UI, 8.f * Px + 36.f * UI, A);
+			Kit->Text(Msg, X, Y, Px, FLinearColor(1.f, 1.f, 1.f, A));
 		}
 	}
 
-	// Dialogue box, or the interaction prompt.
-	if (const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	// Dialogue box (drawn by the menu in the same glass style), or the interaction prompt.
+	if (GM && GM->IsDialogueOpen())
 	{
-		if (GM->IsDialogueOpen())
-		{
-			DrawDialogue(GM, UI);
-			return;
-		}
+		if (Menu) { Menu->Draw(Canvas); }
+		return;
 	}
-	if (Hero)
+	if (Menu) { Menu->Draw(Canvas); } // keeps the menu's per-frame state (title check, blur fade) running
+	if (Hero && Kit)
 	{
 		const FText Prompt = Hero->GetInteractPrompt();
 		if (!Prompt.IsEmpty())
 		{
 			const FString P = Prompt.ToString();
-			float TW = 0.f, TH = 0.f;
-			GetTextSize(P, TW, TH, Font, UI * 1.3f);
+			const float Px = Kit->FontPx(2.f);
+			const float TW = Kit->TextWidth(P, Px);
 			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.68f;
-			DrawRect(PanelColor, X - 16.f * UI, Y - 8.f * UI, TW + 32.f * UI, TH + 16.f * UI);
-			DrawRect(EdgeColor, X - 16.f * UI, Y + TH + 6.f * UI, TW + 32.f * UI, 2.f);
-			DrawTextShadow(P, X, Y, TextColor, Font, UI * 1.3f);
+			Kit->Glass(X - 22.f * UI, Y - 13.f * UI, TW + 44.f * UI, 8.f * Px + 26.f * UI, 1.f, 0.2f, 10.f * UI);
+			Kit->Text(P, X, Y, Px, UCMUIKit::TextColor);
 		}
 	}
 
 	// Controls hint for the first seconds (two short lines, clear of the vials and the minimap).
-	if (GetWorld()->GetTimeSeconds() < 12.f)
+	if (Kit && GetWorld()->GetTimeSeconds() < 12.f)
 	{
 		const FString Lines[2] = {
-			TEXT("Move: WASD / stick    Sword: J / LMB / (Y), hold to charge    Bow: K / RMB / (X)    Fire: L / (B)    Potion: Q / (A)"),
-			TEXT("Jump: Space / LB    Dodge: Shift / RB    Talk: E / (A)    Camera: Z C / middle drag / R stick    Zoom out: V / R3") };
+			TEXT("Move: WASD / stick    Sword: J / LMB / (Y)    Bow: K / RMB / (X)    Fire: L / (B)    Potion: Q / (A)"),
+			TEXT("Jump: Space / LB    Dodge: Shift / RB    Talk: E / (A)    Camera: Z C / R stick    Menu: Esc / Start    Map: M") };
+		const float Px = Kit->FontPx(2.f);
 		for (int32 I = 0; I < 2; ++I)
 		{
-			float TW = 0.f, TH = 0.f;
-			GetTextSize(Lines[I], TW, TH, Font, UI * 1.05f);
-			DrawTextShadow(Lines[I], (Canvas->ClipX - TW) * 0.5f, Canvas->ClipY - (96.f - I * 34.f) * UI, TextColor * FLinearColor(1, 1, 1, 0.85f), Font, UI * 1.05f);
+			Kit->TextCentered(Lines[I], Canvas->ClipX * 0.5f, Canvas->ClipY - (92.f - I * 32.f) * UI, Px, FLinearColor(0.95f, 0.97f, 1.f, 0.85f));
 		}
 	}
 }

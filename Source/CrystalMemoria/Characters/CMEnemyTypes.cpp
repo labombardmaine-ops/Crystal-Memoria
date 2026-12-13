@@ -1,4 +1,5 @@
 #include "Characters/CMEnemyTypes.h"
+#include "Game/CMGameInstance.h"
 #include "Characters/CMHero.h"
 #include "Game/CMGameMode.h"
 #include "ProceduralMeshComponent.h"
@@ -499,6 +500,7 @@ void ACMMossback::Tick(float DeltaSeconds)
 
 void ACMMossback::DeathBurst(const FCMHit& Hit)
 {
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->DefeatedBosses.Add(TEXT("Mossback")); }
 	// Slow motion and a shake, the shell flashes, then the whole body explodes outward.
 	UWorld* World = GetWorld();
 	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f);

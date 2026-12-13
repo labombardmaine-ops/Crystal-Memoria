@@ -1,0 +1,1338 @@
+﻿#include "Game/CMMenu.h"
+#include "Game/CMUIKit.h"
+#include "Game/CMHUD.h"
+#include "Game/CMGameMode.h"
+#include "Game/CMItems.h"
+#include "Game/CMPreviewStage.h"
+#include "Characters/CMHero.h"
+#include "World/CMArea.h"
+#include "CrystalMemoria.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "GameFramework/GameUserSettings.h"
+#include "GeneralProjectSettings.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "MediaPlayer.h"
+#include "MediaSource.h"
+#include "MediaTexture.h"
+#include "CanvasItem.h"
+#include "TextureResource.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/App.h"
+
+/** Minimap tile colors (CMHUD.cpp), shared with the world map. */
+FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y);
+
+namespace
+{
+	const FName TitleItems[5] = { TEXT("TNew"), TEXT("TContinue"), TEXT("TLoad"), TEXT("TOptions"), TEXT("TQuit") };
+
+	FString FormatPlayTime(float Seconds)
+	{
+		const int32 T = FMath::FloorToInt(Seconds);
+		return FString::Printf(TEXT("%d:%02d:%02d"), T / 3600, (T / 60) % 60, T % 60);
+	}
+
+	float SmoothStep01(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); }
+
+	float Hash2(int32 X, int32 Y)
+	{
+		uint32 H = (uint32)X * 374761393u + (uint32)Y * 668265263u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return ((H ^ (H >> 16)) & 0xFFFF) / 65535.f;
+	}
+
+	/** Smooth value noise in 0..1. */
+	float Noise(float X, float Y)
+	{
+		const int32 X0 = FMath::FloorToInt(X), Y0 = FMath::FloorToInt(Y);
+		const float FX = SmoothStep01(X - X0), FY = SmoothStep01(Y - Y0);
+		const float A = FMath::Lerp(Hash2(X0, Y0), Hash2(X0 + 1, Y0), FX);
+		const float B = FMath::Lerp(Hash2(X0, Y0 + 1), Hash2(X0 + 1, Y0 + 1), FX);
+		return FMath::Lerp(A, B, FY);
+	}
+
+	void DrawTexture(UCanvas* C, UTexture* Tex, float X, float Y, float W, float H, const FLinearColor& Color,
+		FVector2D UV0 = FVector2D(0, 0), FVector2D UV1 = FVector2D(1, 1), ESimpleElementBlendMode Blend = SE_BLEND_Translucent)
+	{
+		if (!C || !Tex || !Tex->GetResource()) return;
+		FCanvasTileItem Item(FVector2D(X, Y), Tex->GetResource(), FVector2D(W, H), UV0, UV1, Color);
+		Item.BlendMode = Blend;
+		C->DrawItem(Item);
+	}
+}
+
+// =================================================================================================
+// Setup, opening and closing
+// =================================================================================================
+
+void UCMMenu::Init(ACMHUD* InHUD)
+{
+	HUD = InHUD;
+	Kit = NewObject<UCMUIKit>(this);
+	UWorld* World = InHUD ? InHUD->GetWorld() : nullptr;
+	if (!World) return;
+
+	// Full-screen blur behind menus: an unbound post-process volume with the blur material.
+	if (UMaterialInterface* BlurMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/UI/M_MenuBlur.M_MenuBlur")))
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		BlurVolume = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+		if (BlurVolume)
+		{
+			BlurVolume->bUnbound = true;
+			BlurVolume->Priority = 100.f;
+			BlurVolume->bEnabled = false;
+			BlurMID = UMaterialInstanceDynamic::Create(BlurMat, this);
+			BlurVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, BlurMID));
+		}
+	}
+	else
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("Menu: /Game/UI/M_MenuBlur is missing, menus will dim instead of blur."));
+	}
+	Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_Logo.T_Logo"));
+}
+
+void UCMMenu::StartTitleVideo()
+{
+	if (TitlePlayer) return;
+	UMediaPlayer* Player = LoadObject<UMediaPlayer>(nullptr, TEXT("/Game/UI/Title/MP_TitleLoop.MP_TitleLoop"));
+	UMediaSource* Source = LoadObject<UMediaSource>(nullptr, TEXT("/Game/UI/Title/MS_TitleLoop.MS_TitleLoop"));
+	UMediaTexture* Tex = LoadObject<UMediaTexture>(nullptr, TEXT("/Game/UI/Title/MT_TitleLoop.MT_TitleLoop"));
+	if (!Player || !Source || !Tex) return;
+	TitlePlayer = Player;
+	TitleVideo = Tex;
+	Player->SetLooping(true);
+	Player->PlayOnOpen = true;
+	Player->OpenSource(Source);
+}
+
+void UCMMenu::Open(ECMScreen NewScreen)
+{
+	const bool bWasOpen = IsOpen();
+	Screen = NewScreen;
+	OpenTime = HUD.IsValid() ? HUD->GetWorld()->GetRealTimeSeconds() : 0.f;
+	Focus = NAME_None;
+	DefaultFocus = NAME_None;
+	Confirm = FConfirm();
+	if (IsTitle()) { StartTitleVideo(); }
+	APlayerController* PC = HUD.IsValid() ? HUD->GetOwningPlayerController() : nullptr;
+	if (!PC) return;
+	if (!bWasOpen)
+	{
+		if (PC->PlayerInput) { PC->PlayerInput->FlushPressedKeys(); }
+		PC->bShowMouseCursor = true;
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
+	SetPaused(Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker);
+	RefreshSlots();
+}
+
+void UCMMenu::OpenTitle() { Open(ECMScreen::Title); }
+
+void UCMMenu::OpenPause(int32 InTab)
+{
+	if (const APlayerController* PC = HUD.IsValid() ? HUD->GetOwningPlayerController() : nullptr)
+	{
+		const ACMHero* Hero = Cast<ACMHero>(PC->GetPawn());
+		if (Hero && Hero->IsDead()) return;
+	}
+	Tab = FMath::Clamp(InTab, 0, TabCount - 1);
+	Open(ECMScreen::Pause);
+}
+
+void UCMMenu::OpenSavePicker() { Open(ECMScreen::SavePicker); }
+
+void UCMMenu::Close()
+{
+	if (!IsOpen()) return;
+	Screen = ECMScreen::None;
+	Confirm = FConfirm();
+	SetPaused(false);
+	if (TitlePlayer) { TitlePlayer->Close(); TitlePlayer = nullptr; TitleVideo = nullptr; }
+	if (APlayerController* PC = HUD.IsValid() ? HUD->GetOwningPlayerController() : nullptr)
+	{
+		if (PC->PlayerInput) { PC->PlayerInput->FlushPressedKeys(); }
+		PC->bShowMouseCursor = false;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void UCMMenu::SetPaused(bool bPause)
+{
+	if (HUD.IsValid()) { UGameplayStatics::SetGamePaused(HUD.Get(), bPause); }
+}
+
+void UCMMenu::RefreshSlots()
+{
+	const UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr;
+	for (int32 I = 0; I < UCMGameInstance::NumSlots; ++I) { Slots[I] = GI ? GI->GetSlotInfo(I) : FCMSlotInfo(); }
+}
+
+void UCMMenu::UpdateBlur(float Target, float InDt)
+{
+	Blur = FMath::FInterpConstantTo(Blur, Target, InDt, 5.f);
+	if (BlurVolume) { BlurVolume->bEnabled = Blur > 0.001f; }
+	if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), SmoothStep01(Blur)); }
+}
+
+void UCMMenu::Ask(const FString& Text, TFunction<void(bool)> OnResult)
+{
+	Confirm.bOpen = true;
+	Confirm.Text = Text;
+	Confirm.OnResult = MoveTemp(OnResult);
+	Confirm.ReturnFocus = Focus;
+	Focus = TEXT("ConfirmNo");
+}
+
+// =================================================================================================
+// Input
+// =================================================================================================
+
+UCMMenu::EAction UCMMenu::ActionFor(const FKey& K) const
+{
+	if (K == EKeys::Up || K == EKeys::W || K == EKeys::Gamepad_DPad_Up || K == EKeys::Gamepad_LeftStick_Up) return EAction::Up;
+	if (K == EKeys::Down || K == EKeys::S || K == EKeys::Gamepad_DPad_Down || K == EKeys::Gamepad_LeftStick_Down) return EAction::Down;
+	if (K == EKeys::Left || K == EKeys::A || K == EKeys::Gamepad_DPad_Left || K == EKeys::Gamepad_LeftStick_Left) return EAction::Left;
+	if (K == EKeys::Right || K == EKeys::D || K == EKeys::Gamepad_DPad_Right || K == EKeys::Gamepad_LeftStick_Right) return EAction::Right;
+	if (K == EKeys::Enter || K == EKeys::SpaceBar || K == EKeys::Gamepad_FaceButton_Bottom) return EAction::Confirm;
+	if (K == EKeys::Escape || K == EKeys::BackSpace || K == EKeys::Gamepad_FaceButton_Right) return EAction::Back;
+	if (K == EKeys::Q || K == EKeys::Gamepad_LeftShoulder) return EAction::PrevTab;
+	if (K == EKeys::E) return Screen == ECMScreen::Pause ? EAction::NextTab : EAction::Confirm;
+	if (K == EKeys::Gamepad_RightShoulder) return EAction::NextTab;
+	if (K == EKeys::Tab || K == EKeys::Gamepad_Special_Right) return EAction::Menu;
+	if (K == EKeys::M || K == EKeys::Gamepad_Special_Left) return EAction::MapKey;
+	return EAction::None;
+}
+
+bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
+{
+	ACMGameMode* GM = HUD.IsValid() ? HUD->GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr;
+	const bool bDialogue = !IsOpen() && GM && GM->IsDialogueOpen();
+	const bool bModal = IsOpen() || bDialogue;
+
+	if (Key == EKeys::LeftMouseButton)
+	{
+		if (Event == IE_Released) { bMouseDown = false; Dragging = NAME_None; return bModal; }
+		if (Event != IE_Pressed || !bModal) return false;
+		bMouseDown = true;
+		if (!Hovered.IsNone())
+		{
+			Focus = Hovered;
+			Activated = Hovered;
+			const FItem* It = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Hovered; });
+			if (It && It->bAdjust) { Dragging = Hovered; }
+		}
+		else if (bDialogue && !GM->IsDialogueChoosing())
+		{
+			GM->AdvanceDialogue();
+		}
+		return true;
+	}
+	if (Event == IE_Released) return bModal;
+	if (Event == IE_Axis) return IsOpen();
+	if (Event != IE_Pressed && Event != IE_Repeat) return false;
+
+	const EAction A = ActionFor(Key);
+	if (bDialogue)
+	{
+		const bool bChoosing = GM->IsDialogueChoosing();
+		switch (A)
+		{
+		case EAction::Confirm:
+			if (bChoosing) { Activated = Focus; }
+			else { GM->AdvanceDialogue(); }
+			break;
+		case EAction::Back:
+			if (bChoosing) { GM->ChooseDialogue(GM->GetDialogueChoices().Num() - 1); }
+			break;
+		case EAction::Up: Navigate(0, -1); break;
+		case EAction::Down: Navigate(0, 1); break;
+		case EAction::Left: Navigate(-1, 0); break;
+		case EAction::Right: Navigate(1, 0); break;
+		default: break;
+		}
+		return true;
+	}
+	if (!IsOpen())
+	{
+		if (Event != IE_Pressed) return false;
+		if (Key == EKeys::Escape || A == EAction::Menu) { OpenPause(TabEquipment); return IsOpen(); }
+		if (A == EAction::MapKey) { OpenPause(TabMap); return IsOpen(); }
+		return false;
+	}
+	OnAction(A);
+	return true;
+}
+
+void UCMMenu::OnAction(EAction A)
+{
+	const FItem* Cur = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
+	const bool bAdjustable = Cur && Cur->bAdjust && !Confirm.bOpen;
+	switch (A)
+	{
+	case EAction::Up: Navigate(0, -1); break;
+	case EAction::Down: Navigate(0, 1); break;
+	case EAction::Left: if (bAdjustable) { Adjust = -1; } else { Navigate(-1, 0); } break;
+	case EAction::Right: if (bAdjustable) { Adjust = 1; } else { Navigate(1, 0); } break;
+	case EAction::Confirm: Activated = Focus; break;
+	case EAction::Back:
+		if (Confirm.bOpen)
+		{
+			TFunction<void(bool)> Cb = MoveTemp(Confirm.OnResult);
+			Focus = Confirm.ReturnFocus;
+			Confirm = FConfirm();
+			if (Cb) { Cb(false); }
+		}
+		else if (Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions)
+		{
+			const FName Back = Screen == ECMScreen::TitleLoad ? TitleItems[2] : TitleItems[3];
+			Open(ECMScreen::Title);
+			Focus = Back;
+		}
+		else if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker) { Close(); }
+		break;
+	case EAction::PrevTab:
+	case EAction::NextTab:
+		if (Screen == ECMScreen::Pause && !Confirm.bOpen)
+		{
+			Tab = (Tab + (A == EAction::NextTab ? 1 : TabCount - 1)) % TabCount;
+			Focus = NAME_None;
+		}
+		break;
+	case EAction::Menu:
+		if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker) { Close(); }
+		break;
+	case EAction::MapKey:
+		if (Screen == ECMScreen::Pause) { Tab = TabMap; Focus = NAME_None; }
+		break;
+	default: break;
+	}
+}
+
+void UCMMenu::Navigate(int32 DX, int32 DY)
+{
+	const FItem* Cur = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
+	if (!Cur)
+	{
+		if (LastItems.Num()) { Focus = LastItems[0].Id; }
+		return;
+	}
+	const FVector2D From = Cur->Box.GetCenter();
+	const FVector2D Dir(DX, DY);
+	float Best = TNumericLimits<float>::Max();
+	FName BestId;
+	for (const FItem& It : LastItems)
+	{
+		if (It.Id == Focus) continue;
+		const FVector2D D = It.Box.GetCenter() - From;
+		const float Along = FVector2D::DotProduct(D, Dir);
+		if (Along <= 1.f) continue;
+		const float Across = FMath::Abs(DX != 0 ? D.Y : D.X);
+		const float Score = Along + Across * 2.5f;
+		if (Score < Best) { Best = Score; BestId = It.Id; }
+	}
+	if (!BestId.IsNone()) { Focus = BestId; }
+}
+
+// =================================================================================================
+// Widgets
+// =================================================================================================
+
+bool UCMMenu::Register(FName Id, float X, float Y, float W, float H, bool bAdjust)
+{
+	if (bBlockWidgets) return false;
+	FItem It;
+	It.Id = Id;
+	It.Box = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H));
+	It.bAdjust = bAdjust;
+	Items.Add(It);
+	return true;
+}
+
+float UCMMenu::FocusAnim(FName Id)
+{
+	float& V = FocusAnims.FindOrAdd(Id);
+	V = FMath::FInterpConstantTo(V, IsFocused(Id) && !bBlockWidgets ? 1.f : 0.f, Dt, 7.f);
+	return V;
+}
+
+bool UCMMenu::Button(FName Id, float X, float Y, float W, float H, const FString& Label, bool bEnabled)
+{
+	const float S = Kit->Scale();
+	Register(Id, X, Y, W, H);
+	const float F = FocusAnim(Id);
+	Kit->Glass(X, Y, W, H, Appear * (bEnabled ? 1.f : 0.6f), F, 12.f * S);
+	const float Px = Kit->FontPx(3.f);
+	const FLinearColor Col = bEnabled ? FMath::Lerp(UCMUIKit::TextColor, FLinearColor::White, F) : UCMUIKit::TextDim * FLinearColor(1, 1, 1, 0.7f);
+	Kit->TextCentered(Label, X + W * 0.5f, Y + (H - 8.f * Px) * 0.5f, Px, Fade(Col));
+	if (F > 0.01f)
+	{
+		// Crystal cursor bobbing at the left edge.
+		const float Bob = FMath::Sin(Now * 6.f) * 3.f * S;
+		FLinearColor C = UCMUIKit::Accent; C.A = F * Appear;
+		Kit->Diamond(X + 22.f * S + Bob, Y + H * 0.5f, 7.f * S, C);
+		Kit->Diamond(X + 22.f * S + Bob, Y + H * 0.5f, 3.f * S, FLinearColor(1, 1, 1, F * Appear));
+	}
+	const bool bHit = !bBlockWidgets && Activated == Id;
+	if (bHit) { Activated = NAME_None; }
+	return bHit && bEnabled;
+}
+
+int32 UCMMenu::OptionRow(FName Id, float X, float Y, float W, float H, const FString& Label, const FString& Value)
+{
+	const float S = Kit->Scale();
+	Register(Id, X, Y, W, H, true);
+	const float F = FocusAnim(Id);
+	Kit->Glass(X, Y, W, H, Appear, F * 0.8f, 12.f * S);
+	const float Px = Kit->FontPx(3.f);
+	const float TY = Y + (H - 8.f * Px) * 0.5f;
+	Kit->Text(Label, X + 28.f * S, TY, Px, Fade(UCMUIKit::TextColor));
+	const float VX = X + W - 40.f * S;
+	FLinearColor Arrow = UCMUIKit::Accent; Arrow.A = (0.35f + 0.65f * F) * Appear;
+	const float VW = Kit->TextWidth(Value, Px);
+	Kit->Text(TEXT(">"), VX, TY, Px, Arrow);
+	Kit->TextRight(Value, VX - 24.f * S, TY, Px, Fade(UCMUIKit::GoldText));
+	Kit->TextRight(TEXT("<"), VX - 48.f * S - VW, TY, Px, Arrow);
+	int32 Delta = 0;
+	if (!bBlockWidgets)
+	{
+		if (IsFocused(Id) && Adjust != 0) { Delta = Adjust; Adjust = 0; }
+		if (Activated == Id) { Delta = 1; Activated = NAME_None; }
+	}
+	return Delta;
+}
+
+float UCMMenu::Slider(FName Id, float X, float Y, float W, float H, const FString& Label, float Value)
+{
+	const float S = Kit->Scale();
+	Register(Id, X, Y, W, H, true);
+	const float F = FocusAnim(Id);
+	Kit->Glass(X, Y, W, H, Appear, F * 0.8f, 12.f * S);
+	const float Px = Kit->FontPx(3.f);
+	Kit->Text(Label, X + 28.f * S, Y + (H - 8.f * Px) * 0.5f, Px, Fade(UCMUIKit::TextColor));
+
+	const float BX = X + W * 0.46f, BW = W * 0.54f - 130.f * S, BH = 10.f * S, BY = Y + H * 0.5f - BH * 0.5f;
+	if (!bBlockWidgets)
+	{
+		if (IsFocused(Id) && Adjust != 0) { Value = FMath::Clamp(Value + Adjust * 0.05f, 0.f, 1.f); Adjust = 0; }
+		if (Dragging == Id && bMouseDown) { Value = FMath::Clamp((Mouse.X - BX) / BW, 0.f, 1.f); }
+		if (Activated == Id) { Activated = NAME_None; }
+	}
+	Value = FMath::RoundToFloat(Value * 100.f) / 100.f;
+	const FLinearColor Track(0.02f, 0.05f, 0.09f, 0.7f);
+	Kit->RoundRect(BX, BY, BW, BH, BH * 0.5f, Fade(Track), Fade(Track));
+	Kit->RoundRect(BX, BY, FMath::Max(BH, BW * Value), BH, BH * 0.5f, Fade(FLinearColor(0.75f, 0.97f, 1.f, 0.95f)), Fade(FLinearColor(0.3f, 0.7f, 0.9f, 0.95f)));
+	const float KX = BX + BW * Value;
+	Kit->Diamond(KX, Y + H * 0.5f, (10.f + 3.f * F) * S, Fade(FLinearColor(0.04f, 0.1f, 0.16f, 0.9f)));
+	Kit->Diamond(KX, Y + H * 0.5f, (7.f + 3.f * F) * S, Fade(FLinearColor(0.85f, 1.f, 1.f, 1.f)));
+	Kit->TextRight(FString::FromInt(FMath::RoundToInt(Value * 100.f)), X + W - 30.f * S, Y + (H - 8.f * Px) * 0.5f, Px, Fade(UCMUIKit::GoldText));
+	return Value;
+}
+
+void UCMMenu::DrawHint(const FString& Text)
+{
+	UCanvas* C = Kit->GetCanvas();
+	Kit->TextCentered(Text, C->ClipX * 0.5f, C->ClipY - 46.f * Kit->Scale(), Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+}
+
+// =================================================================================================
+// Frame
+// =================================================================================================
+
+void UCMMenu::Draw(UCanvas* Canvas)
+{
+	if (!Canvas || !Kit || !HUD.IsValid()) return;
+	UWorld* World = HUD->GetWorld();
+	Kit->Begin(Canvas);
+	Now = World->GetRealTimeSeconds();
+	Dt = FMath::Clamp((float)FApp::GetDeltaTime(), 0.f, 0.1f);
+	UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
+	ACMGameMode* GM = World->GetAuthGameMode<ACMGameMode>();
+	APlayerController* PC = HUD->GetOwningPlayerController();
+
+	// The title screen opens once, on the first frame of the session.
+	if (!bTitleChecked)
+	{
+		bTitleChecked = true;
+		if (GI && !GI->bTitleDone)
+		{
+			GI->bTitleDone = true;
+			if (!FParse::Param(FCommandLine::Get(), TEXT("NoTitle"))) { OpenTitle(); }
+		}
+	}
+
+	// Mouse hover moves the focus.
+	float MX = 0.f, MY = 0.f;
+	if (PC && PC->GetMousePosition(MX, MY)) { Mouse = FVector2D(MX, MY); }
+	const bool bMoved = !Mouse.Equals(LastMouse, 0.5f);
+	LastMouse = Mouse;
+	LastItems = MoveTemp(Items);
+	Items.Reset();
+	Hovered = NAME_None;
+	for (const FItem& It : LastItems) { if (It.Box.IsInside(Mouse)) { Hovered = It.Id; } }
+	if (bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
+	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
+	{
+		Focus = LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DefaultFocus; }) ? DefaultFocus : LastItems[0].Id;
+	}
+
+	UpdateBlur(IsOpen() ? 1.f : 0.f, Dt);
+	Appear = SmoothStep01((Now - OpenTime) / 0.22f);
+	if (IsTitle()) { DrawTitleBackground(); }
+	if (Blur > 0.f)
+	{
+		// A cool tint over the blurred game so glass panels read clearly (also the fallback if the blur material is missing).
+		Kit->Rect(0, 0, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.02f, 0.05f, 0.1f, (BlurMID ? 0.22f : 0.5f) * SmoothStep01(Blur)));
+	}
+
+	bBlockWidgets = Confirm.bOpen;
+	switch (Screen)
+	{
+	case ECMScreen::Title: DrawTitle(); break;
+	case ECMScreen::TitleLoad: DrawTitleLoad(); break;
+	case ECMScreen::TitleOptions: DrawTitleOptions(); break;
+	case ECMScreen::Pause: DrawPause(); break;
+	case ECMScreen::SavePicker: DrawSavePicker(); break;
+	default: break;
+	}
+	bBlockWidgets = false;
+	if (Confirm.bOpen) { DrawConfirm(); }
+	if (Screen == ECMScreen::None && GM && GM->IsDialogueOpen()) { DrawDialogue(); }
+
+	Activated = NAME_None;
+	Adjust = 0;
+}
+
+// =================================================================================================
+// Title
+// =================================================================================================
+
+void UCMMenu::DrawTitleBackground()
+{
+	// The looping title video when it exists; otherwise the blurred town shows through.
+	UCanvas* C = Kit->GetCanvas();
+	if (TitleVideo && TitlePlayer && TitlePlayer->IsPlaying())
+	{
+		DrawTexture(C, TitleVideo, 0, 0, C->ClipX, C->ClipY, FLinearColor(1, 1, 1, 1), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
+	}
+	// Soft dark vignette top and bottom keeps the logo and menu readable.
+	Kit->RoundRect(-20.f, -20.f, C->ClipX + 40.f, C->ClipY * 0.5f, 0.f, FLinearColor(0.01f, 0.02f, 0.05f, 0.45f), FLinearColor(0.01f, 0.02f, 0.05f, 0.f));
+	Kit->RoundRect(-20.f, C->ClipY * 0.55f, C->ClipX + 40.f, C->ClipY * 0.5f, 0.f, FLinearColor(0.01f, 0.02f, 0.05f, 0.f), FLinearColor(0.01f, 0.02f, 0.05f, 0.55f));
+}
+
+void UCMMenu::DrawTitle()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale(), W = C->ClipX, H = C->ClipY;
+	const bool bHasSave = Slots[0].bUsed || Slots[1].bUsed || Slots[2].bUsed;
+	DefaultFocus = bHasSave ? TitleItems[1] : TitleItems[0];
+
+	// Logo: the game's logo image with a soft glow pulse and drifting crystal sparkles,
+	// or the name in pixel letters if the image is not imported.
+	float LogoBottom = H * 0.36f;
+	if (Logo)
+	{
+		const float LH = H * 0.34f, LW = LH * Logo->GetSizeX() / FMath::Max(1, Logo->GetSizeY());
+		const float LX = (W - LW) * 0.5f, LY = H * 0.03f - (1.f - Appear) * 20.f * S;
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 1.6f);
+		Kit->RoundRect(LX + LW * 0.15f, LY + LH * 0.2f, LW * 0.7f, LH * 0.6f, LH * 0.3f,
+			FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear), FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear));
+		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_AlphaBlend);
+		// Additive pulse over the logo makes the crystal letters breathe.
+		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(0.25f, 0.55f, 0.7f, 0.22f * Pulse * Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Additive);
+		for (int32 I = 0; I < 14; ++I)
+		{
+			const float Seed = Hash2(I, 7);
+			const float T = FMath::Frac(Now * (0.05f + 0.05f * Seed) + Seed);
+			const float SX = LX + LW * (0.1f + 0.8f * Hash2(I, 3)) + FMath::Sin(Now * 0.7f + I) * 12.f * S;
+			const float SY = LY + LH * (0.95f - 0.9f * T);
+			const float A = FMath::Sin(T * PI) * Appear;
+			Kit->Diamond(SX, SY, (3.f + 3.f * Seed) * S, FLinearColor(0.75f, 0.97f, 1.f, 0.8f * A));
+		}
+		LogoBottom = LY + LH;
+	}
+	else
+	{
+		const FString Name = TEXT("CRYSTAL MEMORIA");
+		const float LPx = Kit->FontPx(9.f);
+		const float LY = H * 0.17f - (1.f - Appear) * 20.f * S;
+		const float LW = Kit->TextWidth(Name, LPx);
+		FLinearColor Glow = UCMUIKit::Accent; Glow.A = 0.13f * Appear;
+		for (int32 I = 0; I < 8; ++I)
+		{
+			const float A = I * PI / 4.f;
+			Kit->Text(Name, (W - LW) * 0.5f + FMath::Cos(A) * 4.f * S, LY + FMath::Sin(A) * 4.f * S, LPx, Glow, false);
+		}
+		Kit->Text(Name, (W - LW) * 0.5f, LY, LPx, Fade(FLinearColor(0.88f, 0.98f, 1.f, 1.f)));
+		LogoBottom = LY + 10.f * LPx;
+	}
+
+	// Buttons on a glass panel.
+	const float BW = 440.f * S, BH = 60.f * S, Gap = 14.f * S;
+	const float PW = BW + 80.f * S, PH = 5.f * BH + 4.f * Gap + 70.f * S;
+	const float PX = (W - PW) * 0.5f, PY = FMath::Max(LogoBottom + 20.f * S, H * 0.42f) + (1.f - Appear) * 30.f * S;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	const float BX = PX + 40.f * S;
+	float BY = PY + 35.f * S;
+	if (Button(TitleItems[0], BX, BY, BW, BH, TEXT("New Game")))
+	{
+		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->PlayTime = 0.f; }
+		Close();
+		return;
+	}
+	BY += BH + Gap;
+	if (Button(TitleItems[1], BX, BY, BW, BH, TEXT("Continue"), bHasSave))
+	{
+		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->LoadFromSlot(G->MostRecentSlot()); }
+		return;
+	}
+	BY += BH + Gap;
+	if (Button(TitleItems[2], BX, BY, BW, BH, TEXT("Load Game"), bHasSave)) { Open(ECMScreen::TitleLoad); return; }
+	BY += BH + Gap;
+	if (Button(TitleItems[3], BX, BY, BW, BH, TEXT("Options"))) { Open(ECMScreen::TitleOptions); return; }
+	BY += BH + Gap;
+	if (Button(TitleItems[4], BX, BY, BW, BH, TEXT("Quit")))
+	{
+		UKismetSystemLibrary::QuitGame(HUD.Get(), HUD->GetOwningPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+
+	const FString Version = FString(TEXT("v")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion;
+	Kit->TextRight(Version, W - 30.f * S, H - 40.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	DrawHint(TEXT("Arrows / stick  Choose      Enter / (A)  Select"));
+}
+
+void UCMMenu::DrawTitleLoad()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const float PW = 1000.f * S, PH = 700.f * S;
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	Kit->TextCentered(TEXT("LOAD A JOURNEY"), PX + PW * 0.5f, PY + 34.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
+	DrawFiles(PX + 40.f * S, PY + 100.f * S, PW - 80.f * S, PH - 220.f * S, false);
+	if (Screen != ECMScreen::TitleLoad) return;
+	if (Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
+	{
+		Open(ECMScreen::Title);
+		Focus = TitleItems[2];
+		return;
+	}
+	DrawHint(TEXT("Enter / (A)  Load      Esc / (B)  Back"));
+}
+
+void UCMMenu::DrawTitleOptions()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const float PW = 1100.f * S, PH = 700.f * S;
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	Kit->TextCentered(TEXT("OPTIONS"), PX + PW * 0.5f, PY + 34.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
+	DrawOptions(PX + 40.f * S, PY + 100.f * S, PW - 80.f * S, PH - 220.f * S);
+	if (Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
+	{
+		Open(ECMScreen::Title);
+		Focus = TitleItems[3];
+		return;
+	}
+	DrawHint(TEXT("Left / Right  Change      Esc / (B)  Back"));
+}
+
+// =================================================================================================
+// Pause menu
+// =================================================================================================
+
+void UCMMenu::DrawPause()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const float PW = FMath::Min(1560.f * S, C->ClipX - 60.f * S), PH = FMath::Min(880.f * S, C->ClipY - 60.f * S);
+	const float X = (C->ClipX - PW) * 0.5f, Y = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->Glass(X, Y, PW, PH, Appear, 0.f, 20.f * S);
+
+	// Content first, so its first widget takes the focus when a tab opens.
+	const float CX = X + 40.f * S, CY = Y + 112.f * S, CW = PW - 80.f * S, CH = PH - 176.f * S;
+	switch (Tab)
+	{
+	case TabEquipment: DrawEquipment(CX, CY, CW, CH); break;
+	case TabMap: DrawMap(CX, CY, CW, CH); break;
+	case TabFiles: DrawFiles(CX + (CW - 960.f * S) * 0.5f, CY + 10.f * S, 960.f * S, CH - 20.f * S, false); break;
+	default: DrawOptions(CX + (CW - 1000.f * S) * 0.5f, CY + 20.f * S, 1000.f * S, CH - 40.f * S); break;
+	}
+	if (Screen != ECMScreen::Pause) return; // a widget closed the menu
+
+	static const TCHAR* Names[TabCount] = { TEXT("Equipment"), TEXT("Map"), TEXT("Files"), TEXT("Options") };
+	const float TW = 250.f * S, TH = 54.f * S, TG = 16.f * S;
+	const float Total = (float)TabCount * TW + (float)(TabCount - 1) * TG;
+	const float TX = X + (PW - Total) * 0.5f, TY = Y + 28.f * S;
+	const float Px = Kit->FontPx(3.f);
+	for (int32 I = 0; I < TabCount; ++I)
+	{
+		const FName Id(*FString::Printf(TEXT("Tab%d"), I));
+		const float BX = TX + I * (TW + TG);
+		Register(Id, BX, TY, TW, TH);
+		const float F = FocusAnim(Id);
+		const bool bSel = I == Tab;
+		Kit->Glass(BX, TY, TW, TH, Appear * (bSel ? 1.f : 0.75f), bSel ? 1.f : F * 0.5f, 12.f * S);
+		Kit->TextCentered(Names[I], BX + TW * 0.5f, TY + (TH - 8.f * Px) * 0.5f, Px, Fade(bSel ? FLinearColor::White : UCMUIKit::TextDim));
+		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; Tab = I; Focus = NAME_None; }
+	}
+	const float HPx = Kit->FontPx(2.f);
+	Kit->TextRight(TEXT("Q / LB"), TX - 22.f * S, TY + (TH - 8.f * HPx) * 0.5f, HPx, Fade(UCMUIKit::TextDim));
+	Kit->Text(TEXT("E / RB"), TX + Total + 22.f * S, TY + (TH - 8.f * HPx) * 0.5f, HPx, Fade(UCMUIKit::TextDim));
+	Kit->Rect(X + 40.f * S, Y + 96.f * S, PW - 80.f * S, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
+	Kit->TextCentered(TEXT("Esc / (B)  Close      Q E / LB RB  Tabs      Enter / (A)  Select"), X + PW * 0.5f, Y + PH - 42.f * S, HPx, Fade(UCMUIKit::TextDim));
+}
+
+void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
+	APlayerController* PC = HUD->GetOwningPlayerController();
+	ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	if (!Hero) return;
+
+	// --- Live 3D portrait ---
+	const float PW = 470.f * S, PH = H;
+	Kit->Glass(X, Y, PW, PH, Appear);
+	if (!Preview)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Preview = HUD->GetWorld()->SpawnActor<ACMPreviewStage>(FVector(400000.f, 400000.f, 20000.f), FRotator::ZeroRotator, P);
+	}
+	const float IW = PW - 24.f * S, IH = FMath::Min(IW * 1.25f, PH - 110.f * S);
+	if (Preview && Preview->GetTarget())
+	{
+		Preview->CaptureFrame(Dt);
+		const float UVH = IH / (IW * 1.25f);
+		DrawTexture(Kit->GetCanvas(), Preview->GetTarget(), X + 12.f * S, Y + 12.f * S, IW, IH, FLinearColor(1, 1, 1, Appear),
+			FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
+		Kit->RoundOutline(X + 12.f * S, Y + 12.f * S, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
+	}
+	const float Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
+	const float LY = Y + 26.f * S + IH;
+	Kit->Text(FString::Printf(TEXT("LV %d"), Hero->Level), X + 24.f * S, LY, Kit->FontPx(4.f), Fade(UCMUIKit::GoldText));
+	const float XPFrac = Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel());
+	const float BX = X + 150.f * S, BW = PW - 174.f * S, BYb = LY + 6.f * S;
+	const FLinearColor Track(0.02f, 0.05f, 0.09f, 0.7f);
+	Kit->RoundRect(BX, BYb, BW, 12.f * S, 6.f * S, Fade(Track), Fade(Track));
+	Kit->RoundRect(BX, BYb, FMath::Max(12.f * S, BW * XPFrac), 12.f * S, 6.f * S, Fade(FLinearColor(0.55f, 0.8f, 1.f, 1.f)), Fade(FLinearColor(0.25f, 0.5f, 0.95f, 1.f)));
+	Kit->Text(FString::Printf(TEXT("EXP %d / %d"), Hero->XP, Hero->XPToNextLevel()), BX, BYb + 22.f * S, Px2, Fade(UCMUIKit::TextDim));
+
+	// --- Equipped slots ---
+	const float SX = X + PW + 30.f * S, SW = 520.f * S, SH = 118.f * S, SG = 16.f * S;
+	const FCMItemDef* FocusedItem = nullptr;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const FName Id(*FString::Printf(TEXT("Equip%d"), I));
+		const float SY = Y + I * (SH + SG);
+		Register(Id, SX, SY, SW, SH);
+		const float F = FocusAnim(Id);
+		Kit->Glass(SX, SY, SW, SH, Appear, F * 0.8f);
+		const FCMItemDef* Def = CMItems::Find(Hero->GetEquipped((ECMEquipSlot)I));
+		if (IsFocused(Id)) { FocusedItem = Def; }
+		const float Box = SH - 32.f * S;
+		Kit->Glass(SX + 16.f * S, SY + 16.f * S, Box, Box, Appear * 0.8f, 0.f, 8.f * S);
+		if (Def) { Kit->Icon(Def->Icon, SX + 16.f * S + (Box - 72.f * S) * 0.5f, SY + 16.f * S + (Box - 72.f * S) * 0.5f, 6.f * S, Appear); }
+		const float TX = SX + SH + 4.f * S;
+		Kit->Text(CMItems::SlotName((ECMEquipSlot)I).ToString().ToUpper(), TX, SY + 18.f * S, Px2, Fade(UCMUIKit::Accent));
+		Kit->Text(Def ? Def->Name.ToString() : TEXT("(none)"), TX, SY + 44.f * S, Px3, Fade(UCMUIKit::TextColor));
+		if (Def)
+		{
+			const FString Stat = Def->Attack ? FString::Printf(TEXT("+%d Attack"), Def->Attack) : FString::Printf(TEXT("+%d Defense"), Def->Defense);
+			Kit->Text(Stat, TX, SY + 82.f * S, Px2, Fade(UCMUIKit::GoldText));
+		}
+		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; }
+	}
+
+	// --- Stats ---
+	const float RX = SX + SW + 30.f * S, RW = X + W - RX;
+	const float StH = 330.f * S;
+	Kit->Glass(RX, Y, RW, StH, Appear);
+	Kit->Text(TEXT("STATUS"), RX + 24.f * S, Y + 20.f * S, Px2, Fade(UCMUIKit::Accent));
+	const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
+	const TPair<FString, FString> Rows[] = {
+		{ TEXT("HP"), FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
+		{ TEXT("MP"), FString::Printf(TEXT("%d / %d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
+		{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
+		{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
+		{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
+		{ TEXT("Potions"), FString::Printf(TEXT("%d / %d"), Hero->Potions, ACMHero::MaxPotions) },
+	};
+	float RY = Y + 58.f * S;
+	for (const TPair<FString, FString>& R : Rows)
+	{
+		Kit->Text(R.Key, RX + 24.f * S, RY, Px3, Fade(UCMUIKit::TextDim));
+		Kit->TextRight(R.Value, RX + RW - 24.f * S, RY, Px3, Fade(UCMUIKit::TextColor));
+		RY += 44.f * S;
+	}
+
+	// --- Bag ---
+	const float BagY = Y + StH + 20.f * S, BagH = H - StH - 20.f * S;
+	Kit->Glass(RX, BagY, RW, BagH, Appear);
+	Kit->Text(TEXT("BAG"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
+	const float Cell = 80.f * S, CG = 14.f * S;
+	const int32 Cols = FMath::Max(1, FMath::FloorToInt((RW - 48.f * S + CG) / (Cell + CG)));
+	const int32 NRows = FMath::Max(1, FMath::FloorToInt((BagH - 70.f * S + CG) / (Cell + CG)));
+	const float GX = RX + (RW - (Cols * Cell + (Cols - 1) * CG)) * 0.5f, GY = BagY + 54.f * S;
+	const TArray<FName>& Inv = Hero->GetInventory();
+	bool bPotionFocused = false;
+	for (int32 I = 0; I < Cols * NRows; ++I)
+	{
+		const float CXp = GX + (I % Cols) * (Cell + CG), CYp = GY + (I / Cols) * (Cell + CG);
+		const bool bPotion = I == Inv.Num() && Hero->Potions > 0;
+		const FCMItemDef* Def = Inv.IsValidIndex(I) ? CMItems::Find(Inv[I]) : nullptr;
+		float F = 0.f;
+		if (Def || bPotion)
+		{
+			const FName Id(*FString::Printf(TEXT("Bag%d"), I));
+			Register(Id, CXp, CYp, Cell, Cell);
+			F = FocusAnim(Id);
+			if (IsFocused(Id)) { FocusedItem = Def; bPotionFocused = bPotion; }
+			if (!bBlockWidgets && Activated == Id)
+			{
+				Activated = NAME_None;
+				if (Def) { Hero->Equip(Def->Id); }
+			}
+		}
+		Kit->Glass(CXp, CYp, Cell, Cell, Appear * 0.85f, F, 8.f * S);
+		if (Def)
+		{
+			Kit->Icon(Def->Icon, CXp + (Cell - 60.f * S) * 0.5f, CYp + (Cell - 60.f * S) * 0.5f, 5.f * S, Appear);
+			if (Hero->GetEquipped(Def->Slot) == Def->Id)
+			{
+				Kit->Diamond(CXp + Cell - 14.f * S, CYp + 14.f * S, 10.f * S, Fade(FLinearColor(0.1f, 0.08f, 0.02f, 0.9f)));
+				Kit->Text(TEXT("E"), CXp + Cell - 18.f * S, CYp + 6.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::GoldText), false);
+			}
+		}
+		if (bPotion)
+		{
+			Kit->Icon(TEXT("Potion"), CXp + (Cell - 60.f * S) * 0.5f, CYp + (Cell - 60.f * S) * 0.5f, 5.f * S, Appear);
+			Kit->TextRight(FString::Printf(TEXT("x%d"), Hero->Potions), CXp + Cell - 6.f * S, CYp + Cell - 22.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor));
+		}
+	}
+
+	// --- Description of the focused item ---
+	const float DY = Y + 3.f * (SH + SG), DH = H - 3.f * (SH + SG);
+	Kit->Glass(SX, DY, SW, DH, Appear);
+	FString Title, Desc, Foot;
+	FLinearColor FootCol = UCMUIKit::Accent;
+	if (bPotionFocused)
+	{
+		Title = TEXT("Potion");
+		Desc = TEXT("Restores half your HP. Drink with Q or (A). Monsters sometimes drop them.");
+	}
+	else
+	{
+		if (!FocusedItem) { FocusedItem = CMItems::Find(Hero->GetEquipped(ECMEquipSlot::Weapon)); }
+		if (FocusedItem)
+		{
+			Title = FocusedItem->Name.ToString();
+			Desc = FocusedItem->Description.ToString();
+			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
+			Foot = bWorn ? TEXT("Equipped") : TEXT("Enter / (A)  Equip");
+			FootCol = bWorn ? UCMUIKit::Accent : UCMUIKit::GoldText;
+		}
+	}
+	Kit->Text(Title, SX + 24.f * S, DY + 22.f * S, Px3, Fade(UCMUIKit::TextColor));
+	float TY = DY + 64.f * S;
+	for (const FString& L : Kit->Wrap(Desc, Px2, SW - 48.f * S))
+	{
+		Kit->Text(L, SX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim));
+		TY += 26.f * S;
+	}
+	if (!Foot.IsEmpty()) { Kit->Text(Foot, SX + 24.f * S, DY + DH - 40.f * S, Px2, Fade(FootCol)); }
+}
+
+// =================================================================================================
+// World map
+// =================================================================================================
+
+void UCMMenu::LoadWorld()
+{
+	bWorldLoaded = true;
+	Regions.Reset();
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *FCMTileMap::MapDataPath(TEXT("World"))))
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("Menu: World.txt not found, the map shows only clouds."));
+		return;
+	}
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines);
+	FString Section;
+	for (FString L : Lines)
+	{
+		L.TrimStartAndEndInline();
+		if (L.IsEmpty() || L.StartsWith(TEXT("#"))) continue;
+		if (L.StartsWith(TEXT("["))) { Section = L; continue; }
+		TArray<FString> P;
+		L.ParseIntoArrayWS(P);
+		if (Section == TEXT("[world]") && P.Num() >= 2)
+		{
+			WorldSize = FIntPoint(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]));
+		}
+		else if (Section == TEXT("[regions]") && P.Num() >= 5)
+		{
+			FRegion R;
+			R.Map = FName(*P[0]);
+			R.Offset = FIntPoint(FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
+			R.bStartRevealed = P[3] == TEXT("1");
+			TArray<FString> LabelWords;
+			for (int32 I = 4; I < P.Num(); ++I) { LabelWords.Add(P[I]); }
+			R.Label = FString::Join(LabelWords, TEXT(" "));
+			FString Err;
+			if (!R.Tiles.LoadFromFile(FCMTileMap::MapDataPath(P[0]), Err))
+			{
+				UE_LOG(LogCrystal, Warning, TEXT("Menu: world region %s: %s"), *P[0], *Err);
+				continue;
+			}
+			// Memory Crystals: one marker per cluster of 'Y' tiles.
+			for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
+				for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
+				{
+					if (R.Tiles.TerrainAt(TX, TY) != 'Y') continue;
+					if (!R.Crystals.ContainsByPredicate([&](const FIntPoint& Cr) { return FMath::Abs(Cr.X - TX) < 4 && FMath::Abs(Cr.Y - TY) < 4; }))
+					{
+						R.Crystals.Add(FIntPoint(TX, TY));
+					}
+				}
+			Regions.Add(MoveTemp(R));
+		}
+	}
+}
+
+void UCMMenu::DrawMap(float X, float Y, float W, float H)
+{
+	if (!bWorldLoaded) { LoadWorld(); }
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	Kit->Glass(X, Y, W, H, Appear);
+	const float IX = X + 16.f * S, IY = Y + 16.f * S, IW = W - 32.f * S, IH = H - 32.f * S;
+	const float Sc = FMath::Min(IW / WorldSize.X, IH / WorldSize.Y);
+	const float OX = IX + (IW - WorldSize.X * Sc) * 0.5f, OY = IY + (IH - WorldSize.Y * Sc) * 0.5f;
+	const UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
+	auto Revealed = [GI](const FRegion& R) { return R.bStartRevealed || (GI && GI->RevealedRegions.Contains(R.Map)); };
+
+	// Sea under everything (shows at cloud gaps along the coast).
+	Kit->RoundRect(OX, OY, WorldSize.X * Sc, WorldSize.Y * Sc, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
+
+	TArray<FCanvasUVTri> Tris;
+	auto Quad = [&Tris](float X0, float Y0, float X1, float Y1, const FLinearColor& Col)
+	{
+		FCanvasUVTri A, B;
+		A.V0_Pos = FVector2D(X0, Y0); A.V1_Pos = FVector2D(X1, Y0); A.V2_Pos = FVector2D(X1, Y1);
+		B.V0_Pos = FVector2D(X0, Y0); B.V1_Pos = FVector2D(X1, Y1); B.V2_Pos = FVector2D(X0, Y1);
+		A.V0_Color = A.V1_Color = A.V2_Color = B.V0_Color = B.V1_Color = B.V2_Color = Col;
+		Tris.Add(A); Tris.Add(B);
+	};
+
+	// Uncovered regions, one chunky block per tile.
+	for (const FRegion& R : Regions)
+	{
+		if (!Revealed(R)) continue;
+		for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
+			for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
+			{
+				const TCHAR T = R.Tiles.TerrainAt(TX, TY);
+				FLinearColor Col = T == 'H' ? FLinearColor(0.68f, 0.24f, 0.18f) * (((TX + TY) & 1) ? 0.92f : 1.f) : CMMapTileColor(T, R.Tiles.HeightAt(TX, TY), TX, TY);
+				if (T == 'R') { Col = Col * FLinearColor(0.62f, 0.62f, 0.66f); } // cliffs read as rock, not sand
+				Col.A = Appear;
+				const float X0 = OX + (R.Offset.X + TX) * Sc, Y0 = OY + (R.Offset.Y + TY) * Sc;
+				Quad(X0, Y0, X0 + Sc + 0.5f, Y0 + Sc + 0.5f, Col);
+			}
+	}
+
+	// Clouds over everything not yet uncovered: chunky voxel puffs, slowly drifting.
+	const int32 CellT = 4;
+	const float CellPx = CellT * Sc;
+	for (int32 CY = 0; CY * CellT < WorldSize.Y; ++CY)
+		for (int32 CX = 0; CX * CellT < WorldSize.X; ++CX)
+		{
+			const FVector2D Center((CX + 0.5f) * CellT, (CY + 0.5f) * CellT);
+			float D = 1e6f;
+			for (const FRegion& R : Regions)
+			{
+				if (!Revealed(R)) continue;
+				const float DX = FMath::Max3((float)(R.Offset.X - Center.X), 0.f, (float)(Center.X - (R.Offset.X + R.Tiles.Width)));
+				const float DY = FMath::Max3((float)(R.Offset.Y - Center.Y), 0.f, (float)(Center.Y - (R.Offset.Y + R.Tiles.Height)));
+				D = FMath::Min(D, FMath::Sqrt(DX * DX + DY * DY));
+			}
+			// Two layers of drifting noise: big billows and small puffs, shaded in 4 voxel steps.
+			const float Big = Noise(CX * 0.16f + Now * 0.06f, CY * 0.16f + Now * 0.02f);
+			const float Small = Noise(CX * 0.55f - Now * 0.15f + 40.f, CY * 0.55f + 17.f);
+			const float N = Big * 0.65f + Small * 0.35f;
+			const float Edge = D / CellT - 0.4f + (Small - 0.5f) * 1.6f;
+			const float Alpha = Edge <= 0.f ? 0.f : (Edge < 0.6f ? 0.6f : 0.97f);
+			if (Alpha <= 0.f) continue;
+			const float Step = FMath::FloorToFloat(FMath::Clamp((N - 0.25f) * 2.f, 0.f, 0.999f) * 4.f) / 3.f;
+			const FLinearColor Shadow(0.52f, 0.6f, 0.76f), Lit(0.98f, 0.99f, 1.f);
+			FLinearColor Col = FMath::Lerp(Shadow, Lit, Step);
+			Col.A = Alpha * Appear;
+			const float X0 = OX + CX * CellPx, Y0 = OY + CY * CellPx;
+			const float X1 = FMath::Min(X0 + CellPx, OX + WorldSize.X * Sc), Y1 = FMath::Min(Y0 + CellPx, OY + WorldSize.Y * Sc);
+			Quad(X0, Y0, X1, Y1, Col);
+		}
+	if (Tris.Num())
+	{
+		FCanvasTriangleItem Item(Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		C->DrawItem(Item);
+	}
+
+	// Labels and Memory Crystals.
+	const float Px2 = Kit->FontPx(2.f), Px3 = Kit->FontPx(3.f);
+	for (const FRegion& R : Regions)
+	{
+		if (!Revealed(R)) continue;
+		for (const FIntPoint& Cr : R.Crystals)
+		{
+			const float CXp = OX + (R.Offset.X + Cr.X + 0.5f) * Sc, CYp = OY + (R.Offset.Y + Cr.Y + 0.5f) * Sc;
+			const float Pulse = 1.f + 0.15f * FMath::Sin(Now * 3.f);
+			Kit->Diamond(CXp, CYp, 11.f * S * Pulse, Fade(FLinearColor(0.02f, 0.08f, 0.14f, 0.85f)));
+			Kit->Diamond(CXp, CYp, 8.f * S * Pulse, Fade(FLinearColor(0.4f, 0.92f, 1.f, 1.f)));
+			Kit->Diamond(CXp, CYp - 2.f * S, 3.f * S, Fade(FLinearColor::White));
+		}
+		const float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = OY + R.Offset.Y * Sc - 34.f * S;
+		const float LW = Kit->TextWidth(R.Label, Px2) + 32.f * S;
+		Kit->Glass(LX - LW * 0.5f, LY, LW, 28.f * S, Appear, 0.3f, 8.f * S);
+		Kit->TextCentered(R.Label, LX, LY + 14.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
+	}
+
+	// The hero.
+	const APlayerController* PC = HUD->GetOwningPlayerController();
+	const ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	const ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
+	const ACMArea* Area = GM ? GM->GetArea() : nullptr;
+	FString Here;
+	if (Hero && Area)
+	{
+		for (const FRegion& R : Regions)
+		{
+			if (R.Map.ToString() != Area->MapName) continue;
+			Here = R.Label;
+			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation();
+			const float HX = OX + (R.Offset.X + Local.X / CMWorld::TileSize) * Sc, HY = OY + (R.Offset.Y + Local.Y / CMWorld::TileSize) * Sc;
+			FVector2D F(Hero->GetFacing().X, Hero->GetFacing().Y);
+			F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();
+			const FVector2D Side(-F.Y, F.X), P(HX, HY);
+			const float Ring = FMath::Frac(Now * 0.8f);
+			FLinearColor RingCol = UCMUIKit::GoldText; RingCol.A = (1.f - Ring) * 0.8f * Appear;
+			const float RR = (8.f + 18.f * Ring) * S;
+			Kit->RoundOutline(HX - RR, HY - RR, 2.f * RR, 2.f * RR, RR, RingCol, 2.f * S);
+			const float A = 12.f * S;
+			const FVector2D Sh(1.5f * S, 1.5f * S);
+			Kit->Poly({ P + F * A * 1.3f + Sh, P - F * A * 0.7f + Side * A + Sh, P - F * A * 0.7f - Side * A + Sh }, Fade(FLinearColor(0, 0, 0, 0.7f)));
+			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.7f + Side * A, P - F * A * 0.3f }, Fade(FLinearColor(1.f, 0.82f, 0.25f)));
+			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.3f, P - F * A * 0.7f - Side * A }, Fade(FLinearColor(0.9f, 0.6f, 0.1f)));
+			break;
+		}
+	}
+
+	// Title and legend.
+	Kit->Glass(X + 28.f * S, Y + 26.f * S, 300.f * S, 50.f * S, Appear, 0.f, 10.f * S);
+	Kit->Text(TEXT("WORLD MAP"), X + 50.f * S, Y + 51.f * S - 4.f * Px3, Px3, Fade(UCMUIKit::TextColor));
+	if (!Here.IsEmpty())
+	{
+		const FString T = FString(TEXT("Now in ")) + Here;
+		const float TW = Kit->TextWidth(T, Px2) + 44.f * S;
+		Kit->Glass(X + W - 28.f * S - TW, Y + 26.f * S, TW, 50.f * S, Appear, 0.f, 10.f * S);
+		Kit->Text(T, X + W - 6.f * S - TW, Y + 51.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::GoldText));
+	}
+	const float LgY = Y + H - 72.f * S;
+	Kit->Glass(X + 28.f * S, LgY, 420.f * S, 46.f * S, Appear, 0.f, 10.f * S);
+	Kit->Diamond(X + 56.f * S, LgY + 23.f * S, 9.f * S, Fade(FLinearColor(0.4f, 0.92f, 1.f, 1.f)));
+	Kit->Text(TEXT("Memory Crystal"), X + 76.f * S, LgY + 23.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
+	const FVector2D L(X + 316.f * S, LgY + 23.f * S);
+	Kit->Poly({ L + FVector2D(0, -11.f * S), L + FVector2D(9.f * S, 8.f * S), L + FVector2D(-9.f * S, 8.f * S) }, Fade(FLinearColor(1.f, 0.82f, 0.25f)));
+	Kit->Text(TEXT("You"), X + 336.f * S, LgY + 23.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
+	Kit->Text(TEXT("Clouds lift as you explore"), X + 28.f * S, LgY - 32.f * S, Px2, Fade(UCMUIKit::TextDim));
+}
+
+// =================================================================================================
+// Files
+// =================================================================================================
+
+bool UCMMenu::SlotCard(int32 Slot, float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
+	const FName Id(*FString::Printf(TEXT("Slot%d"), Slot));
+	Register(Id, X, Y, W, H);
+	const float F = FocusAnim(Id);
+	Kit->Glass(X, Y, W, H, Appear, F * 0.9f);
+	const FCMSlotInfo& Info = Slots[Slot];
+	const float Px4 = Kit->FontPx(4.f), Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
+	Kit->Icon(TEXT("Crystal"), X + 26.f * S, Y + (H - 60.f * S) * 0.5f, 5.f * S, Appear * (Info.bUsed ? 1.f : 0.4f));
+	Kit->Text(FString::Printf(TEXT("FILE %d"), Slot + 1), X + 104.f * S, Y + (H - 8.f * Px4) * 0.5f, Px4, Fade(Info.bUsed ? UCMUIKit::GoldText : UCMUIKit::TextDim));
+	const float TX = X + 330.f * S;
+	if (Info.bUsed)
+	{
+		Kit->Text(Info.AreaName, TX, Y + 26.f * S, Px3, Fade(UCMUIKit::TextColor));
+		Kit->Text(FString::Printf(TEXT("LV %d      Time %s"), Info.Level, *FormatPlayTime(Info.PlayTime)), TX, Y + 70.f * S, Px2, Fade(UCMUIKit::TextDim));
+		Kit->Icon(TEXT("Coin"), X + W - 200.f * S, Y + 20.f * S, 3.f * S, Appear);
+		Kit->Text(FString::FromInt(Info.Gold), X + W - 156.f * S, Y + 26.f * S, Px3, Fade(UCMUIKit::GoldText));
+		Kit->TextRight(Info.SavedAt.ToString(TEXT("%Y-%m-%d  %H:%M")), X + W - 26.f * S, Y + 70.f * S, Px2, Fade(UCMUIKit::TextDim));
+		const UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
+		if (GI && GI->CurrentSlot == Slot && !IsTitle())
+		{
+			Kit->Text(TEXT("This journey"), TX, Y + H - 34.f * S, Px2, Fade(UCMUIKit::Accent));
+		}
+	}
+	else
+	{
+		Kit->Text(TEXT("Empty"), TX, Y + (H - 8.f * Px3) * 0.5f, Px3, Fade(UCMUIKit::TextDim));
+	}
+	const bool bHit = !bBlockWidgets && Activated == Id;
+	if (bHit) { Activated = NAME_None; }
+	return bHit;
+}
+
+void UCMMenu::DrawFiles(float X, float Y, float W, float H, bool bSave)
+{
+	const float S = Kit->Scale();
+	Kit->TextCentered(bSave ? TEXT("Choose a file for this journey.") : TEXT("Choose a file to load. Journeys are saved at a Memory Crystal."),
+		X + W * 0.5f, Y, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	const float CH = FMath::Min(140.f * S, (H - 40.f * S - 2.f * 18.f * S) / 3.f);
+	for (int32 I = 0; I < UCMGameInstance::NumSlots; ++I)
+	{
+		if (SlotCard(I, X, Y + 40.f * S + I * (CH + 18.f * S), W, CH)) { ActivateSlot(I, bSave); return; }
+	}
+}
+
+void UCMMenu::ActivateSlot(int32 Slot, bool bSave)
+{
+	UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
+	if (!GI) return;
+	const int32 File = Slot + 1;
+	if (bSave)
+	{
+		TWeakObjectPtr<UCMMenu> Self(this);
+		auto DoSave = [Self, Slot, File]()
+		{
+			if (!Self.IsValid() || !Self->HUD.IsValid()) return;
+			UCMGameInstance* G = Self->HUD->GetGameInstance<UCMGameInstance>();
+			ACMGameMode* GM = Self->HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
+			const APlayerController* PC = Self->HUD->GetOwningPlayerController();
+			const ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+			const ACMArea* Area = GM ? GM->GetArea() : nullptr;
+			const bool bOk = G && Hero && Area && G->SaveToSlot(Slot, Hero, Area->MapName, Area->DisplayName.ToString());
+			Self->Close();
+			if (GM)
+			{
+				GM->ShowMessage(bOk ? FText::Format(NSLOCTEXT("CM", "SavedTo", "Your journey is saved to File {0}."), File)
+					: NSLOCTEXT("CM", "SaveFailed", "The crystal could not remember. (Save failed)"), 3.f);
+			}
+		};
+		if (Slots[Slot].bUsed) { Ask(FString::Printf(TEXT("Overwrite File %d with this journey?"), File), [DoSave](bool bYes) { if (bYes) { DoSave(); } }); }
+		else { DoSave(); }
+		return;
+	}
+	if (!Slots[Slot].bUsed) return;
+	if (IsTitle()) { GI->LoadFromSlot(Slot); return; }
+	TWeakObjectPtr<UCMGameInstance> WeakGI(GI);
+	Ask(FString::Printf(TEXT("Load File %d? Progress since your last save will be lost."), File), [WeakGI, Slot](bool bYes)
+	{
+		if (bYes && WeakGI.IsValid()) { WeakGI->LoadFromSlot(Slot); }
+	});
+}
+
+void UCMMenu::DrawSavePicker()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const float PW = 1040.f * S, PH = 720.f * S;
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	Kit->Icon(TEXT("Crystal"), PX + PW * 0.5f - 24.f * S, PY + 22.f * S, 4.f * S, Appear);
+	Kit->TextCentered(TEXT("SAVE YOUR JOURNEY"), PX + PW * 0.5f, PY + 80.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
+	DrawFiles(PX + 40.f * S, PY + 140.f * S, PW - 80.f * S, PH - 250.f * S, true);
+	if (Screen != ECMScreen::SavePicker) return;
+	if (Button(TEXT("Cancel"), PX + PW * 0.5f - 150.f * S, PY + PH - 92.f * S, 300.f * S, 60.f * S, TEXT("Cancel"))) { Close(); return; }
+	DrawHint(TEXT("Enter / (A)  Save here      Esc / (B)  Cancel"));
+}
+
+// =================================================================================================
+// Options
+// =================================================================================================
+
+void UCMMenu::DrawOptions(float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
+	UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
+	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
+	if (!GI || !GUS) return;
+	const float RH = 70.f * S, RG = 14.f * S;
+	float RY = Y;
+
+	if (OptionRow(TEXT("OptDOF"), X, RY, W, RH, TEXT("Depth of field"), GI->bDepthOfField ? TEXT("On") : TEXT("Off")) != 0)
+	{
+		GI->bDepthOfField = !GI->bDepthOfField;
+		GI->SaveSettings();
+		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			if (ACMHero* Hero = Cast<ACMHero>(PC->GetPawn())) { Hero->ApplyDepthOfField(); }
+		}
+	}
+	RY += RH + RG;
+	const float Music = Slider(TEXT("OptMusic"), X, RY, W, RH, TEXT("Music volume"), GI->MusicVolume);
+	RY += RH + RG;
+	const float Sound = Slider(TEXT("OptSound"), X, RY, W, RH, TEXT("Sound volume"), GI->SoundVolume);
+	RY += RH + RG;
+	if (!FMath::IsNearlyEqual(Music, GI->MusicVolume) || !FMath::IsNearlyEqual(Sound, GI->SoundVolume))
+	{
+		GI->MusicVolume = Music;
+		GI->SoundVolume = Sound;
+		GI->ApplyAudio(HUD.Get());
+		GI->SaveSettings();
+	}
+
+	static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::Windowed, EWindowMode::WindowedFullscreen };
+	static const TCHAR* ModeNames[3] = { TEXT("Fullscreen"), TEXT("Windowed"), TEXT("Borderless") };
+	const EWindowMode::Type Mode = GUS->GetFullscreenMode();
+	int32 MI = Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::Windowed ? 1 : 2;
+	if (const int32 D = OptionRow(TEXT("OptWindow"), X, RY, W, RH, TEXT("Window mode"), ModeNames[MI]))
+	{
+		MI = (MI + D + 3) % 3;
+		GUS->SetFullscreenMode(Modes[MI]);
+		GUS->ApplySettings(false);
+	}
+	RY += RH + RG;
+
+	if (Resolutions.Num() == 0)
+	{
+		UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
+		Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		for (int32 I = Resolutions.Num() - 1; I > 0; --I) { if (Resolutions[I] == Resolutions[I - 1]) { Resolutions.RemoveAt(I); } }
+		Resolutions.RemoveAll([](const FIntPoint& R) { return R.X < 1024 || R.Y < 600; });
+	}
+	const FIntPoint Res = GUS->GetScreenResolution();
+	if (const int32 D = OptionRow(TEXT("OptRes"), X, RY, W, RH, TEXT("Resolution"), FString::Printf(TEXT("%d x %d"), Res.X, Res.Y)))
+	{
+		if (Resolutions.Num())
+		{
+			int32 Idx = Resolutions.IndexOfByKey(Res);
+			Idx = Idx == INDEX_NONE ? 0 : (Idx + D + Resolutions.Num()) % Resolutions.Num();
+			GUS->SetScreenResolution(Resolutions[Idx]);
+			GUS->ApplySettings(false);
+		}
+	}
+	RY += RH + RG;
+	Kit->TextCentered(TEXT("Changes apply right away and are remembered next time."), X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+}
+
+// =================================================================================================
+// Confirm box and dialogue
+// =================================================================================================
+
+void UCMMenu::DrawConfirm()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	Kit->Rect(0, 0, C->ClipX, C->ClipY, FLinearColor(0.01f, 0.03f, 0.06f, 0.55f));
+	const float PW = 780.f * S, PH = 300.f * S;
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f;
+	// A solid backing so the cards behind do not show through the glass.
+	Kit->RoundRect(PX, PY, PW, PH, 14.f * S, FLinearColor(0.04f, 0.09f, 0.15f, 0.92f), FLinearColor(0.02f, 0.05f, 0.09f, 0.95f));
+	Kit->Glass(PX, PY, PW, PH, 1.f, 0.2f);
+	const float Px3 = Kit->FontPx(3.f);
+	float TY = PY + 40.f * S;
+	for (const FString& L : Kit->Wrap(Confirm.Text, Px3, PW - 80.f * S))
+	{
+		Kit->TextCentered(L, PX + PW * 0.5f, TY, Px3, UCMUIKit::TextColor);
+		TY += 40.f * S;
+	}
+	const float BW = 240.f * S, BH = 60.f * S, BY = PY + PH - BH - 34.f * S;
+	const float SaveAppear = Appear;
+	Appear = 1.f;
+	bool bResult = false, bDone = false;
+	if (Button(TEXT("ConfirmYes"), PX + PW * 0.5f - BW - 20.f * S, BY, BW, BH, TEXT("Yes"))) { bResult = true; bDone = true; }
+	if (Button(TEXT("ConfirmNo"), PX + PW * 0.5f + 20.f * S, BY, BW, BH, TEXT("No"))) { bDone = true; }
+	Appear = SaveAppear;
+	if (bDone)
+	{
+		TFunction<void(bool)> Cb = MoveTemp(Confirm.OnResult);
+		Focus = Confirm.ReturnFocus;
+		Confirm = FConfirm();
+		if (Cb) { Cb(bResult); }
+	}
+}
+
+void UCMMenu::DrawDialogue()
+{
+	ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const float W = FMath::Min(1180.f * S, C->ClipX - 120.f * S), H = 210.f * S;
+	const float X = (C->ClipX - W) * 0.5f, Y = C->ClipY - H - 46.f * S;
+	const float SaveAppear = Appear;
+	Appear = 1.f;
+	Kit->Glass(X, Y, W, H);
+
+	// Name tab.
+	const FString Speaker = GM->GetDialogueSpeaker().ToString();
+	const float Px3 = Kit->FontPx(3.f);
+	if (!Speaker.IsEmpty())
+	{
+		const float NW = Kit->TextWidth(Speaker, Px3) + 48.f * S, NH = 52.f * S;
+		Kit->Glass(X + 30.f * S, Y - NH + 12.f * S, NW, NH, 1.f, 0.35f, 10.f * S);
+		Kit->Text(Speaker, X + 54.f * S, Y - NH + 12.f * S + (NH - 8.f * Px3) * 0.5f, Px3, UCMUIKit::GoldText);
+	}
+
+	// Typewriter text.
+	const FString Page = GM->GetDialoguePage().ToString();
+	const int32 Shown = FMath::Clamp(FMath::FloorToInt(GM->GetDialoguePageAge() * ACMGameMode::TypeSpeed), 0, Page.Len());
+	int32 Remaining = Shown;
+	float LY = Y + 44.f * S;
+	for (const FString& L : Kit->Wrap(Page, Px3, W - 96.f * S))
+	{
+		if (Remaining <= 0) break;
+		Kit->Text(L.Left(Remaining), X + 48.f * S, LY, Px3, UCMUIKit::TextColor);
+		Remaining -= L.Len() + 1;
+		LY += 44.f * S;
+	}
+
+	if (GM->IsDialogueChoosing())
+	{
+		const TArray<FText>& Choices = GM->GetDialogueChoices();
+		const float BW = 260.f * S, BH = 58.f * S, BG = 12.f * S;
+		const float BX = X + W - BW - 24.f * S;
+		float BY = Y - 24.f * S - Choices.Num() * (BH + BG);
+		DefaultFocus = TEXT("Choice0");
+		for (int32 I = 0; I < Choices.Num(); ++I)
+		{
+			if (Button(FName(*FString::Printf(TEXT("Choice%d"), I)), BX, BY, BW, BH, Choices[I].ToString()))
+			{
+				Appear = SaveAppear;
+				GM->ChooseDialogue(I);
+				return;
+			}
+			BY += BH + BG;
+		}
+	}
+	else if (Shown >= Page.Len())
+	{
+		// Blinking, bobbing advance arrow.
+		const float A = 0.55f + 0.45f * FMath::Sin(Now * 5.f);
+		const float AX = X + W - 46.f * S, AY = Y + H - 40.f * S + FMath::Sin(Now * 4.f) * 4.f * S;
+		FLinearColor Col = UCMUIKit::Accent; Col.A = A;
+		Kit->Poly({ FVector2D(AX - 12.f * S, AY - 7.f * S), FVector2D(AX + 12.f * S, AY - 7.f * S), FVector2D(AX, AY + 9.f * S) }, Col);
+	}
+	Appear = SaveAppear;
+}

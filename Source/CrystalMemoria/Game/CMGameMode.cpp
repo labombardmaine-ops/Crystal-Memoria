@@ -18,11 +18,13 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "TimerManager.h"
+#include "Game/CMPlayerController.h"
 
 ACMGameMode::ACMGameMode()
 {
 	DefaultPawnClass = ACMHero::StaticClass();
 	HUDClass = ACMHUD::StaticClass();
+	PlayerControllerClass = ACMPlayerController::StaticClass();
 }
 
 void ACMGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -110,8 +112,14 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 {
 	ACMArea* A = FindOrCreateArea();
 	if (!A) return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
-	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
 	FTransform T(FRotator::ZeroRotator, A->GetPlayerStart(GI ? GI->CameFromArea : NAME_None));
+	// Loading a file: appear beside the crystal it was saved at.
+	if (GI && GI->bSpawnAtCrystal)
+	{
+		GI->bSpawnAtCrystal = false;
+		if (GI->CrystalArea == A->MapName) { T.SetLocation(GI->CrystalRespawn); }
+	}
 	return SpawnDefaultPawnAtTransform(NewPlayer, T);
 }
 
@@ -119,6 +127,11 @@ void ACMGameMode::StartPlay()
 {
 	Super::StartPlay();
 	if (Area) { ShowMessage(Area->DisplayName, 4.f); }
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+	{
+		if (Area) { GI->RevealedRegions.Add(FName(*Area->MapName)); }
+		GI->ApplyAudio(this);
+	}
 }
 
 void ACMGameMode::ShowMessage(const FText& Text, float Seconds)
@@ -161,24 +174,27 @@ FVector ACMGameMode::GetRespawnLocation() const
 	return Area ? Area->GetPlayerStart(GI ? GI->CameFromArea : NAME_None) : FVector::ZeroVector;
 }
 
-void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages)
+void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices, TFunction<void(int32)> OnChoice)
 {
 	if (Pages.Num() == 0) return;
 	DialogueSpeaker = Speaker;
 	DialoguePages = Pages;
 	DialoguePage = 0;
+	DialogueChoices = Choices;
+	DialogueOnChoice = MoveTemp(OnChoice);
 	DialoguePageStart = GetWorld()->GetRealTimeSeconds();
 }
 
 void ACMGameMode::AdvanceDialogue()
 {
 	// First press while the line is still typing shows it in full.
-	const float FullTime = GetDialoguePage().ToString().Len() / 60.f;
+	const float FullTime = GetDialoguePage().ToString().Len() / TypeSpeed;
 	if (GetDialoguePageAge() < FullTime)
 	{
 		DialoguePageStart -= FullTime;
 		return;
 	}
+	if (IsDialogueChoosing()) return; // waits for ChooseDialogue
 	if (++DialoguePage >= DialoguePages.Num())
 	{
 		DialoguePages.Reset();
@@ -186,6 +202,22 @@ void ACMGameMode::AdvanceDialogue()
 		return;
 	}
 	DialoguePageStart = GetWorld()->GetRealTimeSeconds();
+}
+
+bool ACMGameMode::IsDialogueChoosing() const
+{
+	return IsDialogueOpen() && IsLastDialoguePage() && DialogueChoices.Num() > 0
+		&& GetDialoguePageAge() >= GetDialoguePage().ToString().Len() / TypeSpeed;
+}
+
+void ACMGameMode::ChooseDialogue(int32 Index)
+{
+	if (!IsDialogueChoosing()) return;
+	TFunction<void(int32)> Callback = MoveTemp(DialogueOnChoice);
+	DialoguePages.Reset();
+	DialogueChoices.Reset();
+	DialoguePage = 0;
+	if (Callback) { Callback(Index); }
 }
 
 float ACMGameMode::GetDialoguePageAge() const

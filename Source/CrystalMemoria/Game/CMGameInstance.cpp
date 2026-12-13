@@ -1,1 +1,138 @@
 #include "Game/CMGameInstance.h"
+#include "Characters/CMHero.h"
+#include "CrystalMemoria.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundMix.h"
+
+namespace
+{
+	const TCHAR* SettingsSlot = TEXT("CMSettings");
+}
+
+void UCMGameInstance::Init()
+{
+	Super::Init();
+	LoadSettings();
+	ResetJourney();
+}
+
+void UCMGameInstance::ResetJourney()
+{
+	HeroState = FCMHeroState();
+	CameFromArea = NAME_None;
+	CrystalArea.Reset();
+	CrystalRespawn = FVector::ZeroVector;
+	RevealedRegions = { TEXT("Tidewell"), TEXT("Meadow") };
+	DefeatedBosses.Reset();
+	PlayTime = 0.f;
+	CurrentSlot = -1;
+	bSpawnAtCrystal = false;
+}
+
+FCMSlotInfo UCMGameInstance::GetSlotInfo(int32 Slot) const
+{
+	FCMSlotInfo Info;
+	if (!UGameplayStatics::DoesSaveGameExist(SlotName(Slot), 0)) return Info;
+	if (const UCMSaveGame* S = Cast<UCMSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName(Slot), 0)))
+	{
+		Info.bUsed = true;
+		Info.AreaName = S->AreaDisplayName.IsEmpty() ? S->Area : S->AreaDisplayName;
+		Info.Level = S->Hero.Level;
+		Info.Gold = S->Hero.Gold;
+		Info.PlayTime = S->PlayTime;
+		Info.SavedAt = S->SavedAt;
+	}
+	return Info;
+}
+
+bool UCMGameInstance::AnySaveExists() const
+{
+	return MostRecentSlot() >= 0;
+}
+
+int32 UCMGameInstance::MostRecentSlot() const
+{
+	int32 Best = -1;
+	FDateTime BestTime;
+	for (int32 I = 0; I < NumSlots; ++I)
+	{
+		const FCMSlotInfo Info = GetSlotInfo(I);
+		if (Info.bUsed && (Best < 0 || Info.SavedAt > BestTime)) { Best = I; BestTime = Info.SavedAt; }
+	}
+	return Best;
+}
+
+bool UCMGameInstance::SaveToSlot(int32 Slot, const ACMHero* Hero, const FString& AreaName, const FString& AreaDisplayName)
+{
+	if (!Hero || Slot < 0 || Slot >= NumSlots) return false;
+	UCMSaveGame* S = Cast<UCMSaveGame>(UGameplayStatics::CreateSaveGameObject(UCMSaveGame::StaticClass()));
+	Hero->SaveState(S->Hero);
+	S->Area = AreaName;
+	S->AreaDisplayName = AreaDisplayName;
+	S->CrystalRespawn = CrystalRespawn;
+	S->RevealedRegions = RevealedRegions.Array();
+	S->DefeatedBosses = DefeatedBosses.Array();
+	S->PlayTime = PlayTime;
+	S->SavedAt = FDateTime::Now();
+	const bool bOk = UGameplayStatics::SaveGameToSlot(S, SlotName(Slot), 0);
+	if (bOk) { CurrentSlot = Slot; }
+	UE_LOG(LogCrystal, Log, TEXT("Save to %s: %s (area %s, level %d)"), *SlotName(Slot), bOk ? TEXT("ok") : TEXT("FAILED"), *AreaName, S->Hero.Level);
+	return bOk;
+}
+
+bool UCMGameInstance::LoadFromSlot(int32 Slot)
+{
+	const UCMSaveGame* S = UGameplayStatics::DoesSaveGameExist(SlotName(Slot), 0)
+		? Cast<UCMSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName(Slot), 0)) : nullptr;
+	if (!S) return false;
+	ResetJourney();
+	HeroState = S->Hero;
+	HeroState.bValid = true;
+	CrystalArea = S->Area;
+	CrystalRespawn = S->CrystalRespawn;
+	RevealedRegions = TSet<FName>(S->RevealedRegions);
+	DefeatedBosses = TSet<FName>(S->DefeatedBosses);
+	PlayTime = S->PlayTime;
+	CurrentSlot = Slot;
+	bSpawnAtCrystal = true;
+	bTitleDone = true;
+	UE_LOG(LogCrystal, Log, TEXT("Load %s: area %s, level %d"), *SlotName(Slot), *S->Area, S->Hero.Level);
+	if (UWorld* World = GetWorld())
+	{
+		UGameplayStatics::SetGamePaused(World, false);
+		UGameplayStatics::OpenLevel(World, FName(*FString::Printf(TEXT("L_%s"), *S->Area)));
+	}
+	return true;
+}
+
+void UCMGameInstance::LoadSettings()
+{
+	if (!UGameplayStatics::DoesSaveGameExist(SettingsSlot, 0)) return;
+	if (const UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlot, 0)))
+	{
+		bDepthOfField = S->bDepthOfField;
+		MusicVolume = S->MusicVolume;
+		SoundVolume = S->SoundVolume;
+	}
+}
+
+void UCMGameInstance::SaveSettings()
+{
+	UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
+	S->bDepthOfField = bDepthOfField;
+	S->MusicVolume = MusicVolume;
+	S->SoundVolume = SoundVolume;
+	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
+}
+
+void UCMGameInstance::ApplyAudio(UObject* Context)
+{
+	USoundMix* Mix = LoadObject<USoundMix>(nullptr, TEXT("/Game/Audio/SM_CMVolume.SM_CMVolume"));
+	USoundClass* Music = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music"));
+	USoundClass* Sfx = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_SFX.SC_SFX"));
+	if (!Mix || !Context) return;
+	if (Music) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Music, MusicVolume, 1.f, 0.1f, true); }
+	if (Sfx) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Sfx, SoundVolume, 1.f, 0.1f, true); }
+	UGameplayStatics::PushSoundMixModifier(Context, Mix);
+}

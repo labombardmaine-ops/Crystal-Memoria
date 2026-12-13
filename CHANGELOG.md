@@ -6,6 +6,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+Menus and saving: a title screen, 3 save files, and a frosted-glass pause menu that blurs the game.
+
+### Added
+- A title screen with New Game, Continue, Load Game, Options and Quit, over the blurred town. It
+  is ready for the game logo and a looping title video: `cm_setup.py` imports them when
+  `Docs/Images/logo.jpg` and `Content/Movies/title_loop.mp4` exist.
+- 3 save files. Touch a Memory Crystal, choose Yes to "Save your journey?", then pick a file.
+  Saving over a used file asks first. Each file shows the area, level, play time, gold and date.
+  A file keeps your stats, gear, potions, gold, the crystal you saved at, the uncovered map and
+  defeated bosses; loading puts you back at that crystal.
+- A pause menu (Esc / Tab / Start) with 4 tabs, switched with Q / E or LB / RB. The game pauses
+  and blurs behind it.
+  - **Equipment:** a live 3D view of the hero turning on a crystal pedestal, the equipped weapon,
+    armor and shield, your status (HP, MP, Attack, Defense, gold, potions) and a bag. Choose an
+    item in the bag to equip it.
+  - **Map:** the whole world, covered by drifting voxel clouds except Tidewell and Brackenfold
+    Meadow. It marks Memory Crystals and where you are. The layout is in
+    `Content/MapData/World.txt` so new areas can be added and uncovered later. M opens it directly.
+  - **Files:** load any of the 3 files. Unsaved progress is lost, so it asks first.
+  - **Options:** depth of field on or off, music and sound volume, window mode (fullscreen,
+    windowed, borderless) and resolution. Changes apply right away and are remembered.
+- Equipment: the Crystal Blade (+2 Attack), the Traveler's Tunic (+1 Defense) and the Driftwood
+  Buckler (+1 Defense), with a voxel shield on the hero's arm. Defense now reduces damage taken.
+- An original 5x8 pixel font for all menus and text boxes, made by `Tools/gen_pixel_font.py`.
+- The exe has the Crystal Memoria icon.
+
+### Changed
+- Villager and crystal text boxes use the same glass style, with a name tab, letters that type
+  out, a bobbing arrow when the page is done, and Yes / No choices.
+- The interaction prompt and on-screen messages sit on small glass panels.
+- Base Attack is 4; the Crystal Blade brings it back to 6, so damage is unchanged.
+- The Mossback stays defeated after you save and load.
+
 ## [0.3.0] - 2026-12-13
 
 A new crystal HUD, bow and fire magic, jumping, a free camera, and monsters that burst into voxels.
@@ -112,7 +147,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/releases/tag/v0.1.0

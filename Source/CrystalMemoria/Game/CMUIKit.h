@@ -1,0 +1,61 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "CMUIKit.generated.h"
+
+class UCanvas;
+class UTexture2D;
+
+/**
+ * Crystal Memoria's UI drawing kit, used with Canvas: frosted glass panels with a thin
+ * glowing pale-cyan border, the game's own 5x8 pixel font, and pixel-art icons.
+ * Sizes are in screen pixels; Scale() is the screen height / 1080.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API UCMUIKit : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Call at the start of each frame's drawing. */
+	void Begin(UCanvas* InCanvas);
+	UCanvas* GetCanvas() const { return Canvas; }
+	float Scale() const { return S; }
+
+	// --- Pixel font. Px = screen pixels per font pixel. ---
+	float TextWidth(const FString& Text, float Px) const;
+	static float LineHeight(float Px) { return 11.f * Px; }
+	void Text(const FString& Text, float X, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
+	void TextCentered(const FString& Text, float CX, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
+	void TextRight(const FString& Text, float RightX, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
+	/** Splits text into lines no wider than MaxWidth. */
+	TArray<FString> Wrap(const FString& Text, float Px, float MaxWidth) const;
+	/** A font pixel size that stays crisp: a whole number of screen pixels, about Base at 1080p. */
+	float FontPx(float Base) const { return FMath::Max(1.f, FMath::RoundToFloat(Base * S)); }
+
+	// --- Shapes ---
+	void Rect(float X, float Y, float W, float H, const FLinearColor& Color);
+	void RoundRect(float X, float Y, float W, float H, float Radius, const FLinearColor& Top, const FLinearColor& Bottom);
+	void RoundOutline(float X, float Y, float W, float H, float Radius, const FLinearColor& Color, float Thickness);
+	void Poly(const TArray<FVector2D>& Pts, const FLinearColor& Color);
+	void Diamond(float CX, float CY, float R, const FLinearColor& Color);
+
+	/** A frosted glass panel. Highlight brightens the fill and the glow (focused buttons). */
+	void Glass(float X, float Y, float W, float H, float Alpha = 1.f, float Highlight = 0.f, float Radius = -1.f);
+
+	/** Pixel-art icon (Sword, Bow, Fire, Potion, Tunic, Shield, Coin, Crystal) of 12x12 pixels. */
+	void Icon(FName Icon, float X, float Y, float Pixel, float Alpha = 1.f);
+
+	// Palette
+	static const FLinearColor TextColor;
+	static const FLinearColor TextDim;
+	static const FLinearColor Accent;     // pale cyan
+	static const FLinearColor GoldText;
+
+private:
+	void EnsureFont();
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> FontTexture;
+	UPROPERTY(Transient) TObjectPtr<UCanvas> Canvas;
+	float S = 1.f;
+};

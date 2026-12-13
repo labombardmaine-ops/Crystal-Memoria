@@ -1,0 +1,137 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "InputCoreTypes.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Game/CMGameInstance.h"
+#include "World/CMTileMap.h"
+#include "CMMenu.generated.h"
+
+class ACMHUD;
+class UCMUIKit;
+class UCanvas;
+class ACMPreviewStage;
+class APostProcessVolume;
+class UMaterialInstanceDynamic;
+class UTexture2D;
+class UTexture;
+class UMediaPlayer;
+
+enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker };
+
+/**
+ * All menus and text boxes, drawn with the glass UI kit in immediate mode: each frame a screen
+ * draws its widgets and registers their rectangles; keys, the mouse and the gamepad move focus
+ * between those rectangles and activate them.
+ *
+ * Screens: the title screen (New Game, Continue, Load, Options, Quit), the pause menu (tabs
+ * Equipment, Map, Files, Options), the crystal's save-file picker, confirm boxes and the
+ * NPC dialogue box. The game behind full menus is blurred (and paused, except on the title).
+ */
+UCLASS()
+class CRYSTALMEMORIA_API UCMMenu : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Init(ACMHUD* InHUD);
+	/** Draws the open menu and the dialogue box. */
+	void Draw(UCanvas* Canvas);
+	/** True when the key was used by the UI (it then does not reach the hero). */
+	bool HandleKey(const FKey& Key, EInputEvent Event);
+
+	bool IsOpen() const { return Screen != ECMScreen::None; }
+	bool IsTitle() const { return Screen == ECMScreen::Title || Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions; }
+	UCMUIKit* GetKit() const { return Kit; }
+
+	void OpenTitle();
+	void OpenPause(int32 Tab = 0);
+	void OpenSavePicker();
+	void Close();
+
+	enum ETab { TabEquipment, TabMap, TabFiles, TabOptions, TabCount };
+
+private:
+	enum class EAction : uint8 { None, Up, Down, Left, Right, Confirm, Back, PrevTab, NextTab, Menu, MapKey };
+	EAction ActionFor(const FKey& Key) const;
+	void OnAction(EAction A);
+	void Open(ECMScreen NewScreen);
+	void SetPaused(bool bPause);
+	void UpdateBlur(float Target, float Dt);
+	void RefreshSlots();
+
+	// --- Immediate-mode widgets ---
+	struct FItem { FName Id; FBox2D Box; bool bAdjust = false; };
+	bool Register(FName Id, float X, float Y, float W, float H, bool bAdjust = false);
+	bool IsFocused(FName Id) const { return Focus == Id; }
+	float FocusAnim(FName Id);
+	bool Button(FName Id, float X, float Y, float W, float H, const FString& Label, bool bEnabled = true);
+	/** A labelled row with a value changed by left/right (returns -1, 0 or +1; activating gives +1). */
+	int32 OptionRow(FName Id, float X, float Y, float W, float H, const FString& Label, const FString& Value);
+	/** A labelled 0..1 slider; returns the new value. */
+	float Slider(FName Id, float X, float Y, float W, float H, const FString& Label, float Value);
+	void Navigate(int32 DX, int32 DY);
+	FLinearColor Fade(FLinearColor C) const { C.A *= Appear; return C; }
+
+	// --- Screens ---
+	void DrawTitle();
+	void DrawTitleLoad();
+	void DrawTitleOptions();
+	void DrawPause();
+	void DrawSavePicker();
+	void DrawEquipment(float X, float Y, float W, float H);
+	void DrawMap(float X, float Y, float W, float H);
+	void DrawFiles(float X, float Y, float W, float H, bool bSave);
+	void DrawOptions(float X, float Y, float W, float H);
+	void DrawConfirm();
+	void DrawDialogue();
+	void DrawHint(const FString& Text);
+	/** One save-file card; returns true when activated. */
+	bool SlotCard(int32 Slot, float X, float Y, float W, float H);
+	void ActivateSlot(int32 Slot, bool bSave);
+	void Ask(const FString& Text, TFunction<void(bool)> OnResult);
+
+	// --- World map ---
+	struct FRegion { FName Map; FString Label; FIntPoint Offset; bool bStartRevealed = false; FCMTileMap Tiles; TArray<FIntPoint> Crystals; };
+	void LoadWorld();
+	bool bWorldLoaded = false;
+	FIntPoint WorldSize = FIntPoint(260, 180);
+	TArray<FRegion> Regions;
+
+	UPROPERTY(Transient) TObjectPtr<UCMUIKit> Kit;
+	UPROPERTY(Transient) TObjectPtr<ACMPreviewStage> Preview;
+	UPROPERTY(Transient) TObjectPtr<APostProcessVolume> BlurVolume;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlurMID;
+	/** Game logo for the title screen (/Game/UI/T_Logo); a pixel-font title is drawn if it is missing. */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> Logo;
+	/** Looping title video (/Game/UI/Title); the live town scene shows instead while it is missing. */
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> TitlePlayer;
+	UPROPERTY(Transient) TObjectPtr<UTexture> TitleVideo;
+	void StartTitleVideo();
+	void DrawTitleBackground();
+	TWeakObjectPtr<ACMHUD> HUD;
+
+	ECMScreen Screen = ECMScreen::None;
+	int32 Tab = TabEquipment;
+	float OpenTime = 0.f;
+	float Appear = 1.f;
+	float Blur = 0.f;
+	float Now = 0.f, Dt = 0.f;
+	bool bTitleChecked = false;
+
+	TArray<FItem> Items, LastItems;
+	FName Focus, Activated, Hovered, Dragging, DefaultFocus;
+	int32 Adjust = 0;
+	bool bBlockWidgets = false;
+	TMap<FName, float> FocusAnims;
+	FVector2D Mouse = FVector2D::ZeroVector, LastMouse = FVector2D(-1, -1);
+	bool bMouseDown = false;
+
+	FCMSlotInfo Slots[UCMGameInstance::NumSlots];
+
+	struct FConfirm { bool bOpen = false; FString Text; TFunction<void(bool)> OnResult; FName ReturnFocus; };
+	FConfirm Confirm;
+
+	TArray<FIntPoint> Resolutions;
+};

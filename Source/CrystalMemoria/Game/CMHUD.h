@@ -5,6 +5,7 @@
 #include "CMHUD.generated.h"
 
 class ACMArea;
+class UCMMenu;
 
 /** One slot of the action wheel: which ability it shows and which button triggers it. */
 USTRUCT(BlueprintType)
@@ -37,6 +38,8 @@ class CRYSTALMEMORIA_API ACMHUD : public AHUD
 public:
 	ACMHUD();
 	virtual void DrawHUD() override;
+	virtual void BeginPlay() override;
+	UCMMenu* GetMenu() const { return Menu; }
 
 	/** Wheel slots in order: top, left, right, bottom. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
@@ -69,6 +72,7 @@ private:
 	/** Splits text into lines that fit MaxWidth. */
 	TArray<FString> WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth);
 
+	UPROPERTY(Transient) TObjectPtr<UCMMenu> Menu;
 	TWeakObjectPtr<ACMArea> Area;
 	float VialLevel[2] = { -1.f, -1.f };
 	float VialLag[2] = { -1.f, -1.f };

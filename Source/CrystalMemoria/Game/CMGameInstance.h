@@ -2,35 +2,89 @@
 
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
+#include "GameFramework/SaveGame.h"
 #include "CMGameInstance.generated.h"
 
-/** The hero's progress, carried across level travel. */
+class ACMHero;
+
+/** The hero's progress, carried across level travel and stored in save files. */
 USTRUCT()
 struct FCMHeroState
 {
 	GENERATED_BODY()
 
-	UPROPERTY() bool bValid = false;
-	UPROPERTY() int32 Level = 1;
-	UPROPERTY() int32 XP = 0;
-	UPROPERTY() int32 Gold = 0;
-	UPROPERTY() float Health = 0.f;
-	UPROPERTY() float MaxHealth = 0.f;
-	UPROPERTY() float MP = 0.f;
-	UPROPERTY() float MaxMP = 0.f;
-	UPROPERTY() float Attack = 0.f;
-	UPROPERTY() float ChargeSpeed = 1.f;
-	UPROPERTY() int32 TotalXP = 0;
-	UPROPERTY() int32 Potions = 0;
+	UPROPERTY(SaveGame) bool bValid = false;
+	UPROPERTY(SaveGame) int32 Level = 1;
+	UPROPERTY(SaveGame) int32 XP = 0;
+	UPROPERTY(SaveGame) int32 Gold = 0;
+	UPROPERTY(SaveGame) float Health = 0.f;
+	UPROPERTY(SaveGame) float MaxHealth = 0.f;
+	UPROPERTY(SaveGame) float MP = 0.f;
+	UPROPERTY(SaveGame) float MaxMP = 0.f;
+	UPROPERTY(SaveGame) float Attack = 0.f;
+	UPROPERTY(SaveGame) float ChargeSpeed = 1.f;
+	UPROPERTY(SaveGame) int32 TotalXP = 0;
+	UPROPERTY(SaveGame) int32 Potions = 0;
+	/** Items owned, and the one worn in each slot (weapon, armor, shield). */
+	UPROPERTY(SaveGame) TArray<FName> Inventory;
+	UPROPERTY(SaveGame) FName Weapon;
+	UPROPERTY(SaveGame) FName Armor;
+	UPROPERTY(SaveGame) FName Shield;
 };
 
-/** Lives for the whole session: remembers where the hero came from, their stats and the last Memory Crystal. */
+/** One save file ("File 1..3"), written only at a Memory Crystal. */
+UCLASS()
+class CRYSTALMEMORIA_API UCMSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(SaveGame) int32 Version = 1;
+	UPROPERTY(SaveGame) FCMHeroState Hero;
+	/** Area map name (e.g. Tidewell) and the crystal the hero returns to. */
+	UPROPERTY(SaveGame) FString Area;
+	UPROPERTY(SaveGame) FString AreaDisplayName;
+	UPROPERTY(SaveGame) FVector CrystalRespawn = FVector::ZeroVector;
+	UPROPERTY(SaveGame) TArray<FName> RevealedRegions;
+	UPROPERTY(SaveGame) TArray<FName> DefeatedBosses;
+	UPROPERTY(SaveGame) float PlayTime = 0.f;
+	UPROPERTY(SaveGame) FDateTime SavedAt;
+};
+
+/** Options that are not display settings (those live in GameUserSettings). */
+UCLASS()
+class CRYSTALMEMORIA_API UCMSettingsSave : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(SaveGame) bool bDepthOfField = true;
+	UPROPERTY(SaveGame) float MusicVolume = 0.8f;
+	UPROPERTY(SaveGame) float SoundVolume = 0.8f;
+};
+
+/** What the file picker shows for a slot. */
+struct FCMSlotInfo
+{
+	bool bUsed = false;
+	FString AreaName;
+	int32 Level = 1;
+	int32 Gold = 0;
+	float PlayTime = 0.f;
+	FDateTime SavedAt;
+};
+
+/** Lives for the whole session: travel state, save files and options. */
 UCLASS()
 class CRYSTALMEMORIA_API UCMGameInstance : public UGameInstance
 {
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 NumSlots = 3;
+
+	virtual void Init() override;
+
 	/** Map name of the area the hero just left (picks the "Entry_<Area>" spawn on arrival). */
 	UPROPERTY() FName CameFromArea;
 
@@ -39,4 +93,40 @@ public:
 	/** Area and location of the last Memory Crystal touched (respawn point while in that area). */
 	UPROPERTY() FString CrystalArea;
 	UPROPERTY() FVector CrystalRespawn = FVector::ZeroVector;
+
+	/** World map regions uncovered from the clouds, and mini-bosses already beaten. */
+	UPROPERTY() TSet<FName> RevealedRegions;
+	UPROPERTY() TSet<FName> DefeatedBosses;
+	/** Seconds played on this journey (game time, not counting menus). */
+	UPROPERTY() float PlayTime = 0.f;
+	/** File this journey was loaded from or last saved to (-1 = none). */
+	int32 CurrentSlot = -1;
+	/** Set by LoadFromSlot: the next hero appears at the saved crystal. */
+	bool bSpawnAtCrystal = false;
+	/** The title screen shows once, at startup. */
+	bool bTitleDone = false;
+
+	// --- Save files ---
+	FCMSlotInfo GetSlotInfo(int32 Slot) const;
+	bool AnySaveExists() const;
+	/** Slot saved most recently, or -1. */
+	int32 MostRecentSlot() const;
+	bool SaveToSlot(int32 Slot, const ACMHero* Hero, const FString& AreaName, const FString& AreaDisplayName);
+	/** Reads a file and travels to its crystal. */
+	bool LoadFromSlot(int32 Slot);
+	/** Fresh journey state (used by New Game). */
+	void ResetJourney();
+
+	// --- Options ---
+	bool bDepthOfField = true;
+	float MusicVolume = 0.8f;
+	float SoundVolume = 0.8f;
+	void SaveSettings();
+	/** Pushes the music and sound volumes to the sound mix. */
+	void ApplyAudio(UObject* Context);
+
+	static FString SlotName(int32 Slot) { return FString::Printf(TEXT("CMFile%d"), Slot + 1); }
+
+private:
+	void LoadSettings();
 };

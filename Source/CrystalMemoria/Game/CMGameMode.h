@@ -31,13 +31,21 @@ public:
 	float GetMessageAlpha() const;
 
 	// --- Dialogue (one or two lines per page; interact again to advance) ---
-	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages);
+	/** Choices (e.g. Yes / No) appear on the last page; OnChoice gets the picked index after the box closes. */
+	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices = TArray<FText>(), TFunction<void(int32)> OnChoice = nullptr);
 	/** Moves to the next page; closes the box after the last one. */
 	void AdvanceDialogue();
 	bool IsDialogueOpen() const { return DialoguePages.Num() > 0; }
 	FText GetDialogueSpeaker() const { return DialogueSpeaker; }
 	FText GetDialoguePage() const { return DialoguePages.IsValidIndex(DialoguePage) ? DialoguePages[DialoguePage] : FText::GetEmpty(); }
 	bool IsLastDialoguePage() const { return DialoguePage >= DialoguePages.Num() - 1; }
+	const TArray<FText>& GetDialogueChoices() const { return DialogueChoices; }
+	/** True once the last page with choices is fully shown. */
+	bool IsDialogueChoosing() const;
+	/** Picks a choice: closes the box, then runs the choice callback. */
+	void ChooseDialogue(int32 Index);
+	/** Characters revealed per second by the typewriter. */
+	static constexpr float TypeSpeed = 60.f;
 	/** Seconds since the current page appeared (for the typewriter effect). */
 	float GetDialoguePageAge() const;
 	ACMArea* GetArea() const { return Area; }
@@ -60,6 +68,8 @@ private:
 	FText DialogueSpeaker;
 	TArray<FText> DialoguePages;
 	int32 DialoguePage = 0;
+	TArray<FText> DialogueChoices;
+	TFunction<void(int32)> DialogueOnChoice;
 	float DialoguePageStart = 0.f;
 
 	FVector GetRespawnLocation() const;

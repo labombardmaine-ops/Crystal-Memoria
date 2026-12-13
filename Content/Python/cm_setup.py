@@ -204,8 +204,146 @@ def make_level(path, map_name, display):
     levels.save_current_level()
 
 
+UI_DIR = "/Game/UI"
+BLUR_PATH = UI_DIR + "/M_MenuBlur"
+BLUR_HLSL = """
+float2 uv = GetDefaultSceneTextureUV(Parameters, 14);
+float2 px = View.BufferSizeAndInvSize.zw * Radius;
+float3 acc = 0;
+float wsum = 0;
+for (int x = -5; x <= 5; x++)
+{
+    for (int y = -5; y <= 5; y++)
+    {
+        float w = exp(-(x * x + y * y) / 12.0);
+        acc += SceneTextureLookup(uv + float2(x, y) * px, 14, true).rgb * w;
+        wsum += w;
+    }
+}
+return lerp(Base, acc / wsum * 0.9, Amount);
+"""
+
+
+def enum_value(enum_cls, *names):
+    for n in names:
+        if hasattr(enum_cls, n):
+            return getattr(enum_cls, n)
+    raise AttributeError("none of %s in %s" % (names, enum_cls))
+
+
+def make_menu_blur():
+    """Post-process material that blurs the game behind menus. Scalar 'Amount' 0..1."""
+    if assets.does_asset_exist(BLUR_PATH):
+        log(BLUR_PATH + " exists")
+        return
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = tools.create_asset("M_MenuBlur", UI_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    mat.set_editor_property("blendable_location", enum_value(unreal.BlendableLocation,
+        "BL_SCENE_COLOR_AFTER_TONEMAPPING", "BL_AFTER_TONEMAPPING"))
+
+    scene = mel.create_material_expression(mat, unreal.MaterialExpressionSceneTexture, -900, 0)
+    scene.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    mask = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -650, 0)
+    mask.set_editor_property("r", True)
+    mask.set_editor_property("g", True)
+    mask.set_editor_property("b", True)
+    mel.connect_material_expressions(scene, "Color", mask, "")
+    amount = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -650, 200)
+    amount.set_editor_property("parameter_name", "Amount")
+    amount.set_editor_property("default_value", 1.0)
+    radius = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -650, 350)
+    radius.set_editor_property("parameter_name", "Radius")
+    radius.set_editor_property("default_value", 2.6)
+
+    custom = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -350, 100)
+    custom.set_editor_property("code", BLUR_HLSL)
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    custom.set_editor_property("description", "MenuBlur")
+    inputs = []
+    for name in ("Base", "Amount", "Radius"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        inputs.append(ci)
+    custom.set_editor_property("inputs", inputs)
+    mel.connect_material_expressions(mask, "", custom, "Base")
+    mel.connect_material_expressions(amount, "", custom, "Amount")
+    mel.connect_material_expressions(radius, "", custom, "Radius")
+    mel.connect_material_property(custom, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    assets.save_asset(BLUR_PATH, only_if_is_dirty=False)
+    log("created " + BLUR_PATH)
+
+
+def make_audio():
+    """Sound classes for the Music and Sound volume options, and the mix that scales them."""
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    for name in ("SC_Music", "SC_SFX"):
+        if not assets.does_asset_exist("/Game/Audio/" + name):
+            tools.create_asset(name, "/Game/Audio", unreal.SoundClass, unreal.SoundClassFactory())
+            assets.save_asset("/Game/Audio/" + name, only_if_is_dirty=False)
+            log("created /Game/Audio/" + name)
+    if not assets.does_asset_exist("/Game/Audio/SM_CMVolume"):
+        tools.create_asset("SM_CMVolume", "/Game/Audio", unreal.SoundMix, unreal.SoundMixFactory())
+        assets.save_asset("/Game/Audio/SM_CMVolume", only_if_is_dirty=False)
+        log("created /Game/Audio/SM_CMVolume")
+
+
+def import_logo():
+    """The game logo (Docs/Images/logo.jpg) as a UI texture for the title screen."""
+    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo.jpg"])
+    if not unreal.Paths.file_exists(src):
+        log("no Docs/Images/logo.jpg yet, title shows the pixel-font name")
+        return
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", src)
+    task.set_editor_property("destination_path", UI_DIR)
+    task.set_editor_property("destination_name", "T_Logo")
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("save", False)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    tex = unreal.load_asset(UI_DIR + "/T_Logo")
+    if tex:
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        assets.save_asset(UI_DIR + "/T_Logo", only_if_is_dirty=False)
+        log("imported " + UI_DIR + "/T_Logo")
+
+
+def make_title_video():
+    """Looping title background from Content/Movies/title_loop.mp4, if it exists."""
+    src = unreal.Paths.combine([unreal.Paths.project_content_dir(), "Movies/title_loop.mp4"])
+    if not unreal.Paths.file_exists(src):
+        log("no Content/Movies/title_loop.mp4 yet, the title shows the town instead")
+        return
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    d = UI_DIR + "/Title"
+    if not assets.does_asset_exist(d + "/MS_TitleLoop"):
+        tools.create_asset("MS_TitleLoop", d, unreal.FileMediaSource, unreal.FileMediaSourceFactoryNew())
+    ms = unreal.load_asset(d + "/MS_TitleLoop")
+    ms.set_editor_property("file_path", "./Movies/title_loop.mp4")
+    if not assets.does_asset_exist(d + "/MP_TitleLoop"):
+        tools.create_asset("MP_TitleLoop", d, unreal.MediaPlayer, unreal.MediaPlayerFactoryNew())
+    mp = unreal.load_asset(d + "/MP_TitleLoop")
+    mp.set_editor_property("loop", True)
+    mp.set_editor_property("play_on_open", True)
+    if not assets.does_asset_exist(d + "/MT_TitleLoop"):
+        tools.create_asset("MT_TitleLoop", d, unreal.MediaTexture, unreal.MediaTextureFactoryNew())
+    mt = unreal.load_asset(d + "/MT_TitleLoop")
+    mt.set_editor_property("media_player", mp)
+    for n in ("MS_TitleLoop", "MP_TitleLoop", "MT_TitleLoop"):
+        assets.save_asset(d + "/" + n, only_if_is_dirty=False)
+    log("title video assets ready in " + d)
+
+
 make_voxel_material()
 make_debris_material()
+make_menu_blur()
+make_audio()
+import_logo()
+make_title_video()
 for path, map_name, display in MAPS:
     make_level(path, map_name, display)
 log("done")

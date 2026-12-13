@@ -1,4 +1,5 @@
 #include "World/CMArea.h"
+#include "Game/CMGameInstance.h"
 #include "CrystalMemoria.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "Characters/CMEnemy.h"
@@ -994,6 +995,11 @@ void ACMArea::SpawnAll()
 
 ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 {
+	// Mini-bosses stay beaten, also after loading a file.
+	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+	{
+		if (GI->DefeatedBosses.Contains(Entry.Type)) return nullptr;
+	}
 	const TSubclassOf<ACMEnemy>* Cls = EnemyClasses.Find(Entry.Type);
 	if (!Cls || !*Cls || !GetWorld()) return nullptr;
 	FActorSpawnParameters Params;

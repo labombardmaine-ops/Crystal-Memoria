@@ -11,6 +11,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
+#include "Game/CMPlayerController.h"
+#include "Game/CMMenu.h"
 
 using namespace CMWorld;
 
@@ -122,5 +124,21 @@ void ACMMemoryCrystal::Activate(ACMHero* Hero)
 		GI->CrystalArea = GM && GM->GetArea() ? GM->GetArea()->MapName : FString();
 		GI->CrystalRespawn = GetRespawnLocation();
 	}
-	if (GM) { GM->ShowMessage(NSLOCTEXT("CM", "CrystalSaved", "The crystal remembers you. (Saved)"), 3.f); }
+	// Offer to save the journey to one of the three files.
+	if (GM)
+	{
+		TWeakObjectPtr<ACMHero> WeakHero(Hero);
+		GM->StartDialogue(NSLOCTEXT("CM", "CrystalName", "Memory Crystal"),
+			{ NSLOCTEXT("CM", "CrystalRestore", "Warm light fills you. Your strength returns."),
+			  NSLOCTEXT("CM", "CrystalAsk", "The crystal can remember your journey. Save your journey?") },
+			{ NSLOCTEXT("CM", "Yes", "Yes"), NSLOCTEXT("CM", "No", "No") },
+			[WeakHero](int32 Choice)
+			{
+				if (Choice != 0 || !WeakHero.IsValid()) return;
+				if (const ACMPlayerController* PC = Cast<ACMPlayerController>(WeakHero->GetController()))
+				{
+					if (UCMMenu* Menu = PC->GetMenu()) { Menu->OpenSavePicker(); }
+				}
+			});
+	}
 }

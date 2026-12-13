@@ -12,6 +12,7 @@ class UInputMappingContext;
 class UProceduralMeshComponent;
 struct FCMHeroState;
 enum class ECMProjectileKind : uint8;
+enum class ECMEquipSlot : uint8;
 
 /**
  * The player: a chunky voxel swordsman. Original design for Crystal Memoria:
@@ -63,7 +64,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Level = 1;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 XP = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Gold = 0;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float Attack = 6.f;
+	/** Base attack; the weapon adds to it (see GetAttackPower). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float Attack = 4.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float MaxMP = 30.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float MP = 30.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float ChargeSpeed = 1.f;
@@ -85,6 +87,24 @@ public:
 	};
 	/** Abilities: Sword, Bow, Fire, Potion, Dodge. Unknown names report bKnown = false. */
 	FAbilityStatus GetAbilityStatus(FName Ability) const;
+
+	// --- Equipment ---
+	/** Items owned (ids from CMItems) and the one worn in each slot. */
+	const TArray<FName>& GetInventory() const { return Inventory; }
+	FName GetEquipped(ECMEquipSlot Slot) const;
+	/** Wears an owned item in its slot. */
+	bool Equip(FName ItemId);
+	/** Base attack plus the weapon's bonus. */
+	float GetAttackPower() const;
+	/** Armor plus shield; each point cuts incoming damage a little. */
+	int32 GetDefense() const;
+	/** Shows or hides the shield to match what is worn (the preview copies the player's gear). */
+	void RefreshEquipmentLook();
+	/** Turns the tilt-shift depth of field on or off (Options). */
+	void ApplyDepthOfField();
+
+	/** A copy shown in the Equipment tab: no input, no movement, no ticking. Set before spawning finishes. */
+	bool bPreviewModel = false;
 
 	int32 XPToNextLevel() const;
 	void AddXP(int32 Amount);
@@ -138,6 +158,7 @@ public:
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 
 protected:
+	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -218,6 +239,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LegL;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LegR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Sword;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShieldPart;
+	TArray<FName> Inventory;
+	FName Equipped[3];
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ScarfTail;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SwordMaterial;
 
