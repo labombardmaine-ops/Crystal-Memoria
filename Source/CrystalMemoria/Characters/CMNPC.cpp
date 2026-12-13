@@ -1,4 +1,5 @@
 #include "Characters/CMNPC.h"
+#include "World/CMSea.h"
 #include "Characters/CMSkelBody.h"
 #include "World/CMDayNight.h"
 #include "ProceduralMeshComponent.h"
@@ -277,7 +278,10 @@ void ACMNPC::Tick(float DeltaSeconds)
 			const float Nibble = Cycle > 8.2f ? FMath::Abs(FMath::Sin(Phase * 22.f)) * 7.f : 0.f;
 			const float Bob = 1.5f * FMath::Sin(Phase * 1.7f) - Nibble;
 			const FVector At = FVector(62.f, 2.f, -4.8f) * BodyVoxelSize; // riding on top of the water, not under it
-			Bobber->SetRelativeLocation(At + FVector(0, 0, Bob));
+			// v0.7.1: and it rides the sea's swell.
+			float Swell = 0.f;
+			if (const ACMSea* Sea = ACMSea::Get(this)) { Swell = Sea->SwellAt(Bobber->GetComponentLocation()) / FMath::Max(0.1f, Bobber->GetAttachParent() ? Bobber->GetAttachParent()->GetComponentScale().Z : 1.f); }
+			Bobber->SetRelativeLocation(At + FVector(0, 0, Bob + Swell));
 			if (Ripple) { Ripple->SetRelativeLocation(FVector(At.X, At.Y, -8.6f * BodyVoxelSize)); }
 			// The line sags in an arc from the rod tip to the top of the float.
 			const FVector Tip = Rod->GetComponentTransform().TransformPosition(FVector(0, 0, 26.f * BodyVoxelSize));

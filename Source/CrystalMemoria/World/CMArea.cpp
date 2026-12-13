@@ -20,6 +20,7 @@
 #include "World/CMTunnel.h"
 #include "World/CMForge.h"
 #include "World/CMThicket.h"
+#include "World/CMSea.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -1473,7 +1474,8 @@ namespace
 					else if (Dist < 4.f) { Surface = WN < 0.6f ? CMPal::WaterShallow : CMPal::Water1; }
 					else if (Dist < 9.f) { Surface = WN < 0.5f ? CMPal::WaterMid : CMPal::Water0; }
 					else { Surface = WN < 0.6f ? CMPal::WaterDeep : CMPal::WaterAbyss; }
-					C.Water.Set(VX, VY, BaseZ - 2, Surface);
+					// v0.7.1: salt water gets the swelling sea sheet (ACMSea) instead of a voxel surface.
+					if (bFreshwater) { C.Water.Set(VX, VY, BaseZ - 2, Surface); }
 					// Lily pads drifting in calm fresh water away from the banks.
 					if (bFreshwater && T == 'W' && Dist >= 5.f)
 					{
@@ -1945,6 +1947,7 @@ namespace
 				continue;
 			}
 			if (!Type.StartsWith(TEXT("Boat"))) continue;
+			if (!bFreshwater) continue; // v0.7.1: sea boats are built by BuildSea, to ride the swell
 			if (!ChunkRect.Contains(E.Tile)) continue;
 			BuildBoat(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Type == TEXT("BoatEW"));
 		}
@@ -2181,6 +2184,7 @@ void ACMArea::BuildChunks()
 	BuildGrass();
 	BuildDeepWaterBlocker();
 	BuildFarSea();
+	BuildSea();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -3088,6 +3092,125 @@ void ACMArea::BuildFarSea()
 	FarSea->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
 	if (VoxelMaterial) { FarSea->SetMaterial(1, VoxelMaterial); }
 	UE_LOG(LogCrystal, Log, TEXT("Far sea: %d panels"), V.Num() / 4);
+}
+
+void ACMArea::BuildSea()
+{
+	if (MapName != TEXT("Tidewell")) { return; }
+	UWorld* World = GetWorld();
+	if (!World) return;
+	// The same extent the chunks cover: one chunk past the map on every side.
+	const int32 TX0 = -ChunkTiles, TY0 = -ChunkTiles;
+	const int32 TX1 = (FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 1) * ChunkTiles;
+	const int32 TY1 = (FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 1) * ChunkTiles;
+	const int32 DW = TX1 - TX0, DH = TY1 - TY0;
+	auto IsSea = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T == 'W' || T == 'w' || T == 'K'; };
+	auto IsShore = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T != 'W' && T != 'w' && T != 'K'; };
+	// Signed distance (tiles) from each tile center to the shoreline: + over the sea, - on land.
+	TArray<float> Dist; Dist.SetNumUninitialized(DW * DH);
+	constexpr int32 R = 14;
+	for (int32 Y = 0; Y < DH; ++Y)
+		for (int32 X = 0; X < DW; ++X)
+		{
+			const int32 MX = X + TX0, MY = Y + TY0;
+			const bool bSea = IsSea(MX, MY);
+			float Best = R;
+			for (int32 DY = -R; DY <= R; ++DY)
+				for (int32 DX = -R; DX <= R; ++DX)
+				{
+					const float D = FMath::Sqrt((float)(DX * DX + DY * DY));
+					if (D >= Best) continue;
+					if (bSea ? IsShore(MX + DX, MY + DY) : IsSea(MX + DX, MY + DY)) { Best = D; }
+				}
+			Dist[Y * DW + X] = bSea ? Best - 0.5f : -(Best - 0.5f);
+		}
+	auto DistTile = [&](int32 X, int32 Y) { return Dist[FMath::Clamp(Y - TY0, 0, DH - 1) * DW + FMath::Clamp(X - TX0, 0, DW - 1)]; };
+	auto DistAt = [&](float FX, float FY) // in tiles, map coords
+	{
+		const float GX = FX - 0.5f, GY = FY - 0.5f;
+		const int32 X0 = FMath::FloorToInt(GX), Y0 = FMath::FloorToInt(GY);
+		const float AX = GX - X0, AY = GY - Y0;
+		return FMath::Lerp(FMath::Lerp(DistTile(X0, Y0), DistTile(X0 + 1, Y0), AX), FMath::Lerp(DistTile(X0, Y0 + 1), DistTile(X0 + 1, Y0 + 1), AX), AY);
+	};
+
+	// The sheet: three vertices per tile, over sea tiles and the beach tiles next to them (where
+	// it rests just under the sand, so only the wash shows).
+	constexpr int32 Sub = 3;
+	const int32 GW = DW * Sub + 1, GH = DH * Sub + 1;
+	auto Included = [&](int32 MX, int32 MY) { return IsSea(MX, MY) || (DistTile(MX, MY) > -1.6f && Map.HeightAt(MX, MY) == 0 && Map.TerrainAt(MX, MY) != 'H'); };
+	TArray<int32> Index; Index.Init(INDEX_NONE, GW * GH);
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	auto Vert = [&](int32 GX, int32 GY)
+	{
+		int32& I = Index[GY * GW + GX];
+		if (I != INDEX_NONE) return I;
+		const float FX = TX0 + GX / (float)Sub, FY = TY0 + GY / (float)Sub;
+		const float D = DistAt(FX, FY);
+		// Under a dock the swell is gentle (it mustn't poke through the planks).
+		const int32 MX = FMath::FloorToInt(FMath::Clamp(FX, TX0 + 0.f, TX1 - 0.01f)), MY = FMath::FloorToInt(FMath::Clamp(FY, TY0 + 0.f, TY1 - 0.01f));
+		const bool bDock = Map.TerrainAt(MX, MY) == 'K' || Map.TerrainAt(FMath::FloorToInt(FX - 0.01f), MY) == 'K' || Map.TerrainAt(MX, FMath::FloorToInt(FY - 0.01f)) == 'K';
+		// Fade out toward the outer edge, where the flat far sea takes over.
+		const float Edge = FMath::Min(FMath::Min(FX - TX0, TX1 - FX), FMath::Min(FY - TY0, TY1 - FY));
+		const float Fade = FMath::Clamp(Edge / 3.f, 0.f, 1.f) * (bDock ? 0.25f : 1.f);
+		const float Z = D >= 0.f ? -VoxelSize : -VoxelSize - 2.f;
+		I = V.Num();
+		V.Add(FVector(FX * TileSize, FY * TileSize, Z));
+		N.Add(FVector::UpVector);
+		UV.Add(FVector2D(D, Fade));
+		Tan.Add(FProcMeshTangent(1, 0, 0));
+		// Pale and clear by the shore, deepening out to sea.
+		FLinearColor C;
+		// (One translucent layer, where the voxel sea had a body: a band deeper and a little darker.)
+		if (D < 1.f) C = FMath::Lerp(Pal[CMPal::WaterShallow], Pal[CMPal::Water1], FMath::Max(D, 0.f));
+		else if (D < 3.f) C = FMath::Lerp(Pal[CMPal::Water1], Pal[CMPal::WaterMid], (D - 1.f) / 2.f);
+		else if (D < 7.f) C = FMath::Lerp(Pal[CMPal::WaterMid], Pal[CMPal::WaterDeep], (D - 3.f) / 4.f);
+		else C = FMath::Lerp(Pal[CMPal::WaterDeep], Pal[CMPal::WaterAbyss], FMath::Clamp((D - 7.f) / 5.f, 0.f, 1.f));
+		C = C * 0.85f; C.A = 1.f;
+		Col.Add(C);
+		return I;
+	};
+	for (int32 GY = 0; GY < GH - 1; ++GY)
+		for (int32 GX = 0; GX < GW - 1; ++GX)
+		{
+			const int32 MX = TX0 + GX / Sub, MY = TY0 + GY / Sub;
+			if (!Included(MX, MY)) continue;
+			const int32 A = Vert(GX, GY), B = Vert(GX + 1, GY), C = Vert(GX + 1, GY + 1), D = Vert(GX, GY + 1);
+			Tri.Append({ A, C, B, A, D, C });
+		}
+	FActorSpawnParameters P; P.Owner = this;
+	ACMSea* Sea = World->SpawnActor<ACMSea>(ACMSea::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
+	if (!Sea) return;
+	Sea->Sheet->CreateMeshSection_LinearColor(0, V, Tri, N, UV, Col, Tan, false);
+	if (UMaterialInterface* SeaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_SeaSwell.M_SeaSwell"))) { Sea->Sheet->SetMaterial(0, SeaMat); }
+	else { Sea->Sheet->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get()); }
+	// The swell grows the sheet's bounds (world position offset moves it up to ~40 cm).
+	Sea->Sheet->SetBoundsScale(1.2f);
+	Sea->SetDistances(MoveTemp(Dist), FIntPoint(TX0, TY0), DW, DH, TileSize);
+
+	// The boats, each its own mesh so it can bob and rock on the swell.
+	for (const FCMSpawnEntry& E : Map.Spawns)
+	{
+		if (!E.Type.ToString().StartsWith(TEXT("Boat"))) continue;
+		const int32 CX = E.Tile.X * TileVoxels + TileVoxels / 2, CY = E.Tile.Y * TileVoxels + TileVoxels / 2;
+		FCMVoxelGrid G(28, 28, BaseZ + 20);
+		BuildBoat(FWorldGrid{ G, CX - 14, CY - 14 }, CX, CY, E.Type == TEXT("BoatEW"));
+		UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(Sea);
+		M->SetupAttachment(Sea->GetRootComponent());
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->RegisterComponent();
+		M->SetRelativeLocation(FVector(CX * VoxelSize, CY * VoxelSize, 0.f));
+		CMVoxelMesher::BuildSection(M, 0, G, VoxelSize, FVector(-14.f * VoxelSize, -14.f * VoxelSize, -BaseZ * VoxelSize), false, VoxelMaterial);
+		// A blocker so the hero can't walk through it from the dock.
+		UBoxComponent* Bx = NewObject<UBoxComponent>(Sea);
+		Bx->SetupAttachment(Sea->GetRootComponent());
+		Bx->SetRelativeLocation(FVector(CX * VoxelSize, CY * VoxelSize, 60.f));
+		Bx->SetBoxExtent(E.Type == TEXT("BoatEW") ? FVector(150.f, 65.f, 80.f) : FVector(65.f, 150.f, 80.f));
+		Bx->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Bx->RegisterComponent();
+		Sea->AddRider(M, 1.f);
+	}
+	UE_LOG(LogCrystal, Log, TEXT("Sea: %d vertices, %d triangles"), V.Num(), Tri.Num() / 3);
 }
 
 void ACMArea::SpawnShardClusters()
