@@ -417,7 +417,8 @@ void ACMGuardianStatue::BeginPlay()
 	const FVector Off = FVector(-SX * 0.5f, -SY * 0.5f, 0.f) * V;
 	CMVoxelMesher::BuildSection(Stone, 0, G, V, Off, false, Mat);
 	CMVoxelMesher::BuildSection(Crystals, 0, C, V, Off, false, Mat);
-	GlowMID = Crystals->CreateDynamicMaterialInstance(0, Mat);
+	UMaterialInterface* Shiny = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Crystal.M_Crystal"));
+	GlowMID = Crystals->CreateDynamicMaterialInstance(0, Shiny ? Shiny : Mat);
 	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { bUsed = GI->WorldFlags.Contains(Flag); }
 	Glow = bUsed ? 0.15f : 1.f;
 }

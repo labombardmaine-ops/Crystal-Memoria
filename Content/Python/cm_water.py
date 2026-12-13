@@ -39,6 +39,31 @@ def custom(mat, code, out_type, x, y):
     return c
 
 
+MPC_PATH = "/Game/Voxel/MPC_World"
+
+
+def ensure_mpc():
+    """The world parameter collection: "Daylight" (1 day .. 0 night), set by the day/night cycle,
+    so reflected sky in the water and crystals dims at night."""
+    if assets.does_asset_exist(MPC_PATH):
+        return unreal.load_asset(MPC_PATH)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mpc = tools.create_asset("MPC_World", "/Game/Voxel", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+    p = unreal.CollectionScalarParameter()
+    p.set_editor_property("parameter_name", "Daylight")
+    p.set_editor_property("default_value", 1.0)
+    mpc.set_editor_property("scalar_parameters", [p])
+    assets.save_asset(MPC_PATH, only_if_is_dirty=False)
+    return mpc
+
+
+def daylight_node(mat, x, y):
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionCollectionParameter, x, y)
+    n.set_editor_property("collection", ensure_mpc())
+    n.set_editor_property("parameter_name", "Daylight")
+    return n
+
+
 def make_water_material():
     if assets.does_asset_exist(WATER_PATH):
         assets.delete_asset(WATER_PATH)
@@ -63,6 +88,33 @@ def make_water_material():
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, -700, -150)
     emis = custom(mat, WAVES + "return VC.rgb * 0.10 + Glint * float3(0.55, 0.85, 1.0) * 0.9;",
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, -700, 100)
+    # Mirror: the sky cube map reflected in the surface, strongest at grazing angles (fresnel),
+    # rippled by the same blocky waves, on top of Lumen's reflections of the banks.
+    refl = mel.create_material_expression(mat, unreal.MaterialExpressionReflectionVectorWS, -1500, 700)
+    cube = None
+    for cp in ("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap",):
+        tex = unreal.load_asset(cp)
+        if tex:
+            cube = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -1200, 700)
+            cube.set_editor_property("texture", tex)
+            mel.connect_material_expressions(refl, "", cube, "UVs")
+    mfres = mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -1200, 900)
+    mfres.set_editor_property("exponent", 3.0)
+    mfres.set_editor_property("base_reflect_fraction", 0.12)
+    mirror = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -400, 150)
+    mirror.set_editor_property("code", "return E + S * (0.1 + F * 0.55) * (0.08 + 0.92 * D);")
+    mirror.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    mins = []
+    for name in ("E", "S", "F", "D"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        mins.append(ci)
+    mirror.set_editor_property("inputs", mins)
+    mel.connect_material_expressions(emis, "", mirror, "E")
+    if cube:
+        mel.connect_material_expressions(cube, "RGB", mirror, "S")
+    mel.connect_material_expressions(mfres, "", mirror, "F")
+    mel.connect_material_expressions(daylight_node(mat, -1200, 1050), "", mirror, "D")
     # Foam (bright vertex colors) is nearly opaque, open water lets the stepped bed show through.
     opac = custom(mat, "float L = dot(VC.rgb, float3(0.3, 0.59, 0.11)); return saturate(0.62 + L * 0.35);",
                   unreal.CustomMaterialOutputType.CMOT_FLOAT1, -700, 350)
@@ -88,7 +140,7 @@ def make_water_material():
         mel.connect_material_expressions(tm, "", node, "T")
 
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(mirror, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     mel.connect_material_property(opac_mix, "", unreal.MaterialProperty.MP_OPACITY)
     rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 500)
     rough.set_editor_property("r", 0.04)  # near-mirror: crisp Lumen reflections

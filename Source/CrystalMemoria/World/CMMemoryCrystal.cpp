@@ -1,4 +1,4 @@
-#include "World/CMMemoryCrystal.h"
+﻿#include "World/CMMemoryCrystal.h"
 #include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -91,7 +91,9 @@ void ACMMemoryCrystal::BeginPlay()
 	}
 	if (Base)
 	{
-		GlowMaterial = UMaterialInstanceDynamic::Create(Base, this);
+		// The shiny crystal material (reflections, fresnel rim, sparkle); plain voxels if it's missing.
+		UMaterialInterface* Shiny = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Crystal.M_Crystal"));
+		GlowMaterial = UMaterialInstanceDynamic::Create(Shiny ? Shiny : Base, this);
 		GlowMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.35f, 0.85f, 1.f));
 		GlowMaterial->SetScalarParameterValue(TEXT("BodyBrightness"), 0.35f);
 	}

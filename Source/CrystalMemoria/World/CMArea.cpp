@@ -2567,6 +2567,7 @@ void ACMArea::SpawnFoam()
 			}
 		}
 	UE_LOG(LogCrystal, Log, TEXT("Foam: %d shore points, %d falls"), Foam->ShorePoints.Num(), Foam->FallPoints.Num());
+
 }
 
 bool ACMArea::IsHiddenSecretTile(int32 TX, int32 TY) const
