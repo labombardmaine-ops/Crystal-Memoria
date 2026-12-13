@@ -470,10 +470,11 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	if (!bTitleChecked)
 	{
 		bTitleChecked = true;
-		if (GI && !GI->bTitleDone)
+		if (GI && (!GI->bTitleDone || GI->bForceTitle))
 		{
 			GI->bTitleDone = true;
-			if (!FParse::Param(FCommandLine::Get(), TEXT("NoTitle"))) { OpenTitle(); }
+			if (GI->bForceTitle || !FParse::Param(FCommandLine::Get(), TEXT("NoTitle"))) { OpenTitle(); }
+			GI->bForceTitle = false;
 		}
 	}
 
@@ -515,8 +516,31 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	if (Confirm.bOpen) { DrawConfirm(); }
 	if (Screen == ECMScreen::None && GM && GM->IsDialogueOpen()) { DrawDialogue(); }
 
+	// Return to Title: fade to black, then reload the start town with a fresh journey. The old
+	// world (hero, enemies, HUD, music) is torn down by the level change, so nothing doubles up.
+	if (ReturnFade >= 0.f)
+	{
+		ReturnFade += Dt;
+		Kit->Rect(0, 0, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(ReturnFade / 0.6f, 0.f, 1.f)));
+		if (ReturnFade >= 0.7f && GI)
+		{
+			ReturnFade = -1.f;
+			GI->ResetJourney();
+			GI->bForceTitle = true;
+			UGameplayStatics::OpenLevel(World, FName(TEXT("L_Tidewell")));
+		}
+	}
+
 	Activated = NAME_None;
 	Adjust = 0;
+}
+
+void UCMMenu::ReturnToTitle()
+{
+	Ask(TEXT("Return to the title screen? Unsaved progress since your last crystal save will be lost."), [this](bool bYes)
+	{
+		if (bYes && ReturnFade < 0.f) { ReturnFade = 0.f; }
+	});
 }
 
 // =================================================================================================
@@ -1233,6 +1257,11 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	}
 	RY += RH + RG;
 	Kit->TextCentered(TEXT("Changes apply right away and are remembered next time."), X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	if (Screen == ECMScreen::Pause)
+	{
+		RY += 50.f * S;
+		if (Button(TEXT("OptReturnTitle"), X + W * 0.5f - 220.f * S, RY, 440.f * S, RH * 0.85f, TEXT("Return to Title"))) { ReturnToTitle(); }
+	}
 }
 
 // =================================================================================================

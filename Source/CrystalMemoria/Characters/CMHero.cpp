@@ -184,16 +184,22 @@ void ACMHero::BuildBody()
 
 	// Proportions: about 3.3 heads tall at 6 cm voxels (legs 14, torso 12, head 11).
 	// Legs: purple trousers, brown boots with turned-down cuffs. Pivot at hip (top center).
-	FCMVoxelGrid Leg(4, 4, 14);
-	Leg.Box(0, 0, 0, 3, 3, 3, HeroBoot);
-	Leg.Box(0, 0, 0, 3, 3, 0, LeatherDark);   // sole
-	Leg.Box(3, 0, 0, 3, 3, 1, HeroBootLight); // toe cap
-	Leg.Box(0, 0, 4, 3, 3, 4, HeroBootLight); // cuff
-	Leg.Box(0, 0, 5, 3, 3, 13, HeroPants);
-	Leg.Box(0, 0, 5, 0, 3, 13, HeroPantsDark);
-	Leg.Box(1, 0, 9, 3, 3, 9, HeroPantsDark);  // knee crease
-	LegL = AddPart(TEXT("LegL"), Leg, FVector(2, 2, 14), nullptr, FVector(0, -2.1f, 14));
-	LegR = AddPart(TEXT("LegR"), Leg, FVector(2, 2, 14), nullptr, FVector(0, 2.1f, 14));
+	// Thigh (hip to knee) and shin (knee to sole, boot included), jointed at the knee.
+	FCMVoxelGrid Thigh(4, 4, 7);
+	Thigh.Box(0, 0, 0, 3, 3, 6, HeroPants);
+	Thigh.Box(0, 0, 0, 0, 3, 6, HeroPantsDark);
+	FCMVoxelGrid Shin(4, 4, 7);
+	Shin.Box(0, 0, 0, 3, 3, 3, HeroBoot);
+	Shin.Box(0, 0, 0, 3, 3, 0, LeatherDark);   // sole
+	Shin.Box(3, 0, 0, 3, 3, 1, HeroBootLight); // toe cap
+	Shin.Box(0, 0, 4, 3, 3, 4, HeroBootLight); // cuff
+	Shin.Box(0, 0, 5, 3, 3, 6, HeroPants);
+	Shin.Box(0, 0, 5, 0, 3, 6, HeroPantsDark);
+	Shin.Box(3, 0, 6, 3, 3, 6, HeroPantsDark);  // knee
+	LegL = AddPart(TEXT("LegL"), Thigh, FVector(2, 2, 7), nullptr, FVector(0, -2.1f, 14));
+	LegR = AddPart(TEXT("LegR"), Thigh, FVector(2, 2, 7), nullptr, FVector(0, 2.1f, 14));
+	ShinL = AddPart(TEXT("ShinL"), Shin, FVector(2, 2, 7), LegL, FVector(0, 0, -7));
+	ShinR = AddPart(TEXT("ShinR"), Shin, FVector(2, 2, 7), LegR, FVector(0, 0, -7));
 
 	// Torso: rose tunic with lavender trim, leather bandolier across the chest, belt with a
 	// silver buckle and a pouch, a lavender yoke across the shoulders.
@@ -219,16 +225,20 @@ void ACMHero::BuildBody()
 	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 4.5f, 0), nullptr, FVector(0, 0, 14));
 
 	// Arms: short rose sleeve with a lavender cuff, bare forearm, leather bracer with gold.
-	FCMVoxelGrid Arm(3, 3, 12);
-	Arm.Box(0, 0, 9, 2, 2, 11, HeroPink);
-	Arm.Box(0, 0, 8, 2, 2, 8, HeroTrim);
-	Arm.Box(0, 0, 4, 2, 2, 7, Skin);
-	Arm.Box(0, 0, 1, 2, 2, 3, Leather);
-	Arm.Box(0, 0, 3, 2, 2, 3, LeatherDark);
-	Arm.Set(2, 1, 2, Gold);
-	Arm.Box(0, 0, 0, 2, 2, 0, Skin);
-	ArmL = AddPart(TEXT("ArmL"), Arm, FVector(1.5f, 1.5f, 12), Torso, FVector(0, -6.f, 11.5f));
-	ArmR = AddPart(TEXT("ArmR"), Arm, FVector(1.5f, 1.5f, 12), Torso, FVector(0, 6.f, 11.5f));
+	FCMVoxelGrid Upper(3, 3, 6);
+	Upper.Box(0, 0, 3, 2, 2, 5, HeroPink);
+	Upper.Box(0, 0, 2, 2, 2, 2, HeroTrim);
+	Upper.Box(0, 0, 0, 2, 2, 1, Skin);
+	FCMVoxelGrid Fore(3, 3, 6);
+	Fore.Box(0, 0, 4, 2, 2, 5, Skin);
+	Fore.Box(0, 0, 1, 2, 2, 3, Leather);
+	Fore.Box(0, 0, 3, 2, 2, 3, LeatherDark);
+	Fore.Set(2, 1, 2, Gold);
+	Fore.Box(0, 0, 0, 2, 2, 0, Skin);
+	ArmL = AddPart(TEXT("ArmL"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(0, -6.f, 11.5f));
+	ArmR = AddPart(TEXT("ArmR"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(0, 6.f, 11.5f));
+	ForearmL = AddPart(TEXT("ForearmL"), Fore, FVector(1.5f, 1.5f, 6), ArmL, FVector(0, 0, -6));
+	ForearmR = AddPart(TEXT("ForearmR"), Fore, FVector(1.5f, 1.5f, 6), ArmR, FVector(0, 0, -6));
 
 	// Head: chestnut hair with a full fringe, silver circlet with a red gem,
 	// large violet eyes.
@@ -266,7 +276,7 @@ void ACMHero::BuildBody()
 	S.Box(5, 0, 1, 19, 0, 1, SteelShade);
 	S.Box(6, 1, 1, 17, 1, 1, Crystal);
 	S.Set(20, 1, 1, Steel);
-	Sword = AddPart(TEXT("Sword"), S, FVector(1.5f, 1.5f, 1.5f), ArmR, FVector(0.5f, 0, -11));
+	Sword = AddPart(TEXT("Sword"), S, FVector(1.5f, 1.5f, 1.5f), ForearmR, FVector(0.5f, 0, -5));
 
 	// Scabbard: brown leather with gold at the mouth and tip, in the sword's own frame so the
 	// blade slides into it. Worn on the back on the bandolier strap (right shoulder to left hip).
@@ -278,7 +288,7 @@ void ACMHero::BuildBody()
 	Sc.Box(16, 1, 0, 16, 3, 2, HeroBootLight);
 	Sc.Box(7, 0, 0, 7, 4, 2, LeatherDark);       // strap loop
 	Scabbard = AddPart(TEXT("Scabbard"), Sc, FVector(-3.5f, 2.5f, 1.5f), Torso, FVector(-6.2f, 4.5f, 12.5f));
-	Scabbard->SetRelativeRotation(FRotator(-67.f, -70.f, 90.f));
+	Scabbard->SetRelativeRotation(FRotator(-73.f, -62.f, 90.f));
 	SetSwordSheathed(true);
 
 	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
@@ -292,7 +302,7 @@ void ACMHero::BuildBody()
 			if (D > 3.5f) { Sh.Set(X, 0, Z, WoodDark); }
 		}
 	Sh.Set(4, 0, 4, Steel); Sh.Set(4, 1, 4, SteelShade);
-	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ArmL, FVector(0.f, -1.3f, -7.f));
+	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ForearmL, FVector(0.f, -1.3f, -1.f));
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -402,8 +412,7 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &ACMHero::OnJumpPressed);
 	EIC->BindAction(LookYawAction, ETriggerEvent::Triggered, this, &ACMHero::OnLookYaw);
 	EIC->BindAction(LookYawAction, ETriggerEvent::Completed, this, &ACMHero::OnLookYawDone);
-	EIC->BindAction(LookPitchAction, ETriggerEvent::Triggered, this, &ACMHero::OnLookPitch);
-	EIC->BindAction(LookPitchAction, ETriggerEvent::Completed, this, &ACMHero::OnLookPitchDone);
+	// Camera pitch is fixed at the 3/4 angle: the right stick's vertical axis does nothing.
 	EIC->BindAction(OrbitHoldAction, ETriggerEvent::Started, this, &ACMHero::OnOrbitHold);
 	EIC->BindAction(OrbitHoldAction, ETriggerEvent::Completed, this, &ACMHero::OnOrbitRelease);
 	EIC->BindAction(MouseXAction, ETriggerEvent::Triggered, this, &ACMHero::OnMouseX);
@@ -972,8 +981,31 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	}
 	LastStepSign = StepSign;
 
-	LegL->SetRelativeRotation(FRotator(Leg, 0, 0));
-	LegR->SetRelativeRotation(FRotator(-Leg, 0, 0));
+	// Knees: bend as each leg swings forward (the shin trails), a soft breathing bend at idle,
+	// a tuck at the top of a jump, a bend on landing and a deep tuck into the dodge roll.
+	const float C = FMath::Cos(WalkPhase);
+	float KneeL = Moving * (6.f + 55.f * FMath::Max(0.f, C));
+	float KneeR = Moving * (6.f + 55.f * FMath::Max(0.f, -C));
+	float HipBend = 0.f;
+	const float Breath = (1.f - Moving) * (3.f + 2.5f * FMath::Sin(WalkPhase * 0.5f));
+	KneeL += Breath; KneeR += Breath; HipBend += Breath * 0.5f;
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (MoveComp && MoveComp->IsFalling())
+	{
+		const float Tuck = FMath::Clamp(1.f - FMath::Abs(MoveComp->Velocity.Z) / 700.f, 0.25f, 1.f);
+		KneeL += 70.f * Tuck; KneeR += 55.f * Tuck; HipBend += 35.f * Tuck;
+	}
+	if (LandSquash > 0.f)
+	{
+		const float L = FMath::Clamp(LandSquash, 0.f, 1.f);
+		KneeL += 45.f * L; KneeR += 45.f * L; HipBend += 22.f * L;
+	}
+	if (DodgeTime >= 0.f) { KneeL += 90.f; KneeR += 90.f; HipBend += 50.f; }
+	const FRotator ThighLT(Leg + HipBend, 0, 0), ThighRT(-Leg + HipBend, 0, 0);
+	LegL->SetRelativeRotation(FMath::RInterpTo(LegL->GetRelativeRotation(), ThighLT, DeltaSeconds, 30.f));
+	LegR->SetRelativeRotation(FMath::RInterpTo(LegR->GetRelativeRotation(), ThighRT, DeltaSeconds, 30.f));
+	ShinL->SetRelativeRotation(FMath::RInterpTo(ShinL->GetRelativeRotation(), FRotator(-KneeL, 0, 0), DeltaSeconds, 30.f));
+	ShinR->SetRelativeRotation(FMath::RInterpTo(ShinR->GetRelativeRotation(), FRotator(-KneeR, 0, 0), DeltaSeconds, 30.f));
 
 	const float Bob = (Moving > 0.05f ? FMath::Abs(FMath::Cos(WalkPhase)) * 0.8f : FMath::Sin(WalkPhase * 0.5f) * 0.15f) * BodyVoxelSize;
 	Torso->SetRelativeLocation(FVector(0, 0, 14 * BodyVoxelSize + Bob));
@@ -1003,6 +1035,9 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	FRotator LeftArm(-30.f * S * Moving, 0, 0);
 	FRotator RightArm(30.f * S * Moving + 10.f, 0, 0);
 	FRotator SwordRot(-10.f, 0, 0);
+	// Elbows: a light bend that grows with the forward arm swing; the shield arm stays bent.
+	float ElbowL = 30.f + 25.f * Moving * FMath::Max(0.f, -S);
+	float ElbowR = 12.f + 30.f * Moving * FMath::Max(0.f, S);
 	if (SwingTime >= 0.f)
 	{
 		const float T = FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f);
@@ -1010,22 +1045,28 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		const float Yaw = FMath::Lerp(75.f, -75.f, Ease) * SwingSide;
 		RightArm = FRotator(85.f, Yaw, 0);
 		SwordRot = FRotator(-90.f, 0, 0);
+		ElbowR = FMath::Lerp(70.f, 0.f, Ease); // the elbow straightens through the slash
 	}
 	else if (bAttackHeld && ChargeHeldTime > 0.2f)
 	{
 		const float Shake = ChargeProgress >= 3.f ? FMath::Sin(GetWorld()->GetTimeSeconds() * 60.f) * 3.f : 0.f;
 		RightArm = FRotator(160.f + Shake, 0, 0);
 		SwordRot = FRotator(-90.f, 0, 0);
+		ElbowR = 25.f;
 	}
 	if (SheatheAnim >= 0.f)
 	{
 		// Reach up and back over the right shoulder, then drop the hand.
 		const float K = FMath::Sin(FMath::Clamp(SheatheAnim / 0.4f, 0.f, 1.f) * PI);
-		RightArm = FRotator(FMath::Lerp(RightArm.Pitch, 165.f, K), 0, FMath::Lerp(0.f, -20.f, K));
+		RightArm = FRotator(FMath::Lerp(RightArm.Pitch, 150.f, K), 0, FMath::Lerp(0.f, -20.f, K));
+		ElbowR = FMath::Lerp(ElbowR, 110.f, K); // the hand reaches over the shoulder
 	}
-	if (bSwordSheathed) { SwordRot = FRotator(-67.f, -70.f, 90.f); }
+	if (bSwordSheathed) { SwordRot = FRotator(-73.f, -62.f, 90.f); }
+	if (DodgeTime >= 0.f) { ElbowL = 80.f; ElbowR = FMath::Max(ElbowR, 80.f); }
 	ArmL->SetRelativeRotation(LeftArm);
 	ArmR->SetRelativeRotation(FMath::RInterpTo(ArmR->GetRelativeRotation(), RightArm, DeltaSeconds, 40.f));
+	ForearmL->SetRelativeRotation(FMath::RInterpTo(ForearmL->GetRelativeRotation(), FRotator(ElbowL, 0, 0), DeltaSeconds, 30.f));
+	ForearmR->SetRelativeRotation(FMath::RInterpTo(ForearmR->GetRelativeRotation(), FRotator(ElbowR, 0, 0), DeltaSeconds, 40.f));
 	if (bSwordSheathed) { Sword->SetRelativeRotation(SwordRot); }
 	else { Sword->SetRelativeRotation(FMath::RInterpTo(Sword->GetRelativeRotation(), SwordRot, DeltaSeconds, 40.f)); }
 
@@ -1036,17 +1077,33 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 
 void ACMHero::SetSwordSheathed(bool bSheathed)
 {
-	if (!Sword || !Torso || !ArmR) return;
+	if (!Sword || !Torso || !ForearmR) return;
 	bSwordSheathed = bSheathed;
 	if (bSheathed)
 	{
 		// Grip sits above the right shoulder; the blade runs down inside the scabbard.
 		Sword->AttachToComponent(Torso, FAttachmentTransformRules::KeepRelativeTransform);
-		Sword->SetRelativeLocationAndRotation(FVector(-6.2f, 4.5f, 12.5f) * BodyVoxelSize, FRotator(-67.f, -70.f, 90.f));
+		Sword->SetRelativeLocationAndRotation(FVector(-6.2f, 4.5f, 12.5f) * BodyVoxelSize, FRotator(-73.f, -62.f, 90.f));
 	}
 	else
 	{
-		Sword->AttachToComponent(ArmR, FAttachmentTransformRules::KeepRelativeTransform);
-		Sword->SetRelativeLocationAndRotation(FVector(0.5f, 0, -11) * BodyVoxelSize, FRotator(-10.f, 0, 0));
+		Sword->AttachToComponent(ForearmR, FAttachmentTransformRules::KeepRelativeTransform);
+		Sword->SetRelativeLocationAndRotation(FVector(0.5f, 0, -5) * BodyVoxelSize, FRotator(-10.f, 0, 0));
 	}
+}
+
+void ACMHero::CMWalk(float Right, float Up, float Seconds)
+{
+	InputRight = Right;
+	InputUp = Up;
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { InputRight = 0.f; InputUp = 0.f; }), FMath::Max(0.05f, Seconds), false);
+}
+
+void ACMHero::CMTiltShift(float Fstop, float SensorWidth)
+{
+	TiltShiftFstop = Fstop;
+	TiltShiftSensorWidth = SensorWidth;
+	Camera->PostProcessSettings.DepthOfFieldFstop = Fstop;
+	Camera->PostProcessSettings.DepthOfFieldSensorWidth = SensorWidth;
 }

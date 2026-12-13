@@ -86,6 +86,8 @@ private:
 	void DrawFiles(float X, float Y, float W, float H, bool bSave);
 	void DrawOptions(float X, float Y, float W, float H);
 	void DrawConfirm();
+	/** Asks to confirm, then fades out and reloads the start town with the title screen open. */
+	void ReturnToTitle();
 	void DrawDialogue();
 	void DrawHint(const FString& Text);
 	/** One save-file card; returns true when activated. */
@@ -119,6 +121,8 @@ private:
 	float Appear = 1.f;
 	float Blur = 0.f;
 	float Now = 0.f, Dt = 0.f;
+	/** >= 0 while fading to black before returning to the title screen. */
+	float ReturnFade = -1.f;
 	bool bTitleChecked = false;
 
 	TArray<FItem> Items, LastItems;

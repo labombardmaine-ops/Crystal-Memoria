@@ -43,7 +43,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
 	float TiltShiftFstop = 1.2f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
-	float TiltShiftSensorWidth = 120.f;
+	float TiltShiftSensorWidth = 350.f;
 
 	// --- Movement and combat tuning ---
 	UPROPERTY(EditAnywhere, Category = "Combat")
@@ -149,6 +149,11 @@ public:
 	UFUNCTION(Exec) void CMKillLater(float Delay, float Radius = 600.f);
 	/** Dev: jump now. */
 	UFUNCTION(Exec) void CMJump() { OnJumpPressed(FInputActionValue()); }
+	/** Test helper: holds the move input (camera-relative) for a number of seconds. */
+	UFUNCTION(Exec) void CMWalk(float Right, float Up, float Seconds);
+	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
+	/** Tuning helper: sets the tilt-shift f-stop and sensor width (mm). */
+	UFUNCTION(Exec) void CMTiltShift(float Fstop, float SensorWidth);
 	/** Dev: orbit the camera to a yaw (degrees, default view is -90). */
 	UFUNCTION(Exec) void CMCameraYaw(float Yaw) { CameraYaw = Yaw; }
 	UFUNCTION(Exec) void CMCameraPitch(float Pitch, float Distance = 0.f) { CameraPitch = Pitch; if (Distance > 0.f) { CameraDistance = Distance; } }
@@ -238,6 +243,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ArmR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LegL;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LegR;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShinL;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShinR;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ForearmL;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ForearmR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Sword;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShieldPart;
 	/** Leather scabbard worn diagonally across the back, hilt over the right shoulder. */

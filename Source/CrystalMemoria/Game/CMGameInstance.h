@@ -105,6 +105,8 @@ public:
 	bool bSpawnAtCrystal = false;
 	/** The title screen shows once, at startup. */
 	bool bTitleDone = false;
+	/** Set by Return to Title: the title opens on the next level even when -NoTitle was given. */
+	bool bForceTitle = false;
 
 	// --- Save files ---
 	FCMSlotInfo GetSlotInfo(int32 Slot) const;

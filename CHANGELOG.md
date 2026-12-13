@@ -6,7 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Return to Title in the pause menu's Options tab, with a confirm box; fades out and reloads the
+  title screen with a fresh journey.
+
 ### Changed
+- The hero has knees and elbows: knees bend and shins trail when running, tuck in jumps, bend on
+  landing and into the dodge roll; elbows bend with the arm swing and straighten through a slash.
+- The camera only orbits now; its tilt is fixed at the 3/4 angle (R3 / V zoom unchanged).
+- Stronger tilt-shift depth of field. It was on, but at the normal play distance the blur only
+  barely reached the screen edges, so it looked like it was not working.
 - New hero look from Matt's concept sheet, taller and slimmer (about 3.3 heads tall instead of a chibi 2): chestnut hair with a full fringe, silver circlet with a
   red gem, violet eyes, rose tunic with lavender trim, leather bandolier and belt, purple
   trousers, brown boots, a steel sword
