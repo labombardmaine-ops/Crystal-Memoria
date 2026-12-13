@@ -165,6 +165,15 @@ float ACMGameMode::GetTitleCardProgress() const
 	return (T - TitleStart) / (TitleEnd - TitleStart);
 }
 
+void ACMGameMode::ShowBubble(AActor* Over, const FText& Text, float Seconds, float Height)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	Bubbles.RemoveAll([Now, Over](const FBubble& B) { return B.End < Now || !B.Actor.IsValid() || B.Actor.Get() == Over; });
+	FBubble B;
+	B.Actor = Over; B.Text = Text; B.Start = Now; B.End = Now + Seconds; B.Height = Height;
+	Bubbles.Add(B);
+}
+
 void ACMGameMode::ScreenFlash(const FLinearColor& Color, float Seconds)
 {
 	FlashColor = Color;

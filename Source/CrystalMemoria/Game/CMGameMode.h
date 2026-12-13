@@ -36,6 +36,10 @@ public:
 	float GetTitleCardProgress() const;
 	/** A full-screen flash that fades out. */
 	void ScreenFlash(const FLinearColor& Color, float Seconds);
+	/** A little speech bubble over an actor ("Meow!"), Height cm above its origin. */
+	void ShowBubble(AActor* Over, const FText& Text, float Seconds, float Height = 80.f);
+	struct FBubble { TWeakObjectPtr<AActor> Actor; FText Text; float Start = 0.f, End = 0.f, Height = 80.f; };
+	const TArray<FBubble>& GetBubbles() const { return Bubbles; }
 	FLinearColor GetScreenFlash() const;
 
 	// --- Dialogue (one or two lines per page; interact again to advance) ---
@@ -76,6 +80,7 @@ private:
 	float MessageStart = 0.f;
 	FText TitleCard;
 	float TitleStart = 0.f, TitleEnd = 0.f;
+	TArray<FBubble> Bubbles;
 	FLinearColor FlashColor = FLinearColor::White;
 	float FlashStart = 0.f, FlashEnd = 0.f;
 	float LastTravelAttempt = -100.f;

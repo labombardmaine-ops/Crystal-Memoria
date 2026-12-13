@@ -90,5 +90,6 @@ private:
 	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
 	void DrawClock(float UI);
 	void DrawTitleCard(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
+	void DrawBubbles(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
 	float Letterbox = 0.f;
 };

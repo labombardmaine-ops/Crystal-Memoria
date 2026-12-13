@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMCombatCharacter.h"
@@ -23,6 +23,8 @@ public:
 	/** Varies villagers' looks and lines. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "NPC")
 	int32 Variant = 0;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Rod;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Line;
 
 	FText GetSpeakerName() const;
 	TArray<FText> GetLines() const;

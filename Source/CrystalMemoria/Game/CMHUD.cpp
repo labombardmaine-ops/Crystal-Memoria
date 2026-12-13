@@ -605,6 +605,42 @@ namespace
 
 FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y) { return TileColor(T, Height, X, Y); }
 
+void ACMHUD::DrawBubbles(const ACMGameMode* GM, UCMUIKit* Kit, float UI)
+{
+	// Small round speech bubbles with a tail, popping in over animals and the like.
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (const ACMGameMode::FBubble& B : GM->GetBubbles())
+	{
+		const AActor* A = B.Actor.Get();
+		if (!A || Now > B.End) continue;
+		FVector2D SP;
+		if (!PC->ProjectWorldLocationToScreen(A->GetActorLocation() + FVector(0, 0, B.Height), SP, true)) continue;
+		const float T = FMath::Clamp((Now - B.Start) / 0.2f, 0.f, 1.f);
+		const float C1 = 1.70158f, C3 = C1 + 1.f;
+		const float Pop = 1.f + C3 * FMath::Pow(T - 1.f, 3.f) + C1 * FMath::Pow(T - 1.f, 2.f);
+		const float Alpha = FMath::Clamp((B.End - Now) / 0.3f, 0.f, 1.f);
+		const FString S = B.Text.ToString();
+		const float Px = Kit->FontPx(3.4f) * FMath::Max(0.2f, Pop);
+		const float TW = Kit->TextWidth(S, Px), TH = 7.f * Px;
+		const float PadX = 12.f * UI, PadY = 8.f * UI;
+		const float W = TW + PadX * 2.f, H = TH + PadY * 2.f;
+		const float X = SP.X - W * 0.5f, Y = SP.Y - H - 12.f * UI - (1.f - T) * 10.f * UI;
+		const FLinearColor Fill(1.f, 0.98f, 0.92f, 0.95f * Alpha), Edge(0.12f, 0.1f, 0.14f, Alpha);
+		Kit->RoundRect(X - 2.f * UI, Y - 2.f * UI, W + 4.f * UI, H + 4.f * UI, H * 0.5f + 2.f * UI, Edge, Edge);
+		Kit->RoundRect(X, Y, W, H, H * 0.5f, Fill, Fill);
+		// Tail: a little stepped triangle under the bubble.
+		for (int32 K = 0; K < 3; ++K)
+		{
+			const float SW = (6.f - K * 2.f) * UI * 1.5f;
+			DrawRect(Edge, SP.X - SW * 0.5f - 2.f * UI, Y + H + K * 3.f * UI, SW + 4.f * UI, 3.f * UI + 2.f * UI);
+			DrawRect(Fill, SP.X - SW * 0.5f, Y + H - 1.f * UI + K * 3.f * UI, SW, 3.f * UI + 1.f * UI);
+		}
+		Kit->Text(S, X + PadX, Y + PadY, Px, FLinearColor(0.15f, 0.12f, 0.18f, Alpha), false);
+	}
+}
+
 void ACMHUD::DrawTitleCard(const ACMGameMode* GM, UCMUIKit* Kit, float UI)
 {
 	// A boss's name, big: it bursts in letter by letter from wide spacing with a glowing rule
@@ -877,6 +913,7 @@ void ACMHUD::DrawHUD()
 	}
 	if (Menu) { Menu->Draw(Canvas); } // keeps the menu's per-frame state (title check, blur fade) running
 	if (Hero && Kit) { DrawInteractPrompt(Hero, Kit, UI); }
+	if (GM && Kit) { DrawBubbles(GM, Kit, UI); }
 	// (The controls list lives in Options > Controls; nothing is printed over the game.)
 }
 

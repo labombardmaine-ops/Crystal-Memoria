@@ -274,10 +274,13 @@ spawns = [
     # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
     ("Chest50", 31, 8), ("Secret", 31, 8),
     ("GuardianStatue", 9, 67), ("Secret", 9, 67),
+    # Fish in the river and the pond, birds in the fields.
+    ("Fish", 44, 12), ("Fish", 42, 30), ("Fish", 57, 62), ("Fish", 43, 66),
+    ("Birds", 22, 45), ("Birds", 66, 22),
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

@@ -93,6 +93,7 @@ public:
 	/** A tile of a secret shelf not yet found (the maps draw it as rock). */
 	bool IsHiddenSecretTile(int32 TX, int32 TY) const;
 	FName SecretFlag(FIntPoint S) const;
+	void SpawnFoam();
 	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
 	FVector GetPlayerStart(FName FromArea = NAME_None) const;
 	const FCMTileMap& GetMap() const { return Map; }

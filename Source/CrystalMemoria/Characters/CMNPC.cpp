@@ -23,7 +23,8 @@ namespace
 		bool bHelmet = false;
 		bool bBun = false;
 		bool bShortSleeves = false;
-		int32 Prop = 0;            // 0 none, 1 staff, 2 spear, 3 hammer
+		bool bStrawHat = false;
+		int32 Prop = 0;            // 0 none, 1 staff, 2 spear, 3 hammer, 4 fishing rod
 	};
 
 	FLook LookFor(FName NPCRole, int32 Variant)
@@ -33,6 +34,7 @@ namespace
 		else if (NPCRole == TEXT("Guard")) { L.Shirt = ClothBlue; L.Pants = LeatherDark; L.bHelmet = true; L.Prop = 2; }
 		else if (NPCRole == TEXT("Shopkeeper")) { L.Skin = SkinTan; L.Hair = HairBlack; L.Shirt = ClothYellow; L.ApronColor = ApronGreen; }
 		else if (NPCRole == TEXT("Smith")) { L.Hair = HairAuburn; L.BeardColor = HairAuburn; L.Shirt = ClothBrown; L.ApronColor = Apron; L.bShortSleeves = true; L.Prop = 3; }
+		else if (NPCRole == TEXT("Fisher")) { L.Hair = HairAuburn; L.Shirt = ClothBlue; L.Pants = ClothBrown; L.bShortSleeves = true; L.bStrawHat = true; L.Prop = 4; }
 		else if (NPCRole == TEXT("Innkeeper")) { L.Hair = HairBlonde; L.bBun = true; L.Shirt = ClothRed; L.ApronColor = Tunic; }
 		else
 		{
@@ -63,6 +65,7 @@ ACMNPC::ACMNPC()
 void ACMNPC::BeginPlay()
 {
 	BodyYaw = HomeYaw;
+	if (NPCRole == TEXT("Fisher")) { BodyVoxelSize = 6.f; } // a boy, a head shorter than the grown-ups
 	Super::BeginPlay();
 	Phase = Variant * 1.7f;
 	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
@@ -115,6 +118,12 @@ void ACMNPC::BuildBody()
 		H.Box(0, 10, 4, 6, 10, 7, L.Hair);
 		H.Box(9, 1, 6, 10, 9, 6, L.Hair); // fringe
 		if (L.bBun) { H.Box(1, 4, 9, 3, 6, 10, L.Hair); }
+		if (L.bStrawHat)
+		{
+			H.Box(0, 0, 8, 10, 10, 8, Sand1);   // brim
+			H.Box(2, 2, 9, 8, 8, 10, Sand0);    // crown
+			H.Box(2, 2, 9, 8, 8, 9, ClothRed);  // band
+		}
 	}
 	if (L.BeardColor)
 	{
@@ -139,6 +148,23 @@ void ACMNPC::BuildBody()
 		S.Box(1, 1, 25, 1, 1, 27, Steel);
 		S.Box(1, 0, 25, 1, 2, 25, Steel);
 		AddPart(TEXT("Spear"), S, FVector(1.5f, 1.5f, 10), ArmR, FVector(1.5f, 0, -6));
+	}
+	else if (L.Prop == 4)
+	{
+		// A long cane rod; the arm holds it out over the water (see Tick), and a line drops
+		// straight down from the tip to a red-and-white float.
+		FCMVoxelGrid S(2, 2, 30);
+		S.Box(0, 0, 0, 1, 1, 5, LeatherDark);
+		S.Box(0, 0, 6, 1, 1, 29, Wood1);
+		S.Box(0, 0, 18, 1, 1, 29, Wood0);
+		Rod = AddPart(TEXT("Rod"), S, FVector(1, 1, 4), ArmR, FVector(1.5f, 0, -6));
+		Rod->SetRelativeScale3D(FVector(0.55f, 0.55f, 1.f));
+		FCMVoxelGrid Ln(1, 1, 34);
+		Ln.Box(0, 0, 3, 0, 0, 33, EyeWhite);
+		Ln.Box(0, 0, 0, 0, 0, 1, ClothRed);
+		Ln.Box(0, 0, 2, 0, 0, 2, EyeWhite);
+		Line = AddPart(TEXT("Line"), Ln, FVector(0.5f, 0.5f, 0), nullptr, FVector(27.f, 2.f, -8.f));
+		Line->SetRelativeScale3D(FVector(0.25f, 0.25f, 1.f));
 	}
 	else if (L.Prop == 3)
 	{
@@ -169,6 +195,21 @@ void ACMNPC::Tick(float DeltaSeconds)
 		if (bAsleep) return;
 	}
 
+	// The fishing boy sits still with his rod out; the float bobs on the swell.
+	if (Rod && Torso)
+	{
+		ArmR->SetRelativeRotation(FRotator(62.f + 2.f * FMath::Sin(Phase * 1.3f), 0, 0));
+		ArmL->SetRelativeRotation(FRotator(48.f, 0, 0));
+		Torso->SetRelativeLocation(FVector(0, 0, 6 * BodyVoxelSize + 0.2f * BodyVoxelSize * FMath::Sin(Phase * 1.1f)));
+		if (Line)
+		{
+			// Every so often a nibble tugs the float under.
+			const float Nibble = FMath::Fmod(Phase, 9.f) > 8.2f ? FMath::Abs(FMath::Sin(Phase * 22.f)) * 6.f : 0.f;
+			Line->SetRelativeLocation(FVector(27.f, 2.f, -8.f) * BodyVoxelSize + FVector(0, 0, 3.f * FMath::Sin(Phase * 1.7f) - Nibble));
+		}
+		FaceYaw(HomeYaw, DeltaSeconds, 120.f, false); // keeps his eyes on the float
+		return;
+	}
 	// Idle bob and a gentle arm sway.
 	if (Torso)
 	{
@@ -197,6 +238,7 @@ FText ACMNPC::GetSpeakerName() const
 	if (NPCRole == TEXT("Shopkeeper")) return NSLOCTEXT("CM", "NPC_Shop", "Shopkeeper");
 	if (NPCRole == TEXT("Smith")) return NSLOCTEXT("CM", "NPC_Smith", "Smith");
 	if (NPCRole == TEXT("Innkeeper")) return NSLOCTEXT("CM", "NPC_Inn", "Innkeeper");
+	if (NPCRole == TEXT("Fisher")) return NSLOCTEXT("CM", "NPC_Fisher", "Fishing Boy");
 	return NSLOCTEXT("CM", "NPC_Villager", "Villager");
 }
 
@@ -237,6 +279,13 @@ TArray<FText> ACMNPC::GetLines() const
 		return {
 			NSLOCTEXT("CM", "Inn1", "We're airing out the beds and patching the roof. The inn opens soon!"),
 			NSLOCTEXT("CM", "Inn2", "Until then, the Memory Crystal in the plaza will mend your wounds for free."),
+		};
+	}
+	if (NPCRole == TEXT("Fisher"))
+	{
+		return {
+			NSLOCTEXT("CM", "Fish1", "Shhh! You'll scare them off. I've had three nibbles already today."),
+			NSLOCTEXT("CM", "Fish2", "Grandpa says the big ones only bite after dark, so I'm staying out late. Don't tell my mom."),
 		};
 	}
 	switch (Variant % 4)

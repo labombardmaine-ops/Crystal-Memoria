@@ -1,0 +1,128 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "World/CMInteractable.h"
+#include "CMLife.generated.h"
+
+class UProceduralMeshComponent;
+class ACMHero;
+
+/**
+ * A town animal that potters about near home: a cat, a chicken or a dog. Walk up and Pet it
+ * (cats, dogs) or Talk to it (chickens) and it answers with a meow, a cluck or a bark and a little
+ * speech bubble. The dog trots after you for a while when you're close.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMAnimal : public AActor, public ICMInteractable
+{
+	GENERATED_BODY()
+public:
+	ACMAnimal();
+	/** "Cat", "Chicken" or "Dog"; Variant picks the coat. Set before BeginPlay. */
+	FName Kind = TEXT("Cat");
+	int32 Variant = 0;
+
+	virtual FText GetInteractVerb() const override;
+	virtual FVector GetInteractPoint() const override { return GetActorLocation(); }
+	virtual float GetInteractRange() const override { return 150.f; }
+	virtual void Interact(ACMHero* Hero) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> BodyRoot;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Body;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Head;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Tail;
+	void Build();
+	bool PickTarget();
+	float GroundAt(const FVector& P, bool& bOk) const;
+	FVector Home, Target;
+	float Yaw = 0.f;
+	float IdleTime = 1.f;
+	float Speed = 80.f;
+	float Phase = 0.f;
+	float ReactTime = -1.f;
+	float FollowTime = 0.f;
+	bool bWalking = false;
+	float V = 5.f; // voxel size
+};
+
+/**
+ * A few birds (gulls by the water, sparrows in town) pecking about on the ground. Come too close
+ * and they burst up and fly off; a while after you've gone they glide back in and land.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMBirdFlock : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMBirdFlock();
+	bool bGulls = false;
+	int32 Count = 4;
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	struct FBird
+	{
+		TObjectPtr<UProceduralMeshComponent> Body;
+		TObjectPtr<UProceduralMeshComponent> WingL;
+		TObjectPtr<UProceduralMeshComponent> WingR;
+		FVector Spot;      // where it sits, relative to the actor
+		FVector Pos;       // current, relative
+		FVector FlyDir;
+		float Yaw = 0.f, Phase = 0.f, Hop = 0.f;
+	};
+	TArray<FBird> Birds;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	enum class EState : uint8 { Ground, Flee, Away, Return } State = EState::Ground;
+	float StateTime = 0.f;
+};
+
+/**
+ * A little school of fish under the water's surface. They drift and turn in lazy circles; when
+ * the hero splashes near they dart away in all directions, then gather back.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMFishSchool : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMFishSchool();
+	int32 Count = 5;
+	float Radius = 140.f;
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	struct FFish { TObjectPtr<UProceduralMeshComponent> Mesh; FVector Pos, Vel; float Phase = 0.f; float Scatter = 0.f; };
+	TArray<FFish> Fish;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	float Cooldown = 0.f;
+};
+
+/**
+ * Foam: bits of white water that bob and fizz along shores, around the dock posts and where the
+ * waterfalls land, spawned only near the hero.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMFoam : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMFoam();
+	/** World points along shores (surface level) and at waterfall feet. */
+	TArray<FVector> ShorePoints;
+	TArray<FVector> FallPoints;
+protected:
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	float Acc = 0.f;
+};

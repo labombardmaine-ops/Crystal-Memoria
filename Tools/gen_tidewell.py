@@ -221,14 +221,26 @@ spawns = [
     ("Lamp", 41, 22),
     ("Lamp", 8, 19),
     ("Sign", 40, 18),
+    # Docks: the fishing boy at the end of the south pier, crates, barrels and mooring cleats.
+    ("NPC_Fisher", 14, 37),
+    ("DockCleatN", 3, 20), ("DockBarrels", 5, 21), ("DockCrates", 1, 21),
+    ("DockCleatE", 15, 36), ("DockBarrels", 15, 38), ("DockCrates", 14, 35),
+    # Animals and birds.
+    ("Cat", 18, 19), ("Cat", 40, 25), ("Chicken", 12, 30), ("Chicken", 14, 31), ("Dog", 36, 20),
+    ("Birds", 25, 18), ("Gulls", 4, 21), ("Gulls", 11, 33),
+    ("Fish", 10, 36), ("Fish", 3, 24), ("Fish", 20, 37),
 ]
 
 for name, x, y in spawns:
     t = terrain[y][x]
     if name.startswith("Boat"):
         ok = t == "W"
+    elif name.startswith("Dock") or name == "NPC_Fisher":
+        ok = t == "K"
+    elif name == "Fish":
+        ok = t in "Ww"
     else:
-        ok = t in "GgSDPTZU" or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
+        ok = t in "GgSDPTZU" or (name in ("Gulls", "Birds") and t == "K") or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
 

@@ -14,6 +14,7 @@
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
+#include "World/CMLife.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -630,6 +631,61 @@ namespace
 		for (int32 Z = BaseZ + 4; Z <= BaseZ + 13; ++Z)
 			for (int32 Lng = 11 - (BaseZ + 13 - Z) / 2; Lng < 11; ++Lng) { Put(Lng, 0, Z, CMPal::Sail); }
 		Put(4, -2, BaseZ, CMPal::Rope); Put(5, -2, BaseZ, CMPal::Rope); Put(4, -1, BaseZ, CMPal::Rope);
+	}
+
+	/** Dock clutter: a pair of barrels, stacked crates, or an iron cleat with a mooring rope running
+	 *  off toward the boat in direction Dir (0 N, 1 E, 2 S, 3 W). */
+	void BuildDockProp(const FWorldGrid& W, int32 CX, int32 CY, int32 Z0, int32 Kind, int32 Dir, uint32 Seed)
+	{
+		auto Barrel = [&](int32 X, int32 Y, int32 Z)
+		{
+			for (int32 K = 0; K <= 6; ++K)
+				for (int32 J = 0; J < 4; ++J) for (int32 I = 0; I < 4; ++I)
+				{
+					if ((I == 0 || I == 3) && (J == 0 || J == 3)) continue;
+					const bool bBand = K == 1 || K == 5;
+					W.Set(X + I, Y + J, Z + K, bBand ? CMPal::Iron : (K == 6 ? CMPal::WoodDark : (((I + J) & 1) ? CMPal::Wood0 : CMPal::Wood1)));
+				}
+		};
+		auto Crate = [&](int32 X, int32 Y, int32 Z, int32 N)
+		{
+			for (int32 K = 0; K < N; ++K) for (int32 J = 0; J < N; ++J) for (int32 I = 0; I < N; ++I)
+			{
+				const int32 Edges = (I == 0 || I == N - 1) + (J == 0 || J == N - 1) + (K == 0 || K == N - 1);
+				const bool bDiag = (I == K || I == N - 1 - K) && (J == 0 || J == N - 1);
+				W.Set(X + I, Y + J, Z + K, (Edges >= 2 || bDiag) ? CMPal::ChestWoodDark : CMPal::ChestWood);
+			}
+		};
+		if (Kind == 0)
+		{
+			Barrel(CX - 4, CY - 3, Z0);
+			Barrel(CX, CY - 1, Z0);
+			if (Seed & 1) { Barrel(CX - 3, CY + 1, Z0); }
+		}
+		else if (Kind == 1)
+		{
+			Crate(CX - 4, CY - 3, Z0, 5);
+			Crate(CX - 3, CY - 2, Z0 + 5, 4);
+			Crate(CX + 1, CY - 1, Z0, 4);
+		}
+		else
+		{
+			// Cleat: a short iron post with a horn across the top, rope coiled at its foot.
+			W.Set(CX, CY, Z0, CMPal::Iron); W.Set(CX, CY, Z0 + 1, CMPal::Iron);
+			const bool bAlongX = Dir == 0 || Dir == 2;
+			for (int32 K = -1; K <= 1; ++K) { if (bAlongX) W.Set(CX + K, CY, Z0 + 2, CMPal::Iron); else W.Set(CX, CY + K, Z0 + 2, CMPal::Iron); }
+			static const int32 Ring[8][2] = { {-1,-1},{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0} };
+			for (const auto& R : Ring) { W.Set(CX + R[0], CY + R[1], Z0, CMPal::Rope); }
+			// The mooring line: off the dock edge, sagging, to the boat's gunwale.
+			const int32 DX = Dir == 1 ? 1 : Dir == 3 ? -1 : 0, DY = Dir == 2 ? 1 : Dir == 0 ? -1 : 0;
+			for (int32 S = 1; S <= 12; ++S)
+			{
+				const float T = S / 12.f;
+				const int32 Sag = FMath::RoundToInt(3.f * FMath::Sin(T * PI));
+				const int32 Z = Z0 + 2 - FMath::RoundToInt(T * 1.f) - Sag;
+				W.Set(CX + DX * S, CY + DY * S, Z, CMPal::Rope);
+			}
+		}
 	}
 
 	uint8 PickGrass(int32 VX, int32 VY)
@@ -1473,6 +1529,16 @@ namespace
 				BuildRuin(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Z0, CMHash(E.Tile.X, E.Tile.Y, 0, 151));
 				continue;
 			}
+			if (Type.StartsWith(TEXT("Dock")))
+			{
+				// Props may lean over chunk borders a little; build them for neighbors too.
+				if (!ChunkRect.Contains(E.Tile) && !FIntRect(ChunkRect.Min - FIntPoint(1, 1), ChunkRect.Max + FIntPoint(1, 1)).Contains(E.Tile)) continue;
+				const int32 Z0 = BaseZ + Map.HeightAt(E.Tile.X, E.Tile.Y) * LevelVoxels;
+				const int32 Kind = Type == TEXT("DockBarrels") ? 0 : Type == TEXT("DockCrates") ? 1 : 2;
+				const int32 Dir = Type.EndsWith(TEXT("N")) ? 0 : Type.EndsWith(TEXT("E")) ? 1 : Type.EndsWith(TEXT("S")) ? 2 : 3;
+				BuildDockProp(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Z0, Kind, Dir, CMHash(E.Tile.X, E.Tile.Y, 0, 77));
+				continue;
+			}
 			if (!Type.StartsWith(TEXT("Boat"))) continue;
 			if (!ChunkRect.Contains(E.Tile)) continue;
 			BuildBoat(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Type == TEXT("BoatEW"));
@@ -2139,7 +2205,9 @@ void ACMArea::SpawnTownFolk()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	int32 VillagerIndex = 0;
+	int32 AnimalIndex = 0;
 	Secrets.Reset();
+	SpawnFoam();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
@@ -2185,6 +2253,35 @@ void ACMArea::SpawnTownFolk()
 			continue;
 		}
 		if (Type == TEXT("Secret")) { Secrets.Add(E.Tile); continue; }
+		if (Type == TEXT("Cat") || Type == TEXT("Chicken") || Type == TEXT("Dog"))
+		{
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			if (ACMAnimal* An = World->SpawnActorDeferred<ACMAnimal>(ACMAnimal::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				An->Kind = E.Type;
+				An->Variant = AnimalIndex++;
+				An->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("Birds") || Type == TEXT("Gulls"))
+		{
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			if (ACMBirdFlock* Fl = World->SpawnActorDeferred<ACMBirdFlock>(ACMBirdFlock::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Fl->bGulls = Type == TEXT("Gulls");
+				Fl->Count = Fl->bGulls ? 3 : 4;
+				Fl->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("Fish"))
+		{
+			// Just under the surface of the water (surface voxel is one below the bank).
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile) - FVector(0, 0, CMWorld::VoxelSize * 1.6f));
+			World->SpawnActor<ACMFishSchool>(ACMFishSchool::StaticClass(), T, Params);
+			continue;
+		}
 		if (Type == TEXT("BossChest"))
 		{
 			// Appears after the Snapper falls (the fight spawns it); a journey that beat the boss
@@ -2330,6 +2427,35 @@ ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 	ACMEnemy* Enemy = GetWorld()->SpawnActor<ACMEnemy>(*Cls, Loc, Rot, Params);
 	if (Enemy) { Enemy->HomeLocation = Loc; }
 	return Enemy;
+}
+
+void ACMArea::SpawnFoam()
+{
+	// Foam bits along every shore (water next to land, the dock posts included) and at the feet
+	// of waterfalls.
+	ACMFoam* Foam = GetWorld()->SpawnActor<ACMFoam>(ACMFoam::StaticClass(), FTransform::Identity);
+	if (!Foam) return;
+	const float Surface = -CMWorld::VoxelSize * 0.9f;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			const TCHAR T = Map.TerrainAt(TX, TY);
+			if (IsWaterfallSource(Map, TX, TY))
+			{
+				Foam->FallPoints.Add(TileToWorld(FIntPoint(TX, TY + 1)) + FVector(0, -30.f, Surface));
+				continue;
+			}
+			if (T != 'W' && T != 'w') continue;
+			static const int32 N[4][2] = { {1,0},{-1,0},{0,1},{0,-1} };
+			for (const auto& D : N)
+			{
+				const TCHAR O = Map.TerrainAt(TX + D[0], TY + D[1]);
+				if (O == 'W' || O == 'w' || O == 0) continue;
+				// On the water side of the edge between the two tiles.
+				Foam->ShorePoints.Add(TileToWorld(FIntPoint(TX, TY)) + FVector(D[0] * 38.f, D[1] * 38.f, Surface));
+			}
+		}
+	UE_LOG(LogCrystal, Log, TEXT("Foam: %d shore points, %d falls"), Foam->ShorePoints.Num(), Foam->FallPoints.Num());
 }
 
 bool ACMArea::IsHiddenSecretTile(int32 TX, int32 TY) const
