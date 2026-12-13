@@ -35,17 +35,17 @@ FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y);
 
 namespace
 {
-	const FName TitleItems[5] = { TEXT("TNew"), TEXT("TContinue"), TEXT("TLoad"), TEXT("TOptions"), TEXT("TQuit") };
+	const FName MenuTitleItems[5] = { TEXT("TNew"), TEXT("TContinue"), TEXT("TLoad"), TEXT("TOptions"), TEXT("TQuit") };
 
-	FString FormatPlayTime(float Seconds)
+	FString MenuFormatPlayTime(float Seconds)
 	{
 		const int32 T = FMath::FloorToInt(Seconds);
 		return FString::Printf(TEXT("%d:%02d:%02d"), T / 3600, (T / 60) % 60, T % 60);
 	}
 
-	float SmoothStep01(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); }
+	float MenuSmoothStep01(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); }
 
-	float Hash2(int32 X, int32 Y)
+	float MenuHash2(int32 X, int32 Y)
 	{
 		uint32 H = (uint32)X * 374761393u + (uint32)Y * 668265263u;
 		H = (H ^ (H >> 13)) * 1274126177u;
@@ -53,16 +53,16 @@ namespace
 	}
 
 	/** Smooth value noise in 0..1. */
-	float Noise(float X, float Y)
+	float MenuNoise(float X, float Y)
 	{
 		const int32 X0 = FMath::FloorToInt(X), Y0 = FMath::FloorToInt(Y);
-		const float FX = SmoothStep01(X - X0), FY = SmoothStep01(Y - Y0);
-		const float A = FMath::Lerp(Hash2(X0, Y0), Hash2(X0 + 1, Y0), FX);
-		const float B = FMath::Lerp(Hash2(X0, Y0 + 1), Hash2(X0 + 1, Y0 + 1), FX);
+		const float FX = MenuSmoothStep01(X - X0), FY = MenuSmoothStep01(Y - Y0);
+		const float A = FMath::Lerp(MenuHash2(X0, Y0), MenuHash2(X0 + 1, Y0), FX);
+		const float B = FMath::Lerp(MenuHash2(X0, Y0 + 1), MenuHash2(X0 + 1, Y0 + 1), FX);
 		return FMath::Lerp(A, B, FY);
 	}
 
-	void DrawTexture(UCanvas* C, UTexture* Tex, float X, float Y, float W, float H, const FLinearColor& Color,
+	void MenuDrawTexture(UCanvas* C, UTexture* Tex, float X, float Y, float W, float H, const FLinearColor& Color,
 		FVector2D UV0 = FVector2D(0, 0), FVector2D UV1 = FVector2D(1, 1), ESimpleElementBlendMode Blend = SE_BLEND_Translucent)
 	{
 		if (!C || !Tex || !Tex->GetResource()) return;
@@ -188,7 +188,7 @@ void UCMMenu::UpdateBlur(float Target, float InDt)
 {
 	Blur = FMath::FInterpConstantTo(Blur, Target, InDt, 5.f);
 	if (BlurVolume) { BlurVolume->bEnabled = Blur > 0.001f; }
-	if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), SmoothStep01(Blur)); }
+	if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), MenuSmoothStep01(Blur)); }
 }
 
 void UCMMenu::Ask(const FString& Text, TFunction<void(bool)> OnResult)
@@ -301,7 +301,7 @@ void UCMMenu::OnAction(EAction A)
 		}
 		else if (Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions)
 		{
-			const FName Back = Screen == ECMScreen::TitleLoad ? TitleItems[2] : TitleItems[3];
+			const FName Back = Screen == ECMScreen::TitleLoad ? MenuTitleItems[2] : MenuTitleItems[3];
 			Open(ECMScreen::Title);
 			Focus = Back;
 		}
@@ -493,12 +493,12 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	}
 
 	UpdateBlur(IsOpen() ? 1.f : 0.f, Dt);
-	Appear = SmoothStep01((Now - OpenTime) / 0.22f);
+	Appear = MenuSmoothStep01((Now - OpenTime) / 0.22f);
 	if (IsTitle()) { DrawTitleBackground(); }
 	if (Blur > 0.f)
 	{
 		// A cool tint over the blurred game so glass panels read clearly (also the fallback if the blur material is missing).
-		Kit->Rect(0, 0, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.02f, 0.05f, 0.1f, (BlurMID ? 0.22f : 0.5f) * SmoothStep01(Blur)));
+		Kit->Rect(0, 0, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.02f, 0.05f, 0.1f, (BlurMID ? 0.22f : 0.5f) * MenuSmoothStep01(Blur)));
 	}
 
 	bBlockWidgets = Confirm.bOpen;
@@ -529,7 +529,7 @@ void UCMMenu::DrawTitleBackground()
 	UCanvas* C = Kit->GetCanvas();
 	if (TitleVideo && TitlePlayer && TitlePlayer->IsPlaying())
 	{
-		DrawTexture(C, TitleVideo, 0, 0, C->ClipX, C->ClipY, FLinearColor(1, 1, 1, 1), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
+		MenuDrawTexture(C, TitleVideo, 0, 0, C->ClipX, C->ClipY, FLinearColor(1, 1, 1, 1), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
 	}
 	// Soft dark vignette top and bottom keeps the logo and menu readable.
 	Kit->RoundRect(-20.f, -20.f, C->ClipX + 40.f, C->ClipY * 0.5f, 0.f, FLinearColor(0.01f, 0.02f, 0.05f, 0.45f), FLinearColor(0.01f, 0.02f, 0.05f, 0.f));
@@ -541,7 +541,7 @@ void UCMMenu::DrawTitle()
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale(), W = C->ClipX, H = C->ClipY;
 	const bool bHasSave = Slots[0].bUsed || Slots[1].bUsed || Slots[2].bUsed;
-	DefaultFocus = bHasSave ? TitleItems[1] : TitleItems[0];
+	DefaultFocus = bHasSave ? MenuTitleItems[1] : MenuTitleItems[0];
 
 	// Logo: the game's logo image with a soft glow pulse and drifting crystal sparkles,
 	// or the name in pixel letters if the image is not imported.
@@ -553,12 +553,12 @@ void UCMMenu::DrawTitle()
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 1.6f);
 		Kit->RoundRect(LX + LW * 0.15f, LY + LH * 0.2f, LW * 0.7f, LH * 0.6f, LH * 0.3f,
 			FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear), FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear));
-		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
+		MenuDrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
 		for (int32 I = 0; I < 14; ++I)
 		{
-			const float Seed = Hash2(I, 7);
+			const float Seed = MenuHash2(I, 7);
 			const float T = FMath::Frac(Now * (0.05f + 0.05f * Seed) + Seed);
-			const float SX = LX + LW * (0.1f + 0.8f * Hash2(I, 3)) + FMath::Sin(Now * 0.7f + I) * 12.f * S;
+			const float SX = LX + LW * (0.1f + 0.8f * MenuHash2(I, 3)) + FMath::Sin(Now * 0.7f + I) * 12.f * S;
 			const float SY = LY + LH * (0.95f - 0.9f * T);
 			const float A = FMath::Sin(T * PI) * Appear;
 			Kit->Diamond(SX, SY, (3.f + 3.f * Seed) * S, FLinearColor(0.75f, 0.97f, 1.f, 0.8f * A));
@@ -588,24 +588,24 @@ void UCMMenu::DrawTitle()
 	Kit->Glass(PX, PY, PW, PH, Appear);
 	const float BX = PX + 40.f * S;
 	float BY = PY + 35.f * S;
-	if (Button(TitleItems[0], BX, BY, BW, BH, TEXT("New Game")))
+	if (Button(MenuTitleItems[0], BX, BY, BW, BH, TEXT("New Game")))
 	{
 		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->PlayTime = 0.f; }
 		Close();
 		return;
 	}
 	BY += BH + Gap;
-	if (Button(TitleItems[1], BX, BY, BW, BH, TEXT("Continue"), bHasSave))
+	if (Button(MenuTitleItems[1], BX, BY, BW, BH, TEXT("Continue"), bHasSave))
 	{
 		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->LoadFromSlot(G->MostRecentSlot()); }
 		return;
 	}
 	BY += BH + Gap;
-	if (Button(TitleItems[2], BX, BY, BW, BH, TEXT("Load Game"), bHasSave)) { Open(ECMScreen::TitleLoad); return; }
+	if (Button(MenuTitleItems[2], BX, BY, BW, BH, TEXT("Load Game"), bHasSave)) { Open(ECMScreen::TitleLoad); return; }
 	BY += BH + Gap;
-	if (Button(TitleItems[3], BX, BY, BW, BH, TEXT("Options"))) { Open(ECMScreen::TitleOptions); return; }
+	if (Button(MenuTitleItems[3], BX, BY, BW, BH, TEXT("Options"))) { Open(ECMScreen::TitleOptions); return; }
 	BY += BH + Gap;
-	if (Button(TitleItems[4], BX, BY, BW, BH, TEXT("Quit")))
+	if (Button(MenuTitleItems[4], BX, BY, BW, BH, TEXT("Quit")))
 	{
 		UKismetSystemLibrary::QuitGame(HUD.Get(), HUD->GetOwningPlayerController(), EQuitPreference::Quit, false);
 		return;
@@ -629,7 +629,7 @@ void UCMMenu::DrawTitleLoad()
 	if (Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
 	{
 		Open(ECMScreen::Title);
-		Focus = TitleItems[2];
+		Focus = MenuTitleItems[2];
 		return;
 	}
 	DrawHint(TEXT("Enter / (A)  Load      Esc / (B)  Back"));
@@ -647,7 +647,7 @@ void UCMMenu::DrawTitleOptions()
 	if (Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
 	{
 		Open(ECMScreen::Title);
-		Focus = TitleItems[3];
+		Focus = MenuTitleItems[3];
 		return;
 	}
 	DrawHint(TEXT("Left / Right  Change      Esc / (B)  Back"));
@@ -720,7 +720,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	{
 		Preview->CaptureFrame(Dt);
 		const float UVH = IH / (IW * 1.25f);
-		DrawTexture(Kit->GetCanvas(), Preview->GetTarget(), X + 12.f * S, Y + 12.f * S, IW, IH, FLinearColor(1, 1, 1, Appear),
+		MenuDrawTexture(Kit->GetCanvas(), Preview->GetTarget(), X + 12.f * S, Y + 12.f * S, IW, IH, FLinearColor(1, 1, 1, Appear),
 			FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
 		Kit->RoundOutline(X + 12.f * S, Y + 12.f * S, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
 	}
@@ -974,8 +974,8 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 				D = FMath::Min(D, FMath::Sqrt(DX * DX + DY * DY));
 			}
 			// Two layers of drifting noise: big billows and small puffs, shaded in 4 voxel steps.
-			const float Big = Noise(CX * 0.16f + Now * 0.06f, CY * 0.16f + Now * 0.02f);
-			const float Small = Noise(CX * 0.55f - Now * 0.15f + 40.f, CY * 0.55f + 17.f);
+			const float Big = MenuNoise(CX * 0.16f + Now * 0.06f, CY * 0.16f + Now * 0.02f);
+			const float Small = MenuNoise(CX * 0.55f - Now * 0.15f + 40.f, CY * 0.55f + 17.f);
 			const float N = Big * 0.65f + Small * 0.35f;
 			const float Edge = D / CellT - 0.4f + (Small - 0.5f) * 1.6f;
 			const float Alpha = Edge <= 0.f ? 0.f : (Edge < 0.6f ? 0.6f : 0.97f);
@@ -1083,7 +1083,7 @@ bool UCMMenu::SlotCard(int32 Slot, float X, float Y, float W, float H)
 	if (Info.bUsed)
 	{
 		Kit->Text(Info.AreaName, TX, Y + 26.f * S, Px3, Fade(UCMUIKit::TextColor));
-		Kit->Text(FString::Printf(TEXT("LV %d      Time %s"), Info.Level, *FormatPlayTime(Info.PlayTime)), TX, Y + 70.f * S, Px2, Fade(UCMUIKit::TextDim));
+		Kit->Text(FString::Printf(TEXT("LV %d      Time %s"), Info.Level, *MenuFormatPlayTime(Info.PlayTime)), TX, Y + 70.f * S, Px2, Fade(UCMUIKit::TextDim));
 		Kit->Icon(TEXT("Coin"), X + W - 200.f * S, Y + 20.f * S, 3.f * S, Appear);
 		Kit->Text(FString::FromInt(Info.Gold), X + W - 156.f * S, Y + 26.f * S, Px3, Fade(UCMUIKit::GoldText));
 		Kit->TextRight(Info.SavedAt.ToString(TEXT("%Y-%m-%d  %H:%M")), X + W - 26.f * S, Y + 70.f * S, Px2, Fade(UCMUIKit::TextDim));

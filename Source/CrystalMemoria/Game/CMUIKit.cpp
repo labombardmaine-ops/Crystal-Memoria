@@ -15,49 +15,49 @@ namespace
 {
 	constexpr int32 AtlasW = 128, AtlasH = 48, Cell = 8;
 
-	/** 12x12 pixel-art icons. Each character picks a color from IconColor. */
-	const TCHAR* const SwordIcon[12] = {
+	/** 12x12 pixel-art icons. Each character picks a color from KitIconColor. */
+	const TCHAR* const KitSwordIcon[12] = {
 		TEXT("..........KK"), TEXT(".........KWK"), TEXT("........KWLK"), TEXT(".......KWLK."),
 		TEXT("......KWLK.."), TEXT(".KK..KWLK..."), TEXT(".KGKKWLK...."), TEXT("..KGGLK....."),
 		TEXT("..KBGGK....."), TEXT(".KBKKGGK...."), TEXT("KBK..KK....."), TEXT("KK.........."),
 	};
-	const TCHAR* const BowIcon[12] = {
+	const TCHAR* const KitBowIcon[12] = {
 		TEXT("..KK........"), TEXT(".KBBKS......"), TEXT(".KB..S......"), TEXT("KB...S......"),
 		TEXT("KB...S...K.."), TEXT("KB...S...KK."), TEXT("FFbbbbbbbWWK"), TEXT("KB...S...KK."),
 		TEXT("KB...S...K.."), TEXT(".KB..S......"), TEXT(".KBBKS......"), TEXT("..KK........"),
 	};
-	const TCHAR* const FireIcon[12] = {
+	const TCHAR* const KitFireIcon[12] = {
 		TEXT("......R....."), TEXT("....R.RR...."), TEXT("...RROR..R.."), TEXT("..RROOORR..."),
 		TEXT(".RROOYOORR.."), TEXT(".ROOYYYOOR.."), TEXT("RROYYWYYORR."), TEXT(".ROOYYYOOR.."),
 		TEXT(".RROOYOORR.."), TEXT("..RROOORR..."), TEXT("...RRRRR...."), TEXT("............"),
 	};
-	const TCHAR* const PotionIcon[12] = {
+	const TCHAR* const KitPotionIcon[12] = {
 		TEXT("....KKKK...."), TEXT("....BBBB...."), TEXT(".....SS....."), TEXT("....KSSK...."),
 		TEXT("...KSSSSK..."), TEXT("..KSPPPPSK.."), TEXT(".KSPPPPPPSK."), TEXT(".KPPWPPPPPK."),
 		TEXT(".KPWPPPPPPK."), TEXT(".KPPPPPPPPK."), TEXT("..KPPPPPPK.."), TEXT("...KKKKKK..."),
 	};
-	const TCHAR* const TunicIcon[12] = {
+	const TCHAR* const KitTunicIcon[12] = {
 		TEXT("..KKK..KKK.."), TEXT(".KMMKrrKMMK."), TEXT("KMMCKrrKCMMK"), TEXT("KMCCCrrCCCMK"),
 		TEXT("KKKCCCCCCKKK"), TEXT("..KCCCCCCK.."), TEXT("..KBBGGBBK.."), TEXT("..KCCCCCCK.."),
 		TEXT("..KCCCCCCK.."), TEXT("..KcCCCCcK.."), TEXT("..KccccccK.."), TEXT("..KKKKKKKK.."),
 	};
-	const TCHAR* const ShieldIcon[12] = {
+	const TCHAR* const KitShieldIcon[12] = {
 		TEXT("...KKKKKK..."), TEXT(".KKbbbbbbKK."), TEXT(".KbBbbbbBbK."), TEXT("KbbBbbbbBbbK"),
 		TEXT("KbbBbLLbBbbK"), TEXT("KbbBLWLLBbbK"), TEXT("KbbBLLLLBbbK"), TEXT("KbbBbLLbBbbK"),
 		TEXT("KbbBbbbbBbbK"), TEXT(".KbBbbbbBbK."), TEXT(".KKbbbbbbKK."), TEXT("...KKKKKK..."),
 	};
-	const TCHAR* const CoinIcon[12] = {
+	const TCHAR* const KitCoinIcon[12] = {
 		TEXT("............"), TEXT("....KKKK...."), TEXT("..KKGGGGKK.."), TEXT("..KGYYGGgK.."),
 		TEXT(".KGYGGGGGgK."), TEXT(".KGYGgggGgK."), TEXT(".KGYGgGGGgK."), TEXT(".KGGGGGGggK."),
 		TEXT("..KGGGGggK.."), TEXT("..KKgggggK.."), TEXT("....KKKK...."), TEXT("............"),
 	};
-	const TCHAR* const CrystalIcon[12] = {
+	const TCHAR* const KitCrystalIcon[12] = {
 		TEXT(".....KK....."), TEXT("....KWLK...."), TEXT("....KWLK...."), TEXT("...KWLLDK..."),
 		TEXT("...KWLLDK..."), TEXT("..KWLLLDDK.."), TEXT("..KWLLLDDK.."), TEXT("...KWLLDK..."),
 		TEXT("...KLLDDK..."), TEXT("....KLDK...."), TEXT("....KLDK...."), TEXT(".....KK....."),
 	};
 
-	bool IconColor(TCHAR C, FLinearColor& Out)
+	bool KitIconColor(TCHAR C, FLinearColor& Out)
 	{
 		switch (C)
 		{
@@ -83,16 +83,16 @@ namespace
 		}
 	}
 
-	const TCHAR* const* IconRows(FName Icon)
+	const TCHAR* const* KitIconRows(FName Icon)
 	{
-		if (Icon == TEXT("Sword")) return SwordIcon;
-		if (Icon == TEXT("Bow")) return BowIcon;
-		if (Icon == TEXT("Fire")) return FireIcon;
-		if (Icon == TEXT("Potion")) return PotionIcon;
-		if (Icon == TEXT("Tunic")) return TunicIcon;
-		if (Icon == TEXT("Shield")) return ShieldIcon;
-		if (Icon == TEXT("Coin")) return CoinIcon;
-		if (Icon == TEXT("Crystal")) return CrystalIcon;
+		if (Icon == TEXT("Sword")) return KitSwordIcon;
+		if (Icon == TEXT("Bow")) return KitBowIcon;
+		if (Icon == TEXT("Fire")) return KitFireIcon;
+		if (Icon == TEXT("Potion")) return KitPotionIcon;
+		if (Icon == TEXT("Tunic")) return KitTunicIcon;
+		if (Icon == TEXT("Shield")) return KitShieldIcon;
+		if (Icon == TEXT("Coin")) return KitCoinIcon;
+		if (Icon == TEXT("Crystal")) return KitCrystalIcon;
 		return nullptr;
 	}
 
@@ -208,7 +208,7 @@ void UCMUIKit::Rect(float X, float Y, float W, float H, const FLinearColor& Colo
 
 namespace
 {
-	TArray<FVector2D> RoundedPoints(float X, float Y, float W, float H, float R)
+	TArray<FVector2D> KitRoundedPoints(float X, float Y, float W, float H, float R)
 	{
 		R = FMath::Clamp(R, 0.f, FMath::Min(W, H) * 0.5f);
 		TArray<FVector2D> P;
@@ -230,7 +230,7 @@ namespace
 void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const FLinearColor& Top, const FLinearColor& Bottom)
 {
 	if (!Canvas || W <= 0.f || H <= 0.f) return;
-	const TArray<FVector2D> P = RoundedPoints(X, Y, W, H, Radius);
+	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	const FVector2D C(X + W * 0.5f, Y + H * 0.5f);
 	auto ColorAt = [&](const FVector2D& V) { return FMath::Lerp(Top, Bottom, FMath::Clamp((V.Y - Y) / H, 0.f, 1.f)); };
 	TArray<FCanvasUVTri> Tris;
@@ -249,10 +249,10 @@ void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const
 void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, const FLinearColor& Color, float Thickness)
 {
 	if (!Canvas) return;
-	const TArray<FVector2D> P = RoundedPoints(X, Y, W, H, Radius);
+	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	// Thick outline as a band of quads between an inner and outer contour.
 	const FVector2D C(X + W * 0.5f, Y + H * 0.5f);
-	const TArray<FVector2D> Q = RoundedPoints(X + Thickness, Y + Thickness, W - 2.f * Thickness, H - 2.f * Thickness, FMath::Max(0.f, Radius - Thickness));
+	const TArray<FVector2D> Q = KitRoundedPoints(X + Thickness, Y + Thickness, W - 2.f * Thickness, H - 2.f * Thickness, FMath::Max(0.f, Radius - Thickness));
 	TArray<FCanvasUVTri> Tris;
 	const int32 N = FMath::Min(P.Num(), Q.Num());
 	for (int32 I = 0; I < N; ++I)
@@ -314,14 +314,14 @@ void UCMUIKit::Glass(float X, float Y, float W, float H, float Alpha, float High
 
 void UCMUIKit::Icon(FName IconName, float X, float Y, float Pixel, float Alpha)
 {
-	const TCHAR* const* Rows = IconRows(IconName);
+	const TCHAR* const* Rows = KitIconRows(IconName);
 	if (!Rows || !Canvas) return;
 	TArray<FCanvasUVTri> Tris;
 	for (int32 R = 0; R < 12; ++R)
 		for (int32 C = 0; C < 12; ++C)
 		{
 			FLinearColor Col;
-			if (!IconColor(Rows[R][C], Col)) continue;
+			if (!KitIconColor(Rows[R][C], Col)) continue;
 			Col.A = Alpha;
 			const FVector2D P0(X + C * Pixel, Y + R * Pixel), P1 = P0 + FVector2D(Pixel, Pixel);
 			FCanvasUVTri A, B;
