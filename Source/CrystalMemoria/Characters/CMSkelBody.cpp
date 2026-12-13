@@ -1,5 +1,6 @@
 #include "Characters/CMSkelBody.h"
 #include "Engine/SkeletalMesh.h"
+#include "ReferenceSkeleton.h"
 #include "GameFramework/Actor.h"
 
 static TAutoConsoleVariable<int32> CVarSkelBodies(TEXT("cm.SkelBodies"), 1,
@@ -48,6 +49,48 @@ void UCMSkelBody::Bind(FName Bone, USceneComponent* Part)
 	Part->SetHiddenInGame(bShown);
 }
 
+void UCMSkelBody::AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq, float Damp, float MaxDeg)
+{
+	const int32 I = GetBoneIndex(Bone);
+	if (!Parent || I == INDEX_NONE || !GetSkinnedAsset()) { return; }
+	FSpring S;
+	S.Index = I; S.Parent = Parent; S.Ref = GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose()[I];
+	S.Reach = Reach; S.Freq = Freq; S.Damp = Damp; S.MaxDeg = MaxDeg;
+	Springs.Add(S);
+}
+
+void UCMSkelBody::StepSprings(float Dt)
+{
+	if (Springs.Num() == 0 || Dt <= 0.f) { return; }
+	Dt = FMath::Min(Dt, 1.f / 20.f);
+	for (FSpring& S : Springs)
+	{
+		const USceneComponent* Par = S.Parent.Get();
+		if (!Par || !BoneSpaceTransforms.IsValidIndex(S.Index)) { continue; }
+		const FQuat PQ = Par->GetComponentQuat();
+		// Where the tip would be if the bone were rigid with its parent.
+		const FVector Target = Par->GetComponentLocation() + PQ.GetUpVector() * S.Reach * GetComponentScale().Z;
+		if (!S.bInit) { S.P = Target; S.V = FVector::ZeroVector; S.bInit = true; }
+		const float W = 2.f * PI * S.Freq;
+		const FVector Acc = (Target - S.P) * W * W - S.V * 2.f * S.Damp * W;
+		S.V += Acc * Dt;
+		S.P += S.V * Dt;
+		// Lag in the parent's frame becomes a tilt that swings the tip toward where it trails.
+		FVector D = PQ.UnrotateVector(S.P - Target);
+		D.Z = 0.f;
+		const float Len = D.Size();
+		FQuat Tilt = FQuat::Identity;
+		if (Len > 0.01f)
+		{
+			const float Ang = FMath::Min(FMath::Atan2(Len, FMath::Abs(S.Reach)), FMath::DegreesToRadians(S.MaxDeg));
+			const FVector Axis = FVector::CrossProduct(FVector::UpVector * FMath::Sign(S.Reach), D / Len);
+			Tilt = FQuat(Axis.GetSafeNormal(), Ang);
+		}
+		BoneSpaceTransforms[S.Index] = FTransform(Tilt * S.Ref.GetRotation(), S.Ref.GetTranslation(), S.Ref.GetScale3D());
+	}
+	MarkRefreshTransformDirty();
+}
+
 void UCMSkelBody::SetShown(bool bOn)
 {
 	bShown = bOn;
@@ -80,5 +123,6 @@ void UCMSkelBody::Sync()
 void UCMSkelBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Sync();
+	if (bShown) { StepSprings(DeltaTime); }
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }

@@ -208,6 +208,11 @@ void ACMNPC::BuildBody()
 					SkelBody->Bind(N, P);
 				}
 			}
+			for (UProceduralMeshComponent* P : Parts)
+			{
+				if (P && P->GetFName() == TEXT("Head")) { SkelBody->AddSpring(TEXT("Hair"), P, 60.f, 3.f, 0.3f, 16.f); }
+				if (P && P->GetFName() == TEXT("Torso")) { SkelBody->AddSpring(TEXT("Hem"), P, -30.f, 3.4f, 0.35f, 14.f); }
+			}
 			SkelBody->Sync();
 		}
 	}

@@ -25,6 +25,12 @@ public:
 	/** Drive the bone named Bone from Part (and hide Part while the body is shown). */
 	void Bind(FName Bone, USceneComponent* Part);
 
+	/**
+	 * A spring bone (hair tufts, a hem): it trails behind when Parent moves or turns and settles.
+	 * Reach is how far from the pivot the tracked tip sits (cm, negative for something that hangs).
+	 */
+	void AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq = 4.f, float Damp = 0.35f, float MaxDeg = 22.f);
+
 	/** Show the skinned body (true) or the classic voxel parts (false). */
 	void SetShown(bool bOn);
 	bool IsShown() const { return bShown; }
@@ -37,6 +43,14 @@ public:
 private:
 	struct FDriver { FName Bone; TWeakObjectPtr<USceneComponent> Part; };
 	TArray<FDriver> Drivers;
+	struct FSpring
+	{
+		int32 Index = INDEX_NONE; TWeakObjectPtr<USceneComponent> Parent; FTransform Ref;
+		float Reach = 20.f, Freq = 4.f, Damp = 0.35f, MaxDeg = 22.f;
+		FVector P = FVector::ZeroVector, V = FVector::ZeroVector; bool bInit = false;
+	};
+	TArray<FSpring> Springs;
+	void StepSprings(float Dt);
 	TWeakObjectPtr<USceneComponent> Root;
 	bool bShown = true;
 };

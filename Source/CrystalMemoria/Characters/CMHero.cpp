@@ -473,7 +473,7 @@ void ACMHero::BuildBody()
 	ForearmL = AddPart(TEXT("ForearmL"), Fore, FVector(1.5f, 1.5f, 6), ArmL, FVector(0, 0, -6));
 	ForearmR = AddPart(TEXT("ForearmR"), Fore, FVector(1.5f, 1.5f, 6), ArmR, FVector(0, 0, -6));
 
-	// Head: chestnut hair with a full fringe, silver circlet with a red gem,
+	// Head: chestnut hair with a full fringe,
 	// large violet eyes.
 	FCMVoxelGrid H(11, 11, 11);
 	H.Box(1, 1, 0, 9, 9, 7, Skin);
@@ -493,11 +493,6 @@ void ACMHero::BuildBody()
 	for (int32 Y : { 1, 2, 3, 4, 6, 7, 8, 9 }) { H.Set(10, Y, 6, HeroHair); } // fringe
 	for (int32 Y : { 1, 3, 4, 7, 8, 9 }) { H.Set(10, Y, 5, HeroHair); }
 	H.Set(10, 1, 4, HeroHairDark); H.Set(10, 9, 4, HeroHairDark);
-	// Silver circlet around the head with a red gem at the front.
-	H.Box(10, 1, 7, 10, 9, 7, Steel);
-	H.Box(1, 0, 7, 9, 0, 7, SteelShade); H.Box(1, 10, 7, 9, 10, 7, SteelShade);
-	H.Box(0, 1, 7, 0, 9, 7, SteelShade);
-	H.Set(10, 5, 7, Heart); H.Set(10, 5, 8, Steel); H.Set(10, 4, 7, Steel); H.Set(10, 6, 7, Steel);
 	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
 	// Weapon, scabbard and shield meshes are rebuilt from the worn gear (RefreshEquipmentLook).
@@ -2104,6 +2099,8 @@ void ACMHero::SetupSkelBody()
 	SkelBody->Bind(TEXT("ArmR"), ArmR); SkelBody->Bind(TEXT("ForearmR"), ForearmR);
 	SkelBody->Bind(TEXT("LegL"), LegL); SkelBody->Bind(TEXT("ShinL"), ShinL);
 	SkelBody->Bind(TEXT("LegR"), LegR); SkelBody->Bind(TEXT("ShinR"), ShinR);
+	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, 3.2f, 0.3f, 18.f);
+	SkelBody->AddSpring(TEXT("Hem"), Torso, -30.f, 3.6f, 0.35f, 16.f);
 	SkelBody->Sync();
 }
 
