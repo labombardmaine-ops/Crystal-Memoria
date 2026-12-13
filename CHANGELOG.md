@@ -6,6 +6,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+A big look-and-feel update: rounder, more detailed characters, a living coast, stone tunnels at
+the town gates, a proper arena for the Giant Crystal Snapper, and a lantern quest.
+
+### Added
+- **Stone tunnels at both town gates.** Rock walls, mine-style timber frames and a plank ceiling,
+  vines over the mouth and a carved name board ("MEADOW" / "TIDEWELL"). Two hanging lanterns light
+  up at night. The roof and the near wall fade when you're inside or behind them, the trip to the
+  next area happens in the dark middle, footsteps echo, and enemies can't follow you in. The
+  tunnels show on the minimap and the full map.
+- **Lantern quest.** Ask at the item shop about a lantern and the shopkeeper will make you one for
+  15 Crystal Shards, gathered from the small crystal clusters in the meadow. The lantern hangs on
+  your belt, swings as you move, and lights itself at night and in the tunnels.
+- **Blue Herb**, sold at the item shop: restores 40% of your MP.
+- **Night music.** "Open Field Night 05" plays in the meadow from 7 PM until 5:30 AM.
+- **Shore waves.** Slow, uneven swells roll in along the Tidewell coast and break in white foam.
+- **A long L-shaped pier** with the fishing boy and his sister. The boy holds his rod out with a
+  reel, the line sags out to a bobber far off, and he lights a lantern at night.
+- **Indoor lamps.** Homes and shops have a hanging lamp that's lit in the evening, and the windows
+  glow warm after dark.
+- **The Snapper's arena** is bigger and has three boulders. A lunge, bite or shard line that hits a
+  boulder smashes it, and smashing one leaves the Snapper dizzy for a moment. After its roar, a dead
+  pine falls across the path behind you, and it splinters once the Snapper is beaten. The Snapper
+  stays in its clearing, and if you fall the whole fight resets: rocks, tree and boss.
+- **Your silhouette shows through** houses, cliffs and trees that hide you.
+- **Spin attack swoosh:** a see-through ribbon follows the blade.
+
+### Changed
+- **Rounder, more detailed hero and villagers.** Both are now smooth skinned models with layered
+  hair, clothing that sticks out, and hair and hems that sway. The hero has been matched to the
+  reference art and leans, banks and twists as they move. 18 villager looks.
+- **The ocean** is deeper and darker, shelves away from the beach and runs out to the horizon in
+  haze. Lakes are deeper too.
+- **Springier enemies.** They squash when they land or get hit, stretch on take-off, bounce with
+  each step and lean into their moves.
+- **Fireballs** now burn, with flames, a trail, smoke and a flickering light.
+- **Roofs** are made of staggered shingles with open seams.
+- **Evergreens** sway in the wind, and bend when you brush past.
+- **Cliffs** slope and break up into ledges instead of standing as flat walls.
+- **The Iron-Banded Shield is now the Steel Shield**, a polished steel kite shield.
+- **The beach chest** is now hidden inside a home.
+- **Defeated enemies** stay gone until you leave the area and come back.
+
 ## [0.6.1] - 2026-12-13
 
 A patch for the fullscreen crash and the first round of feedback on 0.6.0, plus a much bigger
@@ -419,7 +463,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...v0.5.0
