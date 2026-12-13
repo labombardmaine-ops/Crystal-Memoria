@@ -132,6 +132,12 @@ void ACMHero::BeginPlay()
 	PP.VignetteIntensity = 0.35f;
 	PP.bOverride_ColorSaturation = true;
 	PP.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	// v0.7: the hero's silhouette shows through houses, cliffs and trees that hide him.
+	if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_HeroOutline.M_HeroOutline")))
+	{
+		PP.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
+	}
+	MarkOutlineParts();
 	// Water reflects the world: Lumen reflections on the front translucent layer (just the water
 	// surface uses it), mirror-sharp thanks to the low water roughness.
 	PP.bOverride_LumenFrontLayerTranslucencyReflections = true;
@@ -254,8 +260,21 @@ float ACMHero::ModifyDamage(const FCMHit& Hit, float Damage) const
 	return Damage * 12.f / (12.f + GetDefense());
 }
 
+void ACMHero::MarkOutlineParts()
+{
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (!P || P == GetCapsuleComponent()) continue;
+		if (P->GetCollisionEnabled() != ECollisionEnabled::NoCollision && !P->IsA<USkeletalMeshComponent>() && !P->IsA<UProceduralMeshComponent>()) continue;
+		P->SetRenderCustomDepth(true);
+	}
+}
+
 void ACMHero::RefreshEquipmentLook()
 {
+	if (GetWorld() && !bPreviewModel) { GetWorldTimerManager().SetTimerForNextTick(this, &ACMHero::MarkOutlineParts); }
 	if (bPreviewModel)
 	{
 		// Wear whatever the player wears.

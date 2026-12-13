@@ -155,6 +155,8 @@ public:
 	int32 GetDefense() const;
 	/** Shows or hides the shield to match what is worn (the preview copies the player's gear). */
 	void RefreshEquipmentLook();
+	/** Hero parts write custom depth, which the outline post-process uses to show him behind things. */
+	void MarkOutlineParts();
 	/** Turns the tilt-shift depth of field on or off (Options). */
 	void ApplyDepthOfField();
 
