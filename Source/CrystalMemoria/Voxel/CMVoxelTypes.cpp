@@ -1,4 +1,4 @@
-#include "Voxel/CMVoxelTypes.h"
+﻿#include "Voxel/CMVoxelTypes.h"
 
 namespace CMPal
 {
@@ -22,26 +22,21 @@ namespace CMPal
 			S(Pine0, 38, 104, 52);    S(Pine1, 48, 124, 60);    S(Pine2, 30, 86, 44);     S(Trunk, 96, 62, 40);
 			S(FlowerPink, 240, 130, 170); S(FlowerWhite, 248, 248, 240); S(FlowerYellow, 250, 214, 80); S(FlowerBlue, 120, 150, 240);
 			S(Skin, 240, 196, 156);   S(SkinShade, 214, 162, 124);
-			S(HairTeal, 46, 132, 140); S(HairTealDark, 30, 96, 106);
-			S(Tunic, 236, 226, 200);  S(TunicShade, 204, 192, 164);
-			S(Scarf, 196, 48, 56);    S(ScarfShade, 150, 34, 44);
-			S(Leather, 128, 84, 50);  S(LeatherDark, 92, 58, 34);
+			S(Tunic, 236, 226, 200);  S(Leather, 128, 84, 50);  S(LeatherDark, 92, 58, 34);
 			S(Steel, 196, 204, 214);  S(SteelShade, 140, 148, 162);
 			S(Crystal, 140, 232, 255); S(CrystalGlow, 210, 250, 255);
 			S(Eye, 30, 34, 48);       S(EyeWhite, 250, 250, 250);
 			S(CapBlue, 54, 86, 200);  S(CapBlueDark, 36, 58, 150); S(CapSpot, 200, 220, 255); S(Stalk, 236, 228, 210);
 			S(BeetleShell, 92, 120, 48); S(BeetleShellDark, 62, 84, 34); S(BeetleBelly, 168, 140, 80);
 			S(CrabRed, 210, 92, 60);  S(CrabRedDark, 160, 62, 42); S(CrabClaw, 236, 140, 96);
-			S(HornBrown, 140, 82, 50); S(HornBrownDark, 100, 56, 34); S(Horn, 236, 220, 190);
-			S(Moss0, 82, 132, 58);    S(Moss1, 64, 108, 46);    S(Shell, 120, 104, 76);   S(ShellDark, 88, 74, 54);
-			S(BossCrystal, 180, 110, 255);
-			S(SnapSkin, 74, 90, 76);  S(SnapSkinLight, 108, 126, 106); S(SnapSkinDark, 50, 62, 54); S(SnapOutline, 32, 40, 36);
+			S(Horn, 236, 220, 190);
+			S(Moss0, 82, 132, 58);    S(Moss1, 64, 108, 46);    S(Shell, 120, 104, 76);   S(SnapSkin, 74, 90, 76);  S(SnapSkinLight, 108, 126, 106); S(SnapSkinDark, 50, 62, 54); S(SnapOutline, 32, 40, 36);
 			S(Ivory, 236, 226, 196);  S(MouthRed, 112, 40, 36); S(Plastron, 196, 172, 128); S(SnapBelly, 150, 162, 140);
 			S(SnapCrystal, 127, 224, 255); S(SnapCrystalLight, 210, 248, 255); S(CrackDark, 34, 28, 26);
 			S(BoarFur, 132, 66, 38); S(BoarFurLight, 164, 92, 54); S(BoarFurDark, 88, 44, 28); S(BoarMane, 56, 34, 24);
 			S(BoarPink, 226, 146, 146); S(BoarNostril, 70, 30, 34); S(StarYellow, 255, 224, 70); S(WoodChip, 226, 196, 140);
 			S(HeroPink, 222, 66, 138); S(HeroPinkShade, 176, 46, 108); S(HeroTrim, 182, 146, 222); S(HeroPants, 96, 64, 150); S(HeroPantsDark, 70, 46, 116);
-			S(HeroCape, 176, 58, 130); S(HeroCapeShade, 134, 40, 100); S(HeroHair, 140, 84, 48); S(HeroHairDark, 98, 58, 34);
+			S(HeroHair, 140, 84, 48); S(HeroHairDark, 98, 58, 34);
 			S(HeroEye, 120, 64, 170); S(HeroBoot, 126, 82, 46); S(HeroBootLight, 160, 108, 64); S(HeroShieldFace, 128, 60, 132);
 			S(WaterShallow, 104, 200, 206); S(WaterMid, 58, 156, 196); S(WaterAbyss, 30, 92, 150); S(BedSand, 196, 178, 128); S(BedMoss, 96, 122, 84);
 			S(Reed, 120, 168, 72); S(ReedDark, 82, 128, 52); S(Cattail, 116, 72, 40); S(LilyPad, 76, 156, 72); S(LilyPadDark, 52, 118, 56);
@@ -72,6 +67,12 @@ namespace CMPal
 			S(ClothPurple, 112, 72, 150); S(ClothBrown, 120, 86, 56); S(Apron, 156, 110, 70); S(ApronGreen, 96, 150, 96);
 			S(FireRed, 220, 60, 30); S(FireOrange, 255, 140, 40); S(FireYellow, 255, 220, 90); S(FireCore, 255, 250, 210);
 			S(Feather, 235, 235, 225); S(PotionRed, 225, 40, 70); S(PotionRedDark, 150, 20, 50); S(PotionGlass, 200, 235, 245); S(Cork, 170, 120, 70);
+			S(Marble, 236, 232, 222); S(MarbleShade, 206, 200, 188); S(InlayBlue, 70, 150, 220);
+			S(Canyon0, 150, 70, 48); S(Canyon1, 128, 58, 42); S(Canyon2, 106, 46, 36); S(CanyonCap0, 226, 196, 150); S(CanyonCap1, 204, 168, 120); S(CanyonCrack, 62, 28, 24);
+			S(Cliff0, 132, 120, 104); S(Cliff1, 114, 104, 92); S(Cliff2, 150, 138, 120); S(CliffCrack, 46, 42, 40);
+			S(CatOrange, 232, 146, 60); S(CatGrey, 128, 128, 136); S(DogBrown, 168, 112, 64); S(Fish0, 120, 160, 190);
+			S(Bronze, 200, 132, 70); S(Mithril, 180, 220, 240); S(MithrilShade, 120, 170, 200);
+			S(CloudWhite, 250, 252, 255); S(CloudShade, 214, 224, 240); S(Mountain0, 112, 96, 150); S(Mountain1, 88, 76, 126); S(StatueStone, 150, 156, 150);
 			return C;
 		}();
 		return Table;

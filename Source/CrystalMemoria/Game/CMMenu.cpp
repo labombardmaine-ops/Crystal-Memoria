@@ -1,4 +1,5 @@
-#include "Game/CMMenu.h"
+﻿#include "Game/CMMenu.h"
+#include "Game/CMPlayerController.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
 #include "Framework/Application/SlateApplication.h"
@@ -149,7 +150,8 @@ void UCMMenu::Open(ECMScreen NewScreen)
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PC->SetInputMode(Mode);
 	}
-	SetPaused(Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop);
+	SetPaused(Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop || Screen == ECMScreen::LevelUp);
+	BindPick = NAME_None;
 	RefreshSlots();
 }
 
@@ -175,6 +177,34 @@ void UCMMenu::OpenShop(FName InKind, const FText& InName)
 	ShopTitle = InName;
 	ShopNote.Reset();
 	Open(ECMScreen::Shop);
+}
+
+void UCMMenu::OpenLevelUp(const FString& Heading)
+{
+	LevelUpHeading = Heading.IsEmpty() ? FString(TEXT("LEVEL UP!")) : Heading;
+	PlayUI(TEXT("UIOpen"));
+	Open(ECMScreen::LevelUp);
+	Focus = TEXT("Lv0");
+}
+
+int32 UCMMenu::BindSlotForKey(const FKey& K, bool bPickMode) const
+{
+	// Y and X (J, K) bind straight from a focused skill; the others only after picking it, since
+	// B and the D-pad also move around the menu.
+	if (K == EKeys::Gamepad_FaceButton_Top || K == EKeys::J) return ACMHero::BindY;
+	if (K == EKeys::Gamepad_FaceButton_Left || K == EKeys::K) return ACMHero::BindX;
+	if (K == EKeys::L) return ACMHero::BindB;
+	if (K == EKeys::One) return ACMHero::BindDUp;
+	if (K == EKeys::Two) return ACMHero::BindDRight;
+	if (K == EKeys::Three) return ACMHero::BindDDown;
+	if (K == EKeys::Four) return ACMHero::BindDLeft;
+	if (!bPickMode) return -1;
+	if (K == EKeys::Gamepad_FaceButton_Right) return ACMHero::BindB;
+	if (K == EKeys::Gamepad_DPad_Up || K == EKeys::Up) return ACMHero::BindDUp;
+	if (K == EKeys::Gamepad_DPad_Right || K == EKeys::Right) return ACMHero::BindDRight;
+	if (K == EKeys::Gamepad_DPad_Down || K == EKeys::Down) return ACMHero::BindDDown;
+	if (K == EKeys::Gamepad_DPad_Left || K == EKeys::Left) return ACMHero::BindDLeft;
+	return -1;
 }
 
 void UCMMenu::Close()
@@ -313,6 +343,31 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		if (A == EAction::MapKey) { OpenPause(TabMap); return IsOpen(); }
 		return false;
 	}
+	if (Screen == ECMScreen::Pause && Tab == TabEquipment && !Confirm.bOpen && Event == IE_Pressed)
+	{
+		// Putting a skill or item on a button: focus it and press the button (or Confirm, then the button).
+		const FString F = Focus.ToString();
+		const bool bOnSkill = F.StartsWith(TEXT("Abil"));
+		const int32 SlotIdx = BindSlotForKey(Key, !BindPick.IsNone());
+		APlayerController* PC = HUD.IsValid() ? HUD->GetOwningPlayerController() : nullptr;
+		ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+		const FName Ability = !BindPick.IsNone() ? BindPick
+			: (bOnSkill ? ACMHero::BindableAbilities().IsValidIndex(FCString::Atoi(*F.Mid(4))) ? ACMHero::BindableAbilities()[FCString::Atoi(*F.Mid(4))] : NAME_None : NAME_None);
+		if (Hero && !Ability.IsNone() && SlotIdx >= 0)
+		{
+			if (Hero->OwnsAbility(Ability)) { Hero->BindAbility(Ability, SlotIdx); PlayUI(TEXT("UIConfirm")); }
+			else { PlayUI(TEXT("UIError")); }
+			BindPick = NAME_None;
+			return true;
+		}
+		if (!BindPick.IsNone() && (A == EAction::Back || A == EAction::Menu || A == EAction::Confirm))
+		{
+			BindPick = NAME_None;
+			PlayUI(TEXT("UIBack"));
+			return true;
+		}
+	}
+	if (Screen == ECMScreen::LevelUp && (A == EAction::Back || A == EAction::Menu)) return true; // must choose
 	OnAction(A);
 	return true;
 }
@@ -620,6 +675,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	case ECMScreen::Pause: DrawPause(); break;
 	case ECMScreen::SavePicker: DrawSavePicker(); break;
 	case ECMScreen::Shop: DrawShop(); break;
+	case ECMScreen::LevelUp: DrawLevelUp(); break;
 	default: break;
 	}
 	bBlockWidgets = false;
@@ -1105,13 +1161,14 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 
 	// --- Stats ---
 	const float RX = SX + SW + 30.f * S, RW = X + W - RX;
-	const float StH = 330.f * S;
+	const float StH = 370.f * S;
 	Kit->Glass(RX, Y, RW, StH, Appear);
 	Kit->Text(TEXT("STATUS"), RX + 24.f * S, Y + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
 	const TPair<FString, FString> Rows[] = {
 		{ TEXT("HP"), FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
 		{ TEXT("MP"), FString::Printf(TEXT("%d / %d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
+		{ TEXT("ST"), FString::Printf(TEXT("%d / %d"), FMath::FloorToInt(Hero->Stamina), FMath::RoundToInt(Hero->MaxStamina)) },
 		{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
 		{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
 		{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
@@ -1124,6 +1181,10 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		Kit->TextRight(R.Value, RX + RW - 24.f * S, RY, Px3, Fade(UCMUIKit::TextColor));
 		RY += 44.f * S;
 	}
+	if (Hero->PendingLevelUps > 0)
+	{
+		Kit->TextRight(FString::Printf(TEXT("%d raise%s to choose"), Hero->PendingLevelUps, Hero->PendingLevelUps > 1 ? TEXT("s") : TEXT("")), RX + RW - 24.f * S, Y + 20.f * S, Px2, Fade(UCMUIKit::GoldText));
+	}
 
 	// --- Bag ---
 	const float BagY = Y + StH + 20.f * S, BagH = H - StH - 20.f * S;
@@ -1131,14 +1192,52 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	Kit->Text(TEXT("BAG"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const float Cell = 80.f * S, CG = 14.f * S;
 	const int32 Cols = FMath::Max(1, FMath::FloorToInt((RW - 48.f * S + CG) / (Cell + CG)));
-	const int32 NRows = FMath::Max(1, FMath::FloorToInt((BagH - 70.f * S + CG) / (Cell + CG)));
-	const float GX = RX + (RW - (Cols * Cell + (Cols - 1) * CG)) * 0.5f, GY = BagY + 54.f * S;
+	const float GX = RX + (RW - (Cols * Cell + (Cols - 1) * CG)) * 0.5f;
+	// Skills and items that go on buttons, with the note on how; the button each is on sits in its corner.
+	const bool bPadUI = Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad();
+	{
+		const FString Note = !BindPick.IsNone()
+			? (bPadUI ? FString(TEXT("Now press {X} {Y} {B} or {DPad}")) : FString(TEXT("Now press {K} {J} {L} or {1}-{4}")))
+			: (bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip")));
+		const float NW = Kit->TextWithButtons(Note, 0, 0, Px2, FLinearColor::White, false);
+		Kit->TextWithButtons(Note, RX + RW - 24.f * S - NW, BagY + 20.f * S, Px2, Fade(BindPick.IsNone() ? UCMUIKit::TextDim : UCMUIKit::GoldText));
+	}
+	const TArray<FName>& Skills = ACMHero::BindableAbilities();
+	FName FocusedSkill;
+	const float AY = BagY + 54.f * S;
+	for (int32 I = 0; I < Skills.Num() && I < Cols; ++I)
+	{
+		const FName Ab = Skills[I];
+		const bool bOwned = Hero->OwnsAbility(Ab);
+		const float CXp = GX + I * (Cell + CG);
+		const FName Id(*FString::Printf(TEXT("Abil%d"), I));
+		float F = 0.f;
+		if (bOwned)
+		{
+			Register(Id, CXp, AY, Cell, Cell);
+			F = FocusAnim(Id);
+			if (IsFocused(Id)) { FocusedSkill = Ab; }
+			if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; BindPick = Ab; }
+		}
+		const bool bPicked = BindPick == Ab;
+		Kit->Glass(CXp, AY, Cell, Cell, Appear * (bOwned ? 0.9f : 0.4f), bPicked ? 1.f : F, 8.f * S);
+		if (bOwned)
+		{
+			Kit->Icon(Ab == TEXT("Fire") ? FName(TEXT("Fire")) : Ab, CXp + (Cell - 60.f * S) * 0.5f, AY + (Cell - 60.f * S) * 0.5f, 5.f * S, Appear);
+			const int32 B = Hero->FindBinding(Ab);
+			if (B >= 0) { Kit->PadButton(ACMHero::BindButtonName(B, bPadUI), CXp + Cell - 12.f * S, AY + 12.f * S, 11.f * S, Appear); }
+			if (Ab == TEXT("Potion")) { Kit->TextRight(FString::Printf(TEXT("x%d"), Hero->Potions), CXp + Cell - 6.f * S, AY + Cell - 22.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
+		}
+		else { Kit->TextCentered(TEXT("?"), CXp + Cell * 0.5f, AY + Cell * 0.5f - 12.f * S, Kit->FontPx(3.f), Fade(UCMUIKit::TextDim)); }
+	}
+	const float GY = AY + Cell + 22.f * S;
+	const int32 NRows = FMath::Max(1, FMath::FloorToInt((BagY + BagH - GY - 16.f * S + CG) / (Cell + CG)));
 	const TArray<FName>& Inv = Hero->GetInventory();
 	bool bPotionFocused = false;
 	for (int32 I = 0; I < Cols * NRows; ++I)
 	{
 		const float CXp = GX + (I % Cols) * (Cell + CG), CYp = GY + (I / Cols) * (Cell + CG);
-		const bool bPotion = I == Inv.Num() && Hero->Potions > 0;
+		const bool bPotion = false;
 		const FCMItemDef* Def = Inv.IsValidIndex(I) ? CMItems::Find(Inv[I]) : nullptr;
 		float F = 0.f;
 		if (Def || bPotion)
@@ -1175,7 +1274,22 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	Kit->Glass(SX, DY, SW, DH, Appear);
 	FString Title, Desc, Foot;
 	FLinearColor FootCol = UCMUIKit::Accent;
-	if (bPotionFocused)
+	if (!FocusedSkill.IsNone() || !BindPick.IsNone())
+	{
+		const FName Sk = !BindPick.IsNone() ? BindPick : FocusedSkill;
+		static const TMap<FName, TPair<FString, FString>> SkillText = {
+			{ TEXT("Sword"), { TEXT("Sword"), TEXT("Swing your sword. Hold the button to gather a Memory Charge and let go for a spinning slash that reaches further the longer you charge.") } },
+			{ TEXT("Bow"), { TEXT("Bow"), TEXT("Loose a wooden arrow. It sticks where it lands for a few seconds.") } },
+			{ TEXT("Fire"), { TEXT("Fire Spell"), TEXT("Hurl a ball of flame that bursts on impact. Costs MP.") } },
+			{ TEXT("Potion"), { TEXT("Potion"), TEXT("Restores half your HP. Monsters sometimes drop them.") } },
+			{ TEXT("Boots"), { TEXT("Jumping Boots"), TEXT("Winged boots from the Snapper's hoard. Put them on a button to jump up ledges.") } },
+		};
+		if (const TPair<FString, FString>* T = SkillText.Find(Sk)) { Title = T->Key; Desc = T->Value; }
+		const int32 B = Hero->FindBinding(Sk);
+		Foot = !BindPick.IsNone() ? TEXT("Press a button to put it there") : (B >= 0 ? FString::Printf(TEXT("On %s  -  select to move it"), *ACMHero::BindButtonName(B, bPadUI)) : FString(TEXT("Select, then press a button")));
+		FootCol = UCMUIKit::GoldText;
+	}
+	else if (bPotionFocused)
 	{
 		Title = TEXT("Potion");
 		Desc = TEXT("Restores half your HP. Monsters sometimes drop them.");
@@ -1200,6 +1314,64 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		TY += 26.f * S;
 	}
 	if (!Foot.IsEmpty()) { Kit->Text(Foot, SX + 24.f * S, DY + DH - 40.f * S, Px2, Fade(FootCol)); }
+}
+
+void UCMMenu::DrawLevelUp()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const APlayerController* PC = HUD->GetOwningPlayerController();
+	ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	if (!Hero || Hero->PendingLevelUps <= 0) { Close(); return; }
+	const float PW = FMath::Min(900.f * S, C->ClipX - 60.f), PH = 640.f * S;
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->RoundRect(PX, PY, PW, PH, 14.f * S, Fade(FLinearColor(0.04f, 0.09f, 0.15f, 0.9f)), Fade(FLinearColor(0.02f, 0.05f, 0.09f, 0.94f)));
+	Kit->Glass(PX, PY, PW, PH, Appear, 0.15f);
+	// A gold heading that pulses gently, with crystal sparks either side.
+	const float Pulse = 0.85f + 0.15f * FMath::Sin(Now * 4.f);
+	const FLinearColor Gold(1.f, 0.84f * Pulse + 0.1f, 0.35f, 1.f);
+	Kit->TextCentered(LevelUpHeading, PX + PW * 0.5f, PY + 30.f * S, Kit->FontPx(6.f), Fade(Gold));
+	for (int32 K = 0; K < 2; ++K)
+	{
+		const float SX = PX + PW * 0.5f + (K ? 1.f : -1.f) * (Kit->TextWidth(LevelUpHeading, Kit->FontPx(6.f)) * 0.5f + 40.f * S);
+		Kit->Diamond(SX, PY + 52.f * S, (10.f + 3.f * FMath::Sin(Now * 6.f + K)) * S, Fade(UCMUIKit::Accent));
+	}
+	const FString Sub = Hero->PendingLevelUps > 1 ? FString::Printf(TEXT("Choose an attribute to raise  (%d to choose)"), Hero->PendingLevelUps) : FString(TEXT("Choose an attribute to raise"));
+	Kit->TextCentered(Sub, PX + PW * 0.5f, PY + 112.f * S, Kit->FontPx(2.5f), Fade(UCMUIKit::TextDim));
+	struct FOpt { const TCHAR* Name; FString Now; FString Next; };
+	const int32 Atk = FMath::RoundToInt(Hero->Attack);
+	const FOpt Opts[5] = {
+		{ TEXT("Attack"), FString::FromInt(Atk), FString::FromInt(Atk + 2) },
+		{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()), FString::FromInt(Hero->GetDefense() + 1) },
+		{ TEXT("HP"), FString::FromInt(FMath::RoundToInt(Hero->MaxHealth)), FString::FromInt(FMath::RoundToInt(Hero->MaxHealth) + 10) },
+		{ TEXT("MP"), FString::FromInt(FMath::RoundToInt(Hero->MaxMP)), FString::FromInt(FMath::RoundToInt(Hero->MaxMP) + 6) },
+		{ TEXT("ST"), FString::FromInt(FMath::RoundToInt(Hero->MaxStamina)), FString::FromInt(FMath::RoundToInt(Hero->MaxStamina) + 6) },
+	};
+	static const FLinearColor OptCol[5] = { FLinearColor(1.f, 0.6f, 0.35f), FLinearColor(0.7f, 0.8f, 0.95f), FLinearColor(1.f, 0.35f, 0.4f), FLinearColor(0.4f, 0.6f, 1.f), FLinearColor(0.45f, 0.95f, 0.45f) };
+	const float BX = PX + 60.f * S, BW = PW - 120.f * S, BH = 72.f * S, BG = 10.f * S;
+	float BY = PY + 160.f * S;
+	const float Px3 = Kit->FontPx(3.f);
+	for (int32 I = 0; I < 5; ++I)
+	{
+		const FName Id(*FString::Printf(TEXT("Lv%d"), I));
+		Register(Id, BX, BY, BW, BH);
+		const float F = FocusAnim(Id);
+		Kit->Glass(BX, BY, BW, BH, Appear, F, 10.f * S);
+		Kit->Diamond(BX + 34.f * S, BY + BH * 0.5f, (9.f + 3.f * F) * S, Fade(OptCol[I]));
+		Kit->Text(Opts[I].Name, BX + 64.f * S, BY + (BH - 8.f * Px3) * 0.5f, Px3, Fade(FMath::Lerp(UCMUIKit::TextColor, FLinearColor::White, F)));
+		const FString Change = Opts[I].Now + TEXT("  >  ");
+		const float NW = Kit->TextWidth(Opts[I].Next, Px3);
+		Kit->TextRight(Change, BX + BW - 30.f * S - NW, BY + (BH - 8.f * Px3) * 0.5f, Px3, Fade(UCMUIKit::TextDim));
+		Kit->TextRight(Opts[I].Next, BX + BW - 30.f * S, BY + (BH - 8.f * Px3) * 0.5f, Px3, Fade(UCMUIKit::GoldText));
+		if (!bBlockWidgets && Activated == Id)
+		{
+			Activated = NAME_None;
+			Hero->ApplyLevelChoice(I);
+			if (Hero->PendingLevelUps <= 0) { Close(); return; }
+			LevelUpHeading = TEXT("LEVEL UP!");
+		}
+		BY += BH + BG;
+	}
 }
 
 // =================================================================================================
@@ -1726,22 +1898,23 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 {
 	const float S = Kit->Scale();
 	struct FRow { const TCHAR* Action; const TCHAR* Keys; const TCHAR* Pad; };
+	// Gamepad buttons in braces draw as pixel buttons.
 	static const FRow Rows[] = {
-		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("Left stick") },
-		{ TEXT("Sword (hold to charge)"), TEXT("J / Left mouse"), TEXT("Y / RT") },
-		{ TEXT("Block with the shield"), TEXT("Left Ctrl / mouse thumb button"), TEXT("LT (L2)") },
-		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("X") },
-		{ TEXT("Fire spell"), TEXT("L"), TEXT("B") },
-		{ TEXT("Interact: talk, open, read, buy"), TEXT("E"), TEXT("A") },
-		{ TEXT("Drink a potion"), TEXT("Q"), TEXT("D-pad up") },
-		{ TEXT("Jump"), TEXT("Space"), TEXT("LB") },
-		{ TEXT("Dodge"), TEXT("Shift"), TEXT("RB") },
-		{ TEXT("Turn the camera"), TEXT("Z / C, middle-mouse drag"), TEXT("Right stick") },
-		{ TEXT("Zoom"), TEXT("V / mouse wheel"), TEXT("R3") },
-		{ TEXT("Menu"), TEXT("Esc / Tab"), TEXT("Start") },
-		{ TEXT("World map"), TEXT("M"), TEXT("Back / View") },
-		{ TEXT("Menu tabs"), TEXT("Q / E"), TEXT("LB / RB") },
-		{ TEXT("In menus"), TEXT("Arrows, Enter, Esc, mouse"), TEXT("D-pad, A, B") },
+		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("{LS}") },
+		{ TEXT("Sword (hold to charge a spin)"), TEXT("J / Left mouse"), TEXT("{Y} / {RT}") },
+		{ TEXT("Block with the shield"), TEXT("Left Ctrl / mouse thumb"), TEXT("{LT}") },
+		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("{X}") },
+		{ TEXT("Fire spell"), TEXT("L"), TEXT("{B}") },
+		{ TEXT("Potion (and other D-pad items)"), TEXT("1-4 (Q = 1)"), TEXT("{DPad}") },
+		{ TEXT("Jump (Jumping Boots)"), TEXT("Space / its button"), TEXT("its button") },
+		{ TEXT("Interact: talk, open, read, buy"), TEXT("E"), TEXT("{A}") },
+		{ TEXT("Dodge"), TEXT("Shift"), TEXT("{RB}") },
+		{ TEXT("Turn the camera"), TEXT("Z / C, middle-mouse drag"), TEXT("{RS}") },
+		{ TEXT("Zoom (3 levels)"), TEXT("V / mouse wheel"), TEXT("{R3}") },
+		{ TEXT("Menu"), TEXT("Esc / Tab"), TEXT("{Start}") },
+		{ TEXT("World map"), TEXT("M"), TEXT("{Back}") },
+		{ TEXT("Menu tabs"), TEXT("Q / E"), TEXT("{LB} / {RB}") },
+		{ TEXT("Change buttons"), TEXT("Menu > Equipment"), TEXT("Menu > Equipment") },
 	};
 	const int32 N = UE_ARRAY_COUNT(Rows);
 	const float Px = Kit->FontPx(2.f);
@@ -1756,7 +1929,7 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 		if (I % 2 == 0) { Kit->Rect(X, RY - 6.f * S, W, LineH, Fade(FLinearColor(1.f, 1.f, 1.f, 0.04f))); }
 		Kit->Text(Rows[I].Action, C0, RY, Px, Fade(UCMUIKit::TextColor));
 		Kit->Text(Rows[I].Keys, C1, RY, Px, Fade(UCMUIKit::TextDim));
-		Kit->Text(Rows[I].Pad, C2, RY, Px, Fade(UCMUIKit::TextDim));
+		Kit->TextWithButtons(Rows[I].Pad, C2, RY, Px, Fade(UCMUIKit::TextDim));
 		RY += LineH;
 	}
 	if (Button(TEXT("CtlBack"), X + W * 0.5f - 150.f * S, RY + 12.f * S, 300.f * S, 56.f * S, TEXT("Back")))

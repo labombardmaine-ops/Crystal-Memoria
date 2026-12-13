@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -18,7 +18,7 @@ class UTexture2D;
 class UTexture;
 class UMediaPlayer;
 
-enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop };
+enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp };
 
 /**
  * All menus and text boxes, drawn with the glass UI kit in immediate mode: each frame a screen
@@ -51,6 +51,8 @@ public:
 	void OpenSavePicker();
 	/** A shop's wares ("Item" or "Weapon"), bought with gold; ShopName titles the panel. */
 	void OpenShop(FName ShopKind, const FText& ShopName);
+	/** Level up (or the ancient statue): choose an attribute to raise. Stays until every raise is chosen. */
+	void OpenLevelUp(const FString& Heading = FString());
 	void Close();
 	/** Dev: 0 opens Check for Updates, 1 its release notes, 2 the notes scrolled to the end. */
 	void DevUpdateView(int32 View);
@@ -98,6 +100,12 @@ private:
 	float NotesScroll = 0.f, NotesMaxScroll = 0.f;
 	TSharedPtr<class FCMUpdateCheck> Updater;
 	void DrawShop();
+	void DrawLevelUp();
+	FString LevelUpHeading;
+	/** Equipment tab: the skill or item waiting for a button (after Confirm on it). */
+	FName BindPick;
+	/** Button index (Y X B, D-pad up right down left) a key stands for on the Equipment tab, or -1. */
+	int32 BindSlotForKey(const FKey& Key, bool bPickMode) const;
 	FName ShopKind;
 	FText ShopTitle;
 	FString ShopNote;

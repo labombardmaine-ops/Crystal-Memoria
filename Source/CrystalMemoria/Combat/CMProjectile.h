@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -30,6 +30,8 @@ private:
 	void HitEnemy(class ACMEnemy* Enemy);
 	void Explode(const FVector& At);
 	void BuildArrow();
+	/** Arrows stay where they land for 5-10 s, then shrink away. */
+	void Stick(const FVector& At, AActor* Into);
 	void BuildFireball();
 	/** True if the tile map has something solid at this point: cliffs, ledges, trees, rocks, fences, houses. */
 	bool IsBlocked(const FVector& P) const;
@@ -49,4 +51,7 @@ private:
 	float Age = 0.f;
 	/** Time since the fireball burst; negative while flying. */
 	float BurstTime = -1.f;
+	float StuckTime = -1.f;
+	float StuckLife = 7.f;
+	bool bStuckToActor = false;
 };

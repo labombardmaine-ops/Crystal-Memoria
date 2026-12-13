@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 
@@ -26,12 +26,12 @@ namespace CMPal
 		// Flowers
 		FlowerPink, FlowerWhite, FlowerYellow, FlowerBlue,
 		// Characters
-		Skin, SkinShade, HairTeal, HairTealDark, Tunic, TunicShade, Scarf, ScarfShade,
+		Skin, SkinShade, Tunic, 
 		Leather, LeatherDark, Steel, SteelShade, Crystal, CrystalGlow, Eye, EyeWhite,
 		// Enemies
 		CapBlue, CapBlueDark, CapSpot, Stalk, BeetleShell, BeetleShellDark, BeetleBelly,
-		CrabRed, CrabRedDark, CrabClaw, HornBrown, HornBrownDark, Horn, Moss0, Moss1, Shell, ShellDark,
-		BossCrystal,
+		CrabRed, CrabRedDark, CrabClaw, Horn, Moss0, Moss1, Shell, 
+		
 		// Pickups and effects
 		Gold, GoldDark, Heart, HeartDark, Slash, SlashCore, Black,
 		// Town: buildings, plaza, boats
@@ -48,7 +48,7 @@ namespace CMPal
 		// Tuskboar
 		BoarFur, BoarFurLight, BoarFurDark, BoarMane, BoarPink, BoarNostril, StarYellow, WoodChip,
 		// Hero (rose tunic, magenta cape)
-		HeroPink, HeroPinkShade, HeroTrim, HeroPants, HeroPantsDark, HeroCape, HeroCapeShade,
+		HeroPink, HeroPinkShade, HeroTrim, HeroPants, HeroPantsDark, 
 		HeroHair, HeroHairDark, HeroEye, HeroBoot, HeroBootLight, HeroShieldFace,
 		// Water and banks (v0.4)
 		WaterShallow, WaterMid, WaterAbyss, BedSand, BedMoss, Reed, ReedDark, Cattail, LilyPad, LilyPadDark,
@@ -61,6 +61,10 @@ namespace CMPal
 		BookRed, BookBlue, BookGreen, Soup, Cheese, Apple, Painting0, Painting1,
 		// Slime, spores, cut grass (v0.5)
 		Slime0, Slime1, SlimeCore, SlimeCoreDark, SlimeEye, SlimeShine, Spore0, Spore1, GrassStub,
+		// v0.6: plaza, cliffs, animals, gear, sky (the palette holds 255 colors, voxel models add theirs)
+		Marble, MarbleShade, InlayBlue, Canyon0, Canyon1, Canyon2, CanyonCap0, CanyonCap1, CanyonCrack,
+		Cliff0, Cliff1, Cliff2, CliffCrack, CatOrange, CatGrey, DogBrown, Fish0, Bronze, Mithril, MithrilShade,
+		CloudWhite, CloudShade, Mountain0, Mountain1, StatueStone,
 		Count
 	};
 

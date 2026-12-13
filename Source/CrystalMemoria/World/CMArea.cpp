@@ -48,7 +48,64 @@ namespace
 
 	bool IsWalkableGround(TCHAR T)
 	{
-		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w';
+		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
+	}
+
+	/**
+	 * A run of ramp tiles: 'U' is a smooth dirt slope, 'Z' a flight of wooden stairs. The run goes
+	 * along one axis, from the walkable tile before it (height HA) to the one after it (HB).
+	 */
+	struct FRamp
+	{
+		bool bNS = true;
+		int32 R0 = 0, R1 = 0;   // first and last tile of the run along the axis
+		float A = 0.f, B = 0.f; // surface height in voxels at the start edge and the end edge
+		/** Surface height (voxels) at a position along the axis, in world voxels. */
+		float At(float AlongVoxel) const
+		{
+			const float P = FMath::Clamp((AlongVoxel - R0 * TileVoxels) / ((R1 - R0 + 1) * TileVoxels), 0.f, 1.f);
+			return FMath::Lerp(A, B, P);
+		}
+	};
+
+	bool RampAt(const FCMTileMap& Map, int32 TX, int32 TY, FRamp& Out)
+	{
+		const TCHAR T = Map.TerrainAt(TX, TY);
+		if (T != 'U' && T != 'Z') return false;
+		const bool bNSRun = Map.TerrainAt(TX, TY - 1) == T || Map.TerrainAt(TX, TY + 1) == T;
+		const bool bEWRun = Map.TerrainAt(TX - 1, TY) == T || Map.TerrainAt(TX + 1, TY) == T;
+		const int32 DNS = FMath::Abs(Map.HeightAt(TX, TY - 1) - Map.HeightAt(TX, TY + 1));
+		const int32 DEW = FMath::Abs(Map.HeightAt(TX - 1, TY) - Map.HeightAt(TX + 1, TY));
+		// A wide flight is a run in one direction and neighbours in the other: go by the heights.
+		bool bNS;
+		if (bNSRun != bEWRun) { bNS = bNSRun; }
+		else { bNS = DNS >= DEW; }
+		if (bNSRun && bEWRun)
+		{
+			// Inside a block of ramp tiles: follow the axis whose far ends differ in height.
+			int32 Y0 = TY, Y1 = TY, X0 = TX, X1 = TX;
+			while (TY - Y0 < 16 && Map.TerrainAt(TX, Y0 - 1) == T) { --Y0; }
+			while (Y1 - TY < 16 && Map.TerrainAt(TX, Y1 + 1) == T) { ++Y1; }
+			while (TX - X0 < 16 && Map.TerrainAt(X0 - 1, TY) == T) { --X0; }
+			while (X1 - TX < 16 && Map.TerrainAt(X1 + 1, TY) == T) { ++X1; }
+			// Only ends you can walk onto count: a ramp beside a cliff runs toward the cliff top, not into the rock.
+			auto EndDiff = [&](int32 AX, int32 AY, int32 BX, int32 BY)
+			{
+				if (!IsWalkableGround(Map.TerrainAt(AX, AY)) || !IsWalkableGround(Map.TerrainAt(BX, BY))) return -1;
+				return FMath::Abs(Map.HeightAt(AX, AY) - Map.HeightAt(BX, BY));
+			};
+			bNS = EndDiff(TX, Y0 - 1, TX, Y1 + 1) >= EndDiff(X0 - 1, TY, X1 + 1, TY);
+		}
+		Out.bNS = bNS;
+		const int32 C = bNS ? TY : TX;
+		auto TAt = [&](int32 I) { return bNS ? Map.TerrainAt(TX, I) : Map.TerrainAt(I, TY); };
+		auto HAt = [&](int32 I) { return bNS ? Map.HeightAt(TX, I) : Map.HeightAt(I, TY); };
+		Out.R0 = C; Out.R1 = C;
+		while (C - Out.R0 < 16 && TAt(Out.R0 - 1) == T) { --Out.R0; }
+		while (Out.R1 - C < 16 && TAt(Out.R1 + 1) == T) { ++Out.R1; }
+		Out.A = BaseZ + HAt(Out.R0 - 1) * LevelVoxels;
+		Out.B = BaseZ + HAt(Out.R1 + 1) * LevelVoxels;
+		return true;
 	}
 
 	/** Tiles drawn as water (bridges and docks are built over water). */
@@ -242,7 +299,11 @@ namespace
 		const int32 IW = IX1 - IX0 + 1, ID = IY1 - IY0 + 1;
 		const uint32 Seed = (uint32)(Hs.Min.X * 73856093 ^ Hs.Min.Y * 19349663);
 		auto Rnd = [Seed](int32 K) { return CMHash01((int32)(Seed & 0xffff), (int32)(Seed >> 16), K, 211); };
-		const bool bMirror = Rnd(1) < 0.5f;
+		// Mirror the layout so neighbouring houses differ, but keep the bed on the wall away from a
+		// side door so it never blocks the way in.
+		bool bMirror = Rnd(1) < 0.5f;
+		if (Hs.Door == 2) { bMirror = false; }
+		else if (Hs.Door == 3) { bMirror = true; }
 
 		TBitArray<> Used(false, IW * ID);
 		auto IsFree = [&](int32 AX0, int32 AY0, int32 AX1, int32 AY1)
@@ -635,11 +696,71 @@ namespace
 				}
 	}
 
+	/**
+	 * Plaza paving around the Memory Crystal: carved marble slabs whose pattern changes ring by
+	 * ring (gold diamonds by the crystal, blue crystal insets further out) and a stepped curb on
+	 * the outer edge. OutRaise, if given, receives how many voxels this spot stands above the floor.
+	 */
+	uint8 PlazaColor(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY, int32* OutRaise)
+	{
+		using namespace CMPal;
+		if (OutRaise) { *OutRaise = 0; }
+		int32 Ring = 9, CX = TX, CY = TY;
+		for (int32 DY = -4; DY <= 4; ++DY)
+			for (int32 DX = -4; DX <= 4; ++DX)
+				if (Map.TerrainAt(TX + DX, TY + DY) == 'Y') { const int32 R = FMath::Max(FMath::Abs(DX), FMath::Abs(DY)); if (R < Ring) { Ring = R; CX = TX + DX; CY = TY + DY; } }
+		if (Ring == 0) { return Marble; } // under the pedestal
+		if (Ring > 4) { return (LX == 0 || LY == 0) ? Grout : (((TX + TY) & 1) ? PlazaA : PlazaB); }
+		// Stepped curb along the plaza's outer edge: two voxels, the outer one higher.
+		const bool bEdgeW = Map.TerrainAt(TX - 1, TY) != 'P' && Map.TerrainAt(TX - 1, TY) != 'Y';
+		const bool bEdgeE = Map.TerrainAt(TX + 1, TY) != 'P' && Map.TerrainAt(TX + 1, TY) != 'Y';
+		const bool bEdgeN = Map.TerrainAt(TX, TY - 1) != 'P' && Map.TerrainAt(TX, TY - 1) != 'Y';
+		const bool bEdgeS = Map.TerrainAt(TX, TY + 1) != 'P' && Map.TerrainAt(TX, TY + 1) != 'Y';
+		const int32 ToEdge = FMath::Min(FMath::Min(bEdgeW ? LX : 9, bEdgeE ? TileVoxels - 1 - LX : 9), FMath::Min(bEdgeN ? LY : 9, bEdgeS ? TileVoxels - 1 - LY : 9));
+		if (ToEdge == 0) { if (OutRaise) { *OutRaise = 2; } return ((LX + LY) & 1) ? Stone0 : Stone1; }
+		if (ToEdge == 1) { if (OutRaise) { *OutRaise = 1; } return MarbleShade; }
+		// Grout lines and a carved border on every slab.
+		if (LX == 0 || LY == 0) { return Grout; }
+		if (LX == 1 || LY == 1 || LX == TileVoxels - 1 || LY == TileVoxels - 1) { return MarbleShade; }
+		const int32 U = LX - 4, V = LY - 4; // -3..3 around the slab's middle
+		const int32 Dm = FMath::Abs(U) + FMath::Abs(V);
+		auto Raised = [&](uint8 Col) { if (OutRaise) { *OutRaise = 1; } return Col; };
+		if (Ring == 1)
+		{
+			// Gold diamond around a blue crystal inset; the diamond points toward the crystal.
+			if (Dm == 0) { return Raised(InlayBlue); }
+			if (Dm == 2) { return Raised(Gold); }
+			return Marble;
+		}
+		if (Ring == 2)
+		{
+			// Rays: slabs along the crystal's axes get a marble stripe, the others a checker.
+			const bool bAxis = TX == CX || TY == CY;
+			if (bAxis) { return (TX == CX ? FMath::Abs(U) <= 0 : FMath::Abs(V) <= 0) ? Raised(InlayBlue) : Marble; }
+			return Dm <= 1 ? Raised(Marble) : (((U + V) & 1) ? PlazaA : PlazaB);
+		}
+		// Outer ring: plain grey slabs with a small blue crystal in every other one.
+		if (((TX + TY) & 1) == 0 && Dm == 0) { return Raised(InlayBlue); }
+		return ((TX + TY) & 1) ? PlazaA : PlazaB;
+	}
+
 	int32 GroundTop(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY)
 	{
 		const TCHAR T = Map.TerrainAt(TX, TY);
 		const int32 H = Map.HeightAt(TX, TY);
 		int32 Top = BaseZ + H * LevelVoxels;
+
+		FRamp Ramp;
+		if (RampAt(Map, TX, TY, Ramp))
+		{
+			const float Along = (Ramp.bNS ? TY * TileVoxels + LY : TX * TileVoxels + LX) + 0.5f;
+			const float L = Ramp.At(Along);
+			if (T == 'U') { return FMath::RoundToInt(L); }
+			// Wooden stairs: two-voxel steps that stay under the slope line (the collision ramp
+			// follows the line, so the steps never catch the hero's feet).
+			const float Lo = FMath::Min(Ramp.A, Ramp.B);
+			return FMath::RoundToInt(Lo) + FMath::FloorToInt((L - Lo) / 2.f + 0.01f) * 2;
+		}
 
 		// Stair tiles: ramp in single-voxel steps between differing neighbors.
 		if (T == 'D')
@@ -885,6 +1006,33 @@ namespace
 		CollisionBoxesFor(Solid, FCMVoxelGrid(), VoxelSize, Origin, Out.CollisionBoxes);
 	}
 
+	/**
+	 * Smooth collision over ramps and stairs: one sloped box per tile following the ramp's line,
+	 * so the hero glides up instead of catching on the voxel steps.
+	 */
+	void AddRampHulls(const FCMTileMap& Map, FChunkBuild& C, const FVector& Origin)
+	{
+		for (int32 TY = C.ChunkTile.Y; TY < C.ChunkTile.Y + ChunkTiles; ++TY)
+			for (int32 TX = C.ChunkTile.X; TX < C.ChunkTile.X + ChunkTiles; ++TX)
+			{
+				FRamp R;
+				if (!RampAt(Map, TX, TY, R)) continue;
+				const float LX0 = (TX - C.ChunkTile.X) * TileVoxels, LY0 = (TY - C.ChunkTile.Y) * TileVoxels;
+				const float S0 = (R.bNS ? TY : TX) * TileVoxels, S1 = S0 + TileVoxels;
+				const float Z0 = R.At(S0), Z1 = R.At(S1);
+				const float Bot = FMath::Min(Z0, Z1) - 4.f;
+				auto P = [&](float Al, float Ac, float Z)
+				{
+					const float LocalAl = Al - S0; // 0..8 within the tile
+					const FVector V = R.bNS ? FVector(LX0 + Ac, LY0 + LocalAl, Z) : FVector(LX0 + LocalAl, LY0 + Ac, Z);
+					return Origin + V * VoxelSize;
+				};
+				TArray<FVector>& H = C.CollisionBoxes.AddDefaulted_GetRef();
+				H = { P(S0, 0, Bot), P(S0, TileVoxels, Bot), P(S1, 0, Bot), P(S1, TileVoxels, Bot),
+				      P(S0, 0, Z0), P(S0, TileVoxels, Z0), P(S1, 0, Z1), P(S1, TileVoxels, Z1) };
+			}
+	}
+
 	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C, bool bFreshwater)
 	{
 		const int32 N = ChunkTiles * TileVoxels;
@@ -988,11 +1136,21 @@ namespace
 					}
 					else
 					{
-						// Bridge deck: planks run across the direction of travel.
+						// Bridge deck: planks run across the direction of travel, and the whole deck arches
+						// up over the water, highest in the middle of the span.
 						const bool bAlongX = Map.TerrainAt(TX - 1, TY) == 'B' || Map.TerrainAt(TX + 1, TY) == 'B';
 						const int32 Across = bAlongX ? WX : WY;
 						const uint8 Plank = (Across % 3 == 2) ? CMPal::WoodDark : ((Across / 3) % 2 ? CMPal::Wood0 : CMPal::Wood1);
-						C.Solid.Set(VX, VY, BaseZ - 1, Plank);
+						const int32 Along = bAlongX ? WX : WY;
+						int32 T0 = bAlongX ? TX : TY, T1 = T0;
+						while (T0 - (bAlongX ? TX : TY) > -16 && Map.TerrainAt(bAlongX ? T0 - 1 : TX, bAlongX ? TY : T0 - 1) == 'B') { --T0; }
+						while (T1 - (bAlongX ? TX : TY) < 16 && Map.TerrainAt(bAlongX ? T1 + 1 : TX, bAlongX ? TY : T1 + 1) == 'B') { ++T1; }
+						const float Span = (T1 - T0 + 1) * TileVoxels;
+						const float Pos = FMath::Clamp((Along - T0 * TileVoxels + 0.5f) / Span, 0.f, 1.f);
+						const int32 Arch = FMath::RoundToInt((Span >= 40.f ? 6.f : 3.f) * FMath::Sin(PI * Pos));
+						C.Solid.Set(VX, VY, BaseZ - 1 + Arch, Plank);
+						// A beam under the deck so the arch reads as solid from the side.
+						if (Arch > 0) { C.Solid.Box(VX, VY, BaseZ - 2 + Arch - FMath::Min(Arch, 2), VX, VY, BaseZ - 2 + Arch, CMPal::WoodDark); }
 						// Rails on the open sides.
 						const bool bRailSide = bAlongX
 							? ((LY == 0 && Map.TerrainAt(TX, TY - 1) != 'B') || (LY == TileVoxels - 1 && Map.TerrainAt(TX, TY + 1) != 'B'))
@@ -1001,17 +1159,12 @@ namespace
 						{
 							// Railings arch up toward the middle of the span: posts every four voxels,
 							// a wooden handrail on top and a rope halfway down.
-							const int32 Along = bAlongX ? WX : WY;
-							int32 T0 = bAlongX ? TX : TY, T1 = T0;
-							while (T0 - (bAlongX ? TX : TY) > -16 && Map.TerrainAt(bAlongX ? T0 - 1 : TX, bAlongX ? TY : T0 - 1) == 'B') { --T0; }
-							while (T1 - (bAlongX ? TX : TY) < 16 && Map.TerrainAt(bAlongX ? T1 + 1 : TX, bAlongX ? TY : T1 + 1) == 'B') { ++T1; }
-							const float Span = (T1 - T0 + 1) * TileVoxels;
-							const float Pos = (Along - T0 * TileVoxels + 0.5f) / Span;
-							const int32 RailH = 6 + FMath::RoundToInt(3.f * FMath::Sin(PI * FMath::Clamp(Pos, 0.f, 1.f)));
-							if (Along % 4 == 0) { C.Solid.Box(VX, VY, BaseZ, VX, VY, BaseZ + RailH, CMPal::WoodDark); }
-							else { C.Solid.Set(VX, VY, BaseZ + RailH / 2, CMPal::Rope); }
-							C.Solid.Set(VX, VY, BaseZ + RailH, CMPal::Wood0);
-							C.Block.Box(VX, VY, BaseZ, VX, VY, BaseZ + 14, 1);
+							const int32 RailH = 6 + FMath::RoundToInt(2.f * FMath::Sin(PI * Pos));
+							const int32 RZ = BaseZ + Arch;
+							if (Along % 4 == 0) { C.Solid.Box(VX, VY, RZ, VX, VY, RZ + RailH, CMPal::WoodDark); }
+							else { C.Solid.Set(VX, VY, RZ + RailH / 2, CMPal::Rope); }
+							C.Solid.Set(VX, VY, RZ + RailH, CMPal::Wood0);
+							C.Block.Box(VX, VY, RZ, VX, VY, RZ + 14, 1);
 						}
 						// Posts under the deck.
 						if ((WX % 8 == 0) && (WY % 8 == 0)) { C.Solid.Box(VX, VY, BaseZ - 6, VX, VY, BaseZ - 2, CMPal::WoodDark); }
@@ -1042,7 +1195,15 @@ namespace
 							Col = S < 0.04f ? CMPal::Pebble : S < 0.45f ? CMPal::Sand0 : S < 0.8f ? CMPal::Sand1 : CMPal::Sand2;
 							break;
 						}
-						case 'D':
+						case 'Z':
+						{
+							// Plank treads with a dark nosing every two voxels along the flight.
+							FRamp Rp; RampAt(Map, TX, TY, Rp);
+							const int32 Al = Rp.bNS ? WY : WX, Ac = Rp.bNS ? WX : WY;
+							Col = (Ac % 4 == 3) ? CMPal::WoodDark : ((Al / 2) % 2 ? CMPal::Wood0 : CMPal::Wood1);
+							break;
+						}
+						case 'D': case 'U':
 						{
 							Col = CMHash01(WX >> 1, WY >> 1, 0, 19) < 0.5f ? CMPal::Path0 : CMPal::Path1;
 							// Ragged edges: grass creeps onto the path, with the odd pebble.
@@ -1056,8 +1217,7 @@ namespace
 							Col = CMHash01(WX, WY, 0, 23) < 0.5f ? CMPal::GrassDark0 : CMPal::GrassDark2;
 							break;
 						case 'P': case 'Y':
-							// Square stone slabs in a two-grey checker with grout lines.
-							Col = (LX == 0 || LY == 0) ? CMPal::Grout : (((TX + TY) & 1) ? CMPal::PlazaA : CMPal::PlazaB);
+							Col = PlazaColor(Map, TX, TY, LX, LY, nullptr);
 							break;
 						case 'H':
 							Col = CMPal::Stone1;
@@ -1081,6 +1241,10 @@ namespace
 						}
 						}
 					}
+					else if (T == 'Z')
+					{
+						Col = Depth <= 1 ? CMPal::Wood1 : CMPal::WoodDark; // risers and the frame under the treads
+					}
 					else if (Depth <= 2 && T != 'S' && T != 'X')
 					{
 						Col = (Depth == 1 && (T == 'G' || T == 'g' || T == 'T' || T == 'E' || T == 'O')) ? CMPal::GrassDark1 : CMPal::Dirt0;
@@ -1094,6 +1258,31 @@ namespace
 						Col = PickRock(WX, WY, Z);
 					}
 					C.Solid.Set(VX, VY, Z, Col);
+				}
+
+				// Ornate plaza: raised inlays and a stepped curb around the edge.
+				if (T == 'P')
+				{
+					int32 Raise = 0;
+					const uint8 Col = PlazaColor(Map, TX, TY, LX, LY, &Raise);
+					for (int32 I = 0; I < Raise; ++I) { C.Solid.Set(VX, VY, Top + I, I == Raise - 1 ? Col : CMPal::Grout); }
+				}
+
+				// Wooden stairs: a stringer along each open side, posts and a handrail.
+				if (T == 'Z')
+				{
+					FRamp Rp; RampAt(Map, TX, TY, Rp);
+					const int32 Ac = Rp.bNS ? LX : LY;
+					const bool bLo = Ac == 0 && (Rp.bNS ? Map.TerrainAt(TX - 1, TY) : Map.TerrainAt(TX, TY - 1)) != 'Z';
+					const bool bHi = Ac == TileVoxels - 1 && (Rp.bNS ? Map.TerrainAt(TX + 1, TY) : Map.TerrainAt(TX, TY + 1)) != 'Z';
+					if (bLo || bHi)
+					{
+						const int32 Al = Rp.bNS ? WY : WX;
+						const int32 Line = FMath::RoundToInt(Rp.At(Al + 0.5f));
+						C.Solid.Box(VX, VY, Top, VX, VY, Line + 1, CMPal::WoodDark); // stringer
+						if (Al % 6 == 0) { C.Solid.Box(VX, VY, Line + 2, VX, VY, Line + 8, CMPal::WoodDark); }
+						C.Solid.Set(VX, VY, Line + 9, CMPal::Wood0); // handrail
+					}
 				}
 
 				// Vines hanging down the south faces of cliffs (the faces the camera sees): painted
@@ -1465,6 +1654,7 @@ void ACMArea::BuildChunks()
 		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh);
 		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh);
 		CollisionBoxesFor(B.Solid, B.Block, VoxelSize, Origin, B.CollisionBoxes);
+		AddRampHulls(MapRef, B, Origin);
 		B.Solid.Data.Empty(); B.Decor.Data.Empty(); B.Block.Data.Empty(); B.Water.Data.Empty();
 	});
 
@@ -1957,7 +2147,7 @@ void ACMArea::SpawnTownFolk()
 			struct FSignText { const TCHAR* Map; int32 X, Y; float Yaw; const TCHAR* Text; };
 			static const FSignText Signs[] = {
 				{ TEXT("Meadow"), 12, 38, 180.f, TEXT("West: Tidewell, the harbor town.\nEast: Brackenfold Meadow. Mind the slimes by the river.") },
-				{ TEXT("Meadow"), 31, 41, 0.f, TEXT("Brackenfold Bridge.\nEast: the meadow hills and the old ruins.\nBeware the old cave in the north-east!") },
+				{ TEXT("Meadow"), 31, 43, 0.f, TEXT("Brackenfold Bridge.\nEast: the meadow hills and the old ruins.\nBeware the old cave in the north-east!") },
 				{ TEXT("Tidewell"), 40, 18, 0.f, TEXT("East: Brackenfold Meadow.\nWest: Tidewell harbor and the docks.") },
 			};
 			FString Text = TEXT("The writing has worn away.");

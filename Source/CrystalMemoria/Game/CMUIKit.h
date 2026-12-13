@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -43,6 +43,17 @@ public:
 
 	/** A frosted glass panel. Highlight brightens the fill and the glow (focused buttons). */
 	void Glass(float X, float Y, float W, float H, float Alpha = 1.f, float Highlight = 0.f, float Radius = -1.f);
+
+	/**
+	 * A controller button drawn as pixel art with a glossy plastic sheen, centered on CX, CY with
+	 * radius R: A B X Y (colored faces), LB RB LT RT, R3, Start, Back, the D-pad (Up, Down, Left,
+	 * Right or DPad for the whole pad), or a keyboard key (any other label, drawn as a keycap).
+	 */
+	void PadButton(const FString& Button, float CX, float CY, float R, float Alpha = 1.f);
+	/** Width PadButton needs for a label at radius R (keycaps grow with longer labels). */
+	float PadButtonWidth(const FString& Button, float R) const;
+	/** Text with button glyphs: words in braces, like "Press {X} {Y} {B} or {DPad}", draw as buttons. Returns the width. */
+	float TextWithButtons(const FString& Text, float X, float Y, float Px, const FLinearColor& Color, bool bDraw = true);
 
 	/** Pixel-art icon (Sword, Bow, Fire, Potion, Tunic, Shield, Coin, Crystal) of 12x12 pixels. */
 	void Icon(FName Icon, float X, float Y, float Pixel, float Alpha = 1.f);

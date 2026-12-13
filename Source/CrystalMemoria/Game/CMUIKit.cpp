@@ -1,4 +1,4 @@
-#include "Game/CMUIKit.h"
+﻿#include "Game/CMUIKit.h"
 #include "Game/CMPixelFontData.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
@@ -339,4 +339,154 @@ void UCMUIKit::Icon(FName IconName, float X, float Y, float Pixel, float Alpha)
 	FCanvasTriangleItem Item(Tris, GWhiteTexture);
 	Item.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Item);
+}
+
+
+// -------------------------------------------------------------------------------------------------
+// Controller buttons (pixel art with a plastic sheen)
+// -------------------------------------------------------------------------------------------------
+
+namespace
+{
+	bool IsFaceButton(const FString& B) { return B == TEXT("A") || B == TEXT("B") || B == TEXT("X") || B == TEXT("Y"); }
+	bool IsDPad(const FString& B) { return B == TEXT("Up") || B == TEXT("Down") || B == TEXT("Left") || B == TEXT("Right") || B == TEXT("DPad"); }
+	bool IsPadWord(const FString& B)
+	{
+		return IsFaceButton(B) || IsDPad(B) || B == TEXT("LB") || B == TEXT("RB") || B == TEXT("LT") || B == TEXT("RT") || B == TEXT("R3") || B == TEXT("L3") || B == TEXT("Start") || B == TEXT("Back") || B == TEXT("LS") || B == TEXT("RS");
+	}
+	FLinearColor FaceColor(const FString& B)
+	{
+		if (B == TEXT("A")) return FLinearColor(0.16f, 0.7f, 0.22f);
+		if (B == TEXT("B")) return FLinearColor(0.86f, 0.16f, 0.14f);
+		if (B == TEXT("X")) return FLinearColor(0.14f, 0.4f, 0.92f);
+		if (B == TEXT("Y")) return FLinearColor(0.98f, 0.74f, 0.08f);
+		return FLinearColor(0.3f, 0.32f, 0.36f);
+	}
+}
+
+float UCMUIKit::PadButtonWidth(const FString& B, float R) const
+{
+	if (IsFaceButton(B) || IsDPad(B) || B == TEXT("R3") || B == TEXT("L3") || B == TEXT("LS") || B == TEXT("RS")) return 2.f * R;
+	const float PxCell = FMath::Max(1.f, FMath::RoundToFloat(2.f * R / 12.f));
+	const float Px = FMath::Max(1.f, FMath::RoundToFloat(PxCell * 0.9f));
+	return FMath::Max(2.f * R, TextWidth(B, Px) + 6.f * PxCell);
+}
+
+void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Alpha)
+{
+	if (!Canvas) return;
+	// A 12 x 12 grid of chunky pixels.
+	const float PxCell = FMath::Max(1.f, FMath::RoundToFloat(2.f * R / 12.f));
+	const float Size = PxCell * 12.f;
+	const float X0 = FMath::RoundToFloat(CX - Size * 0.5f), Y0 = FMath::RoundToFloat(CY - Size * 0.5f);
+	auto Px = [&](int32 I, int32 J, const FLinearColor& C) { Rect(X0 + I * PxCell, Y0 + J * PxCell, PxCell, PxCell, C * FLinearColor(1, 1, 1, Alpha)); };
+	const FLinearColor Outline(0.03f, 0.03f, 0.05f, 1.f);
+	const FLinearColor White(1.f, 1.f, 1.f, 1.f);
+	auto Shade = [](const FLinearColor& C, float K) { return FLinearColor(C.R * K, C.G * K, C.B * K, 1.f); };
+	auto Light = [](const FLinearColor& C, float K) { return FLinearColor(FMath::Lerp(C.R, 1.f, K), FMath::Lerp(C.G, 1.f, K), FMath::Lerp(C.B, 1.f, K), 1.f); };
+	const float FontPxSize = FMath::Max(1.f, FMath::RoundToFloat(PxCell * 0.9f));
+
+	if (IsDPad(B))
+	{
+		// A plus-shaped pad; the named arm is lit.
+		const FLinearColor Base(0.26f, 0.28f, 0.32f, 1.f), Lit(0.92f, 0.94f, 1.f, 1.f);
+		for (int32 J = 0; J < 12; ++J)
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const bool bV = I >= 4 && I <= 7, bH = J >= 4 && J <= 7;
+				if (!bV && !bH) continue;
+				const bool bEdge = (bV && (I == 4 || I == 7) && !bH) || (bH && (J == 4 || J == 7) && !bV) || I == 0 || I == 11 || J == 0 || J == 11;
+				bool bArm = false;
+				if (B == TEXT("Up")) bArm = bV && J < 4;
+				else if (B == TEXT("Down")) bArm = bV && J > 7;
+				else if (B == TEXT("Left")) bArm = bH && I < 4;
+				else if (B == TEXT("Right")) bArm = bH && I > 7;
+				FLinearColor C = bEdge ? Outline : (bArm ? Lit : Base);
+				if (!bEdge && !bArm && (I + J) < 9) { C = Light(Base, 0.18f); } // plastic sheen, top left
+				if (!bEdge && !bArm && (I + J) > 15) { C = Shade(Base, 0.7f); }
+				Px(I, J, C);
+			}
+		Px(5, 5, Shade(Base, 0.6f)); Px(6, 6, Shade(Base, 0.6f));
+		return;
+	}
+
+	if (IsFaceButton(B) || B == TEXT("R3") || B == TEXT("L3") || B == TEXT("LS") || B == TEXT("RS"))
+	{
+		// A round button: dark rim, the colored face, a bright sheen band at the top left, a
+		// specular highlight, and a shadowed lower right.
+		const FLinearColor Face = FaceColor(B);
+		for (int32 J = 0; J < 12; ++J)
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float DX = I - 5.5f, DY = J - 5.5f;
+				const float D = FMath::Sqrt(DX * DX + DY * DY);
+				if (D > 6.1f) continue;
+				FLinearColor C;
+				if (D > 5.1f) { C = Outline; }
+				else if (D > 4.3f) { C = Shade(Face, DY > 0 ? 0.55f : 0.75f); } // bevel
+				else
+				{
+					C = Face;
+					if (DX + DY < -3.5f) { C = Light(Face, 0.45f); }
+					else if (DX + DY > 3.5f) { C = Shade(Face, 0.78f); }
+				}
+				Px(I, J, C);
+			}
+		Px(3, 2, White); Px(2, 3, White); Px(3, 3, Light(Face, 0.75f)); // specular
+		// The letter in dark ink, with a light emboss under it.
+		const FString L = B.Left(1);
+		const float TW = TextWidth(L, FontPxSize);
+		const float TX = FMath::RoundToFloat(CX - TW * 0.5f + FontPxSize * 0.5f), TY = FMath::RoundToFloat(CY - 4.f * FontPxSize);
+		Text(L, TX, TY + FontPxSize, FontPxSize, Light(Face, 0.5f) * FLinearColor(1, 1, 1, Alpha * 0.7f), false);
+		Text(L, TX, TY, FontPxSize, FLinearColor(0.05f, 0.05f, 0.08f, Alpha), false);
+		return;
+	}
+
+	// Shoulder buttons, Start / Back and keyboard keys: a rounded pixel keycap with a sheen.
+	const bool bPad = IsPadWord(B);
+	const FLinearColor Face = bPad ? FLinearColor(0.3f, 0.32f, 0.36f, 1.f) : FLinearColor(0.88f, 0.9f, 0.93f, 1.f);
+	const float W = PadButtonWidth(B, R);
+	const int32 Cols = FMath::Max(12, FMath::RoundToInt(W / PxCell));
+	const float KX0 = FMath::RoundToFloat(CX - Cols * PxCell * 0.5f);
+	for (int32 J = 0; J < 12; ++J)
+		for (int32 I = 0; I < Cols; ++I)
+		{
+			const bool bCorner = (I == 0 || I == Cols - 1) && (J == 0 || J == 11);
+			if (bCorner) continue;
+			const bool bEdge = I == 0 || I == Cols - 1 || J == 0 || J == 11;
+			FLinearColor C = bEdge ? Outline : Face;
+			if (!bEdge && J >= 9) { C = Shade(Face, 0.6f); }        // the key's front edge
+			else if (!bEdge && J <= 2) { C = Light(Face, 0.35f); }  // sheen
+			Rect(KX0 + I * PxCell, Y0 + J * PxCell, PxCell, PxCell, C * FLinearColor(1, 1, 1, Alpha));
+		}
+	Rect(KX0 + 2 * PxCell, Y0 + 2 * PxCell, PxCell, PxCell, FLinearColor(1, 1, 1, Alpha));
+	const float TW = TextWidth(B, FontPxSize);
+	Text(B, FMath::RoundToFloat(CX - TW * 0.5f + FontPxSize * 0.5f), FMath::RoundToFloat(Y0 + 2.f * PxCell), FontPxSize, bPad ? FLinearColor(0.95f, 0.96f, 1.f, Alpha) : FLinearColor(0.08f, 0.08f, 0.12f, Alpha), false);
+}
+
+float UCMUIKit::TextWithButtons(const FString& Str, float X, float Y, float Px, const FLinearColor& Color, bool bDraw)
+{
+	// Words in braces are buttons, drawn a little taller than the text and centered on its line.
+	const float R = 6.f * Px;
+	float CX = X;
+	int32 I = 0;
+	while (I < Str.Len())
+	{
+		const int32 Open = Str.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, I);
+		const FString Plain = Open < 0 ? Str.Mid(I) : Str.Mid(I, Open - I);
+		if (!Plain.IsEmpty())
+		{
+			if (bDraw) { Text(Plain, CX, Y, Px, Color); }
+			CX += TextWidth(Plain, Px);
+		}
+		if (Open < 0) break;
+		const int32 Close = Str.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open);
+		if (Close < 0) break;
+		const FString Btn = Str.Mid(Open + 1, Close - Open - 1);
+		const float BW = PadButtonWidth(Btn, R);
+		if (bDraw) { PadButton(Btn, CX + BW * 0.5f, Y + 3.5f * Px, R, Color.A); }
+		CX += BW + Px;
+		I = Close + 1;
+	}
+	return CX - X;
 }

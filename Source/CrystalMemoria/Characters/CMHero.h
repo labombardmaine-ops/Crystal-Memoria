@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMCombatCharacter.h"
@@ -77,6 +77,41 @@ public:
 	static constexpr float BowCooldownTime = 0.45f;
 	static constexpr float FireCooldownTime = 0.8f;
 
+	// --- Stamina, level-up choices, button bindings, Jumping Boots (v0.6) ---
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float MaxStamina = 40.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") float Stamina = 40.f;
+	/** Defense points bought with level-up choices (armor and shield add theirs). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 DefenseBonus = 0;
+	/** Attribute raises waiting to be chosen (level ups, the ancient statue). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 PendingLevelUps = 0;
+	static constexpr float DodgeStamina = 10.f;
+	static constexpr float BlockStamina = 5.f;
+	static constexpr float SpinStaminaPerStage = 5.f;
+	static constexpr float JumpStamina = 3.f;
+	/** Spends stamina; false (and nothing spent) if there is not enough. */
+	bool UseStamina(float Amount);
+	/** Raises one attribute: 0 Attack, 1 Defense, 2 HP, 3 MP, 4 ST. Uses one pending raise. */
+	void ApplyLevelChoice(int32 Choice);
+	/** Grants one attribute raise outside a level up (the ancient statue). */
+	void GrantAttributeRaise() { ++PendingLevelUps; }
+
+	/** Buttons that take a skill or item: Y, X, B and the four D-pad directions. */
+	enum EBind : int32 { BindY, BindX, BindB, BindDUp, BindDRight, BindDDown, BindDLeft, NumBinds };
+	FName GetBinding(int32 Slot) const { return (Slot >= 0 && Slot < NumBinds) ? Binds[Slot] : NAME_None; }
+	/** Button holding an ability, or -1. */
+	int32 FindBinding(FName Ability) const;
+	/** Puts an ability on a button; whatever was there swaps to the ability's old button. */
+	void BindAbility(FName Ability, int32 Slot);
+	/** Everything that can go on a button, in menu order: Sword, Bow, Fire, Potion, Boots. */
+	static const TArray<FName>& BindableAbilities();
+	bool OwnsAbility(FName Ability) const { return Ability != TEXT("Boots") || bHasBoots; }
+	static FString BindButtonName(int32 Slot, bool bPad);
+	bool HasBoots() const { return bHasBoots; }
+	/** Gives the Jumping Boots and puts them on a free D-pad direction. */
+	void GiveBoots();
+	/** Set during scripted scenes (boss intro, chest): no input, no menus popping up. */
+	bool bCutsceneLock = false;
+
 	/** HUD view of one ability: whether it can be used now, its cooldown and a count (-1 = none). */
 	struct FAbilityStatus
 	{
@@ -153,7 +188,14 @@ public:
 	/** Dev: CMKillNear after a delay (seconds of game time). */
 	UFUNCTION(Exec) void CMKillLater(float Delay, float Radius = 600.f);
 	/** Dev: jump now. */
-	UFUNCTION(Exec) void CMJump() { OnJumpPressed(FInputActionValue()); }
+	UFUNCTION(Exec) void CMJump() { if (GetCharacterMovement()) { Jump(); } }
+	/** Dev: put an ability on a button (0 Y, 1 X, 2 B, 3-6 D-pad up/right/down/left). */
+	UFUNCTION(Exec) void CMBind(FName Ability, int32 Slot) { BindAbility(Ability, Slot); }
+	UFUNCTION(Exec) void CMGiveBoots() { GiveBoots(); }
+	/** Dev: spend every waiting attribute raise on one choice (0 ATK .. 4 ST). */
+	UFUNCTION(Exec) void CMLevelChoice(int32 Choice) { while (PendingLevelUps > 0) { ApplyLevelChoice(Choice); } }
+	/** Dev: press a bound button (0..6) for a moment. */
+	UFUNCTION(Exec) void CMPress(int32 Slot) { OnSlot(Slot, true); OnSlot(Slot, false); }
 	/** Test helper: holds the move input (camera-relative) for a number of seconds. */
 	UFUNCTION(Exec) void CMWalk(float Right, float Up, float Seconds);
 	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
@@ -248,6 +290,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> PotionAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ContextAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> JumpAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> SlotActions[NumBinds];
+	FName Binds[NumBinds];
+	bool bHasBoots = false;
+	float LevelUpCalm = 0.f;
+	bool EnemyNear(float Radius) const;
+	float StaminaRegenDelay = 0.f;
+	void OnSlot(int32 Slot, bool bPressed);
+	void SetDefaultBinds();
 	UPROPERTY(Transient) TObjectPtr<UInputAction> LookYawAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> LookPitchAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> OrbitHoldAction;
@@ -279,12 +329,14 @@ private:
 	float SheatheAnim = -1.f;
 	void SetSwordSheathed(bool bSheathed);
 	static FCMVoxelGrid MakeWeaponGrid(const struct FCMItemDef* Def);
+	static FCMVoxelGrid MakeTorsoGrid(int32 ArmorLook);
 	static FCMVoxelGrid MakeScabbardGrid(int32 BladeLength);
 	static FCMVoxelGrid MakeShieldGrid(int32 Look);
 	void RebuildPart(UProceduralMeshComponent* Part, const FCMVoxelGrid& Grid, UMaterialInterface* Mat);
 	float DefaultSwingReach = -1.f, DefaultSwingDuration = -1.f;
 	const struct FCMItemDef* BuiltWeapon = nullptr;
 	int32 BuiltShieldLook = -1;
+	int32 BuiltArmorLook = -1;
 	bool bGearBuilt = false;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> BlockAction;
 	void OnBlockPressed(const FInputActionValue& V);
@@ -300,6 +352,11 @@ private:
 	bool bHasSwim = false;
 	/** >= 0 while sinking in deep water. */
 	float DrownTime = -1.f;
+	/** Seconds spent floundering in deep water (-1 when not); at FlounderGrace the hero goes under. */
+	float FlounderTime = -1.f;
+	float FlounderSafeTime = 0.f;
+	float NextFlounderFX = 0.f;
+	static constexpr float FlounderGrace = 1.8f;
 	/** Where to put the hero back after drowning: the last solid ground stood on. */
 	FVector LastSafeLocation = FVector::ZeroVector;
 	bool bHasSafeLocation = false;
@@ -321,6 +378,17 @@ private:
 	float ChargeHeldTime = 0.f;
 	float ChargeProgress = 0.f;
 	float SwingTime = -1.f;
+	/** Charged spin attack: time since it started (-1 when not spinning). */
+	float SpinTime = -1.f;
+	int32 SpinStage = 1;
+	float SpinStartYaw = 0.f;
+	static constexpr float SpinDuration = 0.34f;
+	TSet<TWeakObjectPtr<AActor>> SpinVictims;
+	float ChargeMoteAcc = 0.f, ChargeRingAcc = 0.f;
+	float SpinRadius() const;
+	void UpdateSpin(float DeltaSeconds);
+	void ChargeBurst();
+	void ChargeMotes(float DeltaSeconds);
 	bool bSwingHitApplied = false;
 	int32 SwingSide = 1;
 	TSet<TWeakObjectPtr<AActor>> SwingVictims;

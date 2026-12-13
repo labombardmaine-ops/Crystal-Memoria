@@ -326,6 +326,57 @@ S['UIOpen'] = finish(mix(*[at(osc(f, 0.08, 'tri') * env(int(SR * 0.08), 0.002, 0
 S['UIClose'] = finish(mix(*[at(osc(f, 0.08, 'tri') * env(int(SR * 0.08), 0.002, 0.06, 4), 0.045 * i) for i, f in enumerate([1175, 880, 659])]), 0.3)
 S['TextBlip'] = finish(osc(620, 0.03, 'square') * env(int(SR * 0.03), 0.001, 0.02, 5), 0.12)
 
+# v0.6 ----------------------------------------------------------------------------------------
+# (added after the others so the earlier sounds keep their random seeds)
+d = 0.4
+S['Gasp'] = finish(mix(bp(noise(d), 700, 3500) * adsr(int(SR * d), 0.04, 0.08, 0.5, 0.2),
+                       0.25 * bp(osc(glide(320, 420, d), d, 'saw'), 300, 2000) * adsr(int(SR * d), 0.04, 0.08, 0.5, 0.2)), 0.45)
+d = 0.25
+S['Thud'] = finish(mix(osc(glide(140, 55, d), d) * env(int(SR * d), 0.001, 0.12, 5),
+                       0.5 * lp(noise(d), 700) * env(int(SR * d), 0.001, 0.06, 6)), 0.75)
+d = 0.45
+S['Spin'] = finish(mix(sweep_noise(d, 500, 2600, 0.8) * adsr(int(SR * d), 0.05, 0.1, 0.8, 0.2),
+                       0.3 * sweep_noise(d, 2600, 900, 0.5) * adsr(int(SR * d), 0.2, 0.05, 0.8, 0.15)), 0.75)
+d = 0.18
+S['ArrowThunk'] = finish(mix(lp(noise(d), 1800) * env(int(SR * d), 0.001, 0.04, 6),
+                             0.6 * osc(glide(380, 300, d), d, 'tri') * env(int(SR * d), 0.001, 0.12, 4) * (1 + 0.6 * np.sin(2 * np.pi * 45 * t(d)))), 0.55)
+for k in range(2):
+    d = 0.5
+    f = np.concatenate([glide(550 + 80 * k, 820 + 60 * k, d * 0.4), glide(820 + 60 * k, 480, d * 0.6)])
+    S[f'Meow_{k + 1}'] = finish(bp(osc(f, d, 'saw'), 500, 3500) * adsr(int(SR * d), 0.04, 0.1, 0.7, 0.2) * (1 + 0.15 * np.sin(2 * np.pi * 6 * t(d))), 0.5)
+for k in range(2):
+    clk = mix(*[at(bp(osc(glide(700 + 40 * i, 520, 0.07), 0.07, 'square'), 400, 2500) * env(int(SR * 0.07), 0.003, 0.05, 4), 0.11 * i) for i in range(3 + k)])
+    S[f'Cluck_{k + 1}'] = finish(clk, 0.45)
+for k in range(2):
+    d = 0.22
+    S[f'Bark_{k + 1}'] = finish(mix(bp(osc(glide(420 + 50 * k, 260, d), d, 'saw'), 250, 2200) * env(int(SR * d), 0.005, 0.12, 4),
+                                    0.5 * bp(noise(d), 500, 2500) * env(int(SR * d), 0.002, 0.06, 5)), 0.6)
+d = 5.0
+breath = np.sin(np.pi * np.clip(t(d) / 2.2, 0, 1)) ** 2 + 0.7 * np.sin(np.pi * np.clip((t(d) - 2.5) / 2.3, 0, 1)) ** 2
+S['AmbSnore'] = finish(loop(mix(lp(noise(d), 260) * breath, 0.5 * osc(48 + 6 * breath, d, 'saw') * breath * 0.3), 0.3), 0.55, 0)
+notes = [523.25, 659.25, 783.99, 1046.5]
+fan = mix(*[at(bp(osc(f, 0.22, 'square'), 300, 5000) * adsr(int(SR * 0.22), 0.005, 0.05, 0.7, 0.08) * 0.5, 0.11 * i) for i, f in enumerate(notes)],
+          at(mix(bp(osc(1046.5, 0.9, 'square'), 300, 5000), 0.6 * bp(osc(1318.5, 0.9, 'square'), 300, 5000), 0.5 * bp(osc(783.99, 0.9, 'square'), 300, 5000)) * adsr(int(SR * 0.9), 0.01, 0.1, 0.7, 0.4) * 0.45, 0.46))
+S['Fanfare'] = finish(reverb(fan, 0.25, 0.8), 0.7)
+d = 1.6
+S['TimeSlow'] = finish(reverb(mix(osc(glide(220, 55, d), d, 'saw') * 0.15, sweep_noise(d, 3000, 200, 0.6) * 0.6) * adsr(int(SR * d), 0.05, 0.3, 0.6, 0.6), 0.4, 1.0), 0.6)
+d = 2.4
+sparkle = mix(*[at(bell(rng.uniform(1500, 3800), 0.4, decay=6) * 0.3, rng.uniform(0, d - 0.4)) for _ in range(30)])
+S['MagicRing'] = finish(mix(sparkle, 0.5 * sweep_noise(d, 400, 2400, 0.4) * adsr(int(SR * d), 0.6, 0.3, 0.6, 0.8)), 0.6)
+d = 1.4
+S['FlashBoom'] = finish(reverb(mix(osc(glide(90, 40, d), d) * env(int(SR * d), 0.001, 0.5, 3), bp(noise(d), 1500, 9000) * env(int(SR * d), 0.001, 0.25, 4) * 0.6,
+                                   0.5 * mix(*[at(bell(f, 1.2, decay=3), 0.02 * i) for i, f in enumerate([1046.5, 1568, 2093])])), 0.4, 1.0), 0.85)
+d = 1.8
+S['ChestBig'] = finish(reverb(mix(0.6 * bp(osc(glide(90, 160, 0.7), 0.7, 'saw') * (1 + 0.5 * np.sin(2 * np.pi * 17 * t(0.7))), 200, 1500) * adsr(int(SR * 0.7), 0.05, 0.1, 0.6, 0.2),
+                                  at(mix(*[at(bell(f, 1.2, decay=3), 0.09 * i) for i, f in enumerate([523.25, 659.25, 783.99, 1046.5, 1318.5])]), 0.6)), 0.4, 1.2), 0.75)
+S['StatueChime'] = finish(reverb(mix(*[at(bell(f, 2.2, decay=2.5), 0.18 * i) for i, f in enumerate([392, 587.33, 783.99, 1174.66, 1567.98])]), 0.6, 1.8), 0.6)
+d = 0.5
+flaps = mix(*[at(bp(noise(0.05), 300, 2000) * env(int(SR * 0.05), 0.005, 0.03, 4), 0.07 * i) for i in range(7)])
+S['BirdFlap'] = finish(mix(flaps, at(0.4 * osc(glide(3200, 4200, 0.06), 0.06) * env(int(SR * 0.06), 0.002, 0.04, 3), 0.02)), 0.45)
+d = 0.3
+S['Locked'] = finish(mix(osc(glide(300, 260, d), d, 'square') * env(int(SR * d), 0.002, 0.05, 6) * 0.3, bp(noise(d), 1000, 5000) * env(int(SR * d), 0.001, 0.02, 7)), 0.4)
+S['LevelChoice'] = finish(mix(*[at(bell(f, 0.6, decay=4), 0.06 * i) for i, f in enumerate([783.99, 987.77, 1174.66, 1567.98])]), 0.55)
+
 
 def write(path, x):
     x = np.clip(x, -1, 1)

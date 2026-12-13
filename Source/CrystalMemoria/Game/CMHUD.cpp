@@ -25,7 +25,8 @@ namespace
 	const FLinearColor GlassBack(0.03f, 0.05f, 0.09f, 0.62f);
 	const FLinearColor Outline(0.97f, 0.98f, 1.f, 0.95f);
 	const FLinearColor HPLiquid(0.7f, 0.0f, 0.03f, 1.f);
-	const FLinearColor MPLiquid(0.02f, 0.55f, 0.08f, 1.f);
+	const FLinearColor MPLiquid(0.04f, 0.28f, 0.9f, 1.f);
+	const FLinearColor STLiquid(0.06f, 0.62f, 0.12f, 1.f);
 	const FLinearColor ExpBlue(0.35f, 0.62f, 1.f, 1.f);
 
 	/** Keeps the part of a convex polygon on one side of the line Axis = Value (Axis 0 = x, 1 = y). */
@@ -127,6 +128,22 @@ namespace
 		TEXT("...KKKKKK..."),
 	};
 
+	// Jumping Boots: green leather with a little white wing.
+	const TCHAR* const BootsIcon[12] = {
+		TEXT("............"),
+		TEXT("...KKKK....."),
+		TEXT("...KggK.KK.."),
+		TEXT("...KggKKWWK."),
+		TEXT("...KggKWWK.."),
+		TEXT("...KggKKK..."),
+		TEXT("...KGGGK...."),
+		TEXT("...KggggK..."),
+		TEXT("..KggggggKK."),
+		TEXT(".KggggggggK."),
+		TEXT(".KBBBBBBBBK."),
+		TEXT("..KKKKKKKK.."),
+	};
+
 	bool IconColor(TCHAR C, FLinearColor& Out)
 	{
 		switch (C)
@@ -143,6 +160,7 @@ namespace
 		case 'O': Out = FLinearColor(1.f, 0.5f, 0.1f); return true;        // flame orange
 		case 'Y': Out = FLinearColor(1.f, 0.86f, 0.3f); return true;       // flame yellow
 		case 'P': Out = FLinearColor(0.9f, 0.16f, 0.32f); return true;     // potion
+		case 'g': Out = FLinearColor(0.3f, 0.66f, 0.38f); return true;     // boot green
 		default: return false;
 		}
 	}
@@ -154,6 +172,7 @@ namespace
 		if (Icon == TEXT("Fire")) return FireIcon;
 		if (Icon == TEXT("Potion")) return PotionIcon;
 		if (Icon == TEXT("Interact")) return InteractIcon;
+		if (Icon == TEXT("Boots")) return BootsIcon;
 		return nullptr;
 	}
 }
@@ -317,8 +336,10 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		FVector2D(CX, Top), FVector2D(CX + HalfW, Top + Tip), FVector2D(CX + HalfW, Bottom - Tip),
 		FVector2D(CX, Bottom), FVector2D(CX - HalfW, Bottom - Tip), FVector2D(CX - HalfW, Top + Tip) };
 	const float H = Bottom - Top;
-	// Full sits a little below the top point so the surface line stays inside the glass.
-	auto LevelY = [&](float F) { return Bottom - F * (H - Tip * 0.55f); };
+	// Full sits below where the walls start to slant in, with room for the waves, so the surface
+	// never pokes out of the glass.
+	const float FullY = Top + Tip + 7.f * UI;
+	auto LevelY = [&](float F) { return Bottom - Tip * 0.35f - F * (Bottom - Tip * 0.35f - FullY); };
 
 	DrawPoly(P, GlassBack);
 
@@ -330,7 +351,7 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 
 	if (Level > 0.002f)
 	{
-		const float Amp = (1.2f + 5.f * Slosh) * UI;
+		const float Amp = (1.2f + 4.f * Slosh) * UI;
 		const float BaseY = LevelY(Level) + Amp; // flat body sits below the wave crests
 		auto WaveY = [&](float X) { const float U = (X - CX) / HalfW; return LevelY(Level) + Amp * FMath::Sin(U * 2.6f + Now * 3.2f) * (0.6f + 0.4f * FMath::Sin(Now * 1.7f + Index)); };
 
@@ -381,12 +402,12 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		{
 			const FVector2D& A = Surface[K];
 			const FVector2D& B = Surface[K + 1];
-			const float Inset = FMath::Abs(A.X - CX) > HalfW * 0.93f || FMath::Abs(B.X - CX) > HalfW * 0.93f;
-			if (!Inset) { DrawLine(A.X, A.Y, B.X, B.Y, Shine, 2.f * UI); }
+			const float Inset = FMath::Abs(A.X - CX) > HalfW * 0.88f || FMath::Abs(B.X - CX) > HalfW * 0.88f;
+			if (!Inset && A.Y > FullY - 7.f * UI && B.Y > FullY - 7.f * UI) { DrawLine(A.X, A.Y, B.X, B.Y, Shine, 2.f * UI); }
 		}
 
-		// Rising bubbles.
-		for (int32 K = 0; K < 6; ++K)
+		// Rising bubbles (hearts in HP, round in MP, none in ST).
+		for (int32 K = 0; K < (Index == 2 ? 0 : 6); ++K)
 		{
 			const float Seed = K * 12.9898f + Index * 78.233f;
 			const float Rnd = FMath::Frac(FMath::Sin(Seed) * 43758.5453f);
@@ -396,8 +417,21 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 			const float X = CX + (Rnd - 0.5f) * HalfW * 1.1f + FMath::Sin(Now * 3.f + Seed) * 2.f * UI;
 			if (Y < BaseY + 4.f * UI) continue;
 			const float R = (1.6f + 1.6f * FMath::Frac(Rnd * 3.3f)) * UI;
-			DrawDisc(FVector2D(X, Y), R, FLinearColor(1, 1, 1, 0.35f), 10);
-			DrawDisc(FVector2D(X - R * 0.3f, Y - R * 0.3f), R * 0.35f, FLinearColor(1, 1, 1, 0.6f), 6);
+			if (Index == 0)
+			{
+				// HP: tiny heart-shaped bubbles.
+				const float HR = R * 1.25f;
+				const FLinearColor HC(1.f, 0.82f, 0.86f, 0.55f);
+				DrawDisc(FVector2D(X - HR * 0.48f, Y - HR * 0.2f), HR * 0.55f, HC, 10);
+				DrawDisc(FVector2D(X + HR * 0.48f, Y - HR * 0.2f), HR * 0.55f, HC, 10);
+				DrawPoly({ FVector2D(X - HR * 1.0f, Y - HR * 0.05f), FVector2D(X + HR * 1.0f, Y - HR * 0.05f), FVector2D(X, Y + HR * 1.0f) }, HC);
+				DrawDisc(FVector2D(X - HR * 0.55f, Y - HR * 0.35f), HR * 0.18f, FLinearColor(1, 1, 1, 0.75f), 6);
+			}
+			else
+			{
+				DrawDisc(FVector2D(X, Y), R, FLinearColor(1, 1, 1, 0.35f), 10);
+				DrawDisc(FVector2D(X - R * 0.3f, Y - R * 0.3f), R * 0.35f, FLinearColor(1, 1, 1, 0.6f), 6);
+			}
 		}
 	}
 
@@ -416,15 +450,6 @@ void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 
 	// Level (small, above the coin).
 	DrawTextBold(FString::Printf(TEXT("LV %d"), Hero->Level), X, Bottom - 118.f * UI, TextColor, Font, UI * 1.15f);
-
-	// Potions (D-pad up / Q): a little bottle and the count, above the level.
-	{
-		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(2.6f * UI));
-		const float PY = Bottom - 170.f * UI;
-		DrawPixelIcon(TEXT("Potion"), X - Pixel, PY, Pixel, Hero->Potions <= 0);
-		const FString N = FString::Printf(TEXT("x%d"), Hero->Potions);
-		DrawTextBold(N, X + 12.f * Pixel + 4.f * UI, PY + 3.f * Pixel, Hero->Potions > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.3f);
-	}
 
 	// Gold: a coin and a 4-digit count.
 	const FVector2D Coin(X + 16.f * UI, Bottom - 62.f * UI);
@@ -449,35 +474,39 @@ void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 
 void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 {
-	if (ActionSlots.Num() == 0) return;
 	UFont* Font = GEngine->GetMediumFont();
-	const float R = 64.f * UI;            // half-diagonal of a slot
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	if (!Kit) return;
+	Kit->Begin(Canvas);
+	const ACMPlayerController* CMPC = Cast<ACMPlayerController>(GetOwningPlayerController());
+	const bool bPad = CMPC && CMPC->IsUsingGamepad();
+	const float R = 58.f * UI;            // half-diagonal of a slot
 	const float D = R * 1.1f;             // slot center distance from the wheel center
 	const FVector2D C(Canvas->ClipX - 30.f * UI - D - R, 30.f * UI + 26.f * UI + D + R);
-	static const FVector2D Dirs[4] = { FVector2D(0, -1), FVector2D(-1, 0), FVector2D(1, 0), FVector2D(0, 1) };
+	// Y (top), X (left), B (right); A is the interact button and shows only as the pop-up prompt.
+	static const FVector2D Dirs[3] = { FVector2D(0, -1), FVector2D(-1, 0), FVector2D(1, 0) };
+	static const int32 Binds[3] = { ACMHero::BindY, ACMHero::BindX, ACMHero::BindB };
 
-	for (int32 I = 0; I < FMath::Min(4, ActionSlots.Num()); ++I)
+	for (int32 I = 0; I < 3; ++I)
 	{
-		const FCMActionSlot& Slot = ActionSlots[I];
-		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Slot.Ability);
+		const FName Ability = Hero->GetBinding(Binds[I]);
+		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Ability);
 		const bool bGray = !St.bKnown || !St.bUsable;
 		const FVector2D S = C + Dirs[I] * D;
 		const TArray<FVector2D> Diamond = { S + FVector2D(0, -R), S + FVector2D(R, 0), S + FVector2D(0, R), S + FVector2D(-R, 0) };
 
 		DrawPoly(Diamond, FLinearColor(0.03f, 0.05f, 0.09f, 0.68f));
 		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(R * 0.075f));
-		const FName Icon = Slot.Icon.IsNone() ? Slot.Ability : Slot.Icon;
-		const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
-		DrawPixelIcon(Icon, IconPos.X, IconPos.Y, Pixel, bGray);
-
-		// Cooldown: a dark veil over the part still recovering, shrinking from the bottom up.
+		if (!Ability.IsNone())
+		{
+			const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
+			DrawPixelIcon(Ability, IconPos.X, IconPos.Y, Pixel, bGray);
+		}
 		if (St.Cooldown > 0.f)
 		{
 			DrawPoly(ClipHalf(Diamond, 1, S.Y - R + 2.f * R * FMath::Clamp(St.Cooldown, 0.f, 1.f), false), FLinearColor(0.f, 0.f, 0.f, 0.55f));
 		}
 		DrawOutline(Diamond, bGray ? Outline * FLinearColor(0.7f, 0.7f, 0.7f, 0.8f) : Outline, 2.f * UI);
-
-		// Count badge (potions).
 		if (St.Count >= 0)
 		{
 			const FString N = FString::Printf(TEXT("%d"), St.Count);
@@ -487,18 +516,11 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 			DrawDisc(B + FVector2D(TW * 0.5f, TH * 0.5f), FMath::Max(TW, TH) * 0.62f, FLinearColor(0.03f, 0.05f, 0.09f, 0.85f), 16);
 			DrawTextBold(N, B.X, B.Y, St.Count > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.2f);
 		}
-
-		// Button letter, toward the wheel's center.
-		const FVector2D BP = C + Dirs[I] * (D - R * 0.6f);
-		const float BR = 11.f * UI;
-		DrawDisc(BP, BR + 1.5f * UI, FLinearColor(0.02f, 0.02f, 0.04f, 0.9f), 20);
-		DrawDisc(BP, BR, Slot.ButtonColor * (bGray ? FLinearColor(0.6f, 0.6f, 0.6f, 1.f) : FLinearColor::White), 20);
-		float LW = 0.f, LH = 0.f;
-		GetTextSize(Slot.Button, LW, LH, Font, UI * 0.95f);
-		DrawTextBold(Slot.Button, BP.X - LW * 0.5f - 0.5f, BP.Y - LH * 0.5f, FLinearColor(0.05f, 0.05f, 0.08f), Font, UI * 0.95f);
-
-		// Memory Charge pips above the slot while charging.
-		if (Slot.bShowCharge && Hero->GetChargeProgress() > 0.f)
+		// The button, as pixel art, toward the wheel's center.
+		const FVector2D BP = C + Dirs[I] * (D - R * 0.62f);
+		Kit->PadButton(ACMHero::BindButtonName(Binds[I], bPad), BP.X, BP.Y, 12.f * UI, bGray ? 0.75f : 1.f);
+		// Memory Charge pips above the sword's slot while charging.
+		if (Ability == TEXT("Sword") && Hero->GetChargeProgress() > 0.f)
 		{
 			const float Charge = Hero->GetChargeProgress();
 			for (int32 K = 0; K < 3; ++K)
@@ -508,6 +530,45 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 			}
 		}
 	}
+	DrawDPad(Hero, C + FVector2D(0, D + R + 74.f * UI), UI);
+}
+
+void ACMHUD::DrawDPad(const ACMHero* Hero, const FVector2D& Center, float UI)
+{
+	// A cross of four small slots around a pixel D-pad; each shows what that direction uses.
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	const ACMPlayerController* CMPC = Cast<ACMPlayerController>(GetOwningPlayerController());
+	const bool bPad = CMPC && CMPC->IsUsingGamepad();
+	const float Cell = 40.f * UI, Gap = 44.f * UI;
+	static const FVector2D Dirs[4] = { FVector2D(0, -1), FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0) };
+	static const int32 Binds[4] = { ACMHero::BindDUp, ACMHero::BindDRight, ACMHero::BindDDown, ACMHero::BindDLeft };
+	UFont* Font = GEngine->GetMediumFont();
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FVector2D S = Center + Dirs[I] * Gap;
+		const FName Ability = Hero->GetBinding(Binds[I]);
+		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Ability);
+		const bool bGray = Ability.IsNone() || !St.bKnown || !St.bUsable;
+		const TArray<FVector2D> Box = { S + FVector2D(-Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, Cell * 0.5f), S + FVector2D(-Cell * 0.5f, Cell * 0.5f) };
+		DrawPoly(Box, FLinearColor(0.03f, 0.05f, 0.09f, Ability.IsNone() ? 0.4f : 0.68f));
+		DrawOutline(Box, Outline * FLinearColor(1, 1, 1, Ability.IsNone() ? 0.4f : 0.85f), 1.5f * UI);
+		if (!Ability.IsNone())
+		{
+			const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(Cell / 15.f));
+			DrawPixelIcon(Ability, S.X - 6.f * Pixel, S.Y - 6.f * Pixel, Pixel, bGray);
+			if (St.Count >= 0)
+			{
+				const FString N = FString::Printf(TEXT("%d"), St.Count);
+				DrawTextBold(N, S.X + Cell * 0.18f, S.Y + Cell * 0.05f, St.Count > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 0.95f);
+			}
+		}
+		if (!bPad && Kit)
+		{
+			// Keyboard: the number key in the corner.
+			Kit->PadButton(ACMHero::BindButtonName(Binds[I], false), S.X - Cell * 0.5f, S.Y - Cell * 0.5f, 8.f * UI, 0.9f);
+		}
+	}
+	if (Kit) { Kit->PadButton(TEXT("DPad"), Center.X, Center.Y, 20.f * UI); }
 }
 
 namespace
@@ -522,7 +583,7 @@ namespace
 		case 'g': C = FLinearColor(0.26f, 0.58f, 0.2f); break;
 		case 'T': C = FLinearColor(0.15f, 0.45f, 0.12f); break;
 		case 'S': case 'X': C = FLinearColor(0.82f, 0.72f, 0.46f); break;
-		case 'D': C = FLinearColor(0.55f, 0.4f, 0.24f); break;
+		case 'D': case 'U': case 'Z': C = FLinearColor(0.55f, 0.4f, 0.24f); break;
 		case 'W': C = FLinearColor(0.12f, 0.35f, 0.78f); break;
 		case 'w': C = FLinearColor(0.3f, 0.6f, 0.9f); break;
 		case 'B': case 'K': C = FLinearColor(0.5f, 0.33f, 0.18f); break;
@@ -678,13 +739,16 @@ void ACMHUD::DrawHUD()
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
 	if (Hero)
 	{
-		// HP and MP vials, bottom left.
-		const float VH = Canvas->ClipY * 0.25f, HW = 30.f * UI;
-		const float Bottom = Canvas->ClipY - 62.f * UI, Top = Bottom - VH;
-		const float X1 = 30.f * UI + HW, X2 = X1 + 2.f * HW + 22.f * UI;
-		DrawVial(0, X1, Top, Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
-		DrawVial(1, X2, Top, Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
-		DrawCounters(Hero, X2 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
+		// HP, MP and ST vials, bottom left. Each vial's height follows its maximum, so a hero with
+		// more HP than MP has a taller HP vial.
+		const float HW = 26.f * UI;
+		const float Bottom = Canvas->ClipY - 62.f * UI;
+		auto VialH = [&](float Max) { return Canvas->ClipY * FMath::Clamp(0.08f + Max * 0.0035f, 0.14f, 0.38f); };
+		const float X1 = 30.f * UI + HW, X2 = X1 + 2.f * HW + 18.f * UI, X3 = X2 + 2.f * HW + 18.f * UI;
+		DrawVial(0, X1, Bottom - VialH(Hero->MaxHealth), Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
+		DrawVial(1, X2, Bottom - VialH(Hero->MaxMP), Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
+		DrawVial(2, X3, Bottom - VialH(Hero->MaxStamina), Bottom, HW, Hero->Stamina / FMath::Max(1.f, Hero->MaxStamina), STLiquid, TEXT("ST"), UI);
+		DrawCounters(Hero, X3 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
 
 		DrawActionWheel(Hero, UI);
 		DrawMinimap(Hero, UI);
@@ -759,17 +823,8 @@ void ACMHUD::DrawInteractPrompt(const ACMHero* Hero, UCMUIKit* Kit, float UI)
 	const FVector2D BC(SP.X - Total * 0.5f + BR, SP.Y - 8.f * UI * (1.f - T));
 	const ACMPlayerController* CMPC = Cast<ACMPlayerController>(PC);
 	const bool bPad = CMPC && CMPC->IsUsingGamepad();
-	// Shadow, rim and face.
-	DrawDisc(BC + FVector2D(2.f, 2.f) * UI, BR + 2.f * UI, FLinearColor(0.f, 0.f, 0.f, 0.45f * A), 24);
-	DrawDisc(BC, BR + 2.f * UI, FLinearColor(0.02f, 0.03f, 0.05f, 0.95f * A), 24);
-	const FLinearColor Face = bPad ? FLinearColor(0.25f, 0.8f, 0.3f, A) : FLinearColor(0.9f, 0.92f, 0.95f, A);
-	if (bPad) { DrawDisc(BC, BR, Face, 24); }
-	else { DrawRect(Face, BC.X - BR, BC.Y - BR, BR * 2.f, BR * 2.f); } // a keycap for the keyboard
-	DrawDisc(BC + FVector2D(-BR * 0.35f, -BR * 0.4f), BR * 0.25f, FLinearColor(1.f, 1.f, 1.f, 0.35f * A), 12);
-	const FString Key = bPad ? TEXT("A") : TEXT("E");
-	const float KPx = FMath::Max(1.f, FMath::RoundToFloat(Px * Pop));
-	const float KW = Kit->TextWidth(Key, KPx);
-	Kit->Text(Key, BC.X - KW * 0.5f, BC.Y - 4.f * KPx, KPx, FLinearColor(0.04f, 0.06f, 0.08f, A), false);
+	// The button as pixel art (A on a gamepad, an E keycap on the keyboard).
+	Kit->PadButton(bPad ? TEXT("A") : TEXT("E"), BC.X, BC.Y, BR, A);
 	// The action, in the pixel font with a drop shadow so it reads on any background.
 	Kit->Text(PromptText, BC.X + BR + Gap, BC.Y - 4.f * Px, Px, FLinearColor(1.f, 1.f, 1.f, A), true);
 }

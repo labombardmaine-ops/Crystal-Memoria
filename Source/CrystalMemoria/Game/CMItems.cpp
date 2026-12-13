@@ -1,4 +1,4 @@
-#include "Game/CMItems.h"
+﻿#include "Game/CMItems.h"
 
 namespace CMItems
 {
@@ -33,7 +33,7 @@ namespace CMItems
 			Add(TEXT("TravelersTunic"), NSLOCTEXT("CM", "ItemTunic", "Traveler's Tunic"), ECMEquipSlot::Armor, 0, 1,
 				NSLOCTEXT("CM", "ItemTunicD", "Rose linen trimmed in lavender. Light and warm."), TEXT("Tunic"), 0);
 			Add(TEXT("LeatherArmor"), NSLOCTEXT("CM", "ItemLeather", "Leather Armor"), ECMEquipSlot::Armor, 0, 3,
-				NSLOCTEXT("CM", "ItemLeatherD", "A boiled-leather vest worn over the tunic. Turns aside teeth and thorns."), TEXT("Tunic"), 90);
+				NSLOCTEXT("CM", "ItemLeatherD", "A boiled-leather vest worn over the tunic. Turns aside teeth and thorns."), TEXT("Tunic"), 90).Look = 1;
 			// --- Shields ---
 			{
 				FCMItemDef& D = Add(TEXT("WoodenShield"), NSLOCTEXT("CM", "ItemWoodShield", "Wooden Shield"), ECMEquipSlot::Shield, 0, 1,
@@ -43,7 +43,7 @@ namespace CMItems
 			{
 				FCMItemDef& D = Add(TEXT("DriftwoodBuckler"), NSLOCTEXT("CM", "ItemBuckler", "Driftwood Buckler"), ECMEquipSlot::Shield, 0, 1,
 					NSLOCTEXT("CM", "ItemBucklerD", "A small round shield of sea-worn wood with a crystal stud."), TEXT("Shield"), 0);
-				D.BlockPct = 0.67f;
+				D.BlockPct = 0.67f; D.Look = 2;
 			}
 			{
 				FCMItemDef& D = Add(TEXT("IronShield"), NSLOCTEXT("CM", "ItemIronShield", "Iron-Banded Shield"), ECMEquipSlot::Shield, 0, 2,

@@ -85,15 +85,18 @@ for y in range(H):
         if y <= 4 or (x >= 43 and terrain[y][x] != "W"):
             setc(x, y, "R", 6 + int(smooth_noise(x, y, 4, 9) * 3))
 
-# --- Elder's ledge (height 2) with a three-wide stair down to the lane ---
+# --- Elder's ledge (height 2) with a three-wide flight of wooden stairs down to the lane ---
 rect(17, 5, 29, 10, "G", 2)
-rect(22, 10, 24, 10, "D", 2)
-rect(22, 11, 24, 11, "D", 1)
+rect(22, 9, 24, 9, "D", 2)       # apron in front of the elder's door
+rect(22, 10, 24, 11, "Z", 1)     # wooden stairs (Z): two tiles deep, a gentle 1 m climb
 
 # --- Roads and plaza ---
 rect(9, 12, 40, 12, "S", 0)      # lane along the foot of the ledge
 rect(22, 12, 24, 15, "S", 0)     # north road: lane -> plaza
-rect(17, 16, 29, 24, "P", 0)     # Memory Crystal plaza
+rect(17, 16, 29, 24, "S", 0)     # square around the plaza (sandy road)
+rect(20, 17, 26, 23, "P", 0)     # Memory Crystal plaza: three tiles on every side of the crystal
+for _x, _y in [(17, 18), (29, 18), (17, 22), (29, 22)]:
+    setc(_x, _y, "g")            # flower beds in the square's corners
 rect(7, 20, 16, 21, "S", 0)      # west road: plaza -> beach and west dock
 rect(30, 20, 42, 21, "S", 0)     # east road: plaza -> gate
 rect(38, 19, 42, 19, "S", 0)     # road widens before the gate
@@ -116,7 +119,7 @@ for y in range(22, 27):
 
 # --- Buildings (rectangular H clusters) ---
 BUILDINGS = {
-    "elder": (20, 6, 26, 9),
+    "elder": (20, 5, 26, 8),
     "store": (10, 14, 16, 18),
     "smithy": (30, 14, 35, 18),
     "inn": (18, 28, 28, 32),
@@ -210,10 +213,10 @@ spawns = [
     ("BoatEW", 3, 18),
     ("BoatNS", 17, 37),
     ("ChestN", 36, 34),
-    ("Lamp", 17, 16),
-    ("Lamp", 29, 16),
-    ("Lamp", 17, 24),
-    ("Lamp", 29, 24),
+    ("Lamp", 19, 17),               # plaza corners, clear of the shop and house doors
+    ("Lamp", 27, 17),
+    ("Lamp", 19, 23),
+    ("Lamp", 27, 23),
     ("Lamp", 41, 17),
     ("Lamp", 41, 22),
     ("Lamp", 8, 19),
@@ -225,7 +228,7 @@ for name, x, y in spawns:
     if name.startswith("Boat"):
         ok = t == "W"
     else:
-        ok = t in "GgSDPT" or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
+        ok = t in "GgSDPTZU" or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
@@ -30,6 +30,12 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) FName Weapon;
 	UPROPERTY(SaveGame) FName Armor;
 	UPROPERTY(SaveGame) FName Shield;
+	/** v0.6: stamina, chosen attribute raises, button bindings (Y X B, D-pad up right down left), boots. */
+	UPROPERTY(SaveGame) float MaxStamina = 0.f;
+	UPROPERTY(SaveGame) int32 DefenseBonus = 0;
+	UPROPERTY(SaveGame) int32 PendingLevelUps = 0;
+	UPROPERTY(SaveGame) TArray<FName> Binds;
+	UPROPERTY(SaveGame) bool bHasBoots = false;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */
@@ -49,6 +55,9 @@ public:
 	UPROPERTY(SaveGame) TArray<FName> DefeatedBosses;
 	UPROPERTY(SaveGame) TArray<FName> OpenedChests;
 	UPROPERTY(SaveGame) float PlayTime = 0.f;
+	/** v0.6: one-off world events (statue used, ...) and the hour of the day (0..24). */
+	UPROPERTY(SaveGame) TArray<FName> WorldFlags;
+	UPROPERTY(SaveGame) float TimeOfDay = -1.f;
 	UPROPERTY(SaveGame) FDateTime SavedAt;
 };
 
@@ -106,6 +115,10 @@ public:
 	UPROPERTY() TSet<FName> OpenedChests;
 	/** Seconds played on this journey (game time, not counting menus). */
 	UPROPERTY() float PlayTime = 0.f;
+	/** One-off world events (an ancient statue used, ...). */
+	UPROPERTY() TSet<FName> WorldFlags;
+	/** Hour of the day, 0..24 (carried across areas and saved). */
+	UPROPERTY() float TimeOfDay = 9.f;
 	/** File this journey was loaded from or last saved to (-1 = none). */
 	int32 CurrentSlot = -1;
 	/** Set by LoadFromSlot: the next hero appears at the saved crystal. */

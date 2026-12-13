@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
@@ -83,7 +83,9 @@ private:
 	/** World time when play first started (after the title screen); the controls hint shows from then. */
 	float HintStart = -1.f;
 	TWeakObjectPtr<ACMArea> Area;
-	float VialLevel[2] = { -1.f, -1.f };
-	float VialLag[2] = { -1.f, -1.f };
-	float VialSlosh[2] = { 0.f, 0.f };
+	float VialLevel[3] = { -1.f, -1.f, -1.f };
+	float VialLag[3] = { -1.f, -1.f, -1.f };
+	float VialSlosh[3] = { 0.f, 0.f, 0.f };
+	/** The D-pad under the action wheel, with the items put on its four directions. */
+	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
 };

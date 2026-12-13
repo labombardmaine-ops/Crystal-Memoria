@@ -44,7 +44,7 @@ FLinearColor UCMVoxelFX::DustColor(const FVector& P) const
 		{
 		case 'G': case 'g': case 'T': case 'E': C = FLinearColor(0.62f, 0.7f, 0.42f); break;   // green-tan
 		case 'S': case 'X': C = FLinearColor(0.9f, 0.82f, 0.6f); break;                       // sand
-		case 'D': C = FLinearColor(0.6f, 0.46f, 0.3f); break;                                  // dirt path
+		case 'D': case 'U': C = FLinearColor(0.6f, 0.46f, 0.3f); break;                                  // dirt path
 		case 'P': C = FLinearColor(0.72f, 0.72f, 0.74f); break;                                // plaza stone
 		case 'B': case 'K': case 'F': C = FLinearColor(0.62f, 0.48f, 0.32f); break;            // planks
 		case 'W': case 'w': C = FLinearColor(0.75f, 0.88f, 1.f); break;                                  // spray

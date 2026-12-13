@@ -168,16 +168,18 @@ for y in range(H):
     for x in range(W):
         if terrain[y][x] not in "RWB" and x >= 50 and y <= 32:
             height[y][x] = 2
-# Stairs up to the plateau: row 33 is a half step (height 1).
-for x in range(57, 64):
-    setc(x, 33, "D", 1)
-    setc(x, 34, "D", 0)
-    setc(x, 32, "D", 2)
 path([(60, 32), (66, 28), (72, 22), (78, 16), (83, 12)], "D", 2)
 for y in range(H):
     for x in range(W):
         if terrain[y][x] == "D" and x >= 50 and y <= 32:
             height[y][x] = 2
+# A gentle dirt ramp (U) up to the plateau: four tiles for the 1 m climb, so the main route
+# never needs a jump (the Jumping Boots come later).
+for x in range(57, 64):
+    setc(x, 32, "D", 2)
+    for i, y in enumerate(range(33, 37)):
+        setc(x, y, "U", 1)
+    setc(x, 37, "D", 0)
 
 # Exit tiles at the west edge and the cave mouth.
 for y in (39, 40, 41):
@@ -206,7 +208,7 @@ spawns = [
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
     # Zone 2
     ("Capling", 54, 46), ("Reedskitter", 49, 44), ("Reedskitter", 58, 50),
-    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 41), ("Slime", 45, 34), ("Slime", 38, 52), ("Slime", 54, 60),
+    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 43), ("Slime", 45, 34), ("Slime", 38, 52), ("Slime", 54, 60),
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
