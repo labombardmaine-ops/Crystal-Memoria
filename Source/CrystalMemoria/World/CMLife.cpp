@@ -10,6 +10,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "EngineUtils.h"
 
 using namespace CMPal;
 
@@ -642,5 +644,80 @@ void ACMFoam::TickWaves(float Dt, const FVector& HL, UCMVoxelFX* FX)
 			}
 		}
 		if (W.T > 1.4f) { Waves.RemoveAtSwap(K); }
+	}
+}
+
+// =============================================================================================
+// Swaying evergreens
+// =============================================================================================
+
+ACMTreeSway::ACMTreeSway()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+}
+
+void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, UMaterialInterface* Mat)
+{
+	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Canopy%d"), Trees.Num()));
+	M->SetupAttachment(Root);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetWorldLocation(Location);
+	M->RegisterComponent();
+	M->SetWorldLocation(Location);
+	CMVoxelMesher::BuildSection(M, 0, Grid, VoxelSize, -PivotVoxel * VoxelSize, false, Mat);
+	FTree T;
+	T.Mesh = M;
+	T.Loc = Location;
+	T.Phase = FMath::Frac(Location.X * 0.00137f + Location.Y * 0.00071f) * 2.f * PI * 3.f;
+	T.Rate = 0.8f + 0.4f * FMath::Frac(Location.X * 0.0031f - Location.Y * 0.0027f);
+	Trees.Add(T);
+	Meshes.Add(M);
+}
+
+void ACMTreeSway::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	Time += Dt;
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Hero) return;
+	const FVector HL = Hero->GetActorLocation();
+	// Who might brush a tree: every character near the hero.
+	TArray<const ACharacter*, TInlineAllocator<32>> Movers;
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsHidden() && FVector::DistSquared2D(It->GetActorLocation(), HL) < FMath::Square(2600.f)) { Movers.Add(*It); }
+	}
+	// The wind gusts slowly, so the whole wood breathes rather than ticking like a metronome.
+	const float Gust = 0.7f + 0.3f * FMath::Sin(Time * 0.23f) + 0.15f * FMath::Sin(Time * 0.61f + 1.f);
+	for (FTree& T : Trees)
+	{
+		if (FVector::DistSquared2D(T.Loc, HL) > FMath::Square(3000.f)) continue;
+		// Brushing: a character passing within reach of the canopy shoves it away and sets it shivering.
+		for (const ACharacter* C : Movers)
+		{
+			const FVector D = C->GetActorLocation() - T.Loc;
+			const float R = FVector(D.X, D.Y, 0.f).Size();
+			const float Reach = 85.f + C->GetSimpleCollisionRadius();
+			if (R > Reach || R < 1.f) continue;
+			const float Speed = C->GetVelocity().Size2D();
+			if (Speed < 20.f) continue;
+			const FVector2D Away(-D.X / R, -D.Y / R);
+			const float Push = (1.f - R / Reach) * FMath::Min(Speed, 600.f) * 0.09f;
+			T.LeanVel += Away * Push * Dt * 60.f;
+		}
+		// Spring back to upright with a little wobble.
+		const FVector2D Acc = -T.Lean * 55.f - T.LeanVel * 4.f;
+		T.LeanVel += Acc * Dt;
+		T.Lean += T.LeanVel * Dt;
+		T.Lean.X = FMath::Clamp(T.Lean.X, -9.f, 9.f); T.Lean.Y = FMath::Clamp(T.Lean.Y, -9.f, 9.f);
+		// Wind: a slow lean one way plus a faster flutter, each tree on its own phase and pace.
+		const float W = Gust * (1.1f * FMath::Sin(Time * 0.9f * T.Rate + T.Phase) + 0.35f * FMath::Sin(Time * 2.3f * T.Rate + T.Phase * 1.7f));
+		const float Wy = Gust * 0.5f * FMath::Sin(Time * 0.7f * T.Rate + T.Phase * 0.6f);
+		// Lean.X tilts toward +X (pitch about Y), Lean.Y toward +Y (roll about X).
+		const float TiltX = T.Lean.X + W, TiltY = T.Lean.Y + Wy;
+		T.Mesh->SetRelativeRotation(FRotator(-TiltX, 0.f, TiltY));
 	}
 }

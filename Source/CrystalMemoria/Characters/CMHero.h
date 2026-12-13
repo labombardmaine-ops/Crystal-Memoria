@@ -388,6 +388,14 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ForearmR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Sword;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShieldPart;
+	/** The spin attack's blade swoosh: a see-through ribbon of light that follows the blade round. */
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Swoosh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> SwooshBase;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SwooshMat;
+	float SwooshFade = -1.f;
+	float SwooshHead = 0.f, SwooshArc = 0.f;
+	void DrawSwoosh(float HeadYaw, float Arc, float Radius, float Alpha);
+	void UpdateSwoosh(float DeltaSeconds);
 	/** Leather scabbard worn diagonally across the back, hilt over the right shoulder. */
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Scabbard;
 	/** Sword sits in the scabbard after a few idle seconds; attacking draws it instantly. */

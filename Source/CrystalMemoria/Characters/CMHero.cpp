@@ -37,6 +37,8 @@
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Game/CMItems.h"
 #include "World/CMShardCluster.h"
 #include "World/CMDayNight.h"
@@ -53,6 +55,8 @@ ACMHero::ACMHero()
 	BodyVoxelSize = 6.f;
 
 	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SwooshFinder(TEXT("/Game/Voxel/M_Swoosh.M_Swoosh"));
+	if (SwooshFinder.Succeeded()) { SwooshBase = SwooshFinder.Object; }
 	// Deep-water blockers keep enemies out of rivers and the sea (object type Vehicle); the hero
 	// can wade in, and drowns.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
@@ -381,7 +385,8 @@ FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
 	FCMVoxelGrid Sh(9, 2, 9);
 	if (Look == 1)
 	{
-		// Iron-banded kite: oak boards, iron rim and cross band, steel boss.
+		// Steel kite: polished plate with a bright diagonal sheen, a dark raised rim, rivets,
+		// a raised boss and a gold crest. Two layers so the rim stands proud of the face.
 		for (int32 Z = 0; Z < 9; ++Z)
 			for (int32 X = 0; X < 9; ++X)
 			{
@@ -389,11 +394,20 @@ FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
 				const float DX = FMath::Abs(X - 4.f);
 				if (DX > HalfW) continue;
 				const bool bRim = DX > HalfW - 1.f || Z == 8;
-				const bool bBand = Z == 5 || X == 4;
-				Sh.Set(X, 1, Z, bRim ? SteelShade : (bBand ? Steel : (X % 2 ? Wood0 : Wood1)));
-				Sh.Set(X, 0, Z, WoodDark);
+				const int32 Diag = X + Z;                       // sheen runs corner to corner
+				uint8 C = SteelShade;
+				if (Diag == 9 || Diag == 10) C = EyeWhite;      // the bright streak
+				else if (Diag >= 8 && Diag <= 11) C = Steel;
+				else if (Diag <= 4) C = Iron;                   // the far corner falls into shadow
+				if (bRim) C = (Z == 8 || X < 4) ? Iron : SteelShade;
+				Sh.Set(X, 1, Z, C);
+				Sh.Set(X, 0, Z, bRim ? SteelShade : Iron);
 			}
-		Sh.Set(4, 1, 5, CMPal::Gold);
+		// Rivets around the rim.
+		Sh.Set(1, 1, 7, Steel); Sh.Set(7, 1, 7, Steel); Sh.Set(1, 1, 5, Steel); Sh.Set(7, 1, 5, Steel); Sh.Set(4, 1, 1, Steel);
+		// The boss and a little gold crest above it.
+		Sh.Set(4, 1, 4, EyeWhite); Sh.Set(3, 1, 4, Steel); Sh.Set(5, 1, 4, Steel); Sh.Set(4, 1, 3, Steel);
+		Sh.Set(4, 1, 6, CMPal::Gold); Sh.Set(3, 1, 6, CMPal::GoldDark); Sh.Set(5, 1, 6, CMPal::GoldDark); Sh.Set(4, 1, 7, CMPal::GoldDark);
 		return Sh;
 	}
 	if (Look == 2)
@@ -1375,10 +1389,10 @@ void ACMHero::ReleaseCharge(int32 Stage)
 	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
 	{
 		// A ring of blade light sweeping out to the edge of the spin.
-		const int32 N = 28 + 10 * SpinStage;
+		const int32 N = 10 + 4 * SpinStage; // a few sparks flung off the blade; the swoosh does the rest
 		for (int32 I = 0; I < N; ++I)
 		{
-			const float A = 2.f * PI * I / N;
+			const float A = 2.f * PI * (I + FMath::FRand()) / N;
 			const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
 			FCMVoxelParticle P;
 			P.Location = Feet + Dir * 50.f + FVector(0, 0, 60.f);
@@ -1431,7 +1445,63 @@ void ACMHero::UpdateSpin(float DeltaSeconds)
 		bHitAny |= (R == ECMHitResult::Damaged || R == ECMHitResult::Killed);
 	}
 	if (bHitAny) { CMSfx::Play(this, TEXT("Hit"), 0.6f); }
-	if (T >= 1.f) { SpinTime = -1.f; }
+	SwooshHead = SpinStartYaw + 360.f * Ease;
+	SwooshArc = FMath::Min(360.f * Ease, 250.f);
+	DrawSwoosh(SwooshHead, SwooshArc, Radius, 0.85f);
+	if (T >= 1.f) { SpinTime = -1.f; SwooshFade = 0.f; }
+}
+
+void ACMHero::DrawSwoosh(float HeadYaw, float Arc, float Radius, float Alpha)
+{
+	if (!Swoosh)
+	{
+		Swoosh = NewObject<UProceduralMeshComponent>(this, TEXT("Swoosh"));
+		Swoosh->SetupAttachment(RootComponent);
+		Swoosh->SetUsingAbsoluteRotation(true);
+		Swoosh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Swoosh->SetCastShadow(false);
+		Swoosh->RegisterComponent();
+		if (SwooshBase) { SwooshMat = UMaterialInstanceDynamic::Create(SwooshBase, this); }
+	}
+	Swoosh->SetWorldRotation(FRotator::ZeroRotator);
+	Swoosh->SetVisibility(Arc > 1.f && Alpha > 0.01f);
+	if (Arc <= 1.f || Alpha <= 0.01f) return;
+	// A flat band from just outside the hero to the edge of the spin at blade height, plus a short
+	// upright lip along its outer edge, brightest at the head and fading to nothing at the tail.
+	const int32 N = FMath::Max(4, FMath::RoundToInt(Arc / 8.f));
+	const float Inner = 45.f, Outer = FMath::Max(Radius * 0.92f, 90.f);
+	const float Z = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 62.f;
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> Nrm; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	for (int32 I = 0; I <= N; ++I)
+	{
+		const float K = (float)I / N; // 0 tail .. 1 head
+		const float A = FMath::DegreesToRadians(HeadYaw - Arc * (1.f - K));
+		const FVector D(FMath::Cos(A), FMath::Sin(A), 0.f);
+		const float Fa = FMath::Pow(K, 1.6f) * Alpha;
+		const float R0 = FMath::Lerp(Outer * 0.75f, Inner, K); // the band widens toward the head
+		V.Add(D * R0 + FVector(0, 0, Z));               Col.Add(FLinearColor(0.35f, 0.75f, 1.f, Fa * 0.15f));
+		V.Add(D * Outer + FVector(0, 0, Z + 4.f));      Col.Add(FLinearColor(0.7f, 0.93f, 1.f, Fa * 0.8f));
+		V.Add(D * Outer + FVector(0, 0, Z + 4.f + 26.f * K)); Col.Add(FLinearColor(0.6f, 0.92f, 1.f, Fa * 0.35f));
+		for (int32 J = 0; J < 3; ++J) { Nrm.Add(FVector::UpVector); UV.Add(FVector2D(K, J * 0.5f)); }
+		if (I > 0)
+		{
+			const int32 B = (I - 1) * 3, C = I * 3;
+			Tri.Append({ B, C, B + 1, B + 1, C, C + 1 });
+			Tri.Append({ B + 1, C + 1, B + 2, B + 2, C + 1, C + 2 });
+		}
+	}
+	Swoosh->CreateMeshSection_LinearColor(0, V, Tri, Nrm, UV, Col, Tan, false);
+	// Bright enough to read against sunlit grass, gentler at night when the eye has adapted.
+	if (SwooshMat) { Swoosh->SetMaterial(0, SwooshMat); SwooshMat->SetScalarParameterValue(TEXT("Glow"), FMath::Lerp(7.f, 2.2f, ACMDayNight::GetNight(this))); }
+}
+
+void ACMHero::UpdateSwoosh(float DeltaSeconds)
+{
+	if (SwooshFade < 0.f) return;
+	// After the spin the ribbon's tail catches up with its head as it fades.
+	SwooshFade += DeltaSeconds / 0.22f;
+	if (SwooshFade >= 1.f) { SwooshFade = -1.f; if (Swoosh) { Swoosh->SetVisibility(false); } return; }
+	DrawSwoosh(SwooshHead + 40.f * SwooshFade, SwooshArc * (1.f - SwooshFade), SpinRadius(), 0.85f * (1.f - SwooshFade));
 }
 
 void ACMHero::ChargeBurst()
@@ -1938,6 +2008,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	}
 
 	UpdateSpin(DeltaSeconds);
+	UpdateSwoosh(DeltaSeconds);
 
 	// Swing timing.
 	if (SwingTime >= 0.f)

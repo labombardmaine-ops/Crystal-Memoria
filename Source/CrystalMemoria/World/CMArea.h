@@ -184,6 +184,8 @@ private:
 	void BuildFarSea();
 	/** Gatherable crystal clusters in the grass (they grow back each time the area is entered). */
 	void SpawnShardClusters();
+	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */
+	void SpawnSwayTrees();
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;

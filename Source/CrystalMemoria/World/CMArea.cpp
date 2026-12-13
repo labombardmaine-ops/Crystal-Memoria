@@ -286,7 +286,23 @@ namespace
 					}
 				}
 				W.Set(X, Y, RoofZ - 1, Roof[1]);
-				W.Set(X, Y, RoofZ, ((D / 2) & 1) ? Roof[0] : Roof[1]);
+				// Shingles: courses two voxels deep up the slope, each course split into tiles four
+				// voxels wide, staggered half a tile course to course. The seams between tiles are
+				// left open down to the darker underlayer, so they read as real gaps.
+				{
+					const int32 MaxD = bAlongX ? ((Y1 + 1) - (Y0 - 1)) / 2 : ((X1 + 1) - (X0 - 1)) / 2;
+					const int32 A = bAlongX ? X : Y;
+					const int32 Course = D / 2;
+					const int32 Shift = (Course & 1) * 2;
+					const int32 Tile = (A + Shift + 64) / 4, Pos = (A + Shift + 64) % 4;
+					const bool bGable = bAlongX ? (X == X0 - 1 || X == X1 + 1) : (Y == Y0 - 1 || Y == Y1 + 1);
+					const bool bSeam = Pos == 0 && !bGable && D < MaxD - 1 && D > 0;
+					if (!bSeam)
+					{
+						const float Hh = CMHash01(Tile, Course, Hs.Min.X + Hs.Min.Y * 31, 57);
+						W.Set(X, Y, RoofZ, Hh < 0.62f ? Roof[0] : Roof[1]);
+					}
+				}
 			}
 		}
 
@@ -1716,7 +1732,12 @@ namespace
 				{
 					const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
 					if ((Seed >> 8) % 5 < 2) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed); }
-					else { BuildTree(C.Solid, CX + JX, CY + JY, Z0, Seed); }
+					else
+					{
+						// Only the trunk is terrain; the canopy sways on its own (SpawnSwayTrees).
+						const int32 TrunkH = 5 + (Seed % 2);
+						C.Solid.Box(CX + JX - 1, CY + JY - 1, Z0, CX + JX, CY + JY, Z0 + TrunkH, CMPal::Trunk);
+					}
 				}
 				else
 				{
@@ -2419,6 +2440,7 @@ void ACMArea::SpawnTownFolk()
 	Secrets.Reset();
 	SpawnFoam();
 	SpawnShardClusters();
+	SpawnSwayTrees();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
@@ -2765,17 +2787,8 @@ void ACMArea::Tick(float DeltaSeconds)
 			}
 		}
 	}
-	const float Now = World->GetTimeSeconds();
-	for (FSpawnSlot& Slot : Slots)
-	{
-		if (Slot.Enemy.IsValid() && !Slot.Enemy->IsDead()) continue;
-		if (Slot.DeadTime < 0.f) { Slot.DeadTime = Now; continue; }
-		if (Now - Slot.DeadTime < RespawnDelay) continue;
-		if (Slot.Entry.Type == TEXT("CrystalSnapper") || Slot.Entry.Type == TEXT("Mossback")) continue; // mini-boss stays defeated
-		if (Player && FVector::Dist2D(Player->GetActorLocation(), TileToWorld(Slot.Entry.Tile)) < 2000.f) continue;
-		Slot.Enemy = SpawnEnemy(Slot.Entry);
-		Slot.DeadTime = -1.f;
-	}
+	// Defeated enemies stay down until the hero leaves the area and comes back (the area is rebuilt
+	// on entry, which spawns every slot afresh).
 }
 
 void ACMArea::OnExitOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -2871,4 +2884,28 @@ void ACMArea::SpawnShardClusters()
 			}
 		}
 	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), N);
+}
+
+void ACMArea::SpawnSwayTrees()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+	FActorSpawnParameters P; P.Owner = this;
+	ACMTreeSway* Sway = World->SpawnActor<ACMTreeSway>(ACMTreeSway::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
+	if (!Sway) return;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			if (Map.TerrainAt(TX, TY) != 'E') continue;
+			const uint32 Seed = CMHash(TX, TY, 0, 53);
+			if ((Seed >> 8) % 5 < 2) continue; // a broadleaf
+			const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
+			const int32 Z0 = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
+			FCMVoxelGrid G(14, 14, 26);
+			BuildTree(G, 7, 7, 0, Seed);
+			for (int32 Z = 0; Z < 3; ++Z) for (int32 Y = 0; Y < 14; ++Y) for (int32 X = 0; X < 14; ++X) { G.Set(X, Y, Z, CMPal::Empty); }
+			const FVector Loc = GetActorLocation() + FVector((TX * TileVoxels + TileVoxels / 2 + JX) * VoxelSize, (TY * TileVoxels + TileVoxels / 2 + JY) * VoxelSize, (Z0 + 3 - BaseZ) * VoxelSize);
+			Sway->AddTree(G, FVector(7.f, 7.f, 3.f), Loc, VoxelSize, VoxelMaterial);
+		}
+	UE_LOG(LogCrystal, Log, TEXT("Swaying evergreens: %d"), Sway->Num());
 }

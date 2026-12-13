@@ -139,10 +139,38 @@ def make_residue_material():
     log("created " + RESIDUE_PATH)
 
 
+SWOOSH_PATH = "/Game/Voxel/M_Swoosh"
+
+
+def make_swoosh_material():
+    """Unlit, two-sided, additive-looking translucent ribbon for blade swooshes and flame trails:
+    emissive = vertex color * Glow, opacity = vertex alpha * (1 - Fade)."""
+    mat = fresh(SWOOSH_PATH)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_static_lighting", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
+    glow = scalar(mat, "Glow", 2.0, -900, 150)
+    fade = scalar(mat, "Fade", 0.0, -900, 300)
+    emis = custom(mat, "return VC.rgb * G;", unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["VC", "G"], -500, -50)
+    mel.connect_material_expressions(vc, "", emis, "VC")
+    mel.connect_material_expressions(glow, "", emis, "G")
+    alpha = custom(mat, "return saturate(A * (1.0 - F));", unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["A", "F"], -500, 250)
+    mel.connect_material_expressions(vc, "A", alpha, "A")
+    mel.connect_material_expressions(fade, "", alpha, "F")
+    mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    assets.save_asset(SWOOSH_PATH, only_if_is_dirty=False)
+    log("created " + SWOOSH_PATH)
+
+
 def make_all():
     make_fade_material()
     make_slime_material()
     make_residue_material()
+    make_swoosh_material()
 
 
 if __name__ == "__main__":

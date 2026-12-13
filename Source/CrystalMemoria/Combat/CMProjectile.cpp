@@ -1,4 +1,4 @@
-﻿#include "Combat/CMProjectile.h"
+#include "Combat/CMProjectile.h"
 #include "Game/CMSfx.h"
 #include "CrystalMemoria.h"
 #include "Characters/CMEnemy.h"
@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
+#include "Effects/CMVoxelFX.h"
 
 namespace
 {
@@ -181,7 +182,11 @@ void ACMProjectile::Tick(float DeltaSeconds)
 	if (Kind == ECMProjectileKind::Fireball)
 	{
 		Mesh->SetRelativeRotation(FRotator(Age * 300.f, Age * 420.f, 0));
+		// A flickering, slightly pulsing ball.
+		Mesh->SetRelativeScale3D(FVector(1.f + 0.08f * FMath::Sin(Age * 37.f) + 0.05f * FMath::Sin(Age * 61.f)));
 		if (Material) { Material->SetScalarParameterValue(TEXT("Flash"), 0.2f + 0.1f * FMath::Sin(Age * 30.f)); }
+		if (Light) { Light->SetIntensity(9000.f * (0.85f + 0.1f * FMath::Sin(Age * 23.f) + 0.05f * FMath::Sin(Age * 51.f))); }
+		ShedFlames(DeltaSeconds, Fwd);
 	}
 	if (Traveled >= Range)
 	{
@@ -274,5 +279,44 @@ void ACMProjectile::Explode(const FVector& At)
 		Hit.bFire = true;
 		Enemy->ReceiveHit(Hit);
 		UE_LOG(LogCrystal, Log, TEXT("Fireball hit %s for %.1f"), *Enemy->GetName(), Hit.Damage);
+	}
+}
+
+void ACMProjectile::ShedFlames(float DeltaSeconds, const FVector& Fwd)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const FVector P = GetActorLocation();
+	// Flames licking off the ball and streaming back into a trail.
+	FlameAcc += DeltaSeconds * 170.f;
+	while (FlameAcc >= 1.f)
+	{
+		FlameAcc -= 1.f;
+		const FVector Off = FMath::VRand() * FMath::FRandRange(18.f, 40.f);
+		const float Heat = FMath::FRand();
+		FCMVoxelParticle F;
+		F.Location = P + Off;
+		F.Velocity = -Fwd * FMath::FRandRange(150.f, 420.f) + Off * 1.5f + FVector(0, 0, FMath::FRandRange(40.f, 140.f));
+		F.Color = Heat < 0.25f ? FLinearColor(1.f, 0.95f, 0.6f) : Heat < 0.6f ? FLinearColor(1.f, 0.7f, 0.15f) : FLinearColor(1.f, 0.35f, 0.05f);
+		F.Size = FMath::FRandRange(9.f, 17.f);
+		F.Life = FMath::FRandRange(0.3f, 0.55f); F.FadeStart = 0.3f;
+		F.Gravity = -300.f; F.Drag = 3.5f; F.Grow = -22.f;
+		F.Glow = 3.5f; F.GlowDecay = 6.f; F.MinGlow = 0.6f;
+		FX->Add(F);
+	}
+	// Grey smoke puffing up from the trail and drifting away.
+	SmokeAcc += DeltaSeconds * 40.f;
+	while (SmokeAcc >= 1.f)
+	{
+		SmokeAcc -= 1.f;
+		FCMVoxelParticle S;
+		S.Location = P - Fwd * FMath::FRandRange(40.f, 90.f) + FMath::VRand() * 15.f;
+		S.Velocity = -Fwd * 60.f + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(60.f, 120.f));
+		const float G = FMath::FRandRange(0.08f, 0.16f);
+		S.Color = FLinearColor(G, G, G * 1.05f);
+		S.Size = FMath::FRandRange(12.f, 18.f);
+		S.Life = FMath::FRandRange(1.f, 1.6f); S.FadeStart = 0.4f;
+		S.Gravity = -60.f; S.Drag = 1.5f; S.Grow = 14.f; S.SpinSpeed = FMath::FRandRange(-90.f, 90.f);
+		FX->Add(S);
 	}
 }

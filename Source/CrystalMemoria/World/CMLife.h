@@ -134,3 +134,33 @@ private:
 	float NextWave = 1.f;
 	void TickWaves(float Dt, const FVector& HeroLoc, class UCMVoxelFX* FX);
 };
+
+/**
+ * The evergreens' canopies, each its own mesh pivoting at the top of its trunk: a gentle wind
+ * sway, every tree a little out of step, and a shiver and lean away when the hero or an enemy
+ * brushes past.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMTreeSway : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMTreeSway();
+	/** Adds a canopy (grid pivot at its trunk's centre, canopy base) at a world location. */
+	void AddTree(const struct FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, class UMaterialInterface* Mat);
+	int32 Num() const { return Trees.Num(); }
+protected:
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	struct FTree
+	{
+		TObjectPtr<UProceduralMeshComponent> Mesh;
+		FVector Loc;
+		float Phase = 0.f, Rate = 1.f;
+		FVector2D Lean = FVector2D::ZeroVector, LeanVel = FVector2D::ZeroVector; // degrees (pitch-ish, roll-ish)
+	};
+	TArray<FTree> Trees;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	float Time = 0.f;
+};

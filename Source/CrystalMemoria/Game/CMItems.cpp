@@ -46,8 +46,8 @@ namespace CMItems
 				D.BlockPct = 0.67f; D.Look = 2;
 			}
 			{
-				FCMItemDef& D = Add(TEXT("IronShield"), NSLOCTEXT("CM", "ItemIronShield", "Iron-Banded Shield"), ECMEquipSlot::Shield, 0, 2,
-					NSLOCTEXT("CM", "ItemIronShieldD", "Oak boards banded with iron. Raised, it stops four fifths of a frontal blow."), TEXT("Shield"), 150);
+				FCMItemDef& D = Add(TEXT("IronShield"), NSLOCTEXT("CM", "ItemIronShield", "Steel Shield"), ECMEquipSlot::Shield, 0, 2,
+					NSLOCTEXT("CM", "ItemIronShieldD", "A polished steel kite shield. Raised, it stops four fifths of a frontal blow."), TEXT("Shield"), 150);
 				D.BlockPct = 0.8f; D.Look = 1;
 			}
 			return L;
