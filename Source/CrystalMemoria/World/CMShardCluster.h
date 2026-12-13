@@ -11,7 +11,7 @@ class ACMHero;
 
 /**
  * A little cluster of crystal spikes growing out of the meadow. Gathering it (Interact, or a sword
- * hit) breaks off one to three Crystal Shards with a chime and a sparkle; what is left is a dull
+ * hit) breaks off one Crystal Shard with a chime and a sparkle; what is left is a dull
  * stub. Clusters grow back whenever the area is entered again.
  */
 UCLASS()

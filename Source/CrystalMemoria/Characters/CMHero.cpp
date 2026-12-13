@@ -135,9 +135,10 @@ void ACMHero::BeginPlay()
 	// v0.7: the hero's silhouette shows through houses, cliffs and trees that hide him.
 	if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_HeroOutline.M_HeroOutline")))
 	{
-		PP.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
+		OutlineMaterial = Outline;
+		PP.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, Outline));
 	}
-	MarkOutlineParts();
+	ApplyHeroOutline();
 	// Water reflects the world: Lumen reflections on the front translucent layer (just the water
 	// surface uses it), mirror-sharp thanks to the low water roughness.
 	PP.bOverride_LumenFrontLayerTranslucencyReflections = true;
@@ -146,6 +147,17 @@ void ACMHero::BeginPlay()
 	PP.LumenMaxReflectionBounces = 1;
 	ApplyDepthOfField();
 	RefreshEquipmentLook();
+}
+
+void ACMHero::ApplyHeroOutline()
+{
+	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	bOutlineOn = GI && GI->bHeroOutline;
+	for (FWeightedBlendable& B : Camera->PostProcessSettings.WeightedBlendables.Array)
+	{
+		if (B.Object == OutlineMaterial) { B.Weight = bOutlineOn ? 1.f : 0.f; }
+	}
+	MarkOutlineParts();
 }
 
 void ACMHero::ApplyDepthOfField()
@@ -268,7 +280,7 @@ void ACMHero::MarkOutlineParts()
 	{
 		if (!P || P == GetCapsuleComponent()) continue;
 		if (P->GetCollisionEnabled() != ECollisionEnabled::NoCollision && !P->IsA<USkeletalMeshComponent>() && !P->IsA<UProceduralMeshComponent>()) continue;
-		P->SetRenderCustomDepth(true);
+		P->SetRenderCustomDepth(bOutlineOn);
 	}
 }
 
@@ -1237,7 +1249,8 @@ void ACMHero::AddShards(int32 N)
 	Shards += N;
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 	{
-		const FText T = LanternStage < 2
+		// Before the lantern offer (stage 0) shards just count up; the x / 15 goal shows once it is known.
+		const FText T = LanternStage == 1
 			? FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern))
 			: FText::Format(NSLOCTEXT("CM", "ShardsCount", "Crystal Shards x{0}"), FText::AsNumber(Shards));
 		GM->ShowMessage(T, 2.5f);
@@ -1259,14 +1272,8 @@ void ACMHero::LanternTalk(TArray<FText>& Lines)
 		if (GM) { GM->ShowMessage(NSLOCTEXT("CM", "GotLantern", "You got the Lantern!"), 3.5f); }
 		return;
 	}
-	if (LanternStage == 0)
-	{
-		LanternStage = 1;
-		Lines.Add(NSLOCTEXT("CM", "Lantern1", "After a lantern? Sold my last one to the fisher boy, I'm afraid."));
-		Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern2", "Tell you what: bring me {0} Crystal Shards from those little crystals out in the meadow, and I'll make you a new one."), FText::AsNumber(ShardsForLantern)));
-		if (GM) { GM->ShowMessage(FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)), 3.f); }
-		return;
-	}
+	// v0.7.1: no word of the lantern until the hero has tried to buy one (the shop's sold-out row starts it).
+	if (LanternStage == 0) { return; }
 	Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern5", "Still after that lantern? You've got {0} of the {1} Crystal Shards I need."), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)));
 }
 

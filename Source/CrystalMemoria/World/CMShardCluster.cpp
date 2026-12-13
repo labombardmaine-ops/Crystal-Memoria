@@ -21,8 +21,8 @@ ACMShardCluster::ACMShardCluster()
 	Light->SetupAttachment(Root);
 	Light->SetRelativeLocation(FVector(0, 0, 45.f));
 	Light->SetLightColor(FLinearColor(0.45f, 0.85f, 1.f));
-	Light->SetIntensity(900.f);
-	Light->SetAttenuationRadius(260.f);
+	Light->SetIntensity(1100.f);
+	Light->SetAttenuationRadius(320.f);
 	Light->SetCastShadows(false);
 }
 
@@ -62,7 +62,7 @@ bool ACMShardCluster::Gather(ACMHero* Hero)
 {
 	if (bGathered) { return false; }
 	bGathered = true;
-	const int32 N = 1 + (int32)(Seed % 3);
+	const int32 N = 1; // v0.7.1: one shard each
 	if (Hero) { Hero->AddShards(N); }
 	CMSfx::PlayAt(this, TEXT("StatueChime"), GetActorLocation(), 0.55f, 1.4f, 0.1f);
 	CMSfx::PlayAt(this, TEXT("CrystalShatter"), GetActorLocation(), 0.3f, 1.6f, 0.1f);
@@ -101,5 +101,6 @@ void ACMShardCluster::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (bGathered) { return; }
 	Time += DeltaSeconds;
-	Light->SetIntensity(800.f + 250.f * FMath::Sin(Time * 2.1f));
+	// A soft, slow glow (no fast flicker, which read as shimmer).
+	Light->SetIntensity(1100.f + 150.f * FMath::Sin(Time * 1.2f));
 }

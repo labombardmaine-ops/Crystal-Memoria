@@ -2665,7 +2665,7 @@ void ACMArea::SpawnTownFolk()
 			Tn->LenTiles = B.X - A.X + 1;
 			Tn->WidthTiles = B.Y - A.Y + 1;
 			Tn->MouthSide = A.X == 0 ? 1 : -1; // the map edge end runs on into the dark
-			Tn->BoardText = MapName == TEXT("Tidewell") ? TEXT("Meadow") : TEXT("Tidewell");
+			Tn->BoardText = FString(); // v0.7.1: no name boards
 			Tn->VoxelMat = VoxelMaterial;
 			Tn->FadeMat = FadeMaterial;
 			Tn->FinishSpawning(T);
@@ -2702,8 +2702,9 @@ void ACMArea::SpawnTownFolk()
 	// A lamp hangs from every ceiling over the middle of the room, lit in the evening.
 	for (const FHouse& Hs : Houses)
 	{
-		const float CX = ((Hs.Min.X + Hs.Max.X + 1) * 0.5f) * TileSize, CY = ((Hs.Min.Y + Hs.Max.Y + 1) * 0.5f) * TileSize + (Hs.Shop ? -150.f : 25.f);
-		const FTransform T(FRotator::ZeroRotator, GetActorLocation() + FVector(CX, CY, (Hs.GroundZ + 15 - BaseZ) * VoxelSize));
+		const float CX = ((Hs.Min.X + Hs.Max.X + 1) * 0.5f) * TileSize, CY = ((Hs.Min.Y + Hs.Max.Y + 1) * 0.5f) * TileSize + (Hs.Shop ? 60.f : 25.f);
+		// v0.7.1: hung higher (the lantern's base clears 2.25 m), and in shops over the customers' side, not the keeper.
+		const FTransform T(FRotator::ZeroRotator, GetActorLocation() + FVector(CX, CY, (Hs.GroundZ + 18 - BaseZ) * VoxelSize));
 		if (ACMHouseLamp* Lamp = World->SpawnActorDeferred<ACMHouseLamp>(ACMHouseLamp::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
 			Lamp->bShop = Hs.Shop != 0;
@@ -2942,33 +2943,54 @@ void ACMArea::BuildFarSea()
 
 void ACMArea::SpawnShardClusters()
 {
-	// Same placement rule as the grass pass in BuildChunkGrids: near cliffs, plus a few in the open.
-	int32 N = 0;
-	for (int32 TY = 0; TY < Map.Height; ++TY)
-		for (int32 TX = 0; TX < Map.Width; ++TX)
+	// v0.7.1: only ten clusters, all in the Meadow, tucked into corners against the cliffs.
+	if (MapName != TEXT("Meadow")) { return; }
+	struct FCand { int32 X, Y; float Score; };
+	TArray<FCand> Cands;
+	static const int32 N8[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+	for (int32 TY = 2; TY < Map.Height - 2; ++TY)
+		for (int32 TX = 2; TX < Map.Width - 2; ++TX)
 		{
 			const TCHAR T = Map.TerrainAt(TX, TY);
 			if (T != 'G' && T != 'g') continue;
-			const float R = CMHash01(TX, TY, 9, 113);
-			bool bNearCliff = false;
-			static const int32 N4[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-			for (int32 D = 0; D < 4; ++D) { bNearCliff |= Map.TerrainAt(TX + N4[D][0], TY + N4[D][1]) == 'R'; }
-			const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
-				|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
-			const bool bOpen = MapName != TEXT("Tidewell") && !bNearWater && R < 0.014f; // a few out in the open fields
-			if (!((bNearCliff && R < 0.06f) || bOpen)) continue;
-			const int32 SX = TX * TileVoxels + 2 + (int32)(CMHash(TX, TY, 1, 127) % 4);
-			const int32 SY = TY * TileVoxels + 2 + (int32)(CMHash(TX, TY, 2, 131) % 4);
-			const FVector Loc = GetActorLocation() + FVector((SX + 0.5f) * VoxelSize, (SY + 0.5f) * VoxelSize, Map.HeightAt(TX, TY) * LevelHeight);
-			const FTransform Tr(FRotator(0, (CMHash(TX, TY, 6, 151) % 4) * 90.f, 0), Loc);
-			if (ACMShardCluster* SC = GetWorld()->SpawnActorDeferred<ACMShardCluster>(ACMShardCluster::StaticClass(), Tr, this))
+			// Tucked away: walled in by cliffs or trees on as many sides as possible, never by paths.
+			int32 Walls = 0; bool bPath = false;
+			for (int32 D = 0; D < 8; ++D)
 			{
-				SC->Seed = CMHash(TX, TY, 3, 137);
-				SC->FinishSpawning(Tr);
-				++N;
+				const TCHAR Q = Map.TerrainAt(TX + N8[D][0], TY + N8[D][1]);
+				Walls += (Q == 'R' || Q == 'E' || Q == 'O' || Map.HeightAt(TX + N8[D][0], TY + N8[D][1]) > Map.HeightAt(TX, TY)) ? 1 : 0;
+				bPath |= (Q == 'D' || Q == 'B' || Q == 'S' || Q == 'X' || Q == 'N' || Q == 'C' || IsWaterish(Q));
 			}
+			if (Walls < 3 || bPath) continue;
+			Cands.Add({ TX, TY, Walls + CMHash01(TX, TY, 9, 113) });
 		}
-	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), N);
+	Cands.Sort([](const FCand& A, const FCand& B) { return A.Score > B.Score; });
+	TArray<FIntPoint> Picked;
+	for (int32 MinD : { 12, 8, 5 })
+	{
+		for (const FCand& C : Cands)
+		{
+			if (Picked.Num() >= 10) break;
+			bool bFar = true;
+			for (const FIntPoint& P : Picked) { bFar &= FMath::Max(FMath::Abs(P.X - C.X), FMath::Abs(P.Y - C.Y)) >= MinD; }
+			if (bFar) { Picked.Add(FIntPoint(C.X, C.Y)); }
+		}
+	}
+	for (const FIntPoint& Pt : Picked)
+	{
+		const int32 TX = Pt.X, TY = Pt.Y;
+		const int32 SX = TX * TileVoxels + 2 + (int32)(CMHash(TX, TY, 1, 127) % 4);
+		const int32 SY = TY * TileVoxels + 2 + (int32)(CMHash(TX, TY, 2, 131) % 4);
+		const FVector Loc = GetActorLocation() + FVector((SX + 0.5f) * VoxelSize, (SY + 0.5f) * VoxelSize, Map.HeightAt(TX, TY) * LevelHeight);
+		const FTransform Tr(FRotator(0, (CMHash(TX, TY, 6, 151) % 4) * 90.f, 0), Loc);
+		if (ACMShardCluster* SC = GetWorld()->SpawnActorDeferred<ACMShardCluster>(ACMShardCluster::StaticClass(), Tr, this))
+		{
+			SC->Seed = CMHash(TX, TY, 3, 137);
+			SC->FinishSpawning(Tr);
+			UE_LOG(LogCrystal, Log, TEXT("Crystal cluster at %d,%d"), TX, TY);
+		}
+	}
+	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), Picked.Num());
 }
 
 void ACMArea::SpawnSwayTrees()

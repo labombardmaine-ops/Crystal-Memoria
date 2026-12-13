@@ -44,8 +44,6 @@ ACMTunnel::ACMTunnel()
 	ShadowCaster->SetRenderInDepthPass(false);
 	ShadowCaster->bCastHiddenShadow = true;
 	Board = MakeMesh(TEXT("Board"));
-	Roof->SetCastShadow(false);
-	NearWall->SetCastShadow(false);
 }
 
 bool ACMTunnel::Contains(const FVector& P, float Margin) const
@@ -172,14 +170,9 @@ void ACMTunnel::Build()
 	CMVoxelMesher::BuildSection(Fixed, 0, GF, VS, Origin + FVector(-XA * VS + XA * VS, 0, 0), false, VoxelMat);
 	CMVoxelMesher::BuildSection(Roof, 0, GR, VS, Origin, false, VoxelMat);
 	CMVoxelMesher::BuildSection(NearWall, 0, GN, VS, Origin, false, VoxelMat);
-	// The shadow caster: roof + near wall together.
-	{
-		FCMVoxelGrid GS = GR;
-		for (int32 I = 0; I < GS.Data.Num(); ++I) { if (GN.Data[I]) { GS.Data[I] = GN.Data[I]; } }
-		CMVoxelMesher::BuildSection(ShadowCaster, 0, GS, VS, Origin, false, VoxelMat);
-	}
 
-	// The name board over the mouth: dark planks with the letters raised in pale wood.
+	// The name board (removed in v0.7.1: built only if a text is given).
+	if (!BoardText.IsEmpty())
 	{
 		const float PV = VS * 0.5f;
 		const FString Txt = BoardText.ToUpper();
@@ -295,28 +288,7 @@ void ACMTunnel::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Time += DeltaSeconds;
-	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
-	bool bRoofOff = false, bWallOff = false;
-	if (Hero)
-	{
-		const FVector HL = Hero->GetActorLocation();
-		const bool bInside = Contains(HL, 60.f);
-		// Is the roof (or near wall) between the camera and the hero? Then it gets out of the way.
-		FVector Cam = HL + FVector(0, 600.f, 600.f);
-		if (const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0)) { if (PC->PlayerCameraManager) { Cam = PC->PlayerCameraManager->GetCameraLocation(); } }
-		const FTransform T = GetActorTransform();
-		const FVector LC = T.InverseTransformPosition(Cam), LH = T.InverseTransformPosition(HL + FVector(0, 0, 60.f));
-		const float W = WidthTiles * TV * VS;
-		const FBox RoofBox(FVector(XA * VS, -(Wall + 2) * VS, (Hc - 3) * VS), FVector(XB * VS, W + (Wall + 2) * VS, (Hc + RoofT + 10) * VS));
-		const FBox NearBox(FVector(XA * VS, W, -50.f), FVector(XB * VS, W + Wall * VS, (Hc + 2) * VS));
-		FVector HitL, HitN; float TimeL;
-		bRoofOff = bInside || FMath::LineExtentBoxIntersection(RoofBox, LH, LC, FVector(30.f), HitL, HitN, TimeL);
-		bWallOff = (bInside && LC.Y > W * 0.5f) || FMath::LineExtentBoxIntersection(NearBox, LH, LC, FVector(30.f), HitL, HitN, TimeL);
-	}
-	SetFade(Roof, RoofMID, RoofFade, bRoofOff ? 0.85f : 0.f, DeltaSeconds);
-	SetFade(NearWall, WallMID, WallFade, bWallOff ? 0.85f : 0.f, DeltaSeconds);
-	// The name board hangs on the near wall: it gets out of the way with it.
-	if (Board) { Board->SetVisibility(WallFade < 0.3f, true); }
+	// v0.7.1: the tunnel stays solid (no fading); you walk through it in the dark.
 	// Lanterns: lit from dusk to dawn.
 	const float H = ACMDayNight::GetHour(this);
 	LampOn = FMath::FInterpConstantTo(LampOn, (H >= 18.f || H < 6.5f) ? 1.f : 0.f, DeltaSeconds, 1.f);

@@ -1,4 +1,4 @@
-﻿#include "Game/CMGameInstance.h"
+#include "Game/CMGameInstance.h"
 #include "Game/CMMusic.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
@@ -132,6 +132,7 @@ void UCMGameInstance::LoadSettings()
 	if (const UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlot, 0)))
 	{
 		bDepthOfField = S->bDepthOfField;
+		bHeroOutline = S->bHeroOutline;
 		MusicVolume = S->MusicVolume;
 		SoundVolume = S->SoundVolume;
 	}
@@ -141,6 +142,7 @@ void UCMGameInstance::SaveSettings()
 {
 	UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
 	S->bDepthOfField = bDepthOfField;
+	S->bHeroOutline = bHeroOutline;
 	S->MusicVolume = MusicVolume;
 	S->SoundVolume = SoundVolume;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
