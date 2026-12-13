@@ -56,7 +56,7 @@ namespace CMPal
 			S(PotionBlue, 70, 130, 240); S(PotionGreen, 90, 200, 110); S(Iron, 70, 72, 80);
 			S(BookRed, 160, 40, 48); S(BookBlue, 44, 70, 140); S(BookGreen, 50, 120, 70);
 			S(Soup, 200, 120, 50); S(Cheese, 240, 200, 80); S(Apple, 220, 40, 40); S(Painting0, 96, 160, 220); S(Painting1, 120, 180, 90);
-			S(Slime0, 92, 178, 236); S(Slime1, 140, 210, 248); S(SlimeCore, 40, 110, 210); S(SlimeCoreDark, 26, 78, 168);
+			S(Slime0, 64, 146, 228); S(Slime1, 104, 182, 240); S(SlimeCore, 40, 110, 210); S(SlimeCoreDark, 26, 78, 168);
 			S(SlimeEye, 20, 34, 70); S(SlimeShine, 230, 250, 255); S(Spore0, 214, 230, 160); S(Spore1, 186, 210, 120); S(GrassStub, 104, 150, 60);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);

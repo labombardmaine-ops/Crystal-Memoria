@@ -205,20 +205,20 @@ spawns = [
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
     # Zone 2
     ("Capling", 54, 46), ("Reedskitter", 49, 44), ("Reedskitter", 58, 50),
-    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 41), ("Shoalcrab", 45, 34), ("Shoalcrab", 38, 52), ("Shoalcrab", 54, 60),
+    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 41), ("Slime", 45, 34), ("Slime", 38, 52), ("Slime", 54, 60),
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
     ("CrystalSnapper", 84, 13),
 ]
 def nearest_ok(name, x, y):
-    want = "S" if name == "Shoalcrab" else "GgTSD"
+    want = "S" if name == "Slime" else "GgTSD"
     for r in range(0, 12):
         for dy in range(-r, r + 1):
             for dx in range(-r, r + 1):
                 nx, ny = x + dx, y + dy
                 if 0 <= nx < W and 0 <= ny < H and terrain[ny][nx] in want:
-                    if name != "Shoalcrab" or any(
+                    if name != "Slime" or any(
                         0 <= nx + ax < W and 0 <= ny + ay < H and terrain[ny + ay][nx + ax] == "W"
                         for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1))):
                         return nx, ny

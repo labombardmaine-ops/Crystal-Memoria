@@ -6,7 +6,10 @@
 
 class UProceduralMeshComponent;
 
-/** Blue mushroom that hops toward the hero. Training enemy. */
+/**
+ * Blue mushroom with big eyes and a round mouth. Hops toward the hero; at a few meters it stops,
+ * puffs up its cap and spits a slow puff of spores that stings and slows on touch.
+ */
 UCLASS()
 class CRYSTALMEMORIA_API ACMCapling : public ACMEnemy
 {
@@ -19,6 +22,10 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Landed(const FHitResult& Hit) override;
 	float NextHop = 0.f;
+	float NextSpit = 0.f;
+	/** >= 0 while puffing up before a spit. */
+	float PuffTime = -1.f;
+	void Spit();
 };
 
 /** Grass beetle: hides low in tall grass, lunges when the hero comes close, then recovers. */

@@ -81,6 +81,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Area")
 	TObjectPtr<UMaterialInterface> FadeMaterial;
 
+	/** Cuts tall grass within Radius of a point (sword swings). Returns how many tufts were cut. */
+	int32 CutGrass(const FVector& Center, float Radius);
+
 	/** Index of the house containing a world point, or -1. */
 	int32 HouseAt(const FVector& World) const;
 
@@ -152,6 +155,20 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> PieceMIDs;
 	void UpdateHouseFades(float Dt);
+
+	struct FGrassTuft
+	{
+		FIntPoint Tile;
+		UProceduralMeshComponent* Mesh = nullptr;
+		FVector2D Bend = FVector2D::ZeroVector, BendVel = FVector2D::ZeroVector;
+		bool bCut = false;
+	};
+	TArray<FGrassTuft> Grass;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UProceduralMeshComponent>> GrassMeshes;
+	FTimerHandle GrassTimer;
+	void BuildGrass();
+	void UpdateGrass();
 
 	FCMTileMap Map;
 	TArray<CMWorld::FHouse> Houses;

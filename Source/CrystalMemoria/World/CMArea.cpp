@@ -4,11 +4,15 @@
 #include "Voxel/CMVoxelMesher.h"
 #include "Characters/CMEnemy.h"
 #include "Characters/CMEnemyTypes.h"
+#include "Characters/CMSlime.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMNPC.h"
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
+#include "Combat/CMPickup.h"
+#include "Effects/CMVoxelFX.h"
+#include "EngineUtils.h"
 #include "Game/CMGameMode.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/BoxComponent.h"
@@ -1194,16 +1198,7 @@ namespace
 				// Decoration on walkable tiles.
 				if (T == 'T')
 				{
-					const float R = CMHash01(WX, WY, 1, 29);
-					if (R < 0.7f)
-					{
-						const int32 BladeH = 2 + (int32)(CMHash01(WX, WY, 2, 31) * 4.f);
-						for (int32 Z = 0; Z < BladeH; ++Z)
-						{
-							const uint8 Col = Z == BladeH - 1 ? CMPal::GrassTip : (R < 0.35f ? CMPal::GrassDark0 : CMPal::GrassDark1);
-							C.Decor.Set(VX, VY, Top + Z, Col);
-						}
-					}
+					// Tall grass is built per tile as swaying, cuttable tufts (ACMArea::BuildGrass).
 				}
 				else if (T == 'G' || T == 'g')
 				{
@@ -1318,7 +1313,8 @@ ACMArea::ACMArea()
 
 	EnemyClasses.Add(TEXT("Capling"), ACMCapling::StaticClass());
 	EnemyClasses.Add(TEXT("Reedskitter"), ACMReedskitter::StaticClass());
-	EnemyClasses.Add(TEXT("Shoalcrab"), ACMShoalcrab::StaticClass());
+	EnemyClasses.Add(TEXT("Slime"), ACMSlime::StaticClass());
+	EnemyClasses.Add(TEXT("Shoalcrab"), ACMSlime::StaticClass()); // old maps: crabs became slimes
 	EnemyClasses.Add(TEXT("Tuskboar"), ACMTuskboar::StaticClass());
 	EnemyClasses.Add(TEXT("Lilytoad"), ACMLilytoad::StaticClass());
 	EnemyClasses.Add(TEXT("Thornhorn"), ACMTuskboar::StaticClass()); // older map files
@@ -1515,6 +1511,7 @@ void ACMArea::BuildChunks()
 		ChunkMeshes.Add(Mesh);
 	}
 	BuildHouseMeshes();
+	BuildGrass();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -1566,6 +1563,132 @@ void ACMArea::BuildHouseMeshes()
 		}
 		HouseRoofs.Add(Up);
 	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tall grass: one small mesh per tile, pivoting at the ground so it can lean as things push
+// through it, and rebuilt as short stubs when a sword cuts it.
+// ---------------------------------------------------------------------------------------------
+
+namespace
+{
+	FCMVoxelGrid MakeTuftGrid(int32 TX, int32 TY, bool bCut)
+	{
+		FCMVoxelGrid G(TileVoxels, TileVoxels, 6);
+		for (int32 LY = 0; LY < TileVoxels; ++LY)
+			for (int32 LX = 0; LX < TileVoxels; ++LX)
+			{
+				const int32 WX = TX * TileVoxels + LX, WY = TY * TileVoxels + LY;
+				const float R = CMHash01(WX, WY, 1, 29);
+				if (R >= 0.7f) continue;
+				if (bCut)
+				{
+					if (R < 0.45f) { G.Set(LX, LY, 0, CMHash01(WX, WY, 5, 43) < 0.5f ? CMPal::GrassStub : CMPal::GrassDark1); }
+					continue;
+				}
+				const int32 BladeH = 2 + (int32)(CMHash01(WX, WY, 2, 31) * 4.f);
+				for (int32 Z = 0; Z < BladeH; ++Z)
+				{
+					G.Set(LX, LY, Z, Z == BladeH - 1 ? CMPal::GrassTip : (R < 0.35f ? CMPal::GrassDark0 : CMPal::GrassDark1));
+				}
+			}
+		return G;
+	}
+}
+
+void ACMArea::BuildGrass()
+{
+	for (FGrassTuft& G : Grass) { if (G.Mesh) { G.Mesh->DestroyComponent(); } }
+	Grass.Reset();
+	GrassMeshes.Reset();
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			if (Map.TerrainAt(TX, TY) != 'T') continue;
+			FGrassTuft T;
+			T.Tile = FIntPoint(TX, TY);
+			UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
+			M->SetupAttachment(Root);
+			const int32 Top = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
+			M->SetRelativeLocation(FVector((TX + 0.5f) * TileSize, (TY + 0.5f) * TileSize, (Top - BaseZ) * VoxelSize));
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			M->SetCastShadow(false);
+			M->RegisterComponent();
+			CMVoxelMesher::BuildSection(M, 0, MakeTuftGrid(TX, TY, false), VoxelSize, FVector(-TileSize * 0.5f, -TileSize * 0.5f, 0.f), false, VoxelMaterial);
+			T.Mesh = M;
+			GrassMeshes.Add(M);
+			Grass.Add(T);
+		}
+	if (Grass.Num() && GetWorld() && GetWorld()->IsGameWorld())
+	{
+		GetWorldTimerManager().SetTimer(GrassTimer, this, &ACMArea::UpdateGrass, 1.f / 30.f, true);
+	}
+}
+
+void ACMArea::UpdateGrass()
+{
+	// Everything walking through tall grass pushes it over; it springs back afterwards.
+	const float Dt = 1.f / 30.f;
+	TArray<FVector, TInlineAllocator<32>> Pushers;
+	for (TActorIterator<ACMCombatCharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDead() && !It->IsA<ACMNPC>()) { Pushers.Add(It->GetActorLocation() - GetActorLocation()); }
+	}
+	for (FGrassTuft& T : Grass)
+	{
+		if (!T.Mesh) continue;
+		const FVector2D C((T.Tile.X + 0.5f) * TileSize, (T.Tile.Y + 0.5f) * TileSize);
+		FVector2D Push = FVector2D::ZeroVector;
+		for (const FVector& P : Pushers)
+		{
+			const FVector2D D = C - FVector2D(P);
+			const float L = D.Size();
+			if (L < TileSize * 0.9f) { Push += (L > 1.f ? D / L : FVector2D(1, 0)) * (1.f - L / (TileSize * 0.9f)); }
+		}
+		if (Push.IsNearlyZero() && T.Bend.IsNearlyZero(0.05f) && T.BendVel.IsNearlyZero(0.05f)) { continue; }
+		// A damped spring toward the push (degrees).
+		const FVector2D Target = Push.GetClampedToMaxSize(1.f) * (T.bCut ? 0.f : 28.f);
+		T.BendVel += ((Target - T.Bend) * 90.f - T.BendVel * 9.f) * Dt;
+		T.Bend += T.BendVel * Dt;
+		// Lean away from the pusher: pitch tips along X, roll along Y.
+		T.Mesh->SetRelativeRotation(FRotator(-T.Bend.X, 0.f, T.Bend.Y));
+	}
+}
+
+int32 ACMArea::CutGrass(const FVector& Center, float Radius)
+{
+	int32 Cut = 0;
+	const FVector Local = Center - GetActorLocation();
+	for (FGrassTuft& T : Grass)
+	{
+		if (T.bCut || !T.Mesh) continue;
+		const FVector2D C((T.Tile.X + 0.5f) * TileSize, (T.Tile.Y + 0.5f) * TileSize);
+		if (FVector2D::Distance(C, FVector2D(Local)) > Radius + TileSize * 0.4f) continue;
+		T.bCut = true;
+		++Cut;
+		CMVoxelMesher::BuildSection(T.Mesh, 0, MakeTuftGrid(T.Tile.X, T.Tile.Y, true), VoxelSize, FVector(-TileSize * 0.5f, -TileSize * 0.5f, 0.f), false, VoxelMaterial);
+		T.Mesh->SetRelativeRotation(FRotator::ZeroRotator);
+		T.Bend = T.BendVel = FVector2D::ZeroVector;
+		const FVector W = GetActorLocation() + FVector(C.X, C.Y, T.Mesh->GetRelativeLocation().Z);
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+		{
+			for (int32 I = 0; I < 16; ++I)
+			{
+				FCMVoxelParticle P;
+				P.Location = W + FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(5.f, 40.f));
+				P.Velocity = FVector(FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(180.f, 380.f));
+				P.Color = I % 3 == 0 ? CMPal::LinearColors()[CMPal::GrassTip] : CMPal::LinearColors()[I & 1 ? CMPal::GrassDark0 : CMPal::GrassDark1];
+				P.Size = FMath::FRandRange(4.f, 8.f); P.Life = FMath::FRandRange(0.5f, 0.9f);
+				P.Gravity = 700.f; P.Drag = 1.5f; P.SpinSpeed = 360.f; P.bBounce = true;
+				FX->Add(P);
+			}
+		}
+		// Sometimes something was hiding in the grass.
+		const float R = FMath::FRand();
+		if (R < 0.07f) { ACMPickup::SpawnPickup(GetWorld(), W + FVector(0, 0, 30.f), ECMPickupType::Heart, 8); }
+		else if (R < 0.15f) { ACMPickup::SpawnPickup(GetWorld(), W + FVector(0, 0, 30.f), ECMPickupType::Gold, 1); }
+	}
+	return Cut;
 }
 
 int32 ACMArea::HouseAt(const FVector& WorldLoc) const

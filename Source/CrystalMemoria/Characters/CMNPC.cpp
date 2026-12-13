@@ -226,7 +226,7 @@ TArray<FText> ACMNPC::GetLines() const
 	switch (Variant % 4)
 	{
 	case 0:
-		return { NSLOCTEXT("CM", "Vil0", "Shoalcrabs hide behind their claws. Charge your blade and the slash wave breaks right through their guard.") };
+		return { NSLOCTEXT("CM", "Vil0", "Slimes squash down before they leap. When one flattens out, get your shield up or get out of the way!") };
 	case 1:
 		return { NSLOCTEXT("CM", "Vil1", "Fishing's been poor. Some days I just watch the boats."),
 		         NSLOCTEXT("CM", "Vil1b", "Tall grass hides Reedskitters. If the reeds twitch, step back.") };

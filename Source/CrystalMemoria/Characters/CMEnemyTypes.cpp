@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "World/CMArea.h"
 #include "Components/PointLightComponent.h"
+#include "Characters/CMSlime.h"
 
 using namespace CMPal;
 
@@ -23,22 +24,26 @@ using namespace CMPal;
 ACMCapling::ACMCapling()
 {
 	GetCapsuleComponent()->InitCapsuleSize(32.f, 34.f);
-	MaxHealth = 12.f; ContactDamage = 4.f; MoveSpeed = 260.f; XPReward = 3; GoldMin = 1; GoldMax = 3;
+	MaxHealth = 12.f; ContactDamage = 3.f; MoveSpeed = 240.f; XPReward = 3; GoldMin = 1; GoldMax = 3;
 	AggroRadius = 650.f;
 }
 
 void ACMCapling::BuildBody()
 {
-	// Stalk with face, round blue cap with pale spots.
+	// Stalk with a face (big eyes with glints, a round "o" mouth for spitting), round blue cap with pale spots.
 	FCMVoxelGrid G(12, 12, 11);
 	G.Box(3, 3, 0, 8, 8, 4, Stalk);
-	G.Box(8, 4, 2, 8, 4, 3, Eye); G.Box(8, 7, 2, 8, 7, 3, Eye);
 	G.Ellipsoid(6, 6, 6.5f, 6.f, 6.f, 4.f, CapBlue);
 	G.Box(0, 0, 4, 11, 11, 4, Empty);
 	G.Box(1, 1, 5, 10, 10, 5, CapBlueDark);
 	G.Box(3, 3, 4, 8, 8, 4, Stalk); // keep the stalk under the rim
 	G.Box(2, 3, 8, 3, 4, 9, CapSpot); G.Box(7, 7, 9, 8, 8, 9, CapSpot); G.Box(8, 2, 7, 9, 3, 8, CapSpot); G.Box(4, 8, 8, 4, 9, 8, CapSpot);
-	G.Box(8, 4, 2, 8, 4, 3, Eye); G.Box(8, 7, 2, 8, 7, 3, Eye);
+	// Face on the front (+X) of the stalk.
+	G.Box(9, 3, 2, 9, 4, 4, Eye); G.Set(9, 4, 4, EyeWhite);
+	G.Box(9, 7, 2, 9, 8, 4, Eye); G.Set(9, 8, 4, EyeWhite);
+	G.Box(8, 3, 2, 8, 4, 4, Stalk); G.Box(8, 7, 2, 8, 8, 4, Stalk);
+	G.Set(9, 5, 1, MouthRed); G.Set(9, 6, 1, MouthRed); G.Set(9, 5, 0, Black); G.Set(9, 6, 0, Black);
+	G.Box(8, 5, 0, 8, 6, 1, Stalk);
 	AddPart(TEXT("Body"), G, FVector(6, 6, 0), nullptr, FVector::ZeroVector);
 }
 
@@ -47,18 +52,56 @@ void ACMCapling::UpdateAI(float DeltaSeconds)
 	UCharacterMovementComponent* M = GetCharacterMovement();
 	if (!M->IsMovingOnGround()) return;
 	M->Velocity = FVector(0, 0, M->Velocity.Z);
+	const bool bAggro = DistToHero() < AggroRadius && !Hero->IsDead();
+
+	// Puffing up: face the hero, then spit.
+	if (PuffTime >= 0.f)
+	{
+		PuffTime += DeltaSeconds;
+		FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 540.f, false);
+		if (PuffTime >= 0.55f) { Spit(); PuffTime = -1.f; NextSpit = Now() + FMath::FRandRange(2.4f, 3.2f); NextHop = Now() + 0.7f; }
+		return;
+	}
+	if (bAggro && DistToHero() < 460.f && DistToHero() > 120.f && Now() >= NextSpit)
+	{
+		PuffTime = 0.f;
+		return;
+	}
 	if (Now() < NextHop) return;
 
 	FVector Dir;
-	if (DistToHero() < AggroRadius && !Hero->IsDead()) { Dir = DirToHero(); }
+	if (bAggro)
+	{
+		// Keep a little distance: hop closer when far, sideways when near.
+		const FVector To = DirToHero();
+		Dir = DistToHero() > 300.f ? To : (FVector(-To.Y, To.X, 0) * (FMath::RandBool() ? 1.f : -1.f) + To * 0.2f).GetSafeNormal2D();
+	}
 	else
 	{
 		const FVector2D R = FMath::RandPointInCircle(WanderRadius);
 		Dir = (HomeLocation + FVector(R.X, R.Y, 0) - GetActorLocation()).GetSafeNormal2D();
 	}
 	LaunchCharacter(Dir * MoveSpeed * 1.3f + FVector(0, 0, 520.f), true, true);
-	FaceYaw(Dir.Rotation().Yaw, 1.f, 9999.f, false);
+	FaceYaw((bAggro ? DirToHero() : Dir).Rotation().Yaw, 1.f, 9999.f, false);
 	NextHop = Now() + FMath::FRandRange(0.7f, 1.1f);
+}
+
+void ACMCapling::Spit()
+{
+	const FVector Facing = FRotator(0, BodyYaw, 0).Vector();
+	const FVector From = GetActorLocation() + Facing * 30.f + FVector(0, 0, -8.f);
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FTransform T(FRotator::ZeroRotator, From);
+	if (ACMSporePuff* Puff = GetWorld()->SpawnActorDeferred<ACMSporePuff>(ACMSporePuff::StaticClass(), T, this))
+	{
+		Puff->Velocity = (Hero ? (Hero->GetActorLocation() - From).GetSafeNormal2D() : Facing) * 260.f;
+		Puff->Shooter = this;
+		Puff->Damage = 3.f;
+		Puff->FinishSpawning(T);
+	}
+	// Recoil: a little hop back.
+	LaunchCharacter(-Facing * 120.f + FVector(0, 0, 160.f), true, true);
 }
 
 void ACMCapling::Landed(const FHitResult& Hit)
@@ -71,13 +114,22 @@ void ACMCapling::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bDead) return;
-	// Squash before a hop, stretch in the air.
+	// Squash before a hop, stretch in the air, swell up before spitting.
 	const bool bAir = !GetCharacterMovement()->IsMovingOnGround();
 	const float Until = NextHop - Now();
-	float Z = 1.f;
-	if (bAir) { Z = 1.15f; }
-	else if (Until < 0.2f) { Z = 0.75f + Until; }
-	const float XY = 1.f + (1.f - Z) * 0.6f;
+	float Z = 1.f, XY;
+	if (PuffTime >= 0.f)
+	{
+		const float K = FMath::Clamp(PuffTime / 0.55f, 0.f, 1.f);
+		XY = 1.f + 0.35f * K + 0.04f * FMath::Sin(AnimTime * 60.f);
+		Z = 1.f + 0.15f * K;
+	}
+	else
+	{
+		if (bAir) { Z = 1.15f; }
+		else if (Until < 0.2f) { Z = 0.75f + Until; }
+		XY = 1.f + (1.f - Z) * 0.6f;
+	}
 	BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(XY, XY, Z), DeltaSeconds, 18.f));
 }
 

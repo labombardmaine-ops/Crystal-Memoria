@@ -152,6 +152,21 @@ bool ACMHero::AddItem(FName ItemId, bool bEquip)
 	return true;
 }
 
+void ACMHero::CMSpawn(FName Type, float Distance)
+{
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It)
+	{
+		if (const TSubclassOf<ACMEnemy>* Cls = It->EnemyClasses.Find(Type))
+		{
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			const FVector Loc = GetActorLocation() + FacingVector() * Distance + FVector(0, 0, 40.f);
+			if (ACMEnemy* E = GetWorld()->SpawnActor<ACMEnemy>(*Cls, Loc, FRotator(0, BodyYaw + 180.f, 0), P)) { E->HomeLocation = Loc; }
+		}
+		return;
+	}
+}
+
 void ACMHero::CMGiveItem(FName ItemId)
 {
 	AddItem(ItemId, true);
@@ -833,6 +848,7 @@ void ACMHero::ApplySwingHits()
 {
 	const FVector Facing = FacingVector();
 	const FVector Center = GetActorLocation() + Facing * SwingReach * 0.5f;
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { It->CutGrass(Center, SwingReach * 0.55f); }
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HeroSwing), false, this);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
@@ -1123,7 +1139,8 @@ void ACMHero::Tick(float DeltaSeconds)
 	{
 		const bool bBlocking = IsBlocking();
 		const float SpeedScale = bBlocking ? 0.4f : ((bAttackHeld && ChargeHeldTime > 0.2f) ? 0.55f : (SwingTime >= 0.f ? 0.35f : 1.f));
-		AddMovementInput(MoveDir, SpeedScale);
+		const float Slow = GetWorld()->GetTimeSeconds() < SlowUntil ? SlowMul : 1.f;
+		AddMovementInput(MoveDir, SpeedScale * Slow);
 		LastMoveDir = MoveDir.GetSafeNormal();
 		if (!bBlocking && (SwingTime < 0.f || SwingTime > SwingDuration * 0.7f))
 		{

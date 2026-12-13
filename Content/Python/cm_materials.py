@@ -96,12 +96,12 @@ def make_slime_material():
     fcol = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1200, 420)
     fcol.set_editor_property("parameter_name", "FlashColor")
     fcol.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
-    opac = scalar(mat, "Opacity", 0.62, -1200, 560)
+    opac = scalar(mat, "Opacity", 0.66, -1200, 560)
 
-    base = custom(mat, "return VC.rgb * (0.85 + 0.35 * F);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+    base = custom(mat, "return VC.rgb * (0.8 + 0.15 * F);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                   ["VC", "F"], -800, -200)
     # A cool rim glow, the slime's own color a little self-lit, plus the hit flash.
-    emis = custom(mat, "return VC.rgb * 0.18 + float3(0.55, 0.85, 1.0) * F * 0.35 + FC.rgb * Fl * 4.0;",
+    emis = custom(mat, "return VC.rgb * 0.12 + float3(0.55, 0.85, 1.0) * F * 0.18 + FC.rgb * Fl * 4.0;",
                   unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["VC", "F", "FC", "Fl"], -800, 50)
     # Opaque-looking where the vertex color is dark (the core and the eyes), clearer at the rim.
     alpha = custom(mat, "float L = dot(VC.rgb, float3(0.3, 0.59, 0.11)); return saturate(Op + (0.45 - L) * 0.9 + F * 0.25 + Fl);",

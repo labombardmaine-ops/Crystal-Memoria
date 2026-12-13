@@ -163,6 +163,8 @@ public:
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
 	bool IsBlocking() const;
+	/** Slows walking to Mul of normal speed for a while (spores). */
+	void ApplySlow(float Mul, float Seconds) { SlowMul = Mul; SlowUntil = GetWorld()->GetTimeSeconds() + Seconds; }
 	/** True if the last hit taken landed on the raised shield. */
 	bool WasLastHitBlocked() const { return bLastHitBlocked; }
 	/** Dev: hold the shield up for a few seconds. */
@@ -172,6 +174,8 @@ public:
 	bool HasItem(FName ItemId) const { return Inventory.Contains(ItemId); }
 	/** Dev: gives (and equips) an item, e.g. CMGiveItem WoodenShield. */
 	UFUNCTION(Exec) void CMGiveItem(FName ItemId);
+	/** Dev: spawns an enemy (Slime, Capling, ...) in front of the hero. */
+	UFUNCTION(Exec) void CMSpawn(FName Type, float Distance = 300.f);
 
 protected:
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
@@ -282,6 +286,7 @@ private:
 	bool bBlockHeld = false;
 	float BlockPose = 0.f, BlockFlash = 0.f;
 	bool bLastHitBlocked = false;
+	float SlowMul = 1.f, SlowUntil = -1.f;
 	TArray<FName> Inventory;
 	FName Equipped[3];
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SwordMaterial;
