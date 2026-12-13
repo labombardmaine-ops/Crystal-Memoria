@@ -457,6 +457,18 @@ void UCMMenu::Navigate(int32 DX, int32 DY)
 		const float Score = Along + Across * 2.5f;
 		if (Score < Best) { Best = Score; BestId = It.Id; }
 	}
+	// v0.7.1: left/right past the end of a bag row wraps to its other end.
+	if (BestId.IsNone() && DX != 0 && DY == 0 && Focus.ToString().StartsWith(TEXT("Bag")))
+	{
+		const FString Row = Focus.ToString().Left(Focus.ToString().Find(TEXT("_")) + 1);
+		float Far = 0.f;
+		for (const FItem& It : LastItems)
+		{
+			if (It.Id == Focus || !It.Id.ToString().StartsWith(Row)) continue;
+			const float Back = -(It.Box.GetCenter().X - From.X) * DX;
+			if (Back > Far) { Far = Back; BestId = It.Id; }
+		}
+	}
 	if (!BestId.IsNone()) { Focus = BestId; }
 }
 
@@ -1322,6 +1334,16 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	Consumables.Add({ NAME_None, TEXT("Potion") });
 	Consumables.Add({ NAME_None, TEXT("Herb") });
 	if (Hero->Shards > 0 || Hero->LanternStage == 1) { Consumables.Add({ NAME_None, TEXT("Shard") }); }
+#if !UE_BUILD_SHIPPING
+	if (DevBagFill) // test aid: repeat what each row holds so all ten boxes are in use
+	{
+		for (TArray<FCellEntry>* R : { &Swords, &Armors, &Shields, &Tools, &Consumables })
+		{
+			const int32 N = R->Num();
+			for (int32 I = N; N > 0 && I < Cols; ++I) { const FCellEntry Copy = (*R)[I % N]; R->Add(Copy); }
+		}
+	}
+#endif
 	DrawRow(0, TEXT("Swords"), Swords);
 	DrawRow(1, TEXT("Armor"), Armors);
 	DrawRow(2, TEXT("Shields"), Shields);
@@ -1818,7 +1840,12 @@ void UCMMenu::DrawShop()
 				else
 				{
 					if (Hero->LanternStage == 0) { Hero->LanternStage = 1; }
-					ShopNote = FString::Printf(TEXT("\"Sold out! Bring me %d Crystal Shards from the meadow crystals and I'll make you one.\" (%d / %d)"),
+					if (Hero->TryLanternTurnIn())
+					{
+						PlayUI(TEXT("UIConfirm"));
+						ShopNote = TEXT("\"Fifteen Crystal Shards! *tink* *tink* ... There! A crystal lantern, just for you.\"");
+					}
+					else ShopNote = FString::Printf(TEXT("\"Sold out! Bring me %d Crystal Shards from the meadow crystals and I'll make you one.\" (%d / %d)"),
 						ACMHero::ShardsForLantern, Hero->Shards, ACMHero::ShardsForLantern);
 				}
 				ShopNoteTime = Now;
@@ -1865,6 +1892,7 @@ void UCMMenu::DrawShop()
 		TY += 16.f * S;
 		const FString Info = bH ? FString::Printf(TEXT("Carrying %d / %d"), Hero->Herbs, ACMHero::MaxHerbs)
 			: Hero->HasLantern() ? FString(TEXT("You have it."))
+			: Hero->LanternStage == 0 ? FString(TEXT("Out of stock")) // v0.7.1: the shards come up only once you try to buy it
 			: FString::Printf(TEXT("Crystal Shards: %d / %d"), Hero->Shards, ACMHero::ShardsForLantern);
 		Kit->Text(Info, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
 	}

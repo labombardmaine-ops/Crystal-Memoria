@@ -1257,19 +1257,24 @@ void ACMHero::AddShards(int32 N)
 	}
 }
 
+bool ACMHero::TryLanternTurnIn()
+{
+	if (LanternStage != 1 || Shards < ShardsForLantern) return false;
+	Shards -= ShardsForLantern;
+	LanternStage = 2;
+	SetupLantern();
+	CMSfx::Play(this, TEXT("Fanfare"), 0.6f, 1.f, 0.f);
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "GotLantern", "You got the Lantern!"), 3.5f); }
+	return true;
+}
+
 void ACMHero::LanternTalk(TArray<FText>& Lines)
 {
 	if (LanternStage >= 2) return;
-	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
-	if (LanternStage == 1 && Shards >= ShardsForLantern)
+	if (TryLanternTurnIn())
 	{
-		Shards -= ShardsForLantern;
-		LanternStage = 2;
 		Lines.Add(NSLOCTEXT("CM", "Lantern3", "Fifteen Crystal Shards! Hold on, this won't take a moment..."));
 		Lines.Add(NSLOCTEXT("CM", "Lantern4", "*tink* *tink* ... There! A crystal lantern. Hang it on your belt; it lights itself when the sun goes down."));
-		SetupLantern();
-		CMSfx::Play(this, TEXT("Fanfare"), 0.6f, 1.f, 0.f);
-		if (GM) { GM->ShowMessage(NSLOCTEXT("CM", "GotLantern", "You got the Lantern!"), 3.5f); }
 		return;
 	}
 	// v0.7.1: no word of the lantern until the hero has tried to buy one (the shop's sold-out row starts it).

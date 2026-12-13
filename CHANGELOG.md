@@ -29,11 +29,13 @@ A polish pass from play-testing feedback.
   The "MEADOW" / "TIDEWELL" boards are gone.
 - **Crystal Shards are rare.** Only 10 crystal clusters, tucked away around the meadow (two of them
   need the boots), each giving 1 shard. They grow back when you come back to the meadow. The item
-  shop only mentions the lantern deal once you've found its Lantern sold out.
+  shop only mentions the lantern deal once you've found its Lantern sold out; if you already
+  carry 15 shards by then, the shopkeeper makes it on the spot.
 - **Hidden secrets**: the guardian statue is tucked behind big trees and glows more softly, and
   the chest by the pond is hidden in bushes. The leaves turn see-through when you're close.
 - **The big pier** is wider and the barrels no longer block the way.
-- **Bag rows** hold 10 items each (weapons, armor, shields, tools and items).
+- **Bag rows** hold 10 items each (weapons, armor, shields, tools and items). Moving right past
+  the end of a row wraps back to its first box.
 - **Indoor lamps** hang higher, and the shop lamps no longer hit the shopkeepers' heads.
 
 ### Fixed

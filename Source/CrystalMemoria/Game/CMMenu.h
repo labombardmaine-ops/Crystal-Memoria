@@ -59,6 +59,10 @@ public:
 	/** Dev: open Options (title screen or pause menu, whichever applies) and focus a widget by id. */
 	void DevOptions(FName FocusId);
 	FName DevFocus;
+	/** Dev/test: fill every bag row to ten boxes with repeats; read the focus and the shop's note. */
+	int32 DevBagFill = 0;
+	FName DevGetFocus() const { return Focus; }
+	FString DevGetShopNote() const { return ShopNote; }
 
 	/**
 	 * Area change: the game blurs while a soft-edged wipe sweeps across the screen in the
