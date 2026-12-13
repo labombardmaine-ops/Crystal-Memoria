@@ -79,7 +79,25 @@ def classify(p):
 
     # Head: a rounded box with hair, a big-eyed face and a silver circlet.
     hc = (3, 0, 190)
-    if ellipsoid(p, hc, (30, 31, 31), 2.6):
+    in_head = ellipsoid(p, hc, (30, 31, 31), 2.6)
+    # Fuller hair: a shell a little larger than the head over the crown, back and sides, with
+    # fringe tufts over the brow, locks in front of the ears and a little tuft on top.
+    if not in_head:
+        if ellipsoid(p, hc, (33, 34, 35), 2.4):
+            hair = (z > 199 and x < 24) or (x < -4 and z > 165) or (ay > 23 and x < 12 and z > 171)
+            if x >= 22 and 193 <= z <= 205:
+                band = int((y + 60) // 5)
+                hair = z > 199 or (band % 2 == 0 and z > 193 + (band % 3) * 2)
+            if hair:
+                if 200 <= z <= 203:
+                    return ('Heart' if x > 20 and ay <= 3 else ('Steel' if x > 0 else 'SteelShade')), 'Head'
+                dark = (x < -22 and z < 180) or (z > 220 and ay < 9)
+                return ('HeroHairDark' if dark else 'HeroHair'), 'Head'
+        if capsule(p, (15, sy * 29, 197), (17, sy * 31, 165), 4.5):
+            return 'HeroHair', 'Head'
+        if capsule(p, (2, 0, 222), (-7, 3, 233), 3):
+            return 'HeroHair', 'Head'
+    if in_head:
         # Is this voxel on the outside? Colour is chosen from where it sits on the head.
         front = x > 18
         if z > 205 or (x < -6 and z > 164) or (ay > 25 and x < 16 and z > 172):
