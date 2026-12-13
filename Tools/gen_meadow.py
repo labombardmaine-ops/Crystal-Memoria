@@ -258,9 +258,23 @@ for y in range(42, 47):
         if terrain[y][x] == "R":
             height[y][x] = 2
 
+# v0.7: the west gate is a timber-framed stone tunnel (the ACMTunnel actor builds the roof,
+# frames and walls). N = tunnel floor. Tall rock on the north side, low rock on the south side
+# (the tunnel's own south wall fades when the hero is inside, so nothing hides him).
+for y in (37, 38):
+    for x in range(0, 7):
+        setc(x, y, "R", 6)
+for y in (42, 43):
+    for x in range(0, 7):
+        setc(x, y, "R", 2)
+for y in (39, 40, 41):
+    for x in range(1, 6):
+        setc(x, y, "N", 0)
+
 spawns = [
     ("Start", 9, 40),
-    ("Entry_Tidewell", 4, 40),  # arrival point when coming from Tidewell
+    ("Entry_Tidewell", 3, 40),  # arrival point when coming from Tidewell (inside the tunnel)
+    ("Tunnel", 0, 39), ("Tunnel", 5, 41),  # the tunnel's floor rectangle (first corner, last corner)
     # Zone 1
     ("Capling", 12, 34), ("Capling", 18, 46), ("Capling", 24, 36), ("Capling", 27, 20),
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
@@ -285,7 +299,7 @@ spawns = [
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

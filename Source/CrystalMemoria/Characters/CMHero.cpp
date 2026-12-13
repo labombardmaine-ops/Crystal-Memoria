@@ -40,6 +40,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Game/CMItems.h"
+#include "World/CMTunnel.h"
 #include "World/CMShardCluster.h"
 #include "World/CMDayNight.h"
 #include "Components/PointLightComponent.h"
@@ -225,7 +226,7 @@ FName ACMHero::StepSound() const
 		case 'w': case 'W': return TEXT("StepWater");
 		case 'B': case 'K': case 'Z': return TEXT("StepWood");
 		case 'P': case 'Y': case 'C': return TEXT("StepStone");
-		case 'D': case 'U': case 'S': case 'X': return TEXT("StepDirt");
+		case 'D': case 'U': case 'S': case 'X': case 'N': return TEXT("StepDirt");
 		default: return TEXT("StepGrass");
 		}
 	}
@@ -1304,7 +1305,7 @@ void ACMHero::TickLantern(float Dt)
 	LanternPivot->SetRelativeRotation(FRotator(-TorsoRel.Pitch + LanternSwing.X, 0.f, -TorsoRel.Roll - LanternSwing.Y));
 	// Lit from dusk to dawn, with a gentle flicker.
 	const float H = ACMDayNight::GetHour(this);
-	const bool bOn = H >= 18.5f || H < 5.75f;
+	const bool bOn = H >= 18.5f || H < 5.75f || ACMTunnel::IsInside(this, GetActorLocation()); // and in the dark of the gate tunnel
 	LanternGlow = FMath::FInterpConstantTo(LanternGlow, bOn ? 1.f : 0.f, Dt, 0.8f);
 	LanternTime += Dt;
 	const float Flicker = 0.9f + 0.06f * FMath::Sin(LanternTime * 13.f) + 0.04f * FMath::Sin(LanternTime * 29.f + 1.3f);
@@ -2051,6 +2052,17 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 			FX->Dust(FeetLocation() + Side, 3, 45.f, 5.f, 0.5f, -GetVelocity() * 0.12f);
 		}
 		CMSfx::Play(this, StepSound(), 0.32f, 1.f, 0.1f);
+		if (ACMTunnel::IsInside(this, GetActorLocation()))
+		{
+			// In the tunnel each step comes back off the stone, twice, fainter each time.
+			const FName Step = StepSound();
+			TWeakObjectPtr<ACMHero> Self(this);
+			for (int32 K = 1; K <= 2; ++K)
+			{
+				FTimerHandle TH;
+				GetWorldTimerManager().SetTimer(TH, [Self, Step, K]() { if (Self.IsValid()) { CMSfx::Play(Self.Get(), Step, 0.16f / K, 0.93f, 0.04f); } }, 0.13f * K, false);
+			}
+		}
 	}
 	LastStepSign = StepSign;
 

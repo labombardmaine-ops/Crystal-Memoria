@@ -635,6 +635,7 @@ namespace
 		case 'g': C = FLinearColor(0.26f, 0.58f, 0.2f); break;
 		case 'T': C = FLinearColor(0.15f, 0.45f, 0.12f); break;
 		case 'S': case 'X': C = FLinearColor(0.82f, 0.72f, 0.46f); break;
+		case 'N': C = FLinearColor(0.3f, 0.24f, 0.2f); break; // the gate tunnel
 		case 'D': case 'U': case 'Z': C = FLinearColor(0.55f, 0.4f, 0.24f); break;
 		case 'W': C = FLinearColor(0.12f, 0.35f, 0.78f); break;
 		case 'w': C = FLinearColor(0.3f, 0.6f, 0.9f); break;

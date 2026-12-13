@@ -659,7 +659,7 @@ ACMTreeSway::ACMTreeSway()
 	RootComponent = Root;
 }
 
-void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, UMaterialInterface* Mat)
+void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VSize, UMaterialInterface* Mat)
 {
 	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Canopy%d"), Trees.Num()));
 	M->SetupAttachment(Root);
@@ -667,7 +667,7 @@ void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, c
 	M->SetWorldLocation(Location);
 	M->RegisterComponent();
 	M->SetWorldLocation(Location);
-	CMVoxelMesher::BuildSection(M, 0, Grid, VoxelSize, -PivotVoxel * VoxelSize, false, Mat);
+	CMVoxelMesher::BuildSection(M, 0, Grid, VSize, -PivotVoxel * VSize, false, Mat);
 	FTree T;
 	T.Mesh = M;
 	T.Loc = Location;

@@ -102,6 +102,7 @@ rect(30, 20, 42, 21, "S", 0)     # east road: plaza -> gate
 rect(38, 19, 42, 19, "S", 0)     # road widens before the gate
 rect(43, 19, 46, 21, "S", 0)     # gate passage through the east cliffs
 rect(47, 19, 47, 21, "X", 0)     # exit to Brackenfold Meadow
+rect(43, 19, 46, 21, "N", 0)     # v0.7: the stone tunnel's floor (ACMTunnel builds the rest)
 rect(22, 25, 24, 26, "S", 0)     # south road: plaza -> inn lane
 rect(17, 27, 29, 27, "S", 0)     # lane along the inn's north wall
 rect(17, 28, 17, 33, "S", 0)     # paths down both sides of the inn to the beach
@@ -204,7 +205,8 @@ rect(39, 27, 41, 28, "T")
 
 spawns = [
     ("Start", 40, 20),
-    ("Entry_Meadow", 41, 20),
+    ("Entry_Meadow", 45, 20),       # inside the tunnel
+    ("Tunnel", 43, 19), ("Tunnel", 47, 21),  # the tunnel's floor rectangle (first corner, last corner)
     ("NPC_Elder", 21, 10),
     ("NPC_Guard", 42, 18),
     ("NPC_Shopkeeper", 13, 16),
@@ -246,6 +248,8 @@ for name, x, y in spawns:
         ok = t == "K"
     elif name == "Fish":
         ok = t in "Ww"
+    elif name in ("Tunnel", "Entry_Meadow"):
+        ok = t in "NX"
     else:
         ok = t in "GgSDPTZU" or (name in ("Gulls", "Birds") and t == "K") or (name in ("NPC_Shopkeeper", "NPC_Smith", "ChestHidden") and t == "H")
     if not ok:

@@ -17,6 +17,7 @@
 #include "World/CMShardCluster.h"
 #include "World/CMLife.h"
 #include "World/CMArena.h"
+#include "World/CMTunnel.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -52,7 +53,7 @@ namespace
 
 	bool IsWalkableGround(TCHAR T)
 	{
-		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
+		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'N' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
 	}
 
 	/**
@@ -1489,6 +1490,13 @@ namespace
 					{
 						switch (T)
 						{
+						case 'N':
+						{
+							// The tunnel floor: packed dark dirt with stones and the odd plank.
+							const float S = CMHash01(WX, WY, 0, 19);
+							Col = S < 0.08f ? CMPal::Pebble : S < 0.5f ? CMPal::Dirt0 : S < 0.85f ? CMPal::Dirt1 : CMPal::Path1;
+							break;
+						}
 						case 'S': case 'X':
 						{
 							const float S = CMHash01(WX, WY, 0, 17);
@@ -1545,11 +1553,11 @@ namespace
 					{
 						Col = Depth <= 1 ? CMPal::Wood1 : CMPal::WoodDark; // risers and the frame under the treads
 					}
-					else if (Depth <= 2 && T != 'S' && T != 'X')
+					else if (Depth <= 2 && T != 'S' && T != 'X' && T != 'N')
 					{
 						Col = (Depth == 1 && (T == 'G' || T == 'g' || T == 'T' || T == 'E' || T == 'O')) ? CMPal::GrassDark1 : CMPal::Dirt0;
 					}
-					else if (T == 'S' || T == 'X')
+					else if (T == 'S' || T == 'X' || T == 'N')
 					{
 						Col = CMPal::Sand1;
 					}
@@ -2472,6 +2480,7 @@ void ACMArea::SpawnTownFolk()
 	int32 VillagerIndex = 0;
 	int32 AnimalIndex = 0;
 	int32 ArenaRockIndex = 0;
+	TArray<FIntPoint> TunnelCorners;
 	int32 FisherIndex = 0;
 	Secrets.Reset();
 	SpawnFoam();
@@ -2521,6 +2530,7 @@ void ACMArea::SpawnTownFolk()
 			}
 			continue;
 		}
+		if (Type == TEXT("Tunnel")) { TunnelCorners.Add(E.Tile); continue; }
 		if (Type == TEXT("ArenaRock"))
 		{
 			const FTransform T(FRotator(0, 37.f * E.Tile.X + 61.f * E.Tile.Y, 0), TileToWorld(E.Tile));
@@ -2642,6 +2652,23 @@ void ACMArea::SpawnTownFolk()
 			NPC->NPCRole = RoleName;
 			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : (RoleName == TEXT("Fisher") ? FisherIndex++ : 0);
 			NPC->FinishSpawning(T);
+		}
+	}
+	// The gate tunnel (v0.7), from its two floor corners.
+	if (TunnelCorners.Num() >= 2)
+	{
+		const FIntPoint A(FMath::Min(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Min(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		const FIntPoint B(FMath::Max(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Max(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		const FTransform T(FRotator::ZeroRotator, TileToWorld(A) - FVector(TileSize * 0.5f, TileSize * 0.5f, 0.f));
+		if (ACMTunnel* Tn = World->SpawnActorDeferred<ACMTunnel>(ACMTunnel::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Tn->LenTiles = B.X - A.X + 1;
+			Tn->WidthTiles = B.Y - A.Y + 1;
+			Tn->MouthSide = A.X == 0 ? 1 : -1; // the map edge end runs on into the dark
+			Tn->BoardText = MapName == TEXT("Tidewell") ? TEXT("Meadow") : TEXT("Tidewell");
+			Tn->VoxelMat = VoxelMaterial;
+			Tn->FadeMat = FadeMaterial;
+			Tn->FinishSpawning(T);
 		}
 	}
 	// Front doors that shut and lock at night.
