@@ -1845,6 +1845,14 @@ void ACMHero::Die(const FCMHit& Hit)
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->OnHeroDied(this); }
 }
 
+void ACMHero::CMDie()
+{
+	if (bDead) return;
+	FCMHit H; H.Damage = 9999.f; H.Source = this; H.Direction = FVector::ForwardVector;
+	Health = 0.f;
+	Die(H);
+}
+
 void ACMHero::Revive(const FVector& Location)
 {
 	bDead = false;

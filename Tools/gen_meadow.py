@@ -108,9 +108,10 @@ for fx, fy in along(corridor):
     if terrain[y][x] == "G":
         setc(x, y, "D", 2)
 ARENA = (128, 21)
-for x, y in blob(ARENA[0], ARENA[1], 8.5, 7, wobble=0.12, seed=17):
+# v0.7: a bigger clearing, room to dodge round the boulders.
+for x, y in blob(ARENA[0], ARENA[1], 10.5, 8.2, wobble=0.12, seed=17):
     setc(x, y, "G", 2)
-for x, y in blob(ARENA[0], ARENA[1], 10.5, 9, wobble=0.15, seed=18):
+for x, y in blob(ARENA[0], ARENA[1], 12.5, 10.2, wobble=0.15, seed=18):
     if terrain[y][x] == "R":
         setc(x, y, "E", 2)
 # The cave: a wide dark mouth in a tall rock face on the north side of the clearing.
@@ -271,6 +272,10 @@ spawns = [
     # Mini-boss
     ("CrystalSnapper", 128, 16),
     ("BossChest", 128, 21),   # appears once the Snapper is beaten
+    # v0.7: three boulders to hide behind (the Snapper smashes them), and a dead pine at the
+    # mouth of the clearing that comes down across the path when it roars.
+    ("ArenaRock", 122, 19), ("ArenaRock", 134, 23), ("ArenaRock", 127, 26),
+    ("ArenaTree", 111, 12),
     # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
     ("Chest50", 31, 8), ("Secret", 31, 8),
     ("GuardianStatue", 9, 67), ("Secret", 9, 67),
@@ -280,7 +285,7 @@ spawns = [
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

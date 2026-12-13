@@ -16,6 +16,7 @@
 #include "World/CMProps.h"
 #include "World/CMShardCluster.h"
 #include "World/CMLife.h"
+#include "World/CMArena.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -2437,6 +2438,7 @@ void ACMArea::SpawnTownFolk()
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	int32 VillagerIndex = 0;
 	int32 AnimalIndex = 0;
+	int32 ArenaRockIndex = 0;
 	Secrets.Reset();
 	SpawnFoam();
 	SpawnShardClusters();
@@ -2482,6 +2484,27 @@ void ACMArea::SpawnTownFolk()
 			{
 				St->Flag = FName(*FString::Printf(TEXT("Statue_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
 				St->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("ArenaRock"))
+		{
+			const FTransform T(FRotator(0, 37.f * E.Tile.X + 61.f * E.Tile.Y, 0), TileToWorld(E.Tile));
+			if (ACMArenaRock* Rk = World->SpawnActorDeferred<ACMArenaRock>(ACMArenaRock::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Rk->Variant = ArenaRockIndex++ % 3;
+				Rk->Flag = FName(*FString::Printf(TEXT("ArenaRock_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
+				Rk->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("ArenaTree"))
+		{
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			if (ACMArenaTree* Tr = World->SpawnActorDeferred<ACMArenaTree>(ACMArenaTree::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Tr->FallYaw = 0.f; // east, across the forest path
+				Tr->FinishSpawning(T);
 			}
 			continue;
 		}

@@ -216,6 +216,8 @@ public:
 	UFUNCTION(Exec) void CMLantern(int32 Stage) { LanternStage = Stage; SetupLantern(); }
 	UFUNCTION(Exec) void CMGold(int32 N) { Gold = N; }
 	UFUNCTION(Exec) void CMShop();
+	/** Dev: fall on the spot (tests what a death resets). */
+	UFUNCTION(Exec) void CMDie();
 	UFUNCTION(Exec) void CMNearestCrystal();
 	/** Dev: a charged spin attack (stage 1..3). */
 	UFUNCTION(Exec) void CMSpin(int32 Stage) { ReleaseCharge(Stage); }
