@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMCombatCharacter.h"
@@ -325,6 +325,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> InteractAction;
 	TWeakObjectPtr<AActor> InteractTarget;
 
+	/** v0.7 skinned, rounded body. The voxel part rig still runs every animation; its parts are
+	 *  hidden and each frame their transforms are copied onto the matching bones. */
+	UPROPERTY(Transient) TObjectPtr<class UPoseableMeshComponent> SkelBody;
+	void SetupSkelBody();
+	void SyncSkelBody();
+	void SetSkelBodyEnabled(bool bOn);
+	bool bSkelBody = false;
+public:
+	UFUNCTION(Exec) void CMSkelHero(int32 On);
+protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Head;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Torso;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ArmL;

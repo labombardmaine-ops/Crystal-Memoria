@@ -1,4 +1,7 @@
-﻿#include "Characters/CMHero.h"
+#include "Characters/CMHero.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/ScopeExit.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMenu.h"
 #include "World/CMDayNight.h"
@@ -507,6 +510,7 @@ void ACMHero::BuildBody()
 
 	FCMVoxelGrid Sh = MakeShieldGrid(0);
 	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ForearmL, FVector(0.f, -1.3f, -1.f));
+	SetupSkelBody();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -1668,6 +1672,7 @@ void ACMHero::Revive(const FVector& Location)
 void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	ON_SCOPE_EXIT { SyncSkelBody(); };
 
 	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
 	// The title screen slowly circles the town.
@@ -2016,4 +2021,70 @@ void ACMHero::CMTiltShift(float Fstop, float SensorWidth)
 	TiltShiftSensorWidth = SensorWidth;
 	Camera->PostProcessSettings.DepthOfFieldFstop = Fstop;
 	Camera->PostProcessSettings.DepthOfFieldSensorWidth = SensorWidth;
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.7: skinned body
+
+static TAutoConsoleVariable<int32> CVarSkelHero(TEXT("cm.SkelHero"), 1,
+	TEXT("1 = draw the hero with the rounded skinned body, 0 = the classic voxel parts."));
+
+void ACMHero::SetupSkelBody()
+{
+	USkeletalMesh* HeroMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Hero/SK_Hero/SkeletalMeshes/SK_Hero.SK_Hero"));
+	if (!HeroMesh) { UE_LOG(LogTemp, Warning, TEXT("SkelHero: SK_Hero not found, keeping the voxel parts")); return; }
+	SkelBody = NewObject<UPoseableMeshComponent>(this, TEXT("SkelBody"));
+	SkelBody->SetupAttachment(BodyRoot);
+	SkelBody->SetSkinnedAssetAndUpdate(HeroMesh);
+	SkelBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkelBody->SetCastShadow(true);
+	SkelBody->bCastDynamicShadow = true;
+	SkelBody->RegisterComponent();
+	if (BodyMaterial) { SkelBody->SetMaterial(0, BodyMaterial); }
+	SetSkelBodyEnabled(CVarSkelHero.GetValueOnGameThread() != 0);
+	UE_LOG(LogTemp, Log, TEXT("SkelHero: skinned body ready (%d bones)"), SkelBody->GetNumBones());
+	const FReferenceSkeleton& Ref = HeroMesh->GetRefSkeleton();
+	for (int32 I = 0; I < Ref.GetNum(); ++I)
+	{
+		const FTransform& T = Ref.GetRefBonePose()[I];
+		UE_LOG(LogTemp, Log, TEXT("SkelHero bone %s parent %d loc %s rot %s"), *Ref.GetBoneName(I).ToString(), Ref.GetParentIndex(I),
+			*T.GetLocation().ToString(), *T.Rotator().ToString());
+	}
+	UE_LOG(LogTemp, Log, TEXT("SkelHero bounds %s"), *HeroMesh->GetBounds().GetBox().ToString());
+}
+
+void ACMHero::SetSkelBodyEnabled(bool bOn)
+{
+	if (!SkelBody) { return; }
+	bSkelBody = bOn;
+	SkelBody->SetHiddenInGame(!bOn);
+	for (UProceduralMeshComponent* P : { Head.Get(), Torso.Get(), ArmL.Get(), ArmR.Get(), ForearmL.Get(), ForearmR.Get(),
+		LegL.Get(), LegR.Get(), ShinL.Get(), ShinR.Get() })
+	{
+		if (P) { P->SetHiddenInGame(bOn); }
+	}
+	SyncSkelBody();
+}
+
+void ACMHero::CMSkelHero(int32 On)
+{
+	SetSkelBodyEnabled(On != 0);
+}
+
+void ACMHero::SyncSkelBody()
+{
+	if (!SkelBody || !bSkelBody || !BodyRoot) { return; }
+	const FTransform RootT = BodyRoot->GetComponentTransform();
+	auto Copy = [&](UProceduralMeshComponent* Part, FName Bone)
+	{
+		if (!Part) { return; }
+		FTransform T = Part->GetComponentTransform().GetRelativeTransform(RootT);
+		SkelBody->SetBoneTransformByName(Bone, T, EBoneSpaces::ComponentSpace);
+	};
+	Copy(Torso, TEXT("Torso"));
+	Copy(Head, TEXT("Head"));
+	Copy(ArmL, TEXT("ArmL")); Copy(ForearmL, TEXT("ForearmL"));
+	Copy(ArmR, TEXT("ArmR")); Copy(ForearmR, TEXT("ForearmR"));
+	Copy(LegL, TEXT("LegL")); Copy(ShinL, TEXT("ShinL"));
+	Copy(LegR, TEXT("LegR")); Copy(ShinR, TEXT("ShinR"));
 }
