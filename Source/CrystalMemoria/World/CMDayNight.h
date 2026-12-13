@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -76,6 +76,8 @@ private:
 	float BaseExposure = 0.6f;
 	float LastSkyCapture = -100.f;
 	float LastCaptureHour = -100.f;
+	/** The world material parameters ("Daylight"), set every tick. */
+	UPROPERTY(Transient) TObjectPtr<class UMaterialParameterCollection> WorldMPC;
 };
 
 /**

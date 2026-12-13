@@ -6,6 +6,92 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+Day and night, a proper boss encounter with the Jumping Boots as its prize, two secret places the
+boots open up, new cliffs, a livelier Tidewell, reworked combat and buttons, stamina, and a choice
+of what to raise at each level.
+
+### Added
+- **Day and night.** A full day takes 24 real minutes and the hour is saved. The sun and a voxel
+  moon cross the sky: gold dawns, orange dusks, and blue moonlit nights with stars. Voxel clouds
+  drift overhead (some cast moving shadows) and a ring of purple snow-capped mountains sits on the
+  horizon. Lamps and signpost lanterns come on one by one at dusk. A small clock with a sun or moon
+  sits above the minimap.
+- **Shops and homes close at night.** Shops lock from 10 PM to 6 AM and homes from 9 PM. The doors
+  swing shut, a "Closed" board hangs on them and the prompt tells you. A door never shuts with you
+  inside. Most villagers go to bed; the guard, the innkeeper and one villager stay up.
+- **Three zoom levels.** R3 / V cycles between normal, close (a low view out toward the horizon
+  and sky) and zoomed out.
+- **Snapper's Hollow.** The Crystal Snapper has moved to the far east of the Meadow, at the end of
+  a long winding forest path. The music fades as you get closer. The path opens into a clearing
+  where the Snapper sleeps in front of a large rocky cave, snoring.
+  - Waking it (get close or hit it) plays an intro: letterbox bars, the camera circles the boss,
+    it roars, dust bursts out, the boss music starts and a title card spells out
+    "Giant Crystal Snapper". You can skip it with Interact or Attack, and after the first time it
+    is short.
+  - The killing blow slows time. Then two glowing rings close in on the clearing, a flash goes
+    off, and a large purple-and-gold chest appears.
+  - Opening it: the lid rattles, bursts open with beams of light, and the **Jumping Boots** rise
+    out of it to a fanfare. Then the field music returns, with a tip on how to use the boots.
+    Saves that beat the Snapper before 0.6.0 find the chest waiting in the clearing.
+- **Jumping Boots and two secret places.** You need the boots to jump, and with them you can hop
+  up one level of ground. Two hidden ledges in the Meadow are only reachable by jumping:
+  - one holds a chest with 50 gold;
+  - one holds a mossy guardian statue of a kneeling knight. Pray to it once for an extra
+    attribute raise.
+  - Both stay hidden on the minimap and world map until you find them, with "You found a secret
+    place!" when you do.
+- **Town life in Tidewell.** Cats, chickens and a dog wander about. Talk to them or pet them for a
+  speech bubble (meow, cluck, arf) and, for pets, hearts. The dog follows you for a while, and the
+  chickens go in at night. Flocks of gulls and sparrows flutter off when you come close and return
+  later. Fish dart away when you walk by. White foam froths along the shore and at the foot of
+  waterfalls. The docks have barrels, crates and cleats with mooring ropes. A fishing boy in a
+  straw hat sits on the pier with his line; the float gets tugged under now and then.
+- **Stamina.** A green ST vial next to HP and MP. Dodging, blocking, spinning and jumping use it,
+  and it refills after a short rest.
+- **Level-up choice.** Each level you choose what to raise: Attack, Defense, HP, MP or ST. The
+  panel waits for a calm moment, so it never pops up in the middle of a fight or a cutscene.
+- **Put anything on any button.** Sword, Bow, Fire, Potion and Jumping Boots can go on Y, X, B or
+  any direction of the D-pad (Menu > Equipment). The HUD shows the three face buttons and a D-pad
+  with what is on each. Controller buttons are drawn as shiny pixel-art buttons everywhere.
+- **Combat.**
+  - The charged attack is now a full 360-degree spin that grows wider with more charge.
+  - Sword swings slash diagonally.
+  - Blocking makes a thud and a ring of particles.
+  - Wooden arrows stick into walls, trees, the ground and monsters for a few seconds before
+    fading.
+- **Gear shows on the hero.** Every sword, armor and shield has its own look.
+- **Drowning grace.** In deep water you flounder for about 1.8 seconds, with bubbles coming
+  faster and faster, before you go under. Get out in time and you gasp for air.
+- **Boss music** and 20 more synthesized sounds: the roar, the time slow, the magic rings, the big
+  chest, the fanfare, the statue's chime, animal sounds, wing flaps and more.
+
+### Changed
+- **New cliffs.** The Meadow's cliffs are now terraced canyon rock: red-brown layers with cream
+  caps that jump out a little at each step, dark crevices and a diagonal grain. Tidewell's cliffs,
+  the forest by Snapper's Hollow and some outcrops are mossy grey-brown boulders with cracks
+  between them, and grass curling over the top edge with tufts. Collision is the same plain block
+  as before.
+- **The Memory Crystal shines.** It now reflects the sky and the town, has a bright rim at its
+  edges, glows from inside and sparkles. The reflections dim at night. The guardian statue's gems
+  use the same material.
+- **Water mirrors the sky** (strongest when you look across it) and its glow dims at night.
+- **Tidewell.** Lamps are no longer in front of shop doors, beds don't block side doors, you can
+  no longer talk to people through walls, the plaza around the Memory Crystal is a larger ornate
+  square, and wooden stairs with rails lead up to the elder's ledge.
+- **The Meadow.** The stairs are now a smooth dirt ramp, the sign was moved off the big bridge, and
+  the bridges arch up over the water.
+- **The HUD vials** keep their liquid inside the glass, grow with your maximum, and have heart
+  bubbles in HP.
+- **Gamepad LB no longer jumps.** Jumping is a bindable ability with the boots (Space on the
+  keyboard).
+
+### Saves
+- Saves now also keep stamina, the defense bonus, waiting raises, button bindings, the boots,
+  world flags (secrets, statue, intro seen) and the time of day. Older saves keep their stats and
+  get the default buttons.
+
 ## [0.5.0] - 2026-12-13
 
 Music and sound, towns you can walk into, shops, a shield, slimes and spitting mushrooms, water
@@ -282,7 +368,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.2.0...v0.3.0

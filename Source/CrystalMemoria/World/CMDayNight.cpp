@@ -13,6 +13,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "CrystalMemoria.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Kismet/KismetMaterialLibrary.h"
@@ -333,11 +334,13 @@ void ACMDayNight::Tick(float DeltaSeconds)
 	const float Hour = GetHour(this);
 
 	// Tell the materials how bright the sky is (the reflected sky in water and crystals dims at night).
-	static UMaterialParameterCollection* MPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Voxel/MPC_World.MPC_World"));
-	if (MPC)
+	if (!WorldMPC) { WorldMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Voxel/MPC_World.MPC_World")); }
+	if (UMaterialParameterCollection* MPC = WorldMPC)
 	{
 		const float Daylight = FMath::Clamp(FMath::Min(Hour - 5.f, 20.f - Hour) / 1.5f, 0.f, 1.f);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, MPC, TEXT("Daylight"), Daylight);
+		static float LoggedDaylight = -1.f;
+		if (FMath::Abs(LoggedDaylight - Daylight) > 0.3f) { LoggedDaylight = Daylight; UE_LOG(LogCrystal, Log, TEXT("Daylight %.2f (hour %.1f)"), Daylight, Hour); }
 	}
 
 	// The dome of stars and the moon follow the camera so they always sit at the horizon's distance.

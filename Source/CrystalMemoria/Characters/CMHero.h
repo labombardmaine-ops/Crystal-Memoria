@@ -198,6 +198,8 @@ public:
 	/** Dev: put an ability on a button (0 Y, 1 X, 2 B, 3-6 D-pad up/right/down/left). */
 	UFUNCTION(Exec) void CMBind(FName Ability, int32 Slot) { BindAbility(Ability, Slot); }
 	UFUNCTION(Exec) void CMGiveBoots() { GiveBoots(); }
+	/** Dev: a charged spin attack (stage 1..3). */
+	UFUNCTION(Exec) void CMSpin(int32 Stage) { ReleaseCharge(Stage); }
 	/** Dev: spend every waiting attribute raise on one choice (0 ATK .. 4 ST). */
 	UFUNCTION(Exec) void CMLevelChoice(int32 Choice) { while (PendingLevelUps > 0) { ApplyLevelChoice(Choice); } }
 	/** Dev: press a bound button (0..6) for a moment. */

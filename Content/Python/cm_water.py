@@ -102,7 +102,7 @@ def make_water_material():
     mfres.set_editor_property("exponent", 3.0)
     mfres.set_editor_property("base_reflect_fraction", 0.12)
     mirror = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -400, 150)
-    mirror.set_editor_property("code", "return E + S * (0.1 + F * 0.55) * (0.08 + 0.92 * D);")
+    mirror.set_editor_property("code", "return (E + S * (0.03 + F * 0.5)) * (0.06 + 0.94 * D);")
     mirror.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
     mins = []
     for name in ("E", "S", "F", "D"):
