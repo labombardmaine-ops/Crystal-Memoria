@@ -17,7 +17,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The new HUD in Brackenfold Meadow](Docs/Images/hud.jpg)
 
-*Status: early prototype (v0.2.0). Tidewell and Brackenfold Meadow are playable: the game starts in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you, and the east gate leads to Brackenfold Meadow, the first combat area.*
+*Status: early prototype (v0.3.0). Tidewell and Brackenfold Meadow are playable: the game starts in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you, and the east gate leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
