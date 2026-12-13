@@ -18,7 +18,7 @@ namespace
 {
 	// The chest is built from voxels a little smaller than the world's, like the characters.
 	constexpr float ChestVoxel = 7.f;
-	constexpr int32 CW = 12, CD = 8, CH = 6, LH = 4;
+	constexpr int32 ChestW = 12, ChestD = 8, ChestH = 6, LidH = 4;
 }
 
 ACMChest::ACMChest()
@@ -32,13 +32,13 @@ ACMChest::ACMChest()
 	LidPivot = CreateDefaultSubobject<USceneComponent>(TEXT("LidPivot"));
 	LidPivot->SetupAttachment(Root);
 	// Hinge along the back top edge.
-	LidPivot->SetRelativeLocation(FVector(-CD * 0.5f * ChestVoxel, 0, CH * ChestVoxel));
+	LidPivot->SetRelativeLocation(FVector(-ChestD * 0.5f * ChestVoxel, 0, ChestH * ChestVoxel));
 	Lid = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Lid"));
 	Lid->SetupAttachment(LidPivot);
 	Lid->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Blocker = CreateDefaultSubobject<UBoxComponent>(TEXT("Blocker"));
 	Blocker->SetupAttachment(Root);
-	Blocker->SetBoxExtent(FVector(CD * 0.5f * ChestVoxel, CW * 0.5f * ChestVoxel, 40.f));
+	Blocker->SetBoxExtent(FVector(ChestD * 0.5f * ChestVoxel, ChestW * 0.5f * ChestVoxel, 40.f));
 	Blocker->SetRelativeLocation(FVector(0, 0, 40.f));
 	Blocker->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
@@ -57,36 +57,36 @@ void ACMChest::BeginPlay()
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel"));
 
 	// Body: planks (alternating shades), dark corners, a gold band and lock on the front (+X).
-	FCMVoxelGrid B(CD, CW, CH);
-	for (int32 Z = 0; Z < CH; ++Z)
-		for (int32 Y = 0; Y < CW; ++Y)
-			for (int32 X = 0; X < CD; ++X)
+	FCMVoxelGrid B(ChestD, ChestW, ChestH);
+	for (int32 Z = 0; Z < ChestH; ++Z)
+		for (int32 Y = 0; Y < ChestW; ++Y)
+			for (int32 X = 0; X < ChestD; ++X)
 			{
-				const bool bEdgeX = X == 0 || X == CD - 1, bEdgeY = Y == 0 || Y == CW - 1;
+				const bool bEdgeX = X == 0 || X == ChestD - 1, bEdgeY = Y == 0 || Y == ChestW - 1;
 				uint8 C = (Z & 1) ? CMPal::ChestWood : CMPal::ChestWoodDark;
 				if (bEdgeX && bEdgeY) { C = CMPal::ChestWoodDark; }
-				if (Y == 2 || Y == CW - 3) { C = CMPal::ChestBand; }
-				if (Z == CH - 1 && !bEdgeX && !bEdgeY) { C = CMPal::RockDark; } // dark inside, seen when open
+				if (Y == 2 || Y == ChestW - 3) { C = CMPal::ChestBand; }
+				if (Z == ChestH - 1 && !bEdgeX && !bEdgeY) { C = CMPal::RockDark; } // dark inside, seen when open
 				B.Set(X, Y, Z, C);
 			}
-	B.Box(CD - 1, CW / 2 - 1, CH - 3, CD - 1, CW / 2, CH - 1, CMPal::ChestBand); // lock plate
-	B.Set(CD - 1, CW / 2 - 1, CH - 2, CMPal::RockDark);
-	CMVoxelMesher::BuildSection(Base, 0, B, ChestVoxel, FVector(-CD * 0.5f, -CW * 0.5f, 0) * ChestVoxel, false, Mat);
+	B.Box(ChestD - 1, ChestW / 2 - 1, ChestH - 3, ChestD - 1, ChestW / 2, ChestH - 1, CMPal::ChestBand); // lock plate
+	B.Set(ChestD - 1, ChestW / 2 - 1, ChestH - 2, CMPal::RockDark);
+	CMVoxelMesher::BuildSection(Base, 0, B, ChestVoxel, FVector(-ChestD * 0.5f, -ChestW * 0.5f, 0) * ChestVoxel, false, Mat);
 
 	// Lid: a rounded top, built relative to the hinge at the back edge.
-	FCMVoxelGrid L(CD, CW, LH);
-	for (int32 Z = 0; Z < LH; ++Z)
-		for (int32 Y = 0; Y < CW; ++Y)
-			for (int32 X = 0; X < CD; ++X)
+	FCMVoxelGrid L(ChestD, ChestW, LidH);
+	for (int32 Z = 0; Z < LidH; ++Z)
+		for (int32 Y = 0; Y < ChestW; ++Y)
+			for (int32 X = 0; X < ChestD; ++X)
 			{
-				const float DX = FMath::Abs(X + 0.5f - CD * 0.5f);
-				if (Z >= 2 && DX > CD * 0.5f - (Z - 1) * 1.5f) continue;
+				const float DX = FMath::Abs(X + 0.5f - ChestD * 0.5f);
+				if (Z >= 2 && DX > ChestD * 0.5f - (Z - 1) * 1.5f) continue;
 				uint8 C = (X & 1) ? CMPal::ChestWood : CMPal::ChestWoodDark;
-				if (Y == 0 || Y == CW - 1 || Y == 2 || Y == CW - 3) { C = CMPal::ChestBand; }
+				if (Y == 0 || Y == ChestW - 1 || Y == 2 || Y == ChestW - 3) { C = CMPal::ChestBand; }
 				L.Set(X, Y, Z, C);
 			}
-	L.Box(CD - 1, CW / 2 - 1, 0, CD - 1, CW / 2, 1, CMPal::ChestBand);
-	CMVoxelMesher::BuildSection(Lid, 0, L, ChestVoxel, FVector(0, -CW * 0.5f, 0) * ChestVoxel, false, Mat);
+	L.Box(ChestD - 1, ChestW / 2 - 1, 0, ChestD - 1, ChestW / 2, 1, CMPal::ChestBand);
+	CMVoxelMesher::BuildSection(Lid, 0, L, ChestVoxel, FVector(0, -ChestW * 0.5f, 0) * ChestVoxel, false, Mat);
 
 	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 	{
@@ -134,7 +134,7 @@ void ACMChest::Tick(float DeltaSeconds)
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
 		{
 			FCMVoxelParticle P;
-			P.Location = GetActorLocation() + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-35.f, 35.f), CH * ChestVoxel);
+			P.Location = GetActorLocation() + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-35.f, 35.f), ChestH * ChestVoxel);
 			P.Velocity = FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(180.f, 320.f));
 			P.Color = FMath::RandBool() ? FLinearColor(1.f, 0.85f, 0.3f) : FLinearColor(1.f, 1.f, 0.7f);
 			P.Size = FMath::FRandRange(4.f, 7.f);
