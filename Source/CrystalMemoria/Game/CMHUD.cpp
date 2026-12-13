@@ -4,6 +4,7 @@
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
 #include "Characters/CMNPC.h"
+#include "World/CMDayNight.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -604,6 +605,41 @@ namespace
 
 FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y) { return TileColor(T, Height, X, Y); }
 
+void ACMHUD::DrawClock(float UI)
+{
+	// The time of day on a small glass tab above the minimap, with a sun or a moon.
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	if (!Kit) return;
+	Kit->Begin(Canvas);
+	const float Hour = ACMDayNight::GetHour(this);
+	const FString T = ACMDayNight::FormatHour(Hour);
+	const float Px = Kit->FontPx(2.5f);
+	const float R = 115.f * UI;
+	const float CX = Canvas->ClipX - 32.f * UI - R - 10.f * UI;
+	const float TW = Kit->TextWidth(T, Px);
+	const float W = TW + 64.f * UI, H = 40.f * UI;
+	const float X = CX - W * 0.5f, Y = Canvas->ClipY - 32.f * UI - 2.f * R - 20.f * UI - H - 14.f * UI;
+	Kit->Glass(X, Y, W, H, 0.9f, 0.f, 10.f * UI);
+	const bool bNight = Hour >= 19.5f || Hour < 5.5f;
+	const FVector2D IC(X + 22.f * UI, Y + H * 0.5f);
+	if (bNight)
+	{
+		DrawDisc(IC, 10.f * UI, FLinearColor(0.92f, 0.94f, 1.f), 16);
+		DrawDisc(IC + FVector2D(5.f, -4.f) * UI, 9.f * UI, FLinearColor(0.06f, 0.09f, 0.16f, 0.95f), 16);
+	}
+	else
+	{
+		for (int32 K = 0; K < 8; ++K)
+		{
+			const float A = K * PI / 4.f;
+			const FVector2D D(FMath::Cos(A), FMath::Sin(A));
+			DrawLine(IC.X + D.X * 11.f * UI, IC.Y + D.Y * 11.f * UI, IC.X + D.X * 15.f * UI, IC.Y + D.Y * 15.f * UI, FLinearColor(1.f, 0.8f, 0.3f), 2.f * UI);
+		}
+		DrawDisc(IC, 9.f * UI, FLinearColor(1.f, 0.85f, 0.3f), 16);
+	}
+	Kit->Text(T, X + 42.f * UI, Y + (H - 8.f * Px) * 0.5f, Px, UCMUIKit::TextColor);
+}
+
 void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 {
 	const float R = 115.f * UI;
@@ -752,6 +788,7 @@ void ACMHUD::DrawHUD()
 
 		DrawActionWheel(Hero, UI);
 		DrawMinimap(Hero, UI);
+		DrawClock(UI);
 	}
 
 	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;

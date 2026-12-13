@@ -1,4 +1,5 @@
-#include "Characters/CMNPC.h"
+﻿#include "Characters/CMNPC.h"
+#include "World/CMDayNight.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -152,6 +153,21 @@ void ACMNPC::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Phase += DeltaSeconds;
+
+	// Night: most of the town goes home to bed. The guard keeps watch, the innkeeper stays up,
+	// and one villager likes a late stroll. Shop keepers stay until closing time.
+	{
+		const float H = ACMDayNight::GetHour(this);
+		const bool bNightOwl = NPCRole == TEXT("Guard") || NPCRole == TEXT("Innkeeper") || NPCRole == TEXT("Fisher") || (NPCRole == TEXT("Villager") && Variant == 2);
+		const bool bShopkeep = !GetShopKind().IsNone();
+		const bool bAsleep = !bNightOwl && (bShopkeep ? !ACMDayNight::AreShopsOpen(this) : (H >= 21.f || H < ACMDayNight::ShopsOpen));
+		if (bAsleep != IsHidden())
+		{
+			SetActorHiddenInGame(bAsleep);
+			SetActorEnableCollision(!bAsleep);
+		}
+		if (bAsleep) return;
+	}
 
 	// Idle bob and a gentle arm sway.
 	if (Torso)

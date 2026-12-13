@@ -1,6 +1,7 @@
 ﻿#include "Characters/CMHero.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMenu.h"
+#include "World/CMDayNight.h"
 #include "Game/CMPlayerController.h"
 #include "Characters/CMEnemy.h"
 #include "Combat/CMSlashWave.h"
@@ -668,7 +669,7 @@ AActor* ACMHero::FindInteractTarget() const
 		if (D > 40.f && GetWorld()->LineTraceTestByObjectType(From, ToP, FCollisionObjectQueryParams(ECC_WorldStatic), Q)) return;
 		BestScore = Score; Best = A;
 	};
-	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { Consider(*It, It->GetActorLocation(), 200.f); }
+	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { Consider(*It, It->GetActorLocation(), 200.f); } }
 	for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { Consider(*It, It->GetActorLocation(), 300.f); }
 	for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (!It->IsOpened()) { Consider(*It, It->GetActorLocation(), 200.f); } }
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
@@ -1681,9 +1682,27 @@ void ACMHero::Tick(float DeltaSeconds)
 		NextHeartbeat = GetWorld()->GetTimeSeconds() + 1.1f;
 		CMSfx::Play(this, TEXT("Heartbeat"), 0.5f, 1.f, 0.f);
 	}
-	if (LookPitchInput != 0.f) { CameraPitch = FMath::Clamp(CameraPitch + LookPitchInput * 50.f * DeltaSeconds, -65.f, -40.f); }
-	const float TargetDistance = CameraDistance * (bZoomedOut ? 1.35f : 1.f);
-	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetDistance, DeltaSeconds, 6.f);
+	// Three zoom levels: zoomed out (the classic high view), normal (tilted a little more toward
+	// the horizon) and close (low, looking out over the land with the sky above). Each has its
+	// own tilt-shift strength: the lower the camera, the gentler the blur.
+	{
+		struct FZoom { float Pitch, DistMul, FOV, Fstop, Sensor; };
+		static const FZoom Zooms[3] = {
+			{ -52.f, 1.35f, 35.f, 1.2f, 350.f },
+			{ -42.f, 1.0f, 35.f, 1.8f, 300.f },
+			{ -8.f, 0.4f, 62.f, 7.f, 110.f },
+		};
+		const FZoom& Z = Zooms[FMath::Clamp(ZoomLevel, 0, 2)];
+		if (LookPitchInput != 0.f) { PitchOffset = FMath::Clamp(PitchOffset + LookPitchInput * 50.f * DeltaSeconds, ZoomLevel == 2 ? -8.f : -13.f, ZoomLevel == 2 ? 5.f : 10.f); }
+		if (ZoomLevel == 2) { PitchOffset = FMath::Clamp(PitchOffset, -8.f, 5.f); }
+		CurPitch = FMath::FInterpTo(CurPitch, Z.Pitch + PitchOffset, DeltaSeconds, 5.f);
+		CurFOV = FMath::FInterpTo(CurFOV, Z.FOV, DeltaSeconds, 5.f);
+		CameraPitch = CurPitch;
+		Camera->SetFieldOfView(CurFOV);
+		CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, CameraDistance * Z.DistMul, DeltaSeconds, 5.f);
+		Camera->PostProcessSettings.DepthOfFieldFstop = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldFstop, Z.Fstop, DeltaSeconds, 5.f);
+		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
+	}
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
 	if (ShakeTime > 0.f)
 	{
@@ -1970,6 +1989,11 @@ void ACMHero::CMWalk(float Right, float Up, float Seconds)
 		const FVector L = GetActorLocation();
 		UE_LOG(LogCrystal, Log, TEXT("CMWalk done: hero at tile %.1f %.1f, z %.0f"), L.X / 100.f, L.Y / 100.f, L.Z);
 	}), FMath::Max(0.05f, Seconds), false);
+}
+
+void ACMHero::CMHour(float Hour)
+{
+	ACMDayNight::SetHour(this, Hour);
 }
 
 void ACMHero::CMTiltShift(float Fstop, float SensorWidth)

@@ -1,4 +1,4 @@
-#include "Game/CMGameMode.h"
+﻿#include "Game/CMGameMode.h"
 #include "Game/CMHUD.h"
 #include "CrystalMemoria.h"
 #include "World/CMArea.h"
@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Engine/DirectionalLight.h"
+#include "World/CMDayNight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/DirectionalLightComponent.h"
@@ -127,6 +128,12 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 void ACMGameMode::StartPlay()
 {
 	Super::StartPlay();
+	// The day and night cycle, the sky, clouds and distant mountains.
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<ACMDayNight>(ACMDayNight::StaticClass(), FTransform::Identity, P);
+	}
 	if (Area) { ShowMessage(Area->DisplayName, 4.f); }
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 	{

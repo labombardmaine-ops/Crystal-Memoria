@@ -88,4 +88,5 @@ private:
 	float VialSlosh[3] = { 0.f, 0.f, 0.f };
 	/** The D-pad under the action wheel, with the items put on its four directions. */
 	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
+	void DrawClock(float UI);
 };

@@ -10,6 +10,7 @@
 #include "Characters/CMSlime.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMNPC.h"
+#include "World/CMDayNight.h"
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
@@ -2202,6 +2203,34 @@ void ACMArea::SpawnTownFolk()
 			NPC->NPCRole = RoleName;
 			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : 0;
 			NPC->FinishSpawning(T);
+		}
+	}
+	// Front doors that shut and lock at night.
+	for (const FHouse& Hs : Houses)
+	{
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2;
+		// The doorway spans U = C-4 .. C+3 along its wall (centered on C); the wall is two voxels thick.
+		FVector2D P; float Yaw;
+		switch (Hs.Door)
+		{
+		case 0: P = FVector2D(X0 + C, Y1); Yaw = 90.f; break;     // south wall, outside is +Y
+		case 1: P = FVector2D(X0 + C, Y0 + 1); Yaw = -90.f; break;
+		case 2: P = FVector2D(X1, Y0 + C); Yaw = 0.f; break;      // east wall, outside is +X
+		default: P = FVector2D(X0 + 1, Y0 + C); Yaw = 180.f; break;
+		}
+		const FVector Loc = GetActorLocation() + FVector(P.X * VoxelSize, P.Y * VoxelSize, (Hs.GroundZ - BaseZ) * VoxelSize);
+		const FTransform T(FRotator(0, Yaw, 0), Loc);
+		if (ACMHouseDoor* Door = World->SpawnActorDeferred<ACMHouseDoor>(ACMHouseDoor::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Door->bShop = Hs.Shop != 0;
+			const FVector A = GetActorLocation() + FVector((X0 + 2) * VoxelSize, (Y0 + 2) * VoxelSize, 0);
+			const FVector B = GetActorLocation() + FVector((X1 - 1) * VoxelSize, (Y1 - 1) * VoxelSize, 0);
+			Door->Inside = FBox2D(FVector2D(A.X, A.Y), FVector2D(B.X, B.Y));
+			Door->Width = 8.f * VoxelSize;
+			Door->Height = 20.f * VoxelSize;
+			Door->FinishSpawning(T);
 		}
 	}
 	// Shop signs hang beside the door: a potion for the item shop, a sword and shield for the smith.

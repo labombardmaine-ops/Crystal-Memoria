@@ -1,4 +1,4 @@
-#include "World/CMProps.h"
+﻿#include "World/CMProps.h"
 #include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Engine/CollisionProfile.h"
 #include "Game/CMGameMode.h"
+#include "World/CMDayNight.h"
 
 using namespace CMWorld;
 
@@ -101,9 +102,13 @@ void ACMLampPost::Tick(float DeltaSeconds)
 	Time += DeltaSeconds;
 	// Layered sines give an uneven, candle-like flicker.
 	const float Flicker = 0.82f + 0.1f * FMath::Sin(Time * 9.1f) + 0.06f * FMath::Sin(Time * 23.7f + 1.3f) + 0.04f * FMath::Sin(Time * 3.3f);
-	Light->SetIntensity(14.f * Flicker);
-	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker); }
-	Flame->SetRelativeScale3D(FVector(1.f, 1.f, 0.9f + 0.15f * Flicker));
+	// Lit from dusk to dawn, each lamp a moment apart, as if a lamplighter walked the streets.
+	const float On = ACMDayNight::LampAmount(this, FMath::Frac(GetActorLocation().X * 0.0013f + GetActorLocation().Y * 0.0007f) * 0.4f);
+	Light->SetIntensity(18.f * Flicker * On);
+	Light->SetVisibility(On > 0.01f);
+	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
+	Flame->SetRelativeScale3D(FVector(FMath::Max(0.01f, On), FMath::Max(0.01f, On), (0.9f + 0.15f * Flicker) * FMath::Max(0.01f, On)));
+	Flame->SetVisibility(On > 0.01f);
 }
 
 // =============================================================================================
@@ -308,8 +313,10 @@ void ACMSignpost::Tick(float DeltaSeconds)
 	// The lantern sways a touch and flickers.
 	Lantern->SetRelativeRotation(FRotator(0, 0, 4.f * FMath::Sin(Phase * 1.7f)));
 	const float Flicker = 0.85f + 0.1f * FMath::Sin(Phase * 8.3f) + 0.05f * FMath::Sin(Phase * 21.f);
-	Light->SetIntensity(5.f * Flicker);
-	if (FlameMID) { FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker); }
+	const float On = ACMDayNight::LampAmount(this, 0.2f);
+	Light->SetIntensity(7.f * Flicker * On);
+	Light->SetVisibility(On > 0.01f);
+	if (FlameMID) { FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
 }
 
 void ACMSignpost::Interact(ACMHero* Hero)

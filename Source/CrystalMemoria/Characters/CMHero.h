@@ -205,7 +205,11 @@ public:
 	UFUNCTION(Exec) void CMCameraYaw(float Yaw) { CameraYaw = Yaw; }
 	UFUNCTION(Exec) void CMCameraPitch(float Pitch, float Distance = 0.f) { CameraPitch = Pitch; if (Distance > 0.f) { CameraDistance = Distance; } }
 	/** Dev: toggle the zoomed-out view. */
-	UFUNCTION(Exec) void CMZoomOut() { bZoomedOut = !bZoomedOut; }
+	UFUNCTION(Exec) void CMZoomOut() { ZoomLevel = 0; }
+	/** Dev: 0 zoomed out, 1 normal, 2 close (looking out toward the horizon). */
+	UFUNCTION(Exec) void CMZoom(int32 NewZoom) { ZoomLevel = FMath::Clamp(NewZoom, 0, 2); }
+	/** Dev: set the hour of the day (0..24). */
+	UFUNCTION(Exec) void CMHour(float Hour);
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
@@ -260,7 +264,8 @@ private:
 	void OnOrbitHold(const FInputActionValue& V) { bOrbitHeld = true; }
 	void OnOrbitRelease(const FInputActionValue& V) { bOrbitHeld = false; }
 	void OnMouseX(const FInputActionValue& V) { if (bOrbitHeld) { MouseOrbitDelta += V.Get<float>(); } }
-	void OnZoomToggle(const FInputActionValue& V) { bZoomedOut = !bZoomedOut; }
+	/** R3 / V: normal, then close, then zoomed out, then back to normal. */
+	void OnZoomToggle(const FInputActionValue& V) { ZoomLevel = ZoomLevel == 1 ? 2 : (ZoomLevel == 2 ? 0 : 1); }
 	void OnDevKill(const FInputActionValue& V) { CMKillNear(600.f); }
 	/** Turns screen-relative stick input into a world direction for the current camera yaw. */
 	FVector CameraRelative(float Right, float Up) const;
@@ -401,7 +406,9 @@ private:
 	float LookPitchInput = 0.f;
 	float MouseOrbitDelta = 0.f;
 	bool bOrbitHeld = false;
-	bool bZoomedOut = false;
+	int32 ZoomLevel = 1;
+	float PitchOffset = 0.f;
+	float CurPitch = -44.f, CurFOV = 35.f;
 	float LandSquash = 0.f;
 	float FallSpeed = 0.f;
 	float LastStepSign = 0.f;
