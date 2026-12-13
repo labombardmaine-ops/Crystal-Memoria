@@ -1,6 +1,7 @@
 #include "Game/CMMenu.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Game/CMUpdateCheck.h"
 #include "HAL/PlatformProcess.h"
 #include "Game/CMUIKit.h"
@@ -528,15 +529,29 @@ void UCMMenu::Draw(UCanvas* Canvas)
 
 	// Mouse hover moves the focus.
 	float MX = 0.f, MY = 0.f;
-	if (PC && PC->GetMousePosition(MX, MY)) { Mouse = FVector2D(MX, MY); }
+	const bool bMouseValid = PC && PC->GetMousePosition(MX, MY);
+	if (bMouseValid) { Mouse = FVector2D(MX, MY); }
 	const bool bMoved = !Mouse.Equals(LastMouse, 0.5f);
 	LastMouse = Mouse;
 	LastItems = MoveTemp(Items);
 	Items.Reset();
 	Hovered = NAME_None;
 	for (const FItem& It : LastItems) { if (It.Box.IsInside(Mouse)) { Hovered = It.Id; } }
-	if (HoverAnchor.X < 0.f) { HoverAnchor = Mouse; }
-	if (!bHoverArmed && FVector2D::Distance(Mouse, HoverAnchor) > 4.f) { bHoverArmed = true; }
+	// The resting point is the first real cursor position seen after the menu opens; hover counts
+	// only once the cursor has moved a few pixels away from it.
+	// Measured on the desktop, not in the window, so the window opening, moving or resizing under a
+	// still cursor doesn't count as movement.
+	if (FSlateApplication::IsInitialized())
+	{
+		const FVector2D Desk = FSlateApplication::Get().GetCursorPos();
+		if (HoverAnchor.X < 0.f) { HoverAnchor = Desk; }
+		else if (!bHoverArmed && FVector2D::Distance(Desk, HoverAnchor) > 4.f)
+		{
+			bHoverArmed = true;
+			UE_LOG(LogCrystal, Log, TEXT("Menu: mouse moved, hover on"));
+		}
+	}
+	else if (bMouseValid) { bHoverArmed = true; }
 	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
 	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
 	{
