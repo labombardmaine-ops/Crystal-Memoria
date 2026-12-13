@@ -184,7 +184,7 @@ Thornhorn 70 18
 Thornhorn 80 26
 Thornhorn 74 12
 Capling 66 24
-Mossback 84 13
+CrystalSnapper 84 13
 [margin]
 N R 6
 E R 6

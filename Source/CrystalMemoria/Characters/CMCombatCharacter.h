@@ -21,7 +21,7 @@ struct FCMHit
 	UPROPERTY(BlueprintReadWrite) float Knockback = 400.f;
 	/** 0 for a normal swing, 1-3 for Memory Charge waves. */
 	UPROPERTY(BlueprintReadWrite) int32 ChargeLevel = 0;
-	/** Fire spell damage (the Mossback takes extra). */
+	/** Fire spell damage (the Crystal Snapper's moss takes extra). */
 	UPROPERTY(BlueprintReadWrite) bool bFire = false;
 };
 

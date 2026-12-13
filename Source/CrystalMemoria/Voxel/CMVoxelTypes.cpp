@@ -35,6 +35,9 @@ namespace CMPal
 			S(HornBrown, 140, 82, 50); S(HornBrownDark, 100, 56, 34); S(Horn, 236, 220, 190);
 			S(Moss0, 82, 132, 58);    S(Moss1, 64, 108, 46);    S(Shell, 120, 104, 76);   S(ShellDark, 88, 74, 54);
 			S(BossCrystal, 180, 110, 255);
+			S(SnapSkin, 74, 90, 76);  S(SnapSkinLight, 108, 126, 106); S(SnapSkinDark, 50, 62, 54); S(SnapOutline, 32, 40, 36);
+			S(Ivory, 236, 226, 196);  S(MouthRed, 112, 40, 36); S(Plastron, 196, 172, 128); S(SnapBelly, 150, 162, 140);
+			S(SnapCrystal, 127, 224, 255); S(SnapCrystalLight, 210, 248, 255); S(CrackDark, 34, 28, 26);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
 			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);

@@ -76,7 +76,7 @@ for x, y in blob(52, 50, 15, 22, seed=5):
 for x, y in blob(76, 20, 17, 13, seed=6):
     setc(x, y, "G", 2)
 
-# Mossback clearing in front of the cave.
+# Crystal Snapper clearing in front of the cave.
 for x, y in blob(84, 12, 5, 4, wobble=0.1, seed=7):
     setc(x, y, "S", 2)
 
@@ -209,7 +209,7 @@ spawns = [
     # Zone 3
     ("Thornhorn", 70, 18), ("Thornhorn", 80, 26), ("Thornhorn", 74, 12), ("Capling", 66, 24),
     # Mini-boss
-    ("Mossback", 84, 13),
+    ("CrystalSnapper", 84, 13),
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Shoalcrab" else "GgTSD"

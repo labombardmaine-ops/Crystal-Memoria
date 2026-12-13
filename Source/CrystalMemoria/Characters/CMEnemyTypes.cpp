@@ -353,166 +353,603 @@ void ACMThornhorn::Tick(float DeltaSeconds)
 }
 
 // =============================================================================================
-// Mossback (mini-boss)
+// Giant Crystal Snapper (mini-boss)
 // =============================================================================================
 
-ACMMossback::ACMMossback()
+const FName ACMCrystalSnapper::BossFlag(TEXT("CrystalSnapper"));
+
+namespace
 {
-	GetCapsuleComponent()->InitCapsuleSize(110.f, 80.f);
-	MaxHealth = 220.f; ContactDamage = 10.f; MoveSpeed = 150.f; XPReward = 120; GoldMin = 50; GoldMax = 70;
-	AggroRadius = 900.f; HeartChance = 1.f; PotionChance = 1.f;
-	BodyVoxelSize = 10.f;
+	float SnapEase(float T) { T = FMath::Clamp(T, 0.f, 1.f); return T * T * (3.f - 2.f * T); }
+
+	/** A cluster of 5-8 tall crystal shards leaning outward from its base center. */
+	FCMVoxelGrid MakeCrystalCluster(int32 Seed)
+	{
+		FCMVoxelGrid G(11, 11, 15);
+		FRandomStream R(Seed);
+		const int32 Count = R.RandRange(5, 8);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const float A = I * 2.f * PI / Count + R.FRandRange(-0.3f, 0.3f);
+			const float Rad = I == 0 ? 0.f : R.FRandRange(1.2f, 2.6f);
+			const float BX = 5.f + FMath::Cos(A) * Rad, BY = 5.f + FMath::Sin(A) * Rad;
+			const int32 H = I == 0 ? 14 : R.RandRange(6, 12);
+			const float Lean = I == 0 ? 0.f : R.FRandRange(1.5f, 3.f);
+			const int32 W = H >= 10 ? 2 : 1;
+			for (int32 Z = 0; Z < H; ++Z)
+			{
+				const float T = (float)Z / H;
+				const int32 X = FMath::RoundToInt(BX + FMath::Cos(A) * Lean * T);
+				const int32 Y = FMath::RoundToInt(BY + FMath::Sin(A) * Lean * T);
+				const int32 Wz = Z >= H - 2 ? 1 : W; // pointed tips
+				const uint8 C = Z >= H - 3 ? CMPal::SnapCrystalLight : CMPal::SnapCrystal;
+				G.Box(X, Y, Z, FMath::Min(X + Wz - 1, 10), FMath::Min(Y + Wz - 1, 10), Z, C);
+			}
+		}
+		return G;
+	}
+}
+
+ACMCrystalSnapper::ACMCrystalSnapper()
+{
+	GetCapsuleComponent()->InitCapsuleSize(120.f, 100.f);
+	MaxHealth = 300.f; ContactDamage = 9.f; MoveSpeed = 140.f; XPReward = 150; GoldMin = 60; GoldMax = 80;
+	AggroRadius = 1000.f; ContactRadius = 110.f; HeartChance = 1.f; PotionChance = 1.f;
+	BodyVoxelSize = 9.f;
 	HitInvulnerability = 0.25f;
 }
 
-void ACMMossback::BuildBody()
+void ACMCrystalSnapper::BuildBody()
 {
-	// Domed shell covered in moss, crystal set into the top.
-	FCMVoxelGrid S(22, 20, 13);
-	S.Ellipsoid(11, 10, 2.f, 11.f, 10.f, 11.f, Shell);
-	S.Box(0, 0, 0, 21, 19, 1, ShellDark);
-	for (int32 Z = 3; Z < 13; ++Z)
-		for (int32 Y = 0; Y < 20; ++Y)
-			for (int32 X = 0; X < 22; ++X)
+	// ---- Shell: plastron, domed carapace with stepped scutes, overhanging marginal plates,
+	// three spike ridges, moss patches and hanging moss. X runs forward.
+	const int32 SX = 28, SY = 24, SZ = 21;
+	FCMVoxelGrid S(SX, SY, SZ);
+	const float CX = 13.5f, CY = 11.5f, Z0 = 5.f;
+	auto Radial = [&](int32 X, int32 Y) { return FMath::Sqrt(FMath::Square((X - CX) / 14.f) + FMath::Square((Y - CY) / 12.f)); };
+	for (int32 Z = 0; Z < SZ; ++Z)
+		for (int32 Y = 0; Y < SY; ++Y)
+			for (int32 X = 0; X < SX; ++X)
 			{
-				if (S.Get(X, Y, Z) && !S.Get(X, Y, Z + 1))
-				{
-					const float N = CMHash01(X >> 1, Y >> 1, 0, 77);
-					S.Set(X, Y, Z, N < 0.45f ? Moss0 : N < 0.8f ? Moss1 : Shell);
-				}
+				const float R = Radial(X, Y);
+				if (Z >= 3 && Z < 5 && R <= 0.8f) { S.Set(X, Y, Z, CMPal::Plastron); continue; }
+				if (Z >= 5 && R * R + FMath::Square((Z - Z0) / 13.f) <= 1.f) { S.Set(X, Y, Z, SnapSkin); }
 			}
-	ShellPart = AddPart(TEXT("Shell"), S, FVector(11, 10, 0), nullptr, FVector(0, 0, 3));
-
-	FCMVoxelGrid C(4, 4, 5);
-	C.Box(1, 1, 0, 2, 2, 4, BossCrystal);
-	C.Box(0, 1, 0, 3, 2, 2, BossCrystal);
-	C.Box(1, 0, 0, 2, 3, 2, BossCrystal);
-	CrystalPart = AddPart(TEXT("Crystal"), C, FVector(2, 2, 0), ShellPart, FVector(0, 0, 11.5f));
-	if (BodyMaterial)
+	// Marginal plates: a ring of overlapping plates around the rim, every other one hanging lower.
+	for (int32 Y = 0; Y < SY; ++Y)
+		for (int32 X = 0; X < SX; ++X)
+		{
+			const float R = Radial(X, Y);
+			if (R < 0.84f || R > 1.f) continue;
+			const float Ang = FMath::Atan2((Y - CY) / 12.f, (X - CX) / 14.f);
+			const int32 Seg = FMath::FloorToInt((Ang + PI) / (2.f * PI) * 26.f);
+			const float Frac = FMath::Frac((Ang + PI) / (2.f * PI) * 26.f);
+			const uint8 C = Frac < 0.15f ? SnapOutline : (Seg % 2 ? SnapSkinDark : SnapSkin);
+			for (int32 Z = 5; Z <= 7; ++Z) { if (S.Get(X, Y, Z)) { S.Set(X, Y, Z, C); } }
+			if (Seg % 2 == 0) { S.Set(X, Y, 4, C); }
+			// Moss strands dripping from the rim.
+			if (R > 0.9f && CMHash01(X, Y, 3, 91) < 0.22f)
+			{
+				const int32 Len = 1 + (int32)(CMHash01(X, Y, 4, 92) * 3.f);
+				for (int32 Z = 4; Z >= FMath::Max(0, 4 - Len); --Z) { if (!S.Get(X, Y, Z) || Z == 4) { S.Set(X, Y, Z, CMHash01(X, Y, Z, 93) < 0.5f ? Moss0 : Moss1); } }
+			}
+		}
+	// Scutes: brick-laid cells on the top surface, each a stepped pyramid with a dark outline.
+	struct FTop { int32 X, Y, Z; };
+	TArray<FTop> Tops;
+	for (int32 Y = 0; Y < SY; ++Y)
+		for (int32 X = 0; X < SX; ++X)
+			for (int32 Z = SZ - 2; Z >= 8; --Z)
+			{
+				if (S.Get(X, Y, Z)) { Tops.Add({ X, Y, Z }); break; }
+			}
+	for (const FTop& T : Tops)
 	{
-		CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this);
-		CrystalPart->SetMaterial(0, CrystalMaterial);
+		const int32 Cell = 7;
+		const int32 Row = (T.X + 2) / Cell;
+		const int32 U = (T.X + 2) % Cell, V = (T.Y + (Row % 2 ? 3 : 0) + 1) % Cell;
+		const int32 D = FMath::Min(FMath::Min(U, Cell - 1 - U), FMath::Min(V, Cell - 1 - V));
+		if (D == 0) { S.Set(T.X, T.Y, T.Z, SnapOutline); continue; }
+		const bool bMoss = CMHash01(T.X >> 1, T.Y >> 1, 5, 77) < 0.2f;
+		if (D >= 2) { S.Set(T.X, T.Y, T.Z + 1, bMoss ? Moss1 : (D >= 3 ? SnapSkinLight : SnapSkin)); }
+		if (D >= 3 && T.Z + 2 < SZ) { S.Set(T.X, T.Y, T.Z + 2, bMoss ? Moss0 : SnapSkinLight); }
+		if (bMoss && D == 1) { S.Set(T.X, T.Y, T.Z, Moss0); }
+	}
+	auto TopZ = [&S, SZ](int32 X, int32 Y) { for (int32 Z = SZ - 1; Z >= 0; --Z) { if (S.Get(X, Y, Z)) return Z; } return 0; };
+	// Spike ridges: one down the middle, one either side.
+	const int32 RowsY[3] = { 11, 5, 17 };
+	for (int32 RI = 0; RI < 3; ++RI)
+	{
+		for (int32 X = RI == 0 ? 4 : 7; X <= (RI == 0 ? 22 : 19); X += RI == 0 ? 4 : 5)
+		{
+			const int32 Y = RowsY[RI];
+			const int32 Z = FMath::Max(TopZ(X, Y), TopZ(X + 1, Y + 1));
+			if (Z + 3 >= SZ) continue;
+			S.Box(X, Y, Z + 1, X + 1, Y + 1, Z + 1, SnapSkinDark);
+			S.Set(X, Y, Z + 2, SnapSkinLight);
+			S.Set(X, Y, Z + 3, Ivory);
+		}
+	}
+	ShellPart = AddPart(TEXT("Shell"), S, FVector(0, 12, 0), nullptr, FVector(-14, 0, 2));
+
+	// ---- Crystal clusters: front-left and front-right shoulders, and the top of the back.
+	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
+	const FIntPoint Spots[3] = { FIntPoint(19, 4), FIntPoint(19, 19), FIntPoint(8, 12) };
+	const FRotator Tilts[3] = { FRotator(-8, 0, -28), FRotator(-8, 0, 28), FRotator(-22, 0, 0) };
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const FIntPoint P = Spots[I];
+		UProceduralMeshComponent* C = AddPart(*FString::Printf(TEXT("Crystal%d"), I), MakeCrystalCluster(31 + I * 7), FVector(5.5f, 5.5f, 0),
+			ShellPart, FVector(P.X, P.Y - 12, TopZ(P.X, P.Y) - 2));
+		C->SetRelativeRotation(Tilts[I]);
+		if (I == 2) { C->SetRelativeScale3D(FVector(1.15f)); }
+		if (CrystalMaterial) { C->SetMaterial(0, CrystalMaterial); }
+		Crystals.Add(C);
 	}
 
-	FCMVoxelGrid H(7, 7, 6);
-	H.Box(0, 0, 0, 6, 6, 5, Moss1);
-	H.Box(0, 0, 0, 6, 6, 0, Moss0);
-	H.Set(6, 1, 3, Gold); H.Set(6, 5, 3, Gold);
-	H.Box(6, 2, 1, 6, 4, 1, Black);
-	HeadPart = AddPart(TEXT("Head"), H, FVector(0, 3.5f, 0), nullptr, FVector(10, 0, 3));
+	// ---- Neck: thick and wrinkled, paler underneath.
+	FCMVoxelGrid N(6, 9, 8);
+	for (int32 Z = 0; Z < 8; ++Z)
+		for (int32 Y = 0; Y < 9; ++Y)
+			for (int32 X = 0; X < 6; ++X)
+			{
+				if (FMath::Square((Y - 4.f) / 4.5f) + FMath::Square((Z - 3.5f) / 4.f) > 1.f) continue;
+				N.Set(X, Y, Z, Z <= 1 ? SnapBelly : (X % 2 ? SnapSkin : SnapSkinDark));
+			}
+	NeckPart = AddPart(TEXT("Neck"), N, FVector(0, 4.5f, 3.5f), ShellPart, FVector(24, 0, 8));
 
-	FCMVoxelGrid Leg(5, 5, 4);
-	Leg.Box(0, 0, 0, 4, 4, 3, Moss1);
-	Leg.Box(0, 0, 0, 4, 4, 0, ShellDark);
-	Legs.Add(AddPart(TEXT("LegFL"), Leg, FVector(2.5f, 2.5f, 4), nullptr, FVector(6, -7, 4)));
-	Legs.Add(AddPart(TEXT("LegFR"), Leg, FVector(2.5f, 2.5f, 4), nullptr, FVector(6, 7, 4)));
-	Legs.Add(AddPart(TEXT("LegBL"), Leg, FVector(2.5f, 2.5f, 4), nullptr, FVector(-6, -7, 4)));
-	Legs.Add(AddPart(TEXT("LegBR"), Leg, FVector(2.5f, 2.5f, 4), nullptr, FVector(-6, 7, 4)));
+	// ---- Head: big blocky beaked skull with a hooked tip, upper teeth, glowing cyan eyes.
+	FCMVoxelGrid H(14, 11, 9);
+	H.Box(0, 1, 1, 10, 9, 6, SnapSkin);
+	H.Box(0, 2, 7, 8, 8, 7, SnapSkin);
+	H.Box(11, 3, 1, 12, 7, 6, SnapSkinDark);  // beak
+	H.Box(13, 4, 0, 13, 6, 4, SnapOutline);   // hooked tip
+	H.Box(12, 4, 0, 12, 6, 0, SnapOutline);
+	H.Box(1, 2, 1, 10, 8, 1, MouthRed);       // roof of the mouth
+	for (int32 X = 2; X <= 10; X += 2) { H.Set(X, 1, 0, Ivory); H.Set(X, 9, 0, Ivory); }
+	H.Set(11, 3, 0, Ivory); H.Set(11, 7, 0, Ivory);
+	H.Box(8, 1, 5, 9, 1, 5, SnapCrystalLight); H.Box(8, 9, 5, 9, 9, 5, SnapCrystalLight); // eyes
+	H.Box(8, 0, 4, 9, 0, 6, SnapOutline); H.Box(8, 10, 4, 9, 10, 6, SnapOutline);
+	for (int32 X = 1; X <= 9; ++X)
+		for (int32 Y = 2; Y <= 8; ++Y)
+		{
+			if (CMHash01(X, Y, 8, 55) < 0.18f) { H.Set(X, Y, 8, SnapSkinLight); } // bumps on the crown
+		}
+	H.Set(4, 0, 3, SnapSkinLight); H.Set(6, 0, 4, SnapSkinLight); H.Set(4, 10, 3, SnapSkinLight); H.Set(6, 10, 4, SnapSkinLight); // cheek bumps
+	HeadPart = AddPart(TEXT("Head"), H, FVector(0, 5.5f, 1.f), NeckPart, FVector(5, 0, -1));
+
+	// ---- Lower jaw: paler, red inside, a row of ivory teeth.
+	FCMVoxelGrid J(12, 9, 4);
+	J.Box(0, 0, 0, 11, 8, 1, SnapBelly);
+	J.Box(0, 0, 2, 11, 8, 2, SnapSkinLight);
+	J.Box(1, 1, 2, 10, 7, 2, MouthRed);
+	for (int32 X = 3; X <= 11; X += 2) { J.Set(X, 0, 3, Ivory); J.Set(X, 8, 3, Ivory); }
+	J.Set(11, 3, 3, Ivory); J.Set(11, 5, 3, Ivory);
+	JawPart = AddPart(TEXT("Jaw"), J, FVector(0, 4.5f, 3.f), HeadPart, FVector(1, 0, 0));
+
+	// ---- Legs: thick columns with pale round scales, four big ivory claws.
+	FCMVoxelGrid L(9, 7, 8);
+	for (int32 Z = 0; Z < 8; ++Z)
+		for (int32 Y = 0; Y < 7; ++Y)
+			for (int32 X = 0; X < 7; ++X)
+			{
+				if (FMath::Square((X - 3.f) / 3.4f) + FMath::Square((Y - 3.f) / 3.4f) > 1.f) continue;
+				L.Set(X, Y, Z, Z == 0 ? SnapSkinDark : (CMHash01(X, Y, Z, 61) < 0.22f ? SnapSkinLight : SnapSkin));
+			}
+	for (int32 Y = 0; Y <= 6; Y += 2) { L.Box(7, Y, 0, 7, Y, 1, Ivory); L.Set(8, Y, 0, Ivory); }
+	FrontLegs.Add(AddPart(TEXT("LegFL"), L, FVector(3.f, 3.f, 8.f), ShellPart, FVector(22, -8, 6)));
+	FrontLegs.Add(AddPart(TEXT("LegFR"), L, FVector(3.f, 3.f, 8.f), ShellPart, FVector(22, 8, 6)));
+	BackLegs.Add(AddPart(TEXT("LegBL"), L, FVector(3.f, 3.f, 8.f), nullptr, FVector(-8, -8, 8)));
+	BackLegs.Add(AddPart(TEXT("LegBR"), L, FVector(3.f, 3.f, 8.f), nullptr, FVector(-8, 8, 8)));
+
+	// ---- Tail: long, thick, tapering, a double row of pale spikes along the top.
+	FCMVoxelGrid T(15, 7, 7);
+	for (int32 X = 0; X < 15; ++X)
+	{
+		const float R = 3.f * (1.f - X / 17.f);
+		for (int32 Z = 0; Z < 7; ++Z)
+			for (int32 Y = 0; Y < 7; ++Y)
+			{
+				if (FMath::Square((Y - 3.f) / R) + FMath::Square((Z - 2.5f) / R) > 1.f) continue;
+				T.Set(X, Y, Z, Z <= 1 ? SnapBelly : SnapSkin);
+			}
+		if (X % 2 == 0 && X < 13)
+		{
+			const int32 Top = FMath::Min(6, FMath::RoundToInt(2.5f + R));
+			T.Set(X, 2, Top, Ivory); T.Set(X, 4, Top, Ivory);
+		}
+	}
+	TailPart = AddPart(TEXT("Tail"), T, FVector(0, 3.f, 2.5f), nullptr, FVector(-13, 0, 6));
+	TailPart->SetRelativeRotation(FRotator(-8, 180, 0));
 }
 
-void ACMMossback::SetState(EState S)
+bool ACMCrystalSnapper::IsFromFront(const FCMHit& Hit) const
 {
-	if (State == EState::Roll && S == EState::Rest)
-	{
-		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 28, 320.f, 12.f, 1.f); }
-	}
-	State = S;
-	StateTime = 0.f;
-	UCharacterMovementComponent* M = GetCharacterMovement();
-	M->MaxWalkSpeed = S == EState::Roll ? 1000.f : MoveSpeed;
-	const bool bTucked = S == EState::Roll;
-	HeadPart->SetVisibility(!bTucked);
-	for (UProceduralMeshComponent* L : Legs) { L->SetVisibility(!bTucked); }
-	if (S == EState::Roll) { RollDir = DirToHero(); NextSteer = Now() + 0.9f; }
+	return FVector::DotProduct(-Hit.Direction.GetSafeNormal2D(), Forward()) > 0.3f;
 }
 
-float ACMMossback::ModifyDamage(const FCMHit& Hit, float Damage) const
+bool ACMCrystalSnapper::CanBeHurtBy(const FCMHit& Hit) const
+{
+	// Raised claws and the shell deflect blows from the front while it rears and lunges.
+	if ((State == EState::Rear || State == EState::Lunge) && IsFromFront(Hit)) return false;
+	return true;
+}
+
+float ACMCrystalSnapper::ModifyDamage(const FCMHit& Hit, float Damage) const
 {
 	float D = Damage;
-	if (State == EState::Rest) { D *= 1.5f; }
-	if (Hit.ChargeLevel >= 3) { D *= 1.5f; }
-	if (Hit.bFire) { D *= 1.3f; } // dry moss burns
+	if (State == EState::Rear || State == EState::Lunge) { D *= 0.5f; } // from behind: glancing blows on the shell
+	if (State == EState::Recover)
+	{
+		D *= 1.6f;
+		if (Hit.ChargeLevel >= 3) { D *= 1.4f; }
+		if (Hit.bFire) { D *= 1.3f; }
+	}
+	if (Hit.bFire) { D *= 1.15f; } // the moss burns
 	return D;
 }
 
-void ACMMossback::UpdateAI(float DeltaSeconds)
+void ACMCrystalSnapper::SetState(EState S)
+{
+	State = S;
+	StateTime = 0.f;
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	M->MaxWalkSpeed = S == EState::Lunge ? 1700.f : MoveSpeed;
+	switch (S)
+	{
+	case EState::Walk:
+		NextSignature = Now() + (IsEnraged() ? FMath::FRandRange(2.5f, 3.5f) : FMath::FRandRange(3.5f, 5.f));
+		break;
+	case EState::Bite:
+		bBiteHit = false;
+		break;
+	case EState::Rear:
+		LungeTarget = Hero ? Hero->GetActorLocation() : GetActorLocation() + Forward() * 600.f;
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 14, 220.f, 10.f, 0.8f); }
+		break;
+	case EState::Lunge:
+	{
+		LungeDir = (LungeTarget - GetActorLocation()).GetSafeNormal2D();
+		if (LungeDir.IsNearlyZero()) { LungeDir = Forward(); }
+		const float Dist = FMath::Clamp(FVector::Dist2D(LungeTarget, GetActorLocation()), 350.f, 680.f);
+		LungeTarget = GetActorLocation() + LungeDir * Dist;
+		BodyYaw = LungeDir.Rotation().Yaw;
+		break;
+	}
+	default: break;
+	}
+}
+
+void ACMCrystalSnapper::HurtHero(float Damage, const FVector& From, float Knockback)
+{
+	if (!Hero || Hero->IsDead()) return;
+	FCMHit H;
+	H.Damage = Damage;
+	H.Source = this;
+	H.Direction = (Hero->GetActorLocation() - From).GetSafeNormal2D();
+	H.Knockback = Knockback;
+	Hero->ReceiveHit(H);
+}
+
+void ACMCrystalSnapper::StartImpact()
+{
+	SetState(EState::Impact);
+	GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	const FVector Feet = FeetLocation();
+	const FVector Front = Feet + LungeDir * 230.f;
+	if (Hero) { Hero->AddCameraShake(FMath::Clamp(1.4f - DistToHero() / 1500.f, 0.3f, 1.f), 0.5f); }
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (FX)
+	{
+		const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+		const float GZ = FX->GroundZ(Front) + 2.f;
+		FX->DustRing(Front, 30, 520.f, 14.f, 1.2f);
+		FX->Dust(Front, 18, 260.f, 12.f, 1.4f, FVector(0, 0, 1));
+		// Stone debris thrown up.
+		for (int32 I = 0; I < 40; ++I)
+		{
+			FCMVoxelParticle P;
+			P.Location = FVector(Front.X, Front.Y, GZ) + FMath::VRand() * FVector(60, 60, 10);
+			P.Velocity = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0).GetSafeNormal() * FMath::FRandRange(150.f, 500.f) + FVector(0, 0, FMath::FRandRange(500.f, 1000.f));
+			P.Color = Pal[FMath::RandBool() ? CMPal::Stone1 : (FMath::RandBool() ? CMPal::Dirt0 : CMPal::RockDark)];
+			P.Size = FMath::FRandRange(9.f, 18.f); P.Life = FMath::FRandRange(1.f, 1.6f); P.Gravity = 1800.f; P.bBounce = true; P.SpinSpeed = 300.f;
+			FX->Add(P);
+		}
+		// Cracks: dark voxel lines radiating from the slam, flat on the ground.
+		for (int32 L = 0; L < 9; ++L)
+		{
+			float Yaw = LungeDir.Rotation().Yaw + L * 40.f + FMath::FRandRange(-12.f, 12.f);
+			FVector P = FVector(Front.X, Front.Y, GZ);
+			const int32 Steps = FMath::RandRange(12, 24);
+			for (int32 K = 0; K < Steps; ++K)
+			{
+				Yaw += FMath::FRandRange(-18.f, 18.f);
+				P += FRotator(0, Yaw, 0).Vector() * 13.f;
+				FCMVoxelParticle C;
+				C.Location = FVector(P.X, P.Y, FX->GroundZ(P) + 1.f);
+				C.Color = Pal[CMPal::CrackDark];
+				C.Size = FMath::Lerp(14.f, 7.f, (float)K / Steps);
+				C.Life = 4.f; C.FadeStart = 0.75f; C.Gravity = 0.f;
+				FX->Add(C);
+			}
+		}
+	}
+	// Shockwave ring and the crystal shard line(s).
+	WaveCenter = Front;
+	WaveAge = 0.f;
+	bWaveHit = false;
+	bShardHit = false;
+	Shards.Reset();
+	const float T0 = Now();
+	const int32 Lines = IsEnraged() ? 2 : 1;
+	const float Side = FMath::RandBool() ? 30.f : -30.f;
+	for (int32 Li = 0; Li < Lines; ++Li)
+	{
+		const FVector Dir = Li == 0 ? LungeDir : LungeDir.RotateAngleAxis(Side, FVector::UpVector);
+		for (int32 K = 1; K <= 8; ++K) { Shards.Add({ Front + Dir * (K * 50.f), T0 + K * 0.06f, false }); }
+	}
+}
+
+void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 {
 	UCharacterMovementComponent* M = GetCharacterMovement();
 	switch (State)
 	{
 	case EState::Sleep:
-		if (DistToHero() < AggroRadius * 0.7f)
+		if (DistToHero() < AggroRadius * 0.75f || Health < MaxHealth)
 		{
 			if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 			{
-				GM->ShowMessage(NSLOCTEXT("CM", "BossWake", "The Mossback stirs!"));
+				GM->ShowMessage(NSLOCTEXT("CM", "BossWake", "The Giant Crystal Snapper awakens!"));
 			}
+			if (Hero) { Hero->AddCameraShake(0.5f, 0.4f); }
 			SetState(EState::Walk);
+			NextSignature = Now() + 2.f;
 		}
 		break;
 	case EState::Walk:
-		MoveToward(Hero->GetActorLocation(), 1.f);
-		if (StateTime > 3.f) { SetState(EState::Roll); }
+		if (Hero->IsDead()) { break; }
+		if (DistToHero() > 230.f) { MoveToward(Hero->GetActorLocation(), 1.f); }
+		if (DistToHero() < 330.f && Now() > NextBite) { SetState(EState::Bite); break; }
+		if (Now() > NextSignature && DistToHero() < 1100.f) { SetState(EState::Rear); }
 		break;
-	case EState::Roll:
-		if (Now() > NextSteer)
+	case EState::Bite:
+	{
+		FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 300.f, false);
+		if (!bBiteHit && StateTime > 0.42f && StateTime < 0.55f && Hero)
 		{
-			RollDir = (RollDir * 0.3f + DirToHero()).GetSafeNormal2D();
-			NextSteer = Now() + 0.9f;
+			const FVector Mouth = GetActorLocation() + Forward() * 300.f;
+			if (FVector::Dist2D(Mouth, Hero->GetActorLocation()) < 170.f) { bBiteHit = true; HurtHero(11.f, GetActorLocation(), 650.f); }
 		}
-		M->Velocity = FVector(RollDir * 1000.f) + FVector(0, 0, M->Velocity.Z);
-		// Bounce off walls.
-		if (StateTime > 0.2f && GetVelocity().Size2D() < 300.f) { RollDir = -RollDir; }
-		if (StateTime > 3.2f) { SetState(EState::Rest); }
+		if (StateTime > 0.95f) { NextBite = Now() + FMath::FRandRange(1.6f, 2.6f); State = EState::Walk; StateTime = 0.f; }
 		break;
-	case EState::Rest:
-		if (StateTime > 2.8f) { SetState(EState::Walk); }
+	}
+	case EState::Rear:
+	{
+		const float Dur = IsEnraged() ? 0.8f : 1.f;
+		FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 160.f, false);
+		if (Hero && StateTime < Dur * 0.8f) { LungeTarget = Hero->GetActorLocation(); }
+		if (StateTime >= Dur) { SetState(EState::Lunge); }
+		break;
+	}
+	case EState::Lunge:
+	{
+		M->Velocity = FVector(LungeDir * 1500.f) + FVector(0, 0, M->Velocity.Z);
+		const float Left = FVector::DotProduct(LungeTarget - GetActorLocation(), LungeDir);
+		const bool bBlocked = StateTime > 0.15f && GetVelocity().Size2D() < 400.f;
+		if (Left <= 0.f || StateTime > 0.6f || bBlocked) { StartImpact(); }
+		break;
+	}
+	case EState::Impact:
+		if (StateTime > 0.35f) { SetState(EState::Recover); }
+		break;
+	case EState::Recover:
+		if (StateTime > 2.5f) { SetState(EState::Walk); NextBite = Now() + 0.8f; }
 		break;
 	}
 }
 
-void ACMMossback::Tick(float DeltaSeconds)
+void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	const float T = Now();
+
+	// Shockwave: an expanding ring of glowing voxels hugging the ground. Jump over it.
+	if (WaveAge >= 0.f)
+	{
+		WaveAge += DeltaSeconds;
+		const float Radius = 120.f + 950.f * WaveAge;
+		const float GZ = FX->GroundZ(WaveCenter) + 8.f;
+		const int32 Count = FMath::Clamp(FMath::RoundToInt(Radius / 14.f), 16, 64);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const float A = (I + FMath::FRand()) * 2.f * PI / Count;
+			const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
+			FCMVoxelParticle P;
+			P.Location = FVector(WaveCenter.X, WaveCenter.Y, GZ) + Dir * Radius;
+			P.Velocity = Dir * 950.f + FVector(0, 0, FMath::FRandRange(20.f, 120.f));
+			P.Color = FMath::RandBool() ? FLinearColor(0.05f, 0.55f, 1.f) : FLinearColor(0.2f, 0.85f, 1.f);
+			P.Size = FMath::FRandRange(10.f, 15.f); P.Life = 0.12f; P.FadeStart = 0.4f; P.Gravity = 0.f;
+			P.Glow = 0.7f; P.GlowDecay = 2.f;
+			FX->Add(P);
+		}
+		if (Hero && !bWaveHit && !Hero->IsDead())
+		{
+			const float D = FVector::Dist2D(Hero->GetActorLocation(), WaveCenter);
+			const bool bAirborne = Hero->GetCharacterMovement()->IsFalling();
+			if (FMath::Abs(D - Radius) < 60.f && !bAirborne) { bWaveHit = true; HurtHero(8.f, WaveCenter, 500.f); }
+		}
+		if (WaveAge > 0.75f) { WaveAge = -1.f; }
+	}
+
+	// Shards bursting out of the ground along the line, one after another.
+	for (FCMSnapperShard& Sh : Shards)
+	{
+		if (Sh.bDone || T < Sh.Time) continue;
+		Sh.bDone = true;
+		const float GZ = FX->GroundZ(Sh.Location);
+		for (int32 I = 0; I < 7; ++I)
+		{
+			FCMVoxelParticle P;
+			P.Location = FVector(Sh.Location.X, Sh.Location.Y, GZ) + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(0.f, 40.f));
+			P.Velocity = FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(550.f, 950.f));
+			P.Color = I % 3 == 0 ? Pal[CMPal::SnapCrystalLight] : FLinearColor(0.12f, 0.6f, 1.f);
+			P.Size = FMath::FRandRange(13.f, 24.f); P.Life = FMath::FRandRange(0.8f, 1.2f); P.Gravity = 1600.f;
+			P.Glow = 1.f; P.GlowDecay = 1.5f; P.MinGlow = 0.25f; P.SpinSpeed = 200.f; P.bBounce = true;
+			FX->Add(P);
+		}
+		FX->Dust(Sh.Location, 4, 120.f, 9.f, 0.8f, FVector(0, 0, 1));
+		if (Hero && !bShardHit && FVector::Dist2D(Hero->GetActorLocation(), Sh.Location) < 95.f)
+		{
+			bShardHit = true;
+			HurtHero(10.f, Sh.Location - LungeDir * 50.f, 600.f);
+		}
+	}
+
+	// Crystal motes swirl in toward the shell while it rears.
+	if (State == EState::Rear)
+	{
+		for (const UProceduralMeshComponent* C : Crystals)
+		{
+			const FVector Target = C->GetComponentLocation() + FVector(0, 0, 60.f);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const FVector Off = FMath::VRand() * FMath::FRandRange(180.f, 320.f);
+				FCMVoxelParticle P;
+				P.Location = Target + Off;
+				P.Velocity = -Off / 0.35f;
+				P.Color = Pal[CMPal::SnapCrystalLight];
+				P.Size = FMath::FRandRange(5.f, 9.f); P.Life = 0.35f; P.FadeStart = 0.7f; P.Gravity = 0.f;
+				P.Glow = 1.2f; P.GlowDecay = 0.f;
+				FX->Add(P);
+			}
+		}
+	}
+	else if (State != EState::Recover && FMath::FRand() < DeltaSeconds * 6.f && Crystals.Num())
+	{
+		// A few motes drift around the crystals all the time.
+		const UProceduralMeshComponent* C = Crystals[FMath::RandRange(0, Crystals.Num() - 1)];
+		FCMVoxelParticle P;
+		P.Location = C->GetComponentLocation() + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(20.f, 140.f));
+		P.Velocity = FVector(FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(20.f, 50.f));
+		P.Color = Pal[CMPal::SnapCrystalLight];
+		P.Size = 5.f; P.Life = 1.4f; P.FadeStart = 0.5f; P.Gravity = 0.f; P.Glow = 0.9f; P.GlowDecay = 0.3f;
+		FX->Add(P);
+	}
+
+	// Steam wisps from the shell while it recovers.
+	if (State == EState::Recover && FMath::FRand() < DeltaSeconds * 14.f)
+	{
+		FCMVoxelParticle P;
+		P.Location = ShellPart->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(6.f, 22.f), FMath::FRandRange(-8.f, 8.f), 18.f) * BodyVoxelSize);
+		P.Velocity = FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(70.f, 140.f));
+		P.Color = FLinearColor(0.75f, 0.78f, 0.8f);
+		P.Size = FMath::FRandRange(8.f, 12.f); P.Life = 1.4f; P.FadeStart = 0.3f; P.Gravity = -40.f; P.Grow = 10.f; P.Drag = 0.5f;
+		FX->Add(P);
+	}
+}
+
+void ACMCrystalSnapper::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bDead) return;
-	if (State == EState::Roll)
+	TickEffects(DeltaSeconds);
+
+	// Pose targets per state.
+	float ShellPitch = 0.f, FrontLegPitch = 0.f, NeckPitch = 0.f, HeadPitch = 0.f, Jaw = 0.f, HeadFwd = 0.f, Glow = 0.25f;
+	const float Speed = GetVelocity().Size2D();
+	float Interp = 9.f;
+	switch (State)
 	{
-		ShellPart->AddLocalRotation(FRotator(0, 720.f * DeltaSeconds, 0));
-		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() - RollDir * 80.f, 2, 70.f, 10.f, 1.f, -RollDir * 100.f); }
-	}
-	else
+	case EState::Sleep:
+		NeckPitch = -18.f; HeadPitch = -6.f; Glow = 0.12f + 0.08f * FMath::Sin(AnimTime * 1.5f);
+		break;
+	case EState::Walk:
+		HeadPitch = FMath::Sin(AnimTime * 2.f) * 3.f; Jaw = 4.f + 4.f * FMath::Max(0.f, FMath::Sin(AnimTime * 1.3f));
+		break;
+	case EState::Bite:
+		if (StateTime < 0.35f) { HeadFwd = -2.f; Jaw = 42.f; NeckPitch = 8.f; }
+		else if (StateTime < 0.6f) { HeadFwd = 4.f; Jaw = 0.f; NeckPitch = -4.f; Interp = 30.f; }
+		break;
+	case EState::Rear:
 	{
-		ShellPart->SetRelativeRotation(FMath::RInterpTo(ShellPart->GetRelativeRotation(), FRotator::ZeroRotator, DeltaSeconds, 8.f));
-		const float Speed = GetVelocity().Size2D();
-		for (int32 I = 0; I < Legs.Num(); ++I)
-		{
-			Legs[I]->SetRelativeRotation(FRotator(FMath::Sin(AnimTime * 6.f + (I == 0 || I == 3 ? 0.f : PI)) * 25.f * FMath::Min(1.f, Speed / 100.f), 0, 0));
-		}
+		const float Dur = IsEnraged() ? 0.8f : 1.f;
+		const float P = SnapEase(StateTime / (Dur * 0.7f));
+		ShellPitch = 34.f * P; FrontLegPitch = 75.f * P; NeckPitch = 14.f * P; HeadPitch = -6.f * P; Jaw = 48.f * P;
+		Glow = 0.25f + 0.7f * P + 0.12f * FMath::Sin(AnimTime * 30.f) * P;
+		Interp = 14.f;
+		break;
 	}
+	case EState::Lunge:
+		ShellPitch = -6.f; FrontLegPitch = -30.f; NeckPitch = -6.f; Jaw = 25.f + 22.f * FMath::Abs(FMath::Sin(AnimTime * 22.f)); HeadFwd = 3.f; Glow = 0.9f;
+		Interp = 22.f;
+		break;
+	case EState::Impact:
+		ShellPitch = -9.f; FrontLegPitch = -15.f; NeckPitch = -16.f; HeadPitch = -10.f; Jaw = 0.f; HeadFwd = 2.f; Glow = 0.8f;
+		Interp = 30.f;
+		break;
+	case EState::Recover:
+		ShellPitch = -3.f; NeckPitch = -20.f; HeadPitch = -12.f; Jaw = 14.f + 10.f * FMath::Abs(FMath::Sin(AnimTime * 7.f)); Glow = 0.f;
+		Interp = 5.f;
+		break;
+	}
+	auto Pitch = [DeltaSeconds, Interp](UProceduralMeshComponent* C, float Target, float Yaw = 0.f, float Roll = 0.f)
+	{
+		const FRotator R = C->GetRelativeRotation();
+		C->SetRelativeRotation(FRotator(FMath::FInterpTo(R.Pitch, Target, DeltaSeconds, Interp), Yaw, Roll));
+	};
+	Pitch(ShellPart, ShellPitch);
+	Pitch(NeckPart, NeckPitch);
+	Pitch(HeadPart, HeadPitch);
+	Pitch(JawPart, -Jaw);
+	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), FVector(5.f + HeadFwd, 0.f, -1.f) * BodyVoxelSize, DeltaSeconds, Interp));
+
+	// Walking: diagonal leg pairs swing, each footfall stomps up dust.
+	const float Gait = FMath::Min(1.f, Speed / 100.f);
+	const float PrevPhase = StepPhase;
+	StepPhase += DeltaSeconds * (2.f + Speed / 45.f) * (Gait > 0.05f ? 1.f : 0.f);
+	const float Swing = FMath::Sin(StepPhase) * 22.f * Gait;
+	Pitch(FrontLegs[0], FrontLegPitch + Swing);
+	Pitch(FrontLegs[1], FrontLegPitch - Swing);
+	Pitch(BackLegs[0], -Swing);
+	Pitch(BackLegs[1], Swing);
+	if (Gait > 0.3f && FMath::FloorToInt(PrevPhase / PI) != FMath::FloorToInt(StepPhase / PI))
+	{
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() + Forward() * 120.f, 6, 110.f, 10.f, 0.8f); }
+		if (Hero && DistToHero() < 900.f) { Hero->AddCameraShake(0.12f, 0.15f); }
+	}
+	TailPart->SetRelativeRotation(FRotator(-8.f, 180.f + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
+	// Panting while it recovers, slow breathing while asleep.
+	const float Breath = State == EState::Recover ? 0.035f * FMath::Sin(AnimTime * 9.f) : State == EState::Sleep ? 0.02f * FMath::Sin(AnimTime * 1.5f) : 0.f;
+	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, 1.f + Breath));
+
+	CrystalGlow = FMath::FInterpTo(CrystalGlow, Glow, DeltaSeconds, 6.f);
 	if (CrystalMaterial)
 	{
-		const float Glow = State == EState::Rest ? 0.6f + 0.4f * FMath::Sin(AnimTime * 8.f) : 0.1f;
-		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(Glow, FlashAmount));
-		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.8f, 0.5f, 1.f));
+		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(CrystalGlow, FlashAmount));
+		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.45f, 0.88f, 1.f));
 	}
-	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, State == EState::Sleep ? 0.92f + 0.03f * FMath::Sin(AnimTime * 1.5f) : 1.f));
 }
 
-void ACMMossback::DeathBurst(const FCMHit& Hit)
+void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 {
-	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->DefeatedBosses.Add(TEXT("Mossback")); }
-	// Slow motion and a shake, the shell flashes, then the whole body explodes outward.
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->DefeatedBosses.Add(BossFlag); }
+	// Slow motion and a shake, the body flashes, then it explodes and the crystals shatter into glowing shards.
 	UWorld* World = GetWorld();
 	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f);
 	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); }
 	Flash(1.f, FLinearColor::White);
+	WaveAge = -1.f;
+	Shards.Reset();
 	FTimerHandle Burst, Restore;
-	TWeakObjectPtr<ACMMossback> Self(this);
+	TWeakObjectPtr<ACMCrystalSnapper> Self(this);
 	World->GetTimerManager().SetTimer(Burst, FTimerDelegate::CreateWeakLambda(World, [Self]()
 	{
 		if (!Self.IsValid()) return;
-		Self->BurstIntoVoxels(Self->GetActorLocation() - FVector(0, 0, 100.f), 3000, true, 1.f, 2.f, BossCrystal);
-		if (UCMVoxelFX* FX = UCMVoxelFX::Get(Self.Get())) { FX->DustRing(Self->FeetLocation(), 32, 420.f, 14.f, 1.3f); }
+		Self->BurstIntoVoxels(Self->GetActorLocation() - FVector(0, 0, 100.f), 3500, true, 1.1f, 2.f, SnapCrystal);
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(Self.Get())) { FX->DustRing(Self->FeetLocation(), 36, 480.f, 15.f, 1.4f); }
 	}), 0.06f, false);
 	// 0.6 s of real time at 0.3 dilation.
 	World->GetTimerManager().SetTimer(Restore, FTimerDelegate::CreateWeakLambda(World, [World]()
@@ -521,11 +958,11 @@ void ACMMossback::DeathBurst(const FCMHit& Hit)
 	}), 0.18f, false);
 }
 
-void ACMMossback::Die(const FCMHit& Hit)
+void ACMCrystalSnapper::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 	{
-		GM->ShowMessage(NSLOCTEXT("CM", "BossDown", "The Mossback is defeated. The old cave lies open."));
+		GM->ShowMessage(NSLOCTEXT("CM", "BossDown", "The Giant Crystal Snapper is defeated. The old cave lies open."));
 	}
 }

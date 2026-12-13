@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- The Giant Crystal Snapper replaces the Mossback as the Brackenfold Meadow mini-boss: a huge
+  snapping turtle with a stepped, spiked, mossy shell and three clusters of glowing crystals.
+  - It stomps toward you and snaps with a short bite up close.
+  - Signature attack: it rears up as its crystals flare, lunges at where you stood, then slams the
+    ground. The slam cracks the earth, sends out a shockwave ring (jump over it) and a line of
+    crystal shards. Below half health it rears faster and adds a second shard line.
+  - Its raised claws and shell deflect hits from the front while it rears and lunges, and hits
+    from behind do half damage. After the slam it pants with steam rising from its shell and
+    takes extra damage, most of all from charged slashes and fire.
+  - It bursts into voxels and its crystals shatter into glowing shards when defeated.
+  - Saves that beat the Mossback count it as defeated.
+
 ## [0.3.0] - 2026-12-13
 
 A new crystal HUD, bow and fire magic, jumping, a free camera, monsters that burst into voxels,

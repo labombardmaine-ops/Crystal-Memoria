@@ -617,7 +617,8 @@ ACMArea::ACMArea()
 	EnemyClasses.Add(TEXT("Reedskitter"), ACMReedskitter::StaticClass());
 	EnemyClasses.Add(TEXT("Shoalcrab"), ACMShoalcrab::StaticClass());
 	EnemyClasses.Add(TEXT("Thornhorn"), ACMThornhorn::StaticClass());
-	EnemyClasses.Add(TEXT("Mossback"), ACMMossback::StaticClass());
+	EnemyClasses.Add(TEXT("CrystalSnapper"), ACMCrystalSnapper::StaticClass());
+	EnemyClasses.Add(TEXT("Mossback"), ACMCrystalSnapper::StaticClass()); // older map files
 }
 
 bool ACMArea::LoadMap()
@@ -998,7 +999,8 @@ ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 	// Mini-bosses stay beaten, also after loading a file.
 	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 	{
-		if (GI->DefeatedBosses.Contains(Entry.Type)) return nullptr;
+		const FName Flag = Entry.Type == TEXT("Mossback") ? FName(TEXT("CrystalSnapper")) : Entry.Type;
+		if (GI->DefeatedBosses.Contains(Flag)) return nullptr;
 	}
 	const TSubclassOf<ACMEnemy>* Cls = EnemyClasses.Find(Entry.Type);
 	if (!Cls || !*Cls || !GetWorld()) return nullptr;
@@ -1023,7 +1025,7 @@ void ACMArea::Tick(float DeltaSeconds)
 		if (Slot.Enemy.IsValid() && !Slot.Enemy->IsDead()) continue;
 		if (Slot.DeadTime < 0.f) { Slot.DeadTime = Now; continue; }
 		if (Now - Slot.DeadTime < RespawnDelay) continue;
-		if (Slot.Entry.Type == TEXT("Mossback")) continue; // mini-boss stays defeated
+		if (Slot.Entry.Type == TEXT("CrystalSnapper") || Slot.Entry.Type == TEXT("Mossback")) continue; // mini-boss stays defeated
 		if (Player && FVector::Dist2D(Player->GetActorLocation(), TileToWorld(Slot.Entry.Tile)) < 2000.f) continue;
 		Slot.Enemy = SpawnEnemy(Slot.Entry);
 		Slot.DeadTime = -1.f;

@@ -78,30 +78,67 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> HeadPart;
 };
 
-/** Mini-boss: giant mossy tortoise. Rolls in its shell (invulnerable), then rests with its crystal exposed. */
+/** One crystal shard due to burst out of the ground. */
+struct FCMSnapperShard { FVector Location; float Time; bool bDone; };
+
+/**
+ * Mini-boss: the Giant Crystal Snapper, a huge snapping turtle with crystals growing from its shell.
+ * Stomps toward the hero and bites up close. Signature attack: rears up (telegraph), lunges,
+ * slams the ground (shockwave ring to jump over, and a line of crystal shards), then recovers
+ * exposed and panting. Its front deflects hits while it rears and lunges.
+ */
 UCLASS()
-class CRYSTALMEMORIA_API ACMMossback : public ACMEnemy
+class CRYSTALMEMORIA_API ACMCrystalSnapper : public ACMEnemy
 {
 	GENERATED_BODY()
 public:
-	ACMMossback();
+	ACMCrystalSnapper();
+	/** Save flag for a defeated Snapper (older saves used "Mossback"). */
+	static const FName BossFlag;
 protected:
-	enum class EState : uint8 { Sleep, Walk, Roll, Rest };
+	enum class EState : uint8 { Sleep, Walk, Bite, Rear, Lunge, Impact, Recover };
 	virtual void BuildBody() override;
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual bool CanBeHurtBy(const FCMHit& Hit) const override { return State == EState::Rest || State == EState::Walk; }
+	virtual bool CanBeHurtBy(const FCMHit& Hit) const override;
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
-	virtual float CurrentContactDamage() const override { return State == EState::Roll ? ContactDamage * 1.5f : ContactDamage; }
+	virtual bool IsContactDangerous() const override { return State != EState::Sleep && State != EState::Recover; }
+	virtual float CurrentContactDamage() const override { return State == EState::Lunge ? 18.f : ContactDamage; }
 	virtual void Die(const FCMHit& Hit) override;
 	virtual void DeathBurst(const FCMHit& Hit) override;
 	void SetState(EState S);
+	bool IsEnraged() const { return Health < MaxHealth * 0.5f; }
+	bool IsFromFront(const FCMHit& Hit) const;
+	FVector Forward() const { return FRotator(0, BodyYaw, 0).Vector(); }
+	void StartImpact();
+	void TickEffects(float DeltaSeconds);
+	void HurtHero(float Damage, const FVector& From, float Knockback);
+
 	EState State = EState::Sleep;
-	FVector RollDir = FVector::ForwardVector;
-	float NextSteer = 0.f;
+	FVector LungeDir = FVector::ForwardVector;
+	FVector LungeTarget = FVector::ZeroVector;
+	float NextSignature = 0.f;
+	float NextBite = 0.f;
+	bool bBiteHit = false;
+	float StepPhase = 0.f;
+
+	/** Expanding shockwave ring after the slam. */
+	FVector WaveCenter = FVector::ZeroVector;
+	float WaveAge = -1.f;
+	bool bWaveHit = false;
+	/** Crystal shards erupting along a line, one after another. */
+	TArray<FCMSnapperShard> Shards;
+	bool bShardHit = false;
+
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShellPart;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> NeckPart;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> HeadPart;
-	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> CrystalPart;
-	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Legs;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> JawPart;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TailPart;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> FrontLegs;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> BackLegs;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Crystals;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> CrystalMaterial;
+	float CrystalGlow = 0.1f;
 };
+
