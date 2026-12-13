@@ -50,6 +50,11 @@ void ACMPlayerController::CMMenuKey(FName Key)
 	}
 }
 
+void ACMPlayerController::CMUpdates(int32 View)
+{
+	if (UCMMenu* M = GetMenu()) { M->DevUpdateView(View); }
+}
+
 void ACMPlayerController::CMChoose(int32 Index)
 {
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())

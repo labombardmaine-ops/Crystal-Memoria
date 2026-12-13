@@ -52,6 +52,8 @@ public:
 	/** A shop's wares ("Item" or "Weapon"), bought with gold; ShopName titles the panel. */
 	void OpenShop(FName ShopKind, const FText& ShopName);
 	void Close();
+	/** Dev: 0 opens Check for Updates, 1 its release notes, 2 the notes scrolled to the end. */
+	void DevUpdateView(int32 View);
 
 	/**
 	 * Area change: the game blurs while a soft-edged wipe sweeps across the screen in the
@@ -89,6 +91,12 @@ private:
 	// --- Screens ---
 	void DrawTitle();
 	void DrawTitleLoad();
+	/** Check for Updates: the result panel over the title, and the release notes reader. */
+	void DrawUpdatePanel();
+	enum class EUpdateView : uint8 { None, Panel, Notes };
+	EUpdateView UpdateView = EUpdateView::None;
+	float NotesScroll = 0.f, NotesMaxScroll = 0.f;
+	TSharedPtr<class FCMUpdateCheck> Updater;
 	void DrawShop();
 	FName ShopKind;
 	FText ShopTitle;

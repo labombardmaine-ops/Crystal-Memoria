@@ -27,6 +27,7 @@ public:
 	UFUNCTION(Exec) void CMMenu(int32 Tab = 0);
 	/** Sends a key press to the open menu, e.g. CMMenuKey Down. */
 	UFUNCTION(Exec) void CMMenuKey(FName Key);
+	UFUNCTION(Exec) void CMUpdates(int32 View = 0);
 	/** Picks a dialogue choice (0 = first). */
 	UFUNCTION(Exec) void CMChoose(int32 Index);
 	/** Saves straight to a file (1..3) as if picked at the crystal. */

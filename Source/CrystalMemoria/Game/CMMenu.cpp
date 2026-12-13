@@ -1,4 +1,6 @@
 ﻿#include "Game/CMMenu.h"
+#include "Game/CMUpdateCheck.h"
+#include "HAL/PlatformProcess.h"
 #include "Game/CMUIKit.h"
 #include "Game/CMHUD.h"
 #include "Game/CMGameMode.h"
@@ -253,6 +255,11 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		}
 		return true;
 	}
+	if ((Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) && Screen == ECMScreen::Title && UpdateView == EUpdateView::Notes)
+	{
+		NotesScroll += (Key == EKeys::MouseScrollUp ? -80.f : 80.f) * (Kit ? Kit->Scale() : 1.f);
+		return true;
+	}
 	if (Event == IE_Released) return bModal;
 	if (Event == IE_Axis) return IsOpen();
 	if (Event != IE_Pressed && Event != IE_Repeat) return false;
@@ -295,8 +302,8 @@ void UCMMenu::OnAction(EAction A)
 	const bool bAdjustable = Cur && Cur->bAdjust && !Confirm.bOpen;
 	switch (A)
 	{
-	case EAction::Up: Navigate(0, -1); break;
-	case EAction::Down: Navigate(0, 1); break;
+	case EAction::Up: if (UpdateView == EUpdateView::Notes && Screen == ECMScreen::Title) { NotesScroll -= 60.f * Kit->Scale(); } else { Navigate(0, -1); } break;
+	case EAction::Down: if (UpdateView == EUpdateView::Notes && Screen == ECMScreen::Title) { NotesScroll += 60.f * Kit->Scale(); } else { Navigate(0, 1); } break;
 	case EAction::Left: if (bAdjustable) { Adjust = -1; } else { Navigate(-1, 0); } break;
 	case EAction::Right: if (bAdjustable) { Adjust = 1; } else { Navigate(1, 0); } break;
 	case EAction::Confirm: Activated = Focus; break;
@@ -307,6 +314,12 @@ void UCMMenu::OnAction(EAction A)
 			Focus = Confirm.ReturnFocus;
 			Confirm = FConfirm();
 			if (Cb) { Cb(false); }
+		}
+		else if (Screen == ECMScreen::Title && UpdateView != EUpdateView::None)
+		{
+			const bool bNotes = UpdateView == EUpdateView::Notes;
+			UpdateView = bNotes ? EUpdateView::Panel : EUpdateView::None;
+			Focus = bNotes ? FName(TEXT("UpdNotes")) : FName(TEXT("TUpdate"));
 		}
 		else if (bShowControls && (Screen == ECMScreen::TitleOptions || Screen == ECMScreen::Pause))
 		{
@@ -659,6 +672,12 @@ void UCMMenu::DrawTitle()
 		LogoBottom = LY + 10.f * LPx;
 	}
 
+	if (UpdateView != EUpdateView::None)
+	{
+		DrawUpdatePanel();
+		return;
+	}
+
 	// Buttons on a glass panel.
 	const float BW = 440.f * S, BH = 60.f * S, Gap = 14.f * S;
 	const float PW = BW + 80.f * S, PH = 5.f * BH + 4.f * Gap + 70.f * S;
@@ -691,7 +710,207 @@ void UCMMenu::DrawTitle()
 
 	const FString Version = FString(TEXT("v")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion;
 	Kit->TextRight(Version, W - 30.f * S, H - 40.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+
+	// Check for Updates, tucked into the bottom-left corner.
+	if (Button(TEXT("TUpdate"), 30.f * S, H - 100.f * S, 330.f * S, 52.f * S, TEXT("Check for Updates")))
+	{
+		if (!Updater) { Updater = MakeShared<FCMUpdateCheck>(); }
+		Updater->Start(GetDefault<UGeneralProjectSettings>()->ProjectVersion);
+		UpdateView = EUpdateView::Panel;
+		Focus = NAME_None;
+		return;
+	}
 	DrawHint(TEXT("Arrows / stick  Choose      Enter / (A)  Select"));
+}
+
+namespace
+{
+	/** Release notes are Markdown: drop images, HTML and tables; keep link text, headings and bullets. */
+	FString StripLinks(const FString& In)
+	{
+		FString Out;
+		for (int32 I = 0; I < In.Len(); ++I)
+		{
+			const bool bImage = In[I] == TEXT('!') && I + 1 < In.Len() && In[I + 1] == TEXT('[');
+			if (In[I] == TEXT('[') || bImage)
+			{
+				const int32 Open = bImage ? I + 1 : I;
+				const int32 Close = In.Find(TEXT("]("), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open);
+				const int32 End = Close >= 0 ? In.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Close) : -1;
+				if (Close >= 0 && End >= 0)
+				{
+					if (!bImage) { Out += In.Mid(Open + 1, Close - Open - 1); }
+					I = End;
+					continue;
+				}
+			}
+			Out.AppendChar(In[I]);
+		}
+		return Out;
+	}
+
+	TArray<FString> NotesToLines(const FString& Body)
+	{
+		TArray<FString> Raw, Out;
+		Body.Replace(TEXT("\r"), TEXT("")).ParseIntoArray(Raw, TEXT("\n"), false);
+		for (const FString& L : Raw)
+		{
+			FString T = L.TrimStartAndEnd();
+			if (T.StartsWith(TEXT("<")) || T.StartsWith(TEXT("|"))) continue; // HTML and tables
+			const bool bIndent = L.StartsWith(TEXT("  "));
+			while (T.StartsWith(TEXT("#"))) { T.RightChopInline(1); }
+			if (T.StartsWith(TEXT("- ")) || T.StartsWith(TEXT("* "))) { T = (bIndent ? TEXT("    - ") : TEXT("- ")) + T.RightChop(2); }
+			T = StripLinks(T);
+			T.ReplaceInline(TEXT("**"), TEXT(""));
+			T.ReplaceInline(TEXT("*"), TEXT(""));
+			T.ReplaceInline(TEXT("`"), TEXT(""));
+			T.TrimEndInline();
+			if (T.TrimStart().IsEmpty() && Out.Num() && Out.Last().IsEmpty()) continue;
+			Out.Add(bIndent ? T : T.TrimStart());
+		}
+		return Out;
+	}
+}
+
+void UCMMenu::DevUpdateView(int32 View)
+{
+	if (Screen != ECMScreen::Title) return;
+	if (View == 0 || !Updater)
+	{
+		if (!Updater) { Updater = MakeShared<FCMUpdateCheck>(); }
+		Updater->Start(GetDefault<UGeneralProjectSettings>()->ProjectVersion);
+		UpdateView = EUpdateView::Panel;
+	}
+	else
+	{
+		UpdateView = EUpdateView::Notes;
+		NotesScroll = View > 1 ? 100000.f : 0.f;
+	}
+	Focus = NAME_None;
+}
+
+void UCMMenu::DrawUpdatePanel()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale(), W = C->ClipX, H = C->ClipY;
+	if (!Updater) { UpdateView = EUpdateView::None; return; }
+	const FCMUpdateCheck::EState St = Updater->GetState();
+	const FString Cur = TEXT("v") + Updater->GetCurrent();
+	const float Px = Kit->FontPx(3.f), SmallPx = Kit->FontPx(2.f);
+
+	if (UpdateView == EUpdateView::Notes)
+	{
+		// Scrollable release notes on glass.
+		const float PW = FMath::Min(1100.f * S, W - 80.f * S), PH = FMath::Min(760.f * S, H - 120.f * S);
+		const float PX = (W - PW) * 0.5f, PY = (H - PH) * 0.5f;
+		Kit->Glass(PX, PY, PW, PH, Appear);
+		const FString Head = Updater->GetReleaseName().IsEmpty() ? (TEXT("What's new in ") + Updater->GetLatest()) : Updater->GetReleaseName();
+		Kit->TextCentered(Head, PX + PW * 0.5f, PY + 28.f * S, Kit->FontPx(3.5f), Fade(UCMUIKit::TextColor));
+		const float TX = PX + 44.f * S, TW = PW - 100.f * S, TY0 = PY + 90.f * S, TH = PH - 200.f * S;
+		const float LineH = 8.f * SmallPx + 8.f * S;
+		TArray<FString> Lines;
+		for (const FString& L : NotesToLines(Updater->GetNotes()))
+		{
+			if (L.IsEmpty()) { Lines.Add(FString()); continue; }
+			Lines.Append(Kit->Wrap(L, SmallPx, TW));
+		}
+		NotesMaxScroll = FMath::Max(0.f, Lines.Num() * LineH - TH);
+		NotesScroll = FMath::Clamp(NotesScroll, 0.f, NotesMaxScroll);
+		for (int32 I = 0; I < Lines.Num(); ++I)
+		{
+			const float Y = TY0 + I * LineH - NotesScroll;
+			if (Y < TY0 - 1.f || Y + LineH > TY0 + TH + 1.f) continue; // only whole lines inside the window
+			Kit->Text(Lines[I], TX, Y, SmallPx, Fade(UCMUIKit::TextColor));
+		}
+		// Scroll bar.
+		if (NotesMaxScroll > 0.f)
+		{
+			const float BarX = PX + PW - 36.f * S, Frac = TH / (TH + NotesMaxScroll);
+			Kit->Rect(BarX, TY0, 6.f * S, TH, FLinearColor(1, 1, 1, 0.12f * Appear));
+			Kit->Rect(BarX, TY0 + (TH - TH * Frac) * (NotesScroll / NotesMaxScroll), 6.f * S, TH * Frac, Fade(UCMUIKit::Accent));
+		}
+		const float BW = 260.f * S, BH = 56.f * S, BY = PY + PH - BH - 28.f * S;
+		if (Button(TEXT("UpdGet"), PX + PW * 0.5f - BW - 10.f * S, BY, BW, BH, TEXT("Update")))
+		{
+			FPlatformProcess::LaunchURL(*Updater->GetReleaseUrl(), nullptr, nullptr);
+		}
+		if (Button(TEXT("UpdBack"), PX + PW * 0.5f + 10.f * S, BY, BW, BH, TEXT("Back")))
+		{
+			UpdateView = EUpdateView::Panel;
+			Focus = TEXT("UpdNotes");
+		}
+		if (Focus.IsNone()) { Focus = TEXT("UpdBack"); }
+		DrawHint(TEXT("Up / Down or wheel  Scroll      Esc / (B)  Back"));
+		return;
+	}
+
+	const float PW = 940.f * S, PH = 300.f * S;
+	const float PX = (W - PW) * 0.5f, PY = H * 0.5f - PH * 0.3f;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	Kit->TextCentered(TEXT("CHECK FOR UPDATES"), PX + PW * 0.5f, PY + 28.f * S, Kit->FontPx(3.5f), Fade(UCMUIKit::TextColor));
+	const float MsgY = PY + 100.f * S;
+	const float BW = 270.f * S, BH = 56.f * S, BY = PY + PH - BH - 30.f * S;
+	auto CloseButton = [&](float X, const TCHAR* Label)
+	{
+		if (Button(TEXT("UpdClose"), X, BY, BW, BH, Label))
+		{
+			UpdateView = EUpdateView::None;
+			Focus = TEXT("TUpdate");
+			return true;
+		}
+		return false;
+	};
+	switch (St)
+	{
+	case FCMUpdateCheck::EState::Checking:
+	{
+		const int32 Dots = 1 + (int32)(Now * 3.f) % 3;
+		Kit->TextCentered(TEXT("Checking for a newer version") + FString::ChrN(Dots, TEXT('.')), PX + PW * 0.5f, MsgY, Px, Fade(UCMUIKit::TextColor));
+		CloseButton(PX + (PW - BW) * 0.5f, TEXT("Cancel"));
+		if (Focus.IsNone()) { Focus = TEXT("UpdClose"); }
+		break;
+	}
+	case FCMUpdateCheck::EState::UpToDate:
+		Kit->TextCentered(FString::Printf(TEXT("You're up to date (%s)"), *Cur), PX + PW * 0.5f, MsgY, Px, Fade(UCMUIKit::TextColor));
+		CloseButton(PX + (PW - BW) * 0.5f, TEXT("OK"));
+		if (Focus.IsNone()) { Focus = TEXT("UpdClose"); }
+		break;
+	case FCMUpdateCheck::EState::Failed:
+	{
+		const TArray<FString> Lines = Kit->Wrap(Updater->GetError(), SmallPx, PW - 80.f * S);
+		for (int32 I = 0; I < Lines.Num(); ++I)
+		{
+			Kit->TextCentered(Lines[I], PX + PW * 0.5f, MsgY - 10.f * S + I * (8.f * SmallPx + 8.f * S), SmallPx, Fade(UCMUIKit::TextColor));
+		}
+		CloseButton(PX + (PW - BW) * 0.5f, TEXT("OK"));
+		if (Focus.IsNone()) { Focus = TEXT("UpdClose"); }
+		break;
+	}
+	case FCMUpdateCheck::EState::Available:
+	{
+		Kit->TextCentered(FString::Printf(TEXT("Version %s is available!"), *Updater->GetLatest()), PX + PW * 0.5f, MsgY - 12.f * S, Px, Fade(FLinearColor(0.75f, 0.97f, 1.f)));
+		Kit->TextCentered(FString::Printf(TEXT("You have %s"), *Cur), PX + PW * 0.5f, MsgY + 40.f * S, SmallPx, Fade(UCMUIKit::TextDim));
+		const float X0 = PX + (PW - 3.f * BW - 2.f * 14.f * S) * 0.5f;
+		if (Button(TEXT("UpdNotes"), X0, BY, BW, BH, TEXT("See Changes")))
+		{
+			UpdateView = EUpdateView::Notes;
+			NotesScroll = 0.f;
+			Focus = NAME_None;
+			return;
+		}
+		if (Button(TEXT("UpdGet"), X0 + BW + 14.f * S, BY, BW, BH, TEXT("Update")))
+		{
+			FPlatformProcess::LaunchURL(*Updater->GetReleaseUrl(), nullptr, nullptr);
+		}
+		CloseButton(X0 + 2.f * (BW + 14.f * S), TEXT("Later"));
+		if (Focus.IsNone()) { Focus = TEXT("UpdGet"); }
+		break;
+	}
+	default:
+		UpdateView = EUpdateView::None;
+		break;
+	}
+	DrawHint(TEXT("Arrows / stick  Choose      Enter / (A)  Select      Esc / (B)  Close"));
 }
 
 void UCMMenu::DrawTitleLoad()
