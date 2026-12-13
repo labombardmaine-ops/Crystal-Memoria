@@ -9,8 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - New hero look from Matt's concept sheet, taller and slimmer (about 3.3 heads tall instead of a chibi 2): chestnut hair with a full fringe, silver circlet with a
   red gem, violet eyes, rose tunic with lavender trim, leather bandolier and belt, purple
-  trousers, brown boots, a hooded magenta cape that streams behind when running, a steel sword
-  with a crystal fuller and gold guard, and a round wooden shield with a violet face.
+  trousers, brown boots, a steel sword
+  with a crystal fuller and gold guard worn in a leather scabbard across the back (drawn the
+  instant you attack, put away after a few idle seconds), and a round wooden shield with a violet face.
 - The Giant Crystal Snapper's crystals cast real cyan light onto its shell, the ground and you.
   The light pulses slowly, flares as it rears up, flashes on the slam, dims while it recovers and
   goes out when the crystals shatter.

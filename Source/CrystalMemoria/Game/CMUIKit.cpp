@@ -77,7 +77,7 @@ namespace
 		case 'P': Out = FLinearColor(0.9f, 0.16f, 0.32f); return true;     // potion
 		case 'C': Out = FLinearColor(0.87f, 0.26f, 0.54f); return true;    // tunic rose
 		case 'c': Out = FLinearColor(0.69f, 0.18f, 0.42f); return true;    // tunic shade
-		case 'M': Out = FLinearColor(0.62f, 0.2f, 0.46f); return true;      // cape
+		case 'M': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender shoulders
 		case 'r': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender collar
 		default: return false;
 		}

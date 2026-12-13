@@ -240,9 +240,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LegR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Sword;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShieldPart;
+	/** Leather scabbard worn diagonally across the back, hilt over the right shoulder. */
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Scabbard;
+	/** Sword sits in the scabbard after a few idle seconds; attacking draws it instantly. */
+	bool bSwordSheathed = true;
+	float SwordIdleTime = 0.f;
+	/** >= 0 while the reach-back-to-sheathe motion plays. */
+	float SheatheAnim = -1.f;
+	void SetSwordSheathed(bool bSheathed);
 	TArray<FName> Inventory;
 	FName Equipped[3];
-	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ScarfTail;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SwordMaterial;
 
 	float InputUp = 0.f;

@@ -16,7 +16,7 @@ namespace CMItems
 			Add(TEXT("CrystalBlade"), NSLOCTEXT("CM", "ItemBlade", "Crystal Blade"), ECMEquipSlot::Weapon, 2, 0,
 				NSLOCTEXT("CM", "ItemBladeD", "A steel blade with a vein of living crystal. It hums when it stores a memory."), TEXT("Sword"));
 			Add(TEXT("TravelersTunic"), NSLOCTEXT("CM", "ItemTunic", "Traveler's Tunic"), ECMEquipSlot::Armor, 0, 1,
-				NSLOCTEXT("CM", "ItemTunicD", "Rose linen with a hooded cape. Light and warm."), TEXT("Tunic"));
+				NSLOCTEXT("CM", "ItemTunicD", "Rose linen trimmed in lavender. Light and warm."), TEXT("Tunic"));
 			Add(TEXT("DriftwoodBuckler"), NSLOCTEXT("CM", "ItemBuckler", "Driftwood Buckler"), ECMEquipSlot::Shield, 0, 1,
 				NSLOCTEXT("CM", "ItemBucklerD", "A small round shield of sea-worn wood with a crystal stud."), TEXT("Shield"));
 			return L;

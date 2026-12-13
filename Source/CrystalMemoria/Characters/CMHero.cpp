@@ -196,7 +196,7 @@ void ACMHero::BuildBody()
 	LegR = AddPart(TEXT("LegR"), Leg, FVector(2, 2, 14), nullptr, FVector(0, 2.1f, 14));
 
 	// Torso: rose tunic with lavender trim, leather bandolier across the chest, belt with a
-	// silver buckle and a pouch, the cape's collar over the shoulders.
+	// silver buckle and a pouch, a lavender yoke across the shoulders.
 	FCMVoxelGrid Body(6, 9, 12);
 	Body.Box(0, 0, 0, 5, 8, 11, HeroPink);
 	Body.Box(0, 0, 0, 5, 8, 0, HeroTrim);           // hem
@@ -213,9 +213,9 @@ void ACMHero::BuildBody()
 	Body.Set(5, 4, 8, Gold);
 	Body.Box(5, 3, 11, 5, 5, 11, HeroTrim);         // collar
 	Body.Set(5, 4, 11, Skin); Body.Set(4, 4, 11, Skin);
-	Body.Box(0, 0, 11, 3, 8, 11, HeroCape);         // cape over the shoulders
-	Body.Box(0, 0, 9, 0, 8, 11, HeroCape);
-	Body.Set(4, 1, 11, Gold); Body.Set(4, 7, 11, Gold); // clasps
+	Body.Box(0, 1, 11, 3, 7, 11, HeroTrim);         // shoulder yoke
+	Body.Box(0, 2, 6, 0, 6, 9, HeroPink);           // back panel
+	Body.Box(0, 4, 4, 0, 4, 10, HeroPinkShade);     // back seam
 	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 4.5f, 0), nullptr, FVector(0, 0, 14));
 
 	// Arms: short rose sleeve with a lavender cuff, bare forearm, leather bracer with gold.
@@ -257,16 +257,6 @@ void ACMHero::BuildBody()
 	H.Set(10, 5, 7, Heart); H.Set(10, 5, 8, Steel); H.Set(10, 4, 7, Steel); H.Set(10, 6, 7, Steel);
 	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
-	// Hooded magenta cape hanging behind, down to the boots (flutters while running).
-	FCMVoxelGrid Cape(2, 9, 20);
-	Cape.Box(0, 0, 0, 0, 8, 19, HeroCape);
-	Cape.Box(0, 0, 0, 0, 0, 19, HeroCapeShade); Cape.Box(0, 8, 0, 0, 8, 19, HeroCapeShade);
-	for (int32 Y = 2; Y <= 6; Y += 2) { Cape.Box(0, Y, 0, 0, Y, 14, HeroCapeShade); } // folds
-	for (int32 Y = 1; Y <= 7; Y += 3) { Cape.Set(0, Y, 0, 0); Cape.Set(0, Y + 1, 0, 0); } // ragged hem
-	Cape.Box(1, 2, 16, 1, 6, 19, HeroCape);       // bunched hood
-	Cape.Box(1, 3, 16, 1, 5, 16, HeroCapeShade);
-	ScarfTail = AddPart(TEXT("Cape"), Cape, FVector(1.5f, 4.5f, 20), Torso, FVector(-3.2f, 0, 12));
-
 	// Sword: steel blade with a crystal fuller (it glows with stored memories), gold guard and pommel.
 	FCMVoxelGrid S(21, 3, 3);
 	S.Box(0, 1, 1, 3, 1, 1, Leather);
@@ -277,6 +267,19 @@ void ACMHero::BuildBody()
 	S.Box(6, 1, 1, 17, 1, 1, Crystal);
 	S.Set(20, 1, 1, Steel);
 	Sword = AddPart(TEXT("Sword"), S, FVector(1.5f, 1.5f, 1.5f), ArmR, FVector(0.5f, 0, -11));
+
+	// Scabbard: brown leather with gold at the mouth and tip, in the sword's own frame so the
+	// blade slides into it. Worn on the back on the bandolier strap (right shoulder to left hip).
+	FCMVoxelGrid Sc(17, 5, 3);
+	Sc.Box(0, 0, 0, 16, 4, 2, Leather);
+	Sc.Box(0, 0, 0, 16, 0, 2, LeatherDark);
+	Sc.Box(0, 0, 0, 1, 4, 2, Gold);              // mouth
+	Sc.Box(15, 0, 0, 16, 4, 2, Gold);            // chape
+	Sc.Box(16, 1, 0, 16, 3, 2, HeroBootLight);
+	Sc.Box(7, 0, 0, 7, 4, 2, LeatherDark);       // strap loop
+	Scabbard = AddPart(TEXT("Scabbard"), Sc, FVector(-3.5f, 2.5f, 1.5f), Torso, FVector(-6.2f, 4.5f, 12.5f));
+	Scabbard->SetRelativeRotation(FRotator(-67.f, -70.f, 90.f));
+	SetSwordSheathed(true);
 
 	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
 	FCMVoxelGrid Sh(9, 2, 9);
@@ -974,7 +977,27 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 
 	const float Bob = (Moving > 0.05f ? FMath::Abs(FMath::Cos(WalkPhase)) * 0.8f : FMath::Sin(WalkPhase * 0.5f) * 0.15f) * BodyVoxelSize;
 	Torso->SetRelativeLocation(FVector(0, 0, 14 * BodyVoxelSize + Bob));
-	ScarfTail->SetRelativeRotation(FRotator(-4.f - 34.f * Moving + (2.f + 5.f * Moving) * FMath::Sin(WalkPhase * 1.7f), 0, 0));
+
+	// Sheathing: attacking or charging draws the sword at once; ~3 s idle puts it away
+	// with a quick reach over the right shoulder.
+	const bool bUsingSword = SwingTime >= 0.f || bAttackHeld;
+	if (bUsingSword)
+	{
+		SwordIdleTime = 0.f;
+		SheatheAnim = -1.f;
+		if (bSwordSheathed) { SetSwordSheathed(false); }
+	}
+	else if (!bSwordSheathed)
+	{
+		SwordIdleTime += DeltaSeconds;
+		if (SheatheAnim < 0.f && SwordIdleTime > 3.f) { SheatheAnim = 0.f; }
+	}
+	if (SheatheAnim >= 0.f)
+	{
+		SheatheAnim += DeltaSeconds;
+		if (!bSwordSheathed && SheatheAnim >= 0.18f) { SetSwordSheathed(true); }
+		if (SheatheAnim >= 0.4f) { SheatheAnim = -1.f; }
+	}
 
 	// Arms.
 	FRotator LeftArm(-30.f * S * Moving, 0, 0);
@@ -994,11 +1017,36 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		RightArm = FRotator(160.f + Shake, 0, 0);
 		SwordRot = FRotator(-90.f, 0, 0);
 	}
+	if (SheatheAnim >= 0.f)
+	{
+		// Reach up and back over the right shoulder, then drop the hand.
+		const float K = FMath::Sin(FMath::Clamp(SheatheAnim / 0.4f, 0.f, 1.f) * PI);
+		RightArm = FRotator(FMath::Lerp(RightArm.Pitch, 165.f, K), 0, FMath::Lerp(0.f, -20.f, K));
+	}
+	if (bSwordSheathed) { SwordRot = FRotator(-67.f, -70.f, 90.f); }
 	ArmL->SetRelativeRotation(LeftArm);
 	ArmR->SetRelativeRotation(FMath::RInterpTo(ArmR->GetRelativeRotation(), RightArm, DeltaSeconds, 40.f));
-	Sword->SetRelativeRotation(FMath::RInterpTo(Sword->GetRelativeRotation(), SwordRot, DeltaSeconds, 40.f));
+	if (bSwordSheathed) { Sword->SetRelativeRotation(SwordRot); }
+	else { Sword->SetRelativeRotation(FMath::RInterpTo(Sword->GetRelativeRotation(), SwordRot, DeltaSeconds, 40.f)); }
 
 	// Dodge squash.
 	const float Squash = DodgeTime >= 0.f ? 0.75f : 1.f;
 	BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(1.f, 1.f, Squash), DeltaSeconds, 25.f));
+}
+
+void ACMHero::SetSwordSheathed(bool bSheathed)
+{
+	if (!Sword || !Torso || !ArmR) return;
+	bSwordSheathed = bSheathed;
+	if (bSheathed)
+	{
+		// Grip sits above the right shoulder; the blade runs down inside the scabbard.
+		Sword->AttachToComponent(Torso, FAttachmentTransformRules::KeepRelativeTransform);
+		Sword->SetRelativeLocationAndRotation(FVector(-6.2f, 4.5f, 12.5f) * BodyVoxelSize, FRotator(-67.f, -70.f, 90.f));
+	}
+	else
+	{
+		Sword->AttachToComponent(ArmR, FAttachmentTransformRules::KeepRelativeTransform);
+		Sword->SetRelativeLocationAndRotation(FVector(0.5f, 0, -11) * BodyVoxelSize, FRotator(-10.f, 0, 0));
+	}
 }
