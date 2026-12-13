@@ -22,7 +22,7 @@ ACMPreviewStage::ACMPreviewStage()
 
 	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
 	Capture->SetupAttachment(Root);
-	Capture->SetRelativeLocation(FVector(-430.f, 0.f, 125.f));
+	Capture->SetRelativeLocation(FVector(-520.f, 0.f, 138.f));
 	Capture->SetRelativeRotation(FRotator(-5.f, 0.f, 0.f));
 	Capture->FOVAngle = 34.f;
 	Capture->bCaptureEveryFrame = false;
@@ -93,7 +93,7 @@ void ACMPreviewStage::BeginPlay()
 	CMVoxelMesher::BuildSection(Stage, 1, Wall, VS, FVector(330.f, -40.f * VS, -12.f * VS), false, Mat);
 
 	// The hero copy: no input, no movement, never possessed.
-	const FTransform T(FRotator(0.f, Yaw, 0.f), GetActorLocation() + FVector(0, 0, 92.f));
+	const FTransform T(FRotator(0.f, Yaw, 0.f), GetActorLocation() + FVector(0, 0, 113.f));
 	Model = GetWorld()->SpawnActorDeferred<ACMHero>(ACMHero::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Model)
 	{

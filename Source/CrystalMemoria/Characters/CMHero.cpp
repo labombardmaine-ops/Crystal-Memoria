@@ -35,9 +35,9 @@ ACMHero::ACMHero()
 {
 	MaxHealth = 40.f;
 	HitInvulnerability = 0.9f;
-	BodyVoxelSize = 7.5f;
+	BodyVoxelSize = 6.f;
 
-	GetCapsuleComponent()->InitCapsuleSize(34.f, 90.f);
+	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
 
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(GetCapsuleComponent());
@@ -182,53 +182,55 @@ void ACMHero::BuildBody()
 {
 	using namespace CMPal;
 
+	// Proportions: about 3.3 heads tall at 6 cm voxels (legs 14, torso 12, head 11).
 	// Legs: purple trousers, brown boots with turned-down cuffs. Pivot at hip (top center).
-	FCMVoxelGrid Leg(4, 4, 6);
-	Leg.Box(0, 0, 0, 3, 3, 1, HeroBoot);
+	FCMVoxelGrid Leg(4, 4, 14);
+	Leg.Box(0, 0, 0, 3, 3, 3, HeroBoot);
 	Leg.Box(0, 0, 0, 3, 3, 0, LeatherDark);   // sole
 	Leg.Box(3, 0, 0, 3, 3, 1, HeroBootLight); // toe cap
-	Leg.Box(0, 0, 2, 3, 3, 2, HeroBootLight); // cuff
-	Leg.Box(0, 0, 3, 3, 3, 5, HeroPants);
-	Leg.Box(0, 0, 3, 0, 3, 5, HeroPantsDark);
-	LegL = AddPart(TEXT("LegL"), Leg, FVector(2, 2, 6), nullptr, FVector(0, -2.f, 6));
-	LegR = AddPart(TEXT("LegR"), Leg, FVector(2, 2, 6), nullptr, FVector(0, 2.f, 6));
+	Leg.Box(0, 0, 4, 3, 3, 4, HeroBootLight); // cuff
+	Leg.Box(0, 0, 5, 3, 3, 13, HeroPants);
+	Leg.Box(0, 0, 5, 0, 3, 13, HeroPantsDark);
+	Leg.Box(1, 0, 9, 3, 3, 9, HeroPantsDark);  // knee crease
+	LegL = AddPart(TEXT("LegL"), Leg, FVector(2, 2, 14), nullptr, FVector(0, -2.1f, 14));
+	LegR = AddPart(TEXT("LegR"), Leg, FVector(2, 2, 14), nullptr, FVector(0, 2.1f, 14));
 
 	// Torso: rose tunic with lavender trim, leather bandolier across the chest, belt with a
 	// silver buckle and a pouch, the cape's collar over the shoulders.
-	FCMVoxelGrid Body(6, 10, 7);
-	Body.Box(0, 0, 0, 5, 9, 6, HeroPink);
-	Body.Box(0, 0, 0, 5, 9, 0, HeroTrim);           // hem
-	Body.Box(0, 0, 3, 0, 9, 5, HeroPinkShade);      // back shading
-	Body.Box(0, 0, 2, 5, 9, 2, Leather);            // belt
-	Body.Set(5, 4, 2, Steel); Body.Set(5, 5, 2, Steel); // buckle
-	Body.Box(4, 7, 1, 5, 8, 2, LeatherDark);        // pouch
-	for (int32 Z = 3; Z <= 6; ++Z)                  // bandolier, left shoulder to right hip
+	FCMVoxelGrid Body(6, 9, 12);
+	Body.Box(0, 0, 0, 5, 8, 11, HeroPink);
+	Body.Box(0, 0, 0, 5, 8, 0, HeroTrim);           // hem
+	Body.Box(0, 0, 4, 0, 8, 9, HeroPinkShade);      // back shading
+	Body.Box(0, 0, 3, 5, 8, 3, Leather);            // belt
+	Body.Set(5, 4, 3, Steel);                       // buckle
+	Body.Box(4, 6, 2, 5, 7, 3, LeatherDark);        // pouch
+	for (int32 Z = 5; Z <= 11; ++Z)                 // bandolier, left shoulder to right hip
 	{
-		const int32 Y = 1 + (6 - Z) * 2;
-		Body.Set(5, Y, Z, Leather); Body.Set(5, Y + 1, Z, Leather);
+		const int32 Y = 1 + (11 - Z);
+		Body.Set(5, Y, Z, Leather);
 		Body.Set(0, 8 - Y, Z, LeatherDark);
 	}
-	Body.Set(5, 4, 4, Gold);
-	Body.Box(5, 3, 6, 5, 6, 6, HeroTrim);           // collar
-	Body.Box(4, 4, 6, 5, 5, 6, Skin);
-	Body.Box(0, 0, 6, 3, 9, 6, HeroCape);           // cape over the shoulders
-	Body.Box(0, 0, 5, 0, 9, 6, HeroCape);
-	Body.Set(4, 1, 6, Gold); Body.Set(4, 8, 6, Gold); // clasps
-	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 5, 0), nullptr, FVector(0, 0, 6));
+	Body.Set(5, 4, 8, Gold);
+	Body.Box(5, 3, 11, 5, 5, 11, HeroTrim);         // collar
+	Body.Set(5, 4, 11, Skin); Body.Set(4, 4, 11, Skin);
+	Body.Box(0, 0, 11, 3, 8, 11, HeroCape);         // cape over the shoulders
+	Body.Box(0, 0, 9, 0, 8, 11, HeroCape);
+	Body.Set(4, 1, 11, Gold); Body.Set(4, 7, 11, Gold); // clasps
+	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 4.5f, 0), nullptr, FVector(0, 0, 14));
 
 	// Arms: short rose sleeve with a lavender cuff, bare forearm, leather bracer with gold.
-	FCMVoxelGrid Arm(3, 3, 7);
-	Arm.Box(0, 0, 5, 2, 2, 6, HeroPink);
-	Arm.Box(0, 0, 4, 2, 2, 4, HeroTrim);
-	Arm.Box(0, 0, 3, 2, 2, 3, Skin);
-	Arm.Box(0, 0, 1, 2, 2, 2, Leather);
-	Arm.Box(0, 0, 2, 2, 2, 2, LeatherDark);
-	Arm.Set(2, 1, 1, Gold);
+	FCMVoxelGrid Arm(3, 3, 12);
+	Arm.Box(0, 0, 9, 2, 2, 11, HeroPink);
+	Arm.Box(0, 0, 8, 2, 2, 8, HeroTrim);
+	Arm.Box(0, 0, 4, 2, 2, 7, Skin);
+	Arm.Box(0, 0, 1, 2, 2, 3, Leather);
+	Arm.Box(0, 0, 3, 2, 2, 3, LeatherDark);
+	Arm.Set(2, 1, 2, Gold);
 	Arm.Box(0, 0, 0, 2, 2, 0, Skin);
-	ArmL = AddPart(TEXT("ArmL"), Arm, FVector(1.5f, 1.5f, 7), Torso, FVector(0, -6.5f, 7));
-	ArmR = AddPart(TEXT("ArmR"), Arm, FVector(1.5f, 1.5f, 7), Torso, FVector(0, 6.5f, 7));
+	ArmL = AddPart(TEXT("ArmL"), Arm, FVector(1.5f, 1.5f, 12), Torso, FVector(0, -6.f, 11.5f));
+	ArmR = AddPart(TEXT("ArmR"), Arm, FVector(1.5f, 1.5f, 12), Torso, FVector(0, 6.f, 11.5f));
 
-	// Head: big chibi head, chestnut hair with a full fringe, silver circlet with a red gem,
+	// Head: chestnut hair with a full fringe, silver circlet with a red gem,
 	// large violet eyes.
 	FCMVoxelGrid H(11, 11, 11);
 	H.Box(1, 1, 0, 9, 9, 7, Skin);
@@ -253,41 +255,41 @@ void ACMHero::BuildBody()
 	H.Box(1, 0, 7, 9, 0, 7, SteelShade); H.Box(1, 10, 7, 9, 10, 7, SteelShade);
 	H.Box(0, 1, 7, 0, 9, 7, SteelShade);
 	H.Set(10, 5, 7, Heart); H.Set(10, 5, 8, Steel); H.Set(10, 4, 7, Steel); H.Set(10, 6, 7, Steel);
-	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 7));
+	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
-	// Hooded magenta cape hanging behind (flutters while running).
-	FCMVoxelGrid Cape(2, 10, 11);
-	Cape.Box(0, 0, 0, 0, 9, 10, HeroCape);
-	Cape.Box(0, 0, 0, 0, 0, 10, HeroCapeShade); Cape.Box(0, 9, 0, 0, 9, 10, HeroCapeShade);
-	for (int32 Y = 2; Y <= 7; Y += 2) { Cape.Box(0, Y, 0, 0, Y, 7, HeroCapeShade); } // folds
-	for (int32 Y = 1; Y <= 8; Y += 3) { Cape.Set(0, Y, 0, 0); }                    // ragged hem
-	Cape.Box(1, 2, 8, 1, 7, 10, HeroCape);        // bunched hood
-	Cape.Box(1, 3, 8, 1, 6, 8, HeroCapeShade);
-	ScarfTail = AddPart(TEXT("Cape"), Cape, FVector(1.5f, 5, 11), Torso, FVector(-3.2f, 0, 7));
+	// Hooded magenta cape hanging behind, down to the boots (flutters while running).
+	FCMVoxelGrid Cape(2, 9, 20);
+	Cape.Box(0, 0, 0, 0, 8, 19, HeroCape);
+	Cape.Box(0, 0, 0, 0, 0, 19, HeroCapeShade); Cape.Box(0, 8, 0, 0, 8, 19, HeroCapeShade);
+	for (int32 Y = 2; Y <= 6; Y += 2) { Cape.Box(0, Y, 0, 0, Y, 14, HeroCapeShade); } // folds
+	for (int32 Y = 1; Y <= 7; Y += 3) { Cape.Set(0, Y, 0, 0); Cape.Set(0, Y + 1, 0, 0); } // ragged hem
+	Cape.Box(1, 2, 16, 1, 6, 19, HeroCape);       // bunched hood
+	Cape.Box(1, 3, 16, 1, 5, 16, HeroCapeShade);
+	ScarfTail = AddPart(TEXT("Cape"), Cape, FVector(1.5f, 4.5f, 20), Torso, FVector(-3.2f, 0, 12));
 
 	// Sword: steel blade with a crystal fuller (it glows with stored memories), gold guard and pommel.
-	FCMVoxelGrid S(16, 3, 3);
-	S.Box(0, 1, 1, 2, 1, 1, Leather);
+	FCMVoxelGrid S(21, 3, 3);
+	S.Box(0, 1, 1, 3, 1, 1, Leather);
 	S.Set(0, 1, 1, Gold);
-	S.Box(3, 0, 1, 3, 2, 1, Gold); S.Set(3, 1, 0, Gold); S.Set(3, 1, 2, Gold);
-	S.Box(4, 0, 1, 14, 2, 1, Steel);
-	S.Box(4, 0, 1, 14, 0, 1, SteelShade);
-	S.Box(5, 1, 1, 12, 1, 1, Crystal);
-	S.Set(15, 1, 1, Steel);
-	Sword = AddPart(TEXT("Sword"), S, FVector(1, 1.5f, 1.5f), ArmR, FVector(0.5f, 0, -6));
+	S.Box(4, 0, 1, 4, 2, 1, Gold); S.Set(4, 1, 0, Gold); S.Set(4, 1, 2, Gold);
+	S.Box(5, 0, 1, 19, 2, 1, Steel);
+	S.Box(5, 0, 1, 19, 0, 1, SteelShade);
+	S.Box(6, 1, 1, 17, 1, 1, Crystal);
+	S.Set(20, 1, 1, Steel);
+	Sword = AddPart(TEXT("Sword"), S, FVector(1.5f, 1.5f, 1.5f), ArmR, FVector(0.5f, 0, -11));
 
 	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
-	FCMVoxelGrid Sh(7, 2, 7);
-	for (int32 Z = 0; Z < 7; ++Z)
-		for (int32 X = 0; X < 7; ++X)
+	FCMVoxelGrid Sh(9, 2, 9);
+	for (int32 Z = 0; Z < 9; ++Z)
+		for (int32 X = 0; X < 9; ++X)
 		{
-			const float D = FMath::Sqrt(FMath::Square(X - 3.f) + FMath::Square(Z - 3.f));
-			if (D > 3.6f) continue;
-			Sh.Set(X, 1, Z, D > 2.6f ? Wood0 : (D > 1.8f ? Gold : HeroShieldFace));
-			if (D > 2.6f) { Sh.Set(X, 0, Z, WoodDark); }
+			const float D = FMath::Sqrt(FMath::Square(X - 4.f) + FMath::Square(Z - 4.f));
+			if (D > 4.6f) continue;
+			Sh.Set(X, 1, Z, D > 3.5f ? Wood0 : (D > 2.6f ? Gold : HeroShieldFace));
+			if (D > 3.5f) { Sh.Set(X, 0, Z, WoodDark); }
 		}
-	Sh.Set(3, 0, 3, Steel); Sh.Set(3, 1, 3, SteelShade);
-	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(3.5f, 2.f, 3.5f), ArmL, FVector(0.f, -1.2f, -4.f));
+	Sh.Set(4, 0, 4, Steel); Sh.Set(4, 1, 4, SteelShade);
+	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ArmL, FVector(0.f, -1.3f, -7.f));
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -971,7 +973,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	LegR->SetRelativeRotation(FRotator(-Leg, 0, 0));
 
 	const float Bob = (Moving > 0.05f ? FMath::Abs(FMath::Cos(WalkPhase)) * 0.8f : FMath::Sin(WalkPhase * 0.5f) * 0.15f) * BodyVoxelSize;
-	Torso->SetRelativeLocation(FVector(0, 0, 6 * BodyVoxelSize + Bob));
+	Torso->SetRelativeLocation(FVector(0, 0, 14 * BodyVoxelSize + Bob));
 	ScarfTail->SetRelativeRotation(FRotator(-4.f - 34.f * Moving + (2.f + 5.f * Moving) * FMath::Sin(WalkPhase * 1.7f), 0, 0));
 
 	// Arms.

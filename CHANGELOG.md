@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed
-- New hero look from Matt's concept sheet: chestnut hair with a full fringe, silver circlet with a
+- New hero look from Matt's concept sheet, taller and slimmer (about 3.3 heads tall instead of a chibi 2): chestnut hair with a full fringe, silver circlet with a
   red gem, violet eyes, rose tunic with lavender trim, leather bandolier and belt, purple
   trousers, brown boots, a hooded magenta cape that streams behind when running, a steel sword
   with a crystal fuller and gold guard, and a round wooden shield with a violet face.
