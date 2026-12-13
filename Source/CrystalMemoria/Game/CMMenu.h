@@ -51,6 +51,15 @@ public:
 	void OpenSavePicker();
 	void Close();
 
+	/**
+	 * Area change: the game blurs while a soft-edged wipe sweeps across the screen in the
+	 * direction of travel (screen space, a unit axis), then OnCovered runs (it opens the next level).
+	 * The next level starts covered and the wipe carries on across, revealing it.
+	 */
+	void StartTransitionOut(FVector2D ScreenDir, TFunction<void()> OnCovered);
+	bool IsTransitioning() const { return TransOut >= 0.f || TransIn >= 0.f; }
+	static constexpr float TransTime = 0.6f;
+
 	enum ETab { TabEquipment, TabMap, TabFiles, TabOptions, TabCount };
 
 private:
@@ -126,6 +135,10 @@ private:
 	float Now = 0.f, Dt = 0.f;
 	/** >= 0 while fading to black before returning to the title screen. */
 	float ReturnFade = -1.f;
+	float TransOut = -1.f, TransIn = -1.f;
+	FVector2D TransDir = FVector2D(1, 0);
+	TFunction<void()> TransOnCovered;
+	void DrawWipe(float Edge, bool bCoverBehind);
 	bool bTitleChecked = false;
 
 	TArray<FItem> Items, LastItems;

@@ -499,7 +499,44 @@ void UCMMenu::Draw(UCanvas* Canvas)
 		Focus = LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DefaultFocus; }) ? DefaultFocus : LastItems[0].Id;
 	}
 
+	// Area transition: start covered on arrival, then reveal.
+	if (GI && GI->bTransitionIn && TransIn < 0.f && TransOut < 0.f)
+	{
+		GI->bTransitionIn = false;
+		TransIn = 0.f;
+		UE_LOG(LogCrystal, Log, TEXT("Transition: reveal starts"));
+		TransDir = GI->TransitionDir;
+		Blur = 1.f;
+	}
 	UpdateBlur(IsOpen() ? 1.f : 0.f, Dt);
+	float WipeEdge = -1.f;
+	bool bWipeCoverBehind = true;
+	if (TransOut >= 0.f)
+	{
+		TransOut += FMath::Min(Dt, 1.f / 30.f); // level-load hitches must not skip the wipe
+		const float T = FMath::Clamp(TransOut / TransTime, 0.f, 1.f);
+		Blur = FMath::Max(Blur, T);
+		if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), MenuSmoothStep01(Blur)); }
+		if (BlurVolume) { BlurVolume->bEnabled = true; }
+		WipeEdge = MenuSmoothStep01(T);
+		if (TransOut >= TransTime + 0.06f && TransOnCovered)
+		{
+			TFunction<void()> Cb = MoveTemp(TransOnCovered);
+			TransOnCovered = nullptr;
+			Cb();
+		}
+	}
+	else if (TransIn >= 0.f)
+	{
+		TransIn += FMath::Min(Dt, 1.f / 30.f);
+		const float T = FMath::Clamp((TransIn - 0.15f) / TransTime, 0.f, 1.f); // a beat for the level to settle
+		Blur = FMath::Min(Blur, 1.f - T);
+		if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), MenuSmoothStep01(Blur)); }
+		if (BlurVolume) { BlurVolume->bEnabled = Blur > 0.001f; }
+		WipeEdge = MenuSmoothStep01(T);
+		bWipeCoverBehind = false;
+		if (T >= 1.f) { TransIn = -1.f; UE_LOG(LogCrystal, Log, TEXT("Transition: reveal done")); }
+	}
 	Appear = MenuSmoothStep01((Now - OpenTime) / 0.22f);
 	if (IsTitle()) { DrawTitleBackground(); }
 	if (Blur > 0.f)
@@ -521,6 +558,8 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	bBlockWidgets = false;
 	if (Confirm.bOpen) { DrawConfirm(); }
 	if (Screen == ECMScreen::None && GM && GM->IsDialogueOpen()) { DrawDialogue(); }
+
+	if (WipeEdge >= 0.f) { DrawWipe(WipeEdge, bWipeCoverBehind); }
 
 	// Return to Title: fade to black, then reload the start town with a fresh journey. The old
 	// world (hero, enemies, HUD, music) is torn down by the level change, so nothing doubles up.
@@ -1463,3 +1502,67 @@ void UCMMenu::DrawDialogue()
 	}
 	Appear = SaveAppear;
 }
+
+void UCMMenu::StartTransitionOut(FVector2D ScreenDir, TFunction<void()> OnCovered)
+{
+	if (IsTransitioning()) return;
+	TransDir = ScreenDir;
+	TransOut = 0.f;
+	TransOnCovered = MoveTemp(OnCovered);
+	if (UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr)
+	{
+		GI->bTransitionIn = true;
+		GI->TransitionDir = ScreenDir;
+	}
+}
+
+void UCMMenu::DrawWipe(float Edge, bool bCoverBehind)
+{
+	// Coordinates along the wipe: U runs 0..1 across the screen in TransDir. The covered side is a
+	// deep blue; a wide soft band of fading strips leads the edge, with a pale streak on the edge.
+	UCanvas* C = Kit->GetCanvas();
+	const bool bHorizontal = FMath::Abs(TransDir.X) >= FMath::Abs(TransDir.Y);
+	const bool bReverse = bHorizontal ? TransDir.X < 0.f : TransDir.Y < 0.f;
+	const float Len = bHorizontal ? C->ClipX : C->ClipY;
+	const float Band = 0.35f;
+	// Edge travels from -Band to 1 + Band so the soft band fully enters and leaves.
+	const float E = -Band + Edge * (1.f + 2.f * Band);
+	auto Span = [&](float U0, float U1, const FLinearColor& Col)
+	{
+		U0 = FMath::Clamp(U0, 0.f, 1.f); U1 = FMath::Clamp(U1, 0.f, 1.f);
+		if (U1 <= U0) return;
+		float A = U0 * Len, B = U1 * Len;
+		if (bReverse) { const float T = Len - B; B = Len - A; A = T; }
+		if (bHorizontal) { Kit->Rect(A, 0, B - A, C->ClipY, Col); }
+		else { Kit->Rect(0, A, C->ClipX, B - A, Col); }
+	};
+	const FLinearColor Deep(0.03f, 0.06f, 0.13f, 1.f);
+	const int32 Strips = 18;
+	if (bCoverBehind)
+	{
+		// Covered behind the edge (U < E); the soft band reaches ahead of it.
+		Span(0.f, E, Deep);
+		for (int32 I = 0; I < Strips; ++I)
+		{
+			const float A0 = E + Band * I / Strips, A1 = E + Band * (I + 1) / Strips;
+			const float K = 1.f - (I + 0.5f) / Strips;
+			Span(A0, A1, FLinearColor(Deep.R, Deep.G, Deep.B, K * K));
+		}
+	}
+	else
+	{
+		// Covered ahead of the edge (U > E); the soft band trails behind it.
+		Span(E, 1.f, Deep);
+		for (int32 I = 0; I < Strips; ++I)
+		{
+			const float A1 = E - Band * I / Strips, A0 = E - Band * (I + 1) / Strips;
+			const float K = 1.f - (I + 0.5f) / Strips;
+			Span(A0, A1, FLinearColor(Deep.R, Deep.G, Deep.B, K * K));
+		}
+	}
+	// The streak: a thin pale-cyan glow right on the edge.
+	const float W = 0.006f;
+	Span(E - W, E + W, FLinearColor(0.7f, 0.95f, 1.f, 0.35f));
+	Span(E - W * 4.f, E + W * 4.f, FLinearColor(0.5f, 0.85f, 1.f, 0.08f));
+}
+

@@ -19,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "Game/CMPlayerController.h"
+#include "Game/CMMenu.h"
 
 ACMGameMode::ACMGameMode()
 {
@@ -243,7 +244,29 @@ void ACMGameMode::TravelToArea(FName AreaName)
 				Hero->SaveState(GI->HeroState);
 			}
 		}
-		UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("L_%s"), *AreaName.ToString())));
+		const FName Level(*FString::Printf(TEXT("L_%s"), *AreaName.ToString()));
+		// Blur and wipe across the screen in the direction the hero is heading, then load.
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		ACMPlayerController* CPC = Cast<ACMPlayerController>(PC);
+		UCMMenu* Menu = CPC ? CPC->GetMenu() : nullptr;
+		const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+		if (Menu && Pawn)
+		{
+			FVector2D Dir(1, 0);
+			const FVector V = Pawn->GetVelocity().GetSafeNormal2D();
+			FVector2D A, B;
+			if (!V.IsNearlyZero() && PC->ProjectWorldLocationToScreen(Pawn->GetActorLocation(), A) && PC->ProjectWorldLocationToScreen(Pawn->GetActorLocation() + V * 200.f, B))
+			{
+				const FVector2D D = B - A;
+				Dir = FMath::Abs(D.X) >= FMath::Abs(D.Y) ? FVector2D(FMath::Sign(D.X), 0) : FVector2D(0, FMath::Sign(D.Y));
+			}
+			TWeakObjectPtr<ACMGameMode> Self(this);
+			Menu->StartTransitionOut(Dir, [Self, Level]() { if (Self.IsValid()) { UGameplayStatics::OpenLevel(Self.Get(), Level); } });
+		}
+		else
+		{
+			UGameplayStatics::OpenLevel(this, Level);
+		}
 	}
 	else
 	{

@@ -110,6 +110,9 @@ public:
 	bool bTitleDone = false;
 	/** Set by Return to Title: the title opens on the next level even when -NoTitle was given. */
 	bool bForceTitle = false;
+	/** Set when leaving an area through an exit: the next level opens with the wipe finishing in this screen direction. */
+	bool bTransitionIn = false;
+	FVector2D TransitionDir = FVector2D(1, 0);
 
 	// --- Save files ---
 	FCMSlotInfo GetSlotInfo(int32 Slot) const;
