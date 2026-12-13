@@ -27,6 +27,11 @@ public:
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Line;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Bobber;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Ripple;
+	/** The fishing line as a sagging run of short segments from the rod tip to the bobber. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UProceduralMeshComponent>> LineSegs;
+	/** The fishing boy's lantern on the dock, lit when he fishes late. */
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> DockLantern;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> DockLight;
 
 	FText GetSpeakerName() const;
 	TArray<FText> GetLines() const;

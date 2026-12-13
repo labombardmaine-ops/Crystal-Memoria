@@ -2593,6 +2593,37 @@ void ACMArea::SpawnTownFolk()
 			Door->FinishSpawning(T);
 		}
 	}
+	// A lamp hangs from every ceiling over the middle of the room, lit in the evening.
+	for (const FHouse& Hs : Houses)
+	{
+		const float CX = ((Hs.Min.X + Hs.Max.X + 1) * 0.5f) * TileSize, CY = ((Hs.Min.Y + Hs.Max.Y + 1) * 0.5f) * TileSize + (Hs.Shop ? -150.f : 25.f);
+		const FTransform T(FRotator::ZeroRotator, GetActorLocation() + FVector(CX, CY, (Hs.GroundZ + 15 - BaseZ) * VoxelSize));
+		if (ACMHouseLamp* Lamp = World->SpawnActorDeferred<ACMHouseLamp>(ACMHouseLamp::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Lamp->bShop = Hs.Shop != 0;
+			// The same windows the house builder cuts: two on the door's side, two on the south side.
+			const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+			const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+			auto SideLen = [&](int32 Side) { return Side <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1; };
+			auto AddWin = [&](int32 Side, int32 C)
+			{
+				FVector V; float Yaw;
+				switch (Side)
+				{
+				case 0: V = FVector(X0 + C - 2, Y1, 0); Yaw = 0.f; break;
+				case 1: V = FVector(X0 + C + 3, Y0 + 1, 0); Yaw = 180.f; break;
+				case 2: V = FVector(X1, Y0 + C + 3, 0); Yaw = -90.f; break;
+				default: V = FVector(X0 + 1, Y0 + C - 2, 0); Yaw = 90.f; break;
+				}
+				const FVector Loc = GetActorLocation() + FVector(V.X * VoxelSize, V.Y * VoxelSize, (Hs.GroundZ + 8 - BaseZ) * VoxelSize);
+				Lamp->Windows.Add(FTransform(FRotator(0, Yaw, 0), Loc, FVector(1.f, 0.15f, 1.f)));
+			};
+			const int32 L = SideLen(Hs.Door);
+			AddWin(Hs.Door, L / 4); AddWin(Hs.Door, L - 1 - L / 4);
+			if (Hs.Door != 0) { const int32 LS = SideLen(0); AddWin(0, LS / 3); AddWin(0, LS - 1 - LS / 3); }
+			Lamp->FinishSpawning(T);
+		}
+	}
 	// Shop signs hang beside the door: a potion for the item shop, a sword and shield for the smith.
 	for (const FHouse& Hs : Houses)
 	{

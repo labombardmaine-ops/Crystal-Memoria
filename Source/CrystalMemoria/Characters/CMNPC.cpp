@@ -2,6 +2,7 @@
 #include "Characters/CMSkelBody.h"
 #include "World/CMDayNight.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -152,21 +153,45 @@ void ACMNPC::BuildBody()
 	}
 	else if (L.Prop == 4)
 	{
-		// A long cane rod; the arm holds it out over the water (see Tick), and a line drops
-		// straight down from the tip to a red-and-white float.
-		FCMVoxelGrid S(2, 2, 30);
+		// A long cane rod held out forward and up over the water, with a reel just above the hand.
+		FCMVoxelGrid S(4, 2, 30);
 		S.Box(0, 0, 0, 1, 1, 5, LeatherDark);
 		S.Box(0, 0, 6, 1, 1, 29, Wood1);
 		S.Box(0, 0, 18, 1, 1, 29, Wood0);
+		S.Box(2, 0, 6, 3, 1, 8, SteelShade);   // reel
+		S.Set(3, 0, 7, Steel); S.Set(3, 1, 9, Steel); // its handle
 		Rod = AddPart(TEXT("Rod"), S, FVector(1, 1, 4), ArmR, FVector(1.5f, 0, -6));
+		// The arm reaches forward and down; turn the rod so it points forward and up from the hand.
+		Rod->SetRelativeRotation(FRotator(-117.f, 0, 0));
 		// Thick enough for a steady shadow (a sliver of a rod flickered in the shadow map).
 		Rod->SetRelativeScale3D(FVector(0.85f, 0.85f, 1.f));
-		// The line is a hair-thin thread: no shadow, it would only shimmer.
-		FCMVoxelGrid Ln(1, 1, 31);
-		Ln.Box(0, 0, 0, 0, 0, 30, EyeWhite);
-		Line = AddPart(TEXT("Line"), Ln, FVector(0.5f, 0.5f, 0), nullptr, FVector(27.f, 2.f, -5.f));
-		Line->SetRelativeScale3D(FVector(0.25f, 0.25f, 1.f));
-		Line->SetCastShadow(false);
+		// The line: thin segments that sag in an arc from the rod tip to the float (placed in Tick).
+		FCMVoxelGrid Ln(1, 1, 10);
+		Ln.Box(0, 0, 0, 0, 0, 9, EyeWhite);
+		for (int32 I = 0; I < 10; ++I)
+		{
+			UProceduralMeshComponent* Seg = AddPart(*FString::Printf(TEXT("LineSeg%d"), I), Ln, FVector(0.5f, 0.5f, 0), nullptr, FVector::ZeroVector);
+			Seg->SetCastShadow(false);
+			LineSegs.Add(Seg);
+		}
+		// A lantern on the dock boards beside him for fishing after dark.
+		FCMVoxelGrid Lt(5, 5, 8);
+		Lt.Box(0, 0, 0, 4, 4, 0, SteelShade);
+		Lt.Box(1, 1, 1, 3, 3, 5, Gold);
+		for (int32 Z = 1; Z <= 5; ++Z) { Lt.Set(0, 0, Z, SteelShade); Lt.Set(4, 0, Z, SteelShade); Lt.Set(0, 4, Z, SteelShade); Lt.Set(4, 4, Z, SteelShade); }
+		Lt.Box(0, 0, 6, 4, 4, 6, Steel);
+		Lt.Box(2, 2, 7, 2, 2, 7, SteelShade);
+		DockLantern = AddPart(TEXT("DockLantern"), Lt, FVector(2.5f, 2.5f, 0), nullptr, FVector(3.f, -9.f, 0.f));
+		DockLantern->SetRelativeScale3D(FVector(0.6f));
+		DockLight = NewObject<UPointLightComponent>(this, TEXT("DockLight"));
+		DockLight->SetupAttachment(DockLantern);
+		DockLight->SetRelativeLocation(FVector(0, 0, 4.f * BodyVoxelSize));
+		DockLight->SetLightColor(FLinearColor(1.f, 0.68f, 0.36f));
+		DockLight->SetIntensityUnits(ELightUnits::Candelas);
+		DockLight->SetIntensity(0.f);
+		DockLight->SetAttenuationRadius(520.f);
+		DockLight->SetCastShadows(false);
+		DockLight->RegisterComponent();
 		// A red-and-white bobber floating on the water at the end of the line.
 		FCMVoxelGrid Bb(3, 3, 5);
 		Bb.Box(0, 0, 0, 2, 2, 1, EyeWhite);
@@ -174,12 +199,12 @@ void ACMNPC::BuildBody()
 		Bb.Box(1, 1, 4, 1, 1, 4, ClothRed);
 		Bb.Set(0, 0, 0, 0); Bb.Set(2, 0, 0, 0); Bb.Set(0, 2, 0, 0); Bb.Set(2, 2, 0, 0);
 		Bb.Set(0, 0, 3, 0); Bb.Set(2, 0, 3, 0); Bb.Set(0, 2, 3, 0); Bb.Set(2, 2, 3, 0);
-		Bobber = AddPart(TEXT("Bobber"), Bb, FVector(1.5f, 1.5f, 1.5f), nullptr, FVector(27.f, 2.f, -8.f));
+		Bobber = AddPart(TEXT("Bobber"), Bb, FVector(1.5f, 1.5f, 1.5f), nullptr, FVector(62.f, 2.f, -8.f));
 		Bobber->SetRelativeScale3D(FVector(1.5f)); // big enough to read as red-and-white from the camera
 		// A faint ring spreading on the water around it.
 		FCMVoxelGrid Rp(7, 7, 1);
 		for (int32 I = 1; I <= 5; ++I) { Rp.Set(I, 0, 0, EyeWhite); Rp.Set(I, 6, 0, EyeWhite); Rp.Set(0, I, 0, EyeWhite); Rp.Set(6, I, 0, EyeWhite); }
-		Ripple = AddPart(TEXT("Ripple"), Rp, FVector(3.5f, 3.5f, 0.5f), nullptr, FVector(27.f, 2.f, -8.6f));
+		Ripple = AddPart(TEXT("Ripple"), Rp, FVector(3.5f, 3.5f, 0.5f), nullptr, FVector(62.f, 2.f, -8.6f));
 		Ripple->SetCastShadow(false);
 	}
 	else if (L.Prop == 3)
@@ -244,19 +269,30 @@ void ACMNPC::Tick(float DeltaSeconds)
 		ArmR->SetRelativeRotation(FRotator(62.f, 0, 0)); // a steady hand: no jitter in the rod's shadow
 		ArmL->SetRelativeRotation(FRotator(48.f, 0, 0));
 		Torso->SetRelativeLocation(FVector(0, 0, 6 * BodyVoxelSize + 0.2f * BodyVoxelSize * FMath::Sin(Phase * 1.1f)));
-		if (Line && Bobber)
+		if (Bobber && LineSegs.Num() > 0)
 		{
-			// The bobber rides the swell; every so often a nibble tugs it under.
+			// The bobber rides the swell a good way out; every so often a nibble tugs it under.
 			const float Cycle = FMath::Fmod(Phase, 9.f);
 			const float Nibble = Cycle > 8.2f ? FMath::Abs(FMath::Sin(Phase * 22.f)) * 7.f : 0.f;
 			const float Bob = 1.5f * FMath::Sin(Phase * 1.7f) - Nibble;
-			const FVector At = FVector(27.f, 2.f, -4.8f) * BodyVoxelSize; // riding on top of the water, not under it
+			const FVector At = FVector(62.f, 2.f, -4.8f) * BodyVoxelSize; // riding on top of the water, not under it
 			Bobber->SetRelativeLocation(At + FVector(0, 0, Bob));
-			// The line hangs from the rod tip down to the bobber: stretch it to fit.
-			const float TopZ = -5.f * BodyVoxelSize + 31.f * BodyVoxelSize;
-			const float BotZ = At.Z + Bob + 2.5f * BodyVoxelSize * 1.5f;
-			Line->SetRelativeLocation(FVector(At.X, At.Y, BotZ));
-			Line->SetRelativeScale3D(FVector(0.25f, 0.25f, FMath::Max(0.1f, (TopZ - BotZ) / (31.f * BodyVoxelSize))));
+			if (Ripple) { Ripple->SetRelativeLocation(FVector(At.X, At.Y, -8.6f * BodyVoxelSize)); }
+			// The line sags in an arc from the rod tip to the top of the float.
+			const FVector Tip = Rod->GetComponentTransform().TransformPosition(FVector(0, 0, 26.f * BodyVoxelSize));
+			const FVector End = Bobber->GetComponentTransform().TransformPosition(FVector(0, 0, 2.5f * BodyVoxelSize));
+			const float Sag = FVector::Dist(Tip, End) * 0.12f + (Nibble > 0.f ? -10.f : 0.f);
+			const int32 N = LineSegs.Num();
+			auto PointAt = [&](float T) { return FMath::Lerp(Tip, End, T) - FVector(0, 0, Sag * 4.f * T * (1.f - T)); };
+			for (int32 I = 0; I < N; ++I)
+			{
+				const FVector A = PointAt((float)I / N), B = PointAt((float)(I + 1) / N);
+				const FVector D = B - A;
+				const float Len = D.Size();
+				UProceduralMeshComponent* Seg = LineSegs[I];
+				Seg->SetWorldLocationAndRotation(A, FRotationMatrix::MakeFromZ(D / FMath::Max(Len, 0.01f)).ToQuat());
+				Seg->SetWorldScale3D(FVector(0.25f, 0.25f, Len / (10.f * BodyVoxelSize)));
+			}
 			if (Ripple)
 			{
 				// A ring every 2.5 s (and one at each nibble) spreading out and fading.
@@ -264,6 +300,16 @@ void ACMNPC::Tick(float DeltaSeconds)
 				Ripple->SetRelativeScale3D(FVector(0.9f + 2.2f * R, 0.9f + 2.2f * R, 0.3f));
 				Ripple->SetVisibility(R < 0.75f);
 			}
+		}
+		if (DockLantern && DockLight)
+		{
+			// He stays up late fishing: the lantern comes out at dusk and is lit until dawn.
+			const float H = ACMDayNight::GetHour(this);
+			const bool bLit = H >= 18.5f || H < 6.f;
+			DockLantern->SetVisibility(bLit);
+			const float Flicker = 0.9f + 0.07f * FMath::Sin(Phase * 11.f) + 0.03f * FMath::Sin(Phase * 27.f);
+			DockLight->SetIntensity(bLit ? 8.f * Flicker : 0.f);
+			DockLight->SetVisibility(bLit);
 		}
 		FaceYaw(HomeYaw, DeltaSeconds, 120.f, false); // keeps his eyes on the float
 		return;

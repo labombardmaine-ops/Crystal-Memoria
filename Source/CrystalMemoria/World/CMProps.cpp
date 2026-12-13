@@ -1,4 +1,4 @@
-﻿#include "World/CMProps.h"
+#include "World/CMProps.h"
 #include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -112,6 +112,98 @@ void ACMLampPost::Tick(float DeltaSeconds)
 	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
 	Flame->SetRelativeScale3D(FVector(FMath::Max(0.01f, On), FMath::Max(0.01f, On), (0.9f + 0.15f * Flicker) * FMath::Max(0.01f, On)));
 	Flame->SetVisibility(On > 0.01f);
+}
+
+// =============================================================================================
+// House lamp
+// =============================================================================================
+
+ACMHouseLamp::ACMHouseLamp()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Flame = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Flame"));
+	Flame->SetupAttachment(Root);
+	Flame->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Flame->SetCastShadow(false);
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Root);
+	Light->SetLightColor(FLinearColor(1.f, 0.66f, 0.34f));
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(0.f);
+	Light->SetAttenuationRadius(650.f);
+	Light->SetCastShadows(false);
+	Light->SetSourceRadius(8.f);
+}
+
+void ACMHouseLamp::BeginPlay()
+{
+	Super::BeginPlay();
+	UMaterialInterface* Mat = VoxelMat();
+	// A chain from the ceiling and an iron lantern; the actor sits at the lantern's floor.
+	FCMVoxelGrid G(5, 5, 16);
+	G.Box(2, 2, 9, 2, 2, 15, CMPal::SteelShade);       // chain
+	G.Box(0, 0, 7, 4, 4, 8, CMPal::SteelShade);        // roof
+	G.Box(1, 1, 9, 3, 3, 9, CMPal::Steel);
+	G.Box(0, 0, 0, 4, 4, 0, CMPal::SteelShade);        // floor
+	for (int32 Z = 1; Z < 7; ++Z) { G.Set(0, 0, Z, CMPal::SteelShade); G.Set(4, 0, Z, CMPal::SteelShade); G.Set(0, 4, Z, CMPal::SteelShade); G.Set(4, 4, Z, CMPal::SteelShade); }
+	CMVoxelMesher::BuildSection(Mesh, 0, G, PropVoxel, FVector(-2.5f, -2.5f, 0) * PropVoxel, false, Mat);
+	FCMVoxelGrid F(3, 3, 4);
+	F.Box(0, 0, 0, 2, 2, 1, CMPal::FireOrange);
+	F.Box(1, 0, 2, 1, 2, 2, CMPal::FireYellow); F.Box(0, 1, 2, 2, 1, 2, CMPal::FireYellow);
+	F.Set(1, 1, 3, CMPal::FireCore);
+	if (Mat)
+	{
+		FlameMaterial = UMaterialInstanceDynamic::Create(Mat, this);
+		FlameMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.55f, 0.15f));
+		FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 0.f);
+	}
+	CMVoxelMesher::BuildSection(Flame, 0, F, PropVoxel, FVector(-1.5f, -1.5f, 1.f) * PropVoxel, false, FlameMaterial ? static_cast<UMaterialInterface*>(FlameMaterial) : Mat);
+	Light->SetRelativeLocation(FVector(0, 0, 3.f * PropVoxel));
+	Time = FMath::FRandRange(0.f, 10.f);
+	// Warm panes just outside each window's glass (the frame and the cross bars stay dark).
+	if (Mat)
+	{
+		GlowMaterial = UMaterialInstanceDynamic::Create(Mat, this);
+		GlowMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.62f, 0.25f));
+		GlowMaterial->SetScalarParameterValue(TEXT("Flash"), 0.f);
+	}
+	FCMVoxelGrid WG(5, 1, 6);
+	for (int32 Z = 0; Z < 6; ++Z) for (int32 X = 0; X < 5; ++X) { if (X != 2 && Z != 2) { WG.Set(X, 0, Z, CMPal::FireYellow); } }
+	for (int32 I = 0; I < Windows.Num(); ++I)
+	{
+		UProceduralMeshComponent* Pane = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("WindowGlow%d"), I));
+		Pane->SetupAttachment(Root);
+		Pane->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Pane->SetCastShadow(false);
+		Pane->RegisterComponent();
+		Pane->SetWorldTransform(Windows[I]);
+		CMVoxelMesher::BuildSection(Pane, 0, WG, CMWorld::VoxelSize, FVector::ZeroVector, false, GlowMaterial ? static_cast<UMaterialInterface*>(GlowMaterial) : Mat);
+		Pane->SetVisibility(false);
+		Glows.Add(Pane);
+	}
+}
+
+void ACMHouseLamp::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Time += DeltaSeconds;
+	const float H = ACMDayNight::GetHour(this);
+	const bool bDark = H >= 18.f || H < 6.5f;
+	// Homes go dark at bedtime; shops stay lit until closing.
+	const bool bLit = bDark && (bShop ? ACMDayNight::AreShopsOpen(this) : (H >= 18.f && H < 21.f) || (H >= 5.5f && H < 6.5f));
+	On = FMath::FInterpConstantTo(On, bLit ? 1.f : 0.f, DeltaSeconds, 1.5f);
+	const float Flicker = 0.85f + 0.08f * FMath::Sin(Time * 8.3f) + 0.05f * FMath::Sin(Time * 21.1f + 0.7f);
+	Light->SetIntensity(12.f * Flicker * On);
+	Light->SetVisibility(On > 0.01f);
+	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
+	Flame->SetVisibility(On > 0.01f);
+	if (GlowMaterial) { GlowMaterial->SetScalarParameterValue(TEXT("Flash"), 0.55f * On * (0.95f + 0.05f * Flicker)); }
+	for (UProceduralMeshComponent* Pane : Glows) { Pane->SetVisibility(On > 0.01f); }
 }
 
 // =============================================================================================

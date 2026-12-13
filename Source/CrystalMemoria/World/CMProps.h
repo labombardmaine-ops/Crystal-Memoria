@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -32,6 +32,30 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Blocker;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlameMaterial;
 	float Time = 0.f;
+};
+
+/** A lantern hanging from a house's ceiling: lit after dark until bedtime (homes) or closing (shops). */
+UCLASS()
+class CRYSTALMEMORIA_API ACMHouseLamp : public AActor
+{
+	GENERATED_BODY()
+public:
+	ACMHouseLamp();
+	bool bShop = false;
+	/** Window glow panels (corner location and yaw), lit with the lamp so the windows shine at night. */
+	TArray<FTransform> Windows;
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Mesh;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Flame;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> Light;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlameMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GlowMaterial;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Glows;
+	float Time = 0.f, On = 0.f;
 };
 
 /** A wooden shop sign hanging from an iron bracket, painted with a symbol (Potion or SwordShield). */
