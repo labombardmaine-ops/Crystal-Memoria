@@ -41,6 +41,9 @@ ACMHero::ACMHero()
 	BodyVoxelSize = 6.f;
 
 	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
+	// Deep-water blockers keep enemies out of rivers and the sea (object type Vehicle); the hero
+	// can wade in, and drowns.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
 
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(GetCapsuleComponent());
@@ -112,6 +115,12 @@ void ACMHero::BeginPlay()
 	PP.VignetteIntensity = 0.35f;
 	PP.bOverride_ColorSaturation = true;
 	PP.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	// Water reflects the world: Lumen reflections on the front translucent layer (just the water
+	// surface uses it), mirror-sharp thanks to the low water roughness.
+	PP.bOverride_LumenFrontLayerTranslucencyReflections = true;
+	PP.LumenFrontLayerTranslucencyReflections = true;
+	PP.bOverride_LumenMaxReflectionBounces = true;
+	PP.LumenMaxReflectionBounces = 1;
 	ApplyDepthOfField();
 	RefreshEquipmentLook();
 }
@@ -764,9 +773,129 @@ void ACMHero::Landed(const FHitResult& Hit)
 	FallSpeed = 0.f;
 }
 
+void ACMHero::WaterSplash(const FVector& At, int32 Count, float Speed)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FCMVoxelParticle P;
+		const FVector2D D = FMath::RandPointInCircle(1.f);
+		P.Location = At + FVector(D.X * 22.f, D.Y * 22.f, 4.f);
+		P.Velocity = FVector(D.X, D.Y, 0.f) * Speed + FVector(0, 0, FMath::FRandRange(Speed * 0.9f, Speed * 1.7f));
+		P.Color = I % 3 ? FLinearColor(0.8f, 0.92f, 1.f) : FLinearColor(0.45f, 0.7f, 0.95f);
+		P.Size = FMath::FRandRange(3.f, 5.5f);
+		P.Life = FMath::FRandRange(0.3f, 0.5f);
+		P.Gravity = 1300.f;
+		FX->Add(P);
+	}
+	// A ripple: a ring of flat white flecks spreading over the surface.
+	const int32 Ring = 14;
+	for (int32 I = 0; I < Ring; ++I)
+	{
+		const float A = (I + FMath::FRand() * 0.4f) * 2.f * PI / Ring;
+		FCMVoxelParticle P;
+		P.Location = At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 14.f + FVector(0, 0, 1.f);
+		P.Velocity = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * (60.f + Speed * 0.25f);
+		P.Color = FLinearColor(0.85f, 0.95f, 1.f);
+		P.Size = 2.5f; P.Life = 0.7f; P.Gravity = 0.f; P.Drag = 2.2f; P.FadeStart = 0.3f;
+		FX->Add(P);
+	}
+}
+
+bool ACMHero::UpdateWater(float DeltaSeconds)
+{
+	const ACMArea* Area = nullptr;
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	if (!Area) return false;
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const FVector Feet = FeetLocation();
+	const FIntPoint Tile = Area->WorldToTile(Feet);
+	const TCHAR T = Area->GetMap().TerrainAt(Tile.X, Tile.Y);
+	const float GroundZ = Area->TileToWorld(Tile).Z;
+	const float SurfaceZ = GroundZ - 12.5f; // water surface sits one voxel below the banks
+
+	// Drowning: sink with bubbles, then come back on the last bank stood on, a little hurt.
+	if (DrownTime >= 0.f)
+	{
+		DrownTime += DeltaSeconds;
+		AddActorWorldOffset(FVector(0, 0, -70.f * DeltaSeconds), false);
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 8.f * FMath::Sin(DrownTime * 9.f)));
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this); FX && FMath::FRand() < 0.6f)
+		{
+			FCMVoxelParticle P;
+			P.Location = FVector(Feet.X, Feet.Y, SurfaceZ - 10.f) + FVector(FMath::RandPointInCircle(24.f), 0.f);
+			P.Velocity = FVector(0, 0, FMath::FRandRange(60.f, 140.f));
+			P.Color = FLinearColor(0.85f, 0.95f, 1.f);
+			P.Size = FMath::FRandRange(2.5f, 5.f); P.Life = 0.5f; P.Gravity = -150.f; P.Glow = 0.4f;
+			FX->Add(P);
+		}
+		if (DrownTime > 1.6f)
+		{
+			DrownTime = -1.f;
+			UE_LOG(LogTemp, Log, TEXT("Water: back on the bank at %s"), *LastSafeLocation.ToString());
+			BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			SetActorLocation(LastSafeLocation + FVector(0, 0, 10.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Move->SetMovementMode(MOVE_Walking);
+			Move->Velocity = FVector::ZeroVector;
+			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			const float Loss = FMath::Max(4.f, MaxHealth * 0.1f);
+			if (Health - Loss <= 0.f)
+			{
+				FCMHit H; H.Damage = Loss; H.Direction = FVector::ForwardVector;
+				Health = 0.f;
+				Die(H);
+			}
+			else
+			{
+				Health -= Loss;
+				LastHitTime = GetWorld()->GetTimeSeconds(); // a moment of safety
+				Flash(0.6f, FLinearColor(0.5f, 0.8f, 1.f));
+			}
+			WaterSplash(FeetLocation(), 6, 120.f);
+		}
+		return true;
+	}
+
+	const bool bOnGround = Move->IsMovingOnGround();
+	if (T == 'W' && !bHasSwim && Feet.Z < SurfaceZ + 5.f)
+	{
+		// Fell or walked into deep water.
+		UE_LOG(LogTemp, Log, TEXT("Water: drowning at tile %d,%d"), Tile.X, Tile.Y);
+		DrownTime = 0.f;
+		bAttackHeld = false; ChargeProgress = 0.f; SwingTime = -1.f; DodgeTime = -1.f;
+		Move->DisableMovement();
+		Move->Velocity = FVector::ZeroVector;
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 26, 260.f);
+		AddCameraShake(0.25f, 0.2f);
+		return true;
+	}
+
+	// Shallows: wade slower, splash with each step, ripple out.
+	const bool bShallow = T == 'w' && Feet.Z < SurfaceZ + 8.f;
+	if (bShallow && !bWasInShallows) { WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 14, 200.f); }
+	bWasInShallows = bShallow;
+	if (bShallow && bOnGround && Move->Velocity.Size2D() > 60.f && GetWorld()->GetTimeSeconds() >= NextSplash)
+	{
+		NextSplash = GetWorld()->GetTimeSeconds() + 0.16f;
+		WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 5, 150.f);
+	}
+
+	// Remember solid ground to come back to (the middle of the tile, away from the water's edge).
+	if (bOnGround && T != 'W' && T != 'w')
+	{
+		const FVector C = Area->TileToWorld(Tile);
+		LastSafeLocation = FVector(C.X, C.Y, GetActorLocation().Z + (C.Z - Feet.Z));
+		bHasSafeLocation = true;
+	}
+	if (!bHasSafeLocation) { LastSafeLocation = GetActorLocation(); bHasSafeLocation = true; }
+	return false;
+}
+
 bool ACMHero::CanAct() const
 {
-	return !bDead && !IsInDialogue() && DodgeTime < 0.f;
+	return !bDead && !IsInDialogue() && DodgeTime < 0.f && DrownTime < 0.f;
 }
 
 void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
@@ -1090,6 +1219,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->PlayTime += DeltaSeconds; }
 
 	if (bDead) return;
+	if (UpdateWater(DeltaSeconds)) return;
 
 	// MP regen.
 	MPRegenDelay -= DeltaSeconds;
@@ -1139,7 +1269,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	{
 		const bool bBlocking = IsBlocking();
 		const float SpeedScale = bBlocking ? 0.4f : ((bAttackHeld && ChargeHeldTime > 0.2f) ? 0.55f : (SwingTime >= 0.f ? 0.35f : 1.f));
-		const float Slow = GetWorld()->GetTimeSeconds() < SlowUntil ? SlowMul : 1.f;
+		const float Slow = (GetWorld()->GetTimeSeconds() < SlowUntil ? SlowMul : 1.f) * (bWasInShallows ? 0.68f : 1.f);
 		AddMovementInput(MoveDir, SpeedScale * Slow);
 		LastMoveDir = MoveDir.GetSafeNormal();
 		if (!bBlocking && (SwingTime < 0.f || SwingTime > SwingDuration * 0.7f))

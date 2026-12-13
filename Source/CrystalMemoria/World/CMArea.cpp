@@ -44,11 +44,11 @@ namespace
 
 	bool IsWalkableGround(TCHAR T)
 	{
-		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K';
+		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w';
 	}
 
 	/** Tiles drawn as water (bridges and docks are built over water). */
-	bool IsWaterish(TCHAR T) { return T == 'W' || T == 'B' || T == 'K'; }
+	bool IsWaterish(TCHAR T) { return T == 'W' || T == 'w' || T == 'B' || T == 'K'; }
 
 	/** Distance in voxels from a voxel of a water tile to the nearest bank (capped at 24). */
 	float WaterDistance(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY)
@@ -75,7 +75,8 @@ namespace
 		for (int32 DY = -1; DY <= 1; ++DY)
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
-				if (Map.TerrainAt(TX + DX, TY + DY) != 'W') continue;
+				const TCHAR N = Map.TerrainAt(TX + DX, TY + DY);
+				if (N != 'W' && N != 'w') continue;
 				const float X0 = (TX + DX) * TileVoxels, Y0 = (TY + DY) * TileVoxels;
 				const float QX = FMath::Max3(X0 - PX, 0.f, PX - (X0 + TileVoxels));
 				const float QY = FMath::Max3(Y0 - PY, 0.f, PY - (Y0 + TileVoxels));
@@ -105,7 +106,7 @@ namespace
 	/** True for a rock tile at the head of a river: water flows out of its south face. */
 	bool IsWaterfallSource(const FCMTileMap& Map, int32 TX, int32 TY)
 	{
-		if (Map.TerrainAt(TX, TY) != 'R' || Map.TerrainAt(TX, TY + 1) != 'W') return false;
+		if (Map.TerrainAt(TX, TY) != 'R' || (Map.TerrainAt(TX, TY + 1) != 'W' && Map.TerrainAt(TX, TY + 1) != 'w')) return false;
 		for (int32 Y = TY; Y >= FMath::Min(TY, 0) - 1 && Y >= TY - 12; --Y)
 		{
 			if (IsWaterish(Map.TerrainAt(TX, Y))) return false;
@@ -933,7 +934,8 @@ namespace
 					// darker mossy stone in the deep middle. The water surface is one voxel layer in
 					// its own grid (M_VoxelWater), tinted lighter near the banks with foam at the edge.
 					const float Dist = WaterDistance(Map, TX, TY, LX, LY);
-					const int32 Steps = Dist < 2.5f ? 1 : Dist < 6.f ? 2 : Dist < 11.f ? 3 : 4;
+					// Shallows ('w') stay wadeable: at most two voxels deep. Deep water ('W') drops away.
+					const int32 Steps = T == 'w' ? (Dist < 2.5f ? 1 : 2) : FMath::Max(Dist < 2.5f ? 1 : Dist < 6.f ? 2 : Dist < 11.f ? 3 : 4, 3);
 					const int32 BedTop = BaseZ - 2 - Steps;
 					const int32 Bed = BaseZ - 4; // dock and bridge posts reach down to here
 					const float BH = CMHash01(WX, WY, 5, 61);
@@ -973,9 +975,10 @@ namespace
 						}
 					}
 
-					if (T == 'W')
+					if (T == 'W' || T == 'w')
 					{
-						C.Block.Box(VX, VY, BaseZ - 1, VX, VY, FMath::Min(BaseZ + 16, C.Block.SZ - 1), 1);
+						// Open water: the hero can wade in (deep water drowns); enemies are kept out of
+						// deep water by ACMArea::DeepWaterBlocker.
 					}
 					else if (T == 'K')
 					{
@@ -1512,6 +1515,7 @@ void ACMArea::BuildChunks()
 	}
 	BuildHouseMeshes();
 	BuildGrass();
+	BuildDeepWaterBlocker();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -1689,6 +1693,41 @@ int32 ACMArea::CutGrass(const FVector& Center, float Radius)
 		else if (R < 0.15f) { ACMPickup::SpawnPickup(GetWorld(), W + FVector(0, 0, 30.f), ECMPickupType::Gold, 1); }
 	}
 	return Cut;
+}
+
+void ACMArea::BuildDeepWaterBlocker()
+{
+	if (DeepWaterBlocker) { DeepWaterBlocker->DestroyComponent(); DeepWaterBlocker = nullptr; }
+	// One box per run of deep water tiles along each row, from the river bed to well above the banks.
+	TArray<TArray<FVector>> Boxes;
+	const float Z0 = -6.f * VoxelSize, Z1 = 16.f * VoxelSize;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+	{
+		int32 Run = -1;
+		for (int32 TX = 0; TX <= Map.Width; ++TX)
+		{
+			const bool bDeep = TX < Map.Width && Map.TerrainAt(TX, TY) == 'W';
+			if (bDeep && Run < 0) { Run = TX; }
+			if (!bDeep && Run >= 0)
+			{
+				const float X0 = Run * TileSize, X1 = TX * TileSize, Y0 = TY * TileSize, Y1 = (TY + 1) * TileSize;
+				Boxes.Add({ FVector(X0, Y0, Z0), FVector(X1, Y0, Z0), FVector(X0, Y1, Z0), FVector(X1, Y1, Z0),
+					FVector(X0, Y0, Z1), FVector(X1, Y0, Z1), FVector(X0, Y1, Z1), FVector(X1, Y1, Z1) });
+				Run = -1;
+			}
+		}
+	}
+	if (Boxes.Num() == 0) return;
+	DeepWaterBlocker = NewObject<UProceduralMeshComponent>(this, TEXT("DeepWaterBlocker"), RF_Transient);
+	DeepWaterBlocker->SetupAttachment(Root);
+	DeepWaterBlocker->bUseComplexAsSimpleCollision = false;
+	DeepWaterBlocker->SetCollisionObjectType(ECC_Vehicle);
+	DeepWaterBlocker->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	DeepWaterBlocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+	DeepWaterBlocker->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	DeepWaterBlocker->SetHiddenInGame(true);
+	DeepWaterBlocker->RegisterComponent();
+	DeepWaterBlocker->SetCollisionConvexMeshes(Boxes);
 }
 
 int32 ACMArea::HouseAt(const FVector& WorldLoc) const

@@ -163,6 +163,7 @@ public:
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
 	bool IsBlocking() const;
+	bool IsDrowning() const { return DrownTime >= 0.f; }
 	/** Slows walking to Mul of normal speed for a while (spores). */
 	void ApplySlow(float Mul, float Seconds) { SlowMul = Mul; SlowUntil = GetWorld()->GetTimeSeconds() + Seconds; }
 	/** True if the last hit taken landed on the raised shield. */
@@ -287,6 +288,21 @@ private:
 	float BlockPose = 0.f, BlockFlash = 0.f;
 	bool bLastHitBlocked = false;
 	float SlowMul = 1.f, SlowUntil = -1.f;
+
+	// --- Water ---
+	/** Swimming ability: until it is found, deep water drowns (and so bounds the world). */
+	UPROPERTY(EditAnywhere, Category = "Water")
+	bool bHasSwim = false;
+	/** >= 0 while sinking in deep water. */
+	float DrownTime = -1.f;
+	/** Where to put the hero back after drowning: the last solid ground stood on. */
+	FVector LastSafeLocation = FVector::ZeroVector;
+	bool bHasSafeLocation = false;
+	bool bWasInShallows = false;
+	float NextSplash = 0.f;
+	/** Splashes, ripples and slower wading in shallow water; sinking in deep water. Returns true while drowning. */
+	bool UpdateWater(float DeltaSeconds);
+	void WaterSplash(const FVector& At, int32 Count, float Speed);
 	TArray<FName> Inventory;
 	FName Equipped[3];
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SwordMaterial;

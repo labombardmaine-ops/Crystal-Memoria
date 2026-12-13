@@ -168,6 +168,9 @@ private:
 	TArray<TObjectPtr<UProceduralMeshComponent>> GrassMeshes;
 	FTimerHandle GrassTimer;
 	void BuildGrass();
+	void BuildDeepWaterBlocker();
+	UPROPERTY(Transient)
+	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;
 	void UpdateGrass();
 
 	FCMTileMap Map;

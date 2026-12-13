@@ -10,6 +10,7 @@ Tile legend (terrain layer)
 Height layer: one digit per tile, 1 level = 0.5 m.
 """
 import math
+from shallows import mark_shallows
 import os
 import random
 
@@ -225,6 +226,8 @@ def nearest_ok(name, x, y):
     raise SystemExit(f"no valid tile for {name} near {x},{y}")
 
 spawns = [(n,) + nearest_ok(n, x, y) for n, x, y in spawns]
+
+mark_shallows(terrain, rings=1)  # wadeable strip along the banks
 
 out = os.path.join(os.path.dirname(__file__), "..", "Content", "MapData", "Meadow.txt")
 with open(out, "w", newline="\n") as f:

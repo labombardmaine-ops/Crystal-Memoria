@@ -22,6 +22,7 @@ BoatEW / BoatNS (moored boats on water, long axis east-west or north-south).
 [margin] gives the terrain and height drawn outside the map on each side.
 """
 import math
+from shallows import mark_shallows
 import os
 
 W, H = 48, 40
@@ -223,12 +224,14 @@ for name, x, y in spawns:
     if name.startswith("Boat"):
         ok = t == "W"
     else:
-        ok = t in "GgSDPT"
+        ok = t in "GgSDPT" or (name in ("NPC_Shopkeeper", "NPC_Smith") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
 
 for name, (x0, y0, x1, y1) in BUILDINGS.items():
     print(f"{name:7s} door {door_side(x0, y0, x1, y1)}")
+
+mark_shallows(terrain, rings=2)  # wadeable strip along the banks
 
 out = os.path.join(os.path.dirname(__file__), "..", "Content", "MapData", "Tidewell.txt")
 with open(out, "w", newline="\n") as f:

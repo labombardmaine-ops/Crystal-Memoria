@@ -29,7 +29,7 @@ float UCMVoxelFX::GroundZ(const FVector& P) const
 		const TCHAR C = A->GetMap().TerrainAt(T.X, T.Y);
 		const float Z = A->TileToWorld(T).Z;
 		// Water sits below the bank; let debris sink a little there.
-		return (C == 'W') ? Z - 30.f : Z;
+		return (C == 'W' || C == 'w') ? Z - 30.f : Z;
 	}
 	return P.Z - 1000.f;
 }
@@ -47,7 +47,7 @@ FLinearColor UCMVoxelFX::DustColor(const FVector& P) const
 		case 'D': C = FLinearColor(0.6f, 0.46f, 0.3f); break;                                  // dirt path
 		case 'P': C = FLinearColor(0.72f, 0.72f, 0.74f); break;                                // plaza stone
 		case 'B': case 'K': case 'F': C = FLinearColor(0.62f, 0.48f, 0.32f); break;            // planks
-		case 'W': C = FLinearColor(0.75f, 0.88f, 1.f); break;                                  // spray
+		case 'W': case 'w': C = FLinearColor(0.75f, 0.88f, 1.f); break;                                  // spray
 		case 'R': C = FLinearColor(0.7f, 0.56f, 0.4f); break;
 		default: break;
 		}

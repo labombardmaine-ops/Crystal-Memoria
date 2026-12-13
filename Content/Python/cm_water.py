@@ -47,6 +47,13 @@ def make_water_material():
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     mat.set_editor_property("used_with_static_lighting", False)
+    # Reflections: Lumen front-layer translucency reflections (switched on by the hero camera's
+    # post-process settings), with screen-space reflections as the fallback at low quality.
+    for prop, val in (("allow_front_layer_translucency", True), ("screen_space_reflections", True)):
+        try:
+            mat.set_editor_property(prop, val)
+        except Exception as e:
+            log("could not set %s: %s" % (prop, e))
 
     vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -1200, -100)
     wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1200, 100)
@@ -59,6 +66,22 @@ def make_water_material():
     # Foam (bright vertex colors) is nearly opaque, open water lets the stepped bed show through.
     opac = custom(mat, "float L = dot(VC.rgb, float3(0.3, 0.59, 0.11)); return saturate(0.62 + L * 0.35);",
                   unreal.CustomMaterialOutputType.CMOT_FLOAT1, -700, 350)
+    # Fresnel: looking across the water (grazing angles) it turns more mirror-like and opaque, so
+    # the banks, trees and sky reflect; looking straight down you see the bed.
+    fres = mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -700, 520)
+    fres.set_editor_property("exponent", 4.0)
+    fres.set_editor_property("base_reflect_fraction", 0.04)
+    opac_mix = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -400, 400)
+    opac_mix.set_editor_property("code", "return saturate(O + F * 0.35);")
+    opac_mix.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    ins = []
+    for name in ("O", "F"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        ins.append(ci)
+    opac_mix.set_editor_property("inputs", ins)
+    mel.connect_material_expressions(opac, "", opac_mix, "O")
+    mel.connect_material_expressions(fres, "", opac_mix, "F")
     for node in (base, emis, opac):
         mel.connect_material_expressions(vc, "", node, "VC")
         mel.connect_material_expressions(wp, "", node, "WP")
@@ -66,12 +89,12 @@ def make_water_material():
 
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    mel.connect_material_property(opac, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.connect_material_property(opac_mix, "", unreal.MaterialProperty.MP_OPACITY)
     rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 500)
-    rough.set_editor_property("r", 0.12)
+    rough.set_editor_property("r", 0.04)  # near-mirror: crisp Lumen reflections
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 600)
-    spec.set_editor_property("r", 0.6)
+    spec.set_editor_property("r", 0.5)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
 
     mel.recompile_material(mat)

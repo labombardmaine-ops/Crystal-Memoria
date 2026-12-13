@@ -498,6 +498,7 @@ namespace
 		case 'S': case 'X': C = FLinearColor(0.82f, 0.72f, 0.46f); break;
 		case 'D': C = FLinearColor(0.55f, 0.4f, 0.24f); break;
 		case 'W': C = FLinearColor(0.12f, 0.35f, 0.78f); break;
+		case 'w': C = FLinearColor(0.3f, 0.6f, 0.9f); break;
 		case 'B': case 'K': C = FLinearColor(0.5f, 0.33f, 0.18f); break;
 		case 'E': C = FLinearColor(0.06f, 0.3f, 0.14f); break;
 		case 'O': C = FLinearColor(0.55f, 0.56f, 0.58f); break;
@@ -508,7 +509,7 @@ namespace
 		case 'Y': return FLinearColor(0.35f, 0.95f, 1.f);
 		default: C = FLinearColor(0.3f, 0.3f, 0.3f); break;
 		}
-		const float Shade = T == 'W' ? 1.f : FMath::Clamp(0.72f + 0.07f * Height, 0.6f, 1.25f);
+		const float Shade = (T == 'W' || T == 'w') ? 1.f : FMath::Clamp(0.72f + 0.07f * Height, 0.6f, 1.25f);
 		const float Grain = 0.94f + 0.12f * FMath::Frac(FMath::Sin(X * 12.9898f + Y * 78.233f) * 43758.5453f);
 		return FLinearColor(C.R * Shade * Grain, C.G * Shade * Grain, C.B * Shade * Grain, 1.f);
 	}
