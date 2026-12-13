@@ -472,6 +472,7 @@ namespace
 
 ACMTuskboar::ACMTuskboar()
 {
+	SpringAmount = 0.6f; // heavy: a firmer spring
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 60.f);
 	MaxHealth = 44.f; ContactDamage = 9.f; MoveSpeed = 200.f; XPReward = 16; GoldMin = 5; GoldMax = 10;
 	AggroRadius = 850.f; WanderRadius = 300.f; HeartChance = 0.3f;
@@ -997,6 +998,7 @@ namespace
 
 ACMCrystalSnapper::ACMCrystalSnapper()
 {
+	SpringAmount = 0.25f; // the boss barely jiggles
 	GetCapsuleComponent()->InitCapsuleSize(120.f, 100.f);
 	MaxHealth = 300.f; ContactDamage = 9.f; MoveSpeed = 140.f; XPReward = 150; GoldMin = 60; GoldMax = 80;
 	AggroRadius = 1000.f; ContactRadius = 110.f; HeartChance = 1.f; PotionChance = 1.f;

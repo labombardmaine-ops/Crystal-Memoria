@@ -27,6 +27,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Enemy") float PotionChance = 0.1f;
 
 	UPROPERTY() FVector HomeLocation = FVector::ZeroVector;
+	/** How much the springy squash-and-stretch moves this body (big bosses less). */
+	float SpringAmount = 1.f;
+	/** Kick the body spring: positive stretches, negative squashes; Lean tilts it (local pitch/roll degrees/s). */
+	void SpringKick(float Stretch, FVector2D Lean = FVector2D::ZeroVector);
+
+	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -52,4 +58,14 @@ protected:
 	float NextWanderTime = 0.f;
 	float StateTime = 0.f;
 	float AnimTime = 0.f;
+
+private:
+	void TickSpring(float DeltaSeconds);
+	/** Sits between the capsule and BodyRoot at the feet: the springy squash, stretch and lean. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> SpringRoot;
+	float Sq = 0.f, SqV = 0.f;
+	FVector2D Lean = FVector2D::ZeroVector, LeanV = FVector2D::ZeroVector;
+	FVector LastVel = FVector::ZeroVector;
+	bool bWasFalling = false;
+	float StepPhase = 0.f;
 };
