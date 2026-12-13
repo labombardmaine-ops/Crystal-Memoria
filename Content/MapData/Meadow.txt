@@ -229,6 +229,8 @@ HideBush 58 67
 HideBush 59 67
 HideBush 57 66
 HideBush 59 66
+HideBush 58 66
+HideBush 58 68
 Fish 44 12
 Fish 42 30
 Fish 57 62
