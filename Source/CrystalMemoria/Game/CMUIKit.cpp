@@ -79,12 +79,30 @@ namespace
 		case 'c': Out = FLinearColor(0.69f, 0.18f, 0.42f); return true;    // tunic shade
 		case 'M': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender shoulders
 		case 'r': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender collar
+		case 'e': Out = FLinearColor(0.3f, 0.66f, 0.38f); return true;     // boot green
 		default: return false;
 		}
 	}
 
+	// Jumping Boots: green leather with a little white wing (same art as the HUD's).
+	const TCHAR* const KitBootsIcon[12] = {
+		TEXT("............"),
+		TEXT("...KKKK....."),
+		TEXT("...KeeK.KK.."),
+		TEXT("...KeeKKWWK."),
+		TEXT("...KeeKWWK.."),
+		TEXT("...KeeKKK..."),
+		TEXT("...KGGGK...."),
+		TEXT("...KeeeeK..."),
+		TEXT("..KeeeeeeKK."),
+		TEXT(".KeeeeeeeeK."),
+		TEXT(".KBBBBBBBBK."),
+		TEXT("..KKKKKKKK.."),
+	};
+
 	const TCHAR* const* KitIconRows(FName Icon)
 	{
+		if (Icon == TEXT("Boots")) return KitBootsIcon;
 		if (Icon == TEXT("Sword")) return KitSwordIcon;
 		if (Icon == TEXT("Bow")) return KitBowIcon;
 		if (Icon == TEXT("Fire")) return KitFireIcon;

@@ -6,6 +6,57 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-13
+
+A patch for the fullscreen crash and the first round of feedback on 0.6.0, plus a much bigger
+Giant Crystal Snapper.
+
+### Fixed
+- **Crash when switching to fullscreen from the title screen's Options.** The game applied the new
+  window mode in the middle of drawing the menu, so going to exclusive fullscreen rebuilt the
+  screen while the menu was still drawing into it. Window mode and resolution changes now wait
+  until the frame is finished. Tested by switching modes and resolutions over and over from both
+  the title and pause Options.
+- **The fishing boy's rod shadow no longer blinks.** His rod arm is held steady, the rod is a little
+  thicker and the fishing line casts no shadow. He now has a red-and-white bobber that rides the
+  swell, spreads little ripples and dips under now and then when something nibbles.
+- **The Jumping Boots are no longer put on a button for you.** They now have their own box in
+  Equipment (Tools row) with an icon and description; equip them to any button and press that
+  button again to take them off. With a keyboard, Space jumps whenever you own the boots. Saves
+  where the boots were already on D-pad Right keep that button.
+- **The weapon you equip is the one you wield.** Putting a sword on a button now makes it your
+  equipped weapon everywhere (on the hero, in the Weapon panel and in the stats), and only one
+  blade is equipped at a time.
+- **Picture frames no longer hang over doorways.** Wall decor keeps clear of the door wall around
+  the doorway, a house with a north door now keeps its entrance clear too, and each house checks
+  at build time that you can walk from the door into the room (or up to a shop's counter).
+- **Roofs only lift when you go inside.** Panning the camera around outside no longer makes house
+  roofs disappear; a roof (and the walls on the camera's side) fades only while you are inside.
+
+### Changed
+- **Equipment menu:** the bag is now one labeled row each for Swords, Armor, Shields, Tools (bow,
+  fire, boots) and Items (potions with their count), with empty box outlines for slots still to
+  fill, a gold E on what you wear and button badges on what is on a button. Status is shown in two
+  compact columns.
+- **Charge pose:** while powering up a swing the hero bends his elbow and holds the sword back
+  behind his head, knees bent, off hand forward, with a tremble that grows as the charge builds.
+- **Closest zoom** keeps a slight top-down angle (about 22 degrees) instead of looking from straight
+  behind. The three zoom levels now step evenly (about 55, 40 and 22 degrees).
+- **The Giant Crystal Snapper:**
+  - Its wake-up scene now has a huge new 3.5 second roar: a growling inhale, then a layered bellow
+    with a shrieking top that climbs and falls into a rattling tail (original, synthesized). The
+    camera shakes hard for the whole roar, gamepads rumble, dust and leaves blow outward, the hero
+    is pushed back a step, and cartoon speed lines and shock rings burst out of its mouth. Its
+    name appears at the roar's peak and the boss music starts as the roar ends.
+  - It swings round to face the camera before it roars, and it has glowing red eyes, shut while it
+    sleeps.
+  - Its charge is a little slower and stompier: heavy steps that lift and plant each leg, the body
+    rocking from side to side, a thud and a dust puff at every footfall.
+  - At half health it gives a shorter roar. At a third of its health its crystals flash and turn red
+    (with red lights and red shards and shockwaves) and it gains a new attack: it pulls its head
+    into its shell, then shoots its neck out across the clearing and snaps its jaws. Dodge to the
+    side or block; while the neck is out, hits do extra damage.
+
 ## [0.6.0] - 2026-12-13
 
 Day and night, a proper boss encounter with the Jumping Boots as its prize, two secret places the
@@ -368,7 +419,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...v0.4.0

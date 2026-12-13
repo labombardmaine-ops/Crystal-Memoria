@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
@@ -30,6 +30,10 @@ public:
 	/** Sends a key press to the open menu, e.g. CMMenuKey Down. */
 	UFUNCTION(Exec) void CMMenuKey(FName Key);
 	UFUNCTION(Exec) void CMUpdates(int32 View = 0);
+	/** Dev: open Options and focus a row, e.g. CMOptions OptWindow (then CMMenuKey Left/Right). */
+	UFUNCTION(Exec) void CMOptions(FName FocusId);
+	/** Dev: focus a widget in the open menu by id, e.g. CMFocus Abil4. */
+	UFUNCTION(Exec) void CMFocus(FName FocusId);
 	/** Picks a dialogue choice (0 = first). */
 	UFUNCTION(Exec) void CMChoose(int32 Index);
 	/** Saves straight to a file (1..3) as if picked at the crystal. */

@@ -182,7 +182,65 @@ namespace
 	{
 		FCMVoxelGrid& G; int32 OX, OY;
 		void Set(int32 WX, int32 WY, int32 Z, uint8 V) const { G.Set(WX - OX, WY - OY, Z, V); }
+		uint8 Get(int32 WX, int32 WY, int32 Z) const { return G.Get(WX - OX, WY - OY, Z); }
 	};
+
+	void DecorateInteriorPieces(const FWorldGrid& W, const FHouse& Hs);
+
+	/**
+	 * Furnishes a house, then checks that the hero can walk from the door to the middle of the
+	 * room (homes) or to the front of the counter (shops), logging any house where it can't.
+	 */
+	void DecorateInterior(const FWorldGrid& W, const FHouse& Hs)
+	{
+		DecorateInteriorPieces(W, Hs);
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const int32 IX0 = X0 + 2, IX1 = X1 - 2, IY0 = Y0 + 2, IY1 = Y1 - 2;
+		const int32 F = Hs.GroundZ + 1, IW = IX1 - IX0 + 1, ID = IY1 - IY0 + 1;
+		// A floor cell is open when nothing stands on it up to hero height; the hero is about
+		// 5 voxels wide, so a cell counts as walkable with a clear 5 x 5 around it.
+		TArray<uint8> Open; Open.SetNumZeroed(IW * ID);
+		for (int32 Y = IY0; Y <= IY1; ++Y)
+			for (int32 X = IX0; X <= IX1; ++X)
+			{
+				bool bFree = true;
+				for (int32 Z = F; Z <= F + 9 && bFree; ++Z) { bFree = W.Get(X, Y, Z) == 0; }
+				Open[(Y - IY0) * IW + (X - IX0)] = bFree;
+			}
+		auto Walk = [&](int32 X, int32 Y)
+		{
+			for (int32 J = -2; J <= 2; ++J) for (int32 I = -2; I <= 2; ++I)
+			{
+				const int32 AX = FMath::Clamp(X + I, IX0, IX1), AY = FMath::Clamp(Y + J, IY0, IY1);
+				if (!Open[(AY - IY0) * IW + (AX - IX0)]) return false;
+			}
+			return true;
+		};
+		const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2;
+		const FIntPoint Start = Hs.Door == 0 ? FIntPoint(X0 + C, IY1 - 2) : Hs.Door == 1 ? FIntPoint(X0 + C, IY0 + 2) : Hs.Door == 2 ? FIntPoint(IX1 - 2, Y0 + C) : FIntPoint(IX0 + 2, Y0 + C);
+		const FIntPoint Goal = Hs.Shop != 0 ? FIntPoint((IX0 + IX1) / 2, IY0 + 14) : FIntPoint((IX0 + IX1) / 2, (IY0 + IY1) / 2);
+		TBitArray<> Seen(false, IW * ID);
+		TArray<FIntPoint> Q;
+		if (Walk(Start.X, Start.Y)) { Q.Add(Start); Seen[(Start.Y - IY0) * IW + (Start.X - IX0)] = true; }
+		bool bReached = false;
+		for (int32 H = 0; H < Q.Num() && !bReached; ++H)
+		{
+			const FIntPoint P = Q[H];
+			const int32 Tol = Hs.Shop != 0 ? 4 : 9; // homes: up to the table in the middle
+			if (FMath::Abs(P.X - Goal.X) <= Tol && FMath::Abs(P.Y - Goal.Y) <= Tol) { bReached = true; break; }
+			for (const FIntPoint D : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+			{
+				const FIntPoint N = P + D;
+				if (N.X < IX0 || N.X > IX1 || N.Y < IY0 || N.Y > IY1) continue;
+				const int32 Idx = (N.Y - IY0) * IW + (N.X - IX0);
+				if (Seen[Idx] || !Walk(N.X, N.Y)) continue;
+				Seen[Idx] = true; Q.Add(N);
+			}
+		}
+		if (bReached) { UE_LOG(LogCrystal, Log, TEXT("House at (%d, %d): clear path from the door inside"), Hs.Min.X, Hs.Min.Y); }
+		else { UE_LOG(LogCrystal, Warning, TEXT("House at (%d, %d) door %d: NO clear path from the door to the %s"), Hs.Min.X, Hs.Min.Y, Hs.Door, Hs.Shop != 0 ? TEXT("counter") : TEXT("middle of the room")); }
+	}
 
 	/** A plaster-and-timber house with a pitched roof, a recessed door and windows. */
 	void BuildHouse(const FWorldGrid& W, const FHouse& Hs)
@@ -291,7 +349,7 @@ namespace
 	 * kitchen corner with a stove, a table with food, shelves, pictures, rugs, plants and
 	 * barrels, varied by the house; shops get a counter, wares and a place for the keeper.
 	 */
-	void DecorateInterior(const FWorldGrid& W, const FHouse& Hs)
+	void DecorateInteriorPieces(const FWorldGrid& W, const FHouse& Hs)
 	{
 		using namespace CMPal;
 		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
@@ -334,6 +392,7 @@ namespace
 			switch (Hs.Door)
 			{
 			case 0: Reserve(X0 + C - 7, IY1 - 13, X0 + C + 6, IY1); break;
+			case 1: Reserve(X0 + C - 7, IY0, X0 + C + 6, IY0 + 13); break;
 			case 2: Reserve(IX1 - 13, Y0 + C - 7, IX1, Y0 + C + 6); break;
 			default: Reserve(IX0, Y0 + C - 7, IX0 + 13, Y0 + C + 6); break;
 			}
@@ -404,9 +463,29 @@ namespace
 			Box(X, BY, F + 3, X + 2, BY, F + 5, Wood0);
 			Reserve(X, Y, X + 2, Y + 2);
 		};
+		// Along the door's wall: the doorway's span, widened by a tile each side. Wall decor never
+		// goes there, so nothing hangs over or beside the way in.
+		auto NearDoor = [&](int32 X, int32 Y, int32 DX, int32 DY, int32 Len)
+		{
+			const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2;
+			const int32 DoorLo = (Hs.Door <= 1 ? X0 : Y0) + C - 6 - TileVoxels, DoorHi = (Hs.Door <= 1 ? X0 : Y0) + C + 5 + TileVoxels;
+			bool bOnDoorWall = false;
+			if (DY == 0) { bOnDoorWall = (Hs.Door == 0 && Y >= IY1) || (Hs.Door == 1 && Y <= IY0); }
+			else { bOnDoorWall = (Hs.Door == 2 && X >= IX1) || (Hs.Door == 3 && X <= IX0); }
+			if (!bOnDoorWall) return false;
+			const int32 A0 = DY == 0 ? X : Y, A1 = A0 + Len - 1;
+			return A1 >= DoorLo && A0 <= DoorHi;
+		};
 		auto Picture = [&](int32 X, int32 Y, int32 DX, int32 DY, int32 Z, int32 K)
 		{
 			// On a wall: X/Y is the left end, (DX, DY) runs along the wall. 6 wide, 5 tall.
+			// Next to the door it slides along the wall to the far side, or is left out.
+			if (NearDoor(X, Y, DX, DY, 6))
+			{
+				const int32 Far = DY == 0 ? (X < (IX0 + IX1) / 2 ? IX1 - 8 : IX0 + 3) : (Y < (IY0 + IY1) / 2 ? IY1 - 8 : IY0 + 3);
+				if (DY == 0) { X = Far; } else { Y = Far; }
+				if (NearDoor(X, Y, DX, DY, 6)) return;
+			}
 			for (int32 V = 0; V < 5; ++V)
 				for (int32 U = 0; U < 6; ++U)
 				{
@@ -2178,24 +2257,8 @@ void ACMArea::UpdateRoofCutaway()
 	for (int32 I = 0; I < Houses.Num() && I < HouseRoofs.Num(); ++I)
 	{
 		const FHouse& Hs = Houses[I];
-		// The hero stands just behind the house as seen from the camera (any camera yaw),
-		// or the camera's line of sight passes through it.
-		bool bCut = false;
-		for (int32 K = 1; K <= 3 && !bCut; ++K)
-		{
-			const FIntPoint T = WorldToTile(HeroLoc + ToCam2D * (K * TileSize));
-			bCut = T.X >= Hs.Min.X && T.X <= Hs.Max.X && T.Y >= Hs.Min.Y && T.Y <= Hs.Max.Y;
-		}
-		if (!bCut)
-		{
-			const FBox Box(A + FVector(Hs.Min.X * TileSize - VoxelSize, Hs.Min.Y * TileSize - VoxelSize, (Hs.GroundZ - BaseZ) * VoxelSize),
-			               A + FVector((Hs.Max.X + 1) * TileSize + VoxelSize, (Hs.Max.Y + 1) * TileSize + VoxelSize, (Hs.TopZ + 1 - BaseZ) * VoxelSize));
-			for (const float Up : { 0.f, 60.f })
-			{
-				const FVector P = HeroLoc + FVector(0, 0, Up);
-				if (FMath::LineBoxIntersection(Box, Cam, P, P - Cam)) { bCut = true; break; }
-			}
-		}
+		// Roofs only lift once the hero is through this house's door: panning the camera around
+		// outside leaves every house whole.
 		// Inside this house: the roof, tall furniture stays, and the walls facing the camera fade.
 		const bool bInside = HeroLoc.X >= A.X + Hs.Min.X * TileSize && HeroLoc.X <= A.X + (Hs.Max.X + 1) * TileSize
 			&& HeroLoc.Y >= A.Y + Hs.Min.Y * TileSize && HeroLoc.Y <= A.Y + (Hs.Max.Y + 1) * TileSize;
@@ -2208,10 +2271,6 @@ void ACMArea::UpdateRoofCutaway()
 			if (bInside)
 			{
 				T = (P == 0) ? 1.f : (P == 5 ? 0.f : (FVector2D::DotProduct(Normals[P], FVector2D(ToCam2D)) > 0.3f ? 1.f : 0.f));
-			}
-			else if (bCut)
-			{
-				T = 1.f;
 			}
 			PieceTarget[K] = T;
 		}

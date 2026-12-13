@@ -154,7 +154,7 @@ public:
 	/** Save flag for a defeated Snapper (older saves used "Mossback"). */
 	static const FName BossFlag;
 protected:
-	enum class EState : uint8 { Sleep, Walk, Bite, Rear, Lunge, Impact, Recover };
+	enum class EState : uint8 { Sleep, Walk, Bite, Rear, Lunge, Impact, Recover, Strike };
 	virtual void BuildBody() override;
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -179,7 +179,15 @@ protected:
 	float IntroTime = -1.f;
 	bool bQuickIntro = false;
 	bool bRoared = false, bBlendBack = false;
+	bool bRoarTitle = false, bRoarMusic = false, bEnrageRoared = false;
+	float EnrageRoarTime = -1.f, RoarLineAcc = 0.f, RoarRingAcc = 0.f, RoarDustAcc = 0.f;
+	/** The roar's blast: dust ring, the hero pushed back, camera shake and rumble. */
+	void StartRoarImpact(float Len, float Strength);
+	/** Per frame while roaring: motion lines and shock arcs from the mouth, blown dust and leaves. */
+	void RoarEffects(float DeltaSeconds, float K, float Strength);
 	FVector IntroCenter = FVector::ZeroVector;
+	/** The way it faced when the scene began; the camera is placed from this. */
+	float IntroFaceYaw = 0.f;
 	float IntroStartYaw = 0.f;
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> CineCam;
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SnoreSound;
@@ -191,6 +199,16 @@ protected:
 	float NextBite = 0.f;
 	bool bBiteHit = false;
 	float StepPhase = 0.f;
+	/** Phase 3 (a third of its health left): red crystals and the neck-stretch bite. */
+	bool IsPhase3() const { return Health < MaxHealth / 3.f; }
+	bool bPhase3Started = false;
+	float NextStrike = 0.f;
+	bool bStrikeHit = false, bStrikeClack = false;
+	/** How far the neck is stretched (1 = rest). */
+	float NeckStretch = 1.f;
+	TArray<FVector> LegRest;
+	float RedShift = 0.f;
+	FLinearColor CrystalColor() const { return FMath::Lerp(FLinearColor(0.08f, 0.62f, 1.f), FLinearColor(1.f, 0.08f, 0.06f), RedShift); }
 
 	/** Expanding shockwave ring after the slam. */
 	FVector WaveCenter = FVector::ZeroVector;
@@ -209,6 +227,10 @@ protected:
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> BackLegs;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Crystals;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> CrystalMaterial;
+	/** Glowing red eyes (their own glow material), shut while it sleeps. */
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> EyesPart;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> EyeMaterial;
+	float EyeGlow = 0.f;
 	float CrystalGlow = 0.1f;
 	FVector HeadRest = FVector::ZeroVector;
 	/** Cyan lights in the crystal clusters, so their glow spills onto the shell, ground and hero. */

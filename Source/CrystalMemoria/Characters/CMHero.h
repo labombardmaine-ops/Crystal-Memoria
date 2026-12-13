@@ -101,6 +101,8 @@ public:
 	/** Button holding an ability, or -1. */
 	int32 FindBinding(FName Ability) const;
 	/** Puts an ability on a button; whatever was there swaps to the ability's old button. */
+	/** Takes whatever is on a button off it. */
+	void ClearBinding(int32 Slot) { if (Slot >= 0 && Slot < NumBinds) { Binds[Slot] = NAME_None; } }
 	void BindAbility(FName Ability, int32 Slot);
 	/** Everything that can go on a button, in menu order: Sword, Bow, Fire, Potion, Boots. */
 	static const TArray<FName>& BindableAbilities();
@@ -190,7 +192,7 @@ public:
 	/** Repeats CMUse every Interval seconds (for test runs). */
 	UFUNCTION(Exec) void CMRepeat(FName Ability, float Interval, float Yaw = -1000.f);
 	/** Dev: defeats every enemy within Radius (also F9 in development builds). */
-	UFUNCTION(Exec) void CMKillNear(float Radius = 600.f);
+	UFUNCTION(Exec) void CMKillNear(float Radius = 600.f, float Damage = 9999.f);
 	/** Dev: CMKillNear after a delay (seconds of game time). */
 	UFUNCTION(Exec) void CMKillLater(float Delay, float Radius = 600.f);
 	/** Dev: jump now. */
@@ -200,6 +202,8 @@ public:
 	UFUNCTION(Exec) void CMGiveBoots() { GiveBoots(); }
 	/** Dev: a charged spin attack (stage 1..3). */
 	UFUNCTION(Exec) void CMSpin(int32 Stage) { ReleaseCharge(Stage); }
+	/** Dev: hold the attack button for a number of seconds (charge pose), then let go. */
+	UFUNCTION(Exec) void CMHoldAttack(float Seconds);
 	/** Dev: spend every waiting attribute raise on one choice (0 ATK .. 4 ST). */
 	UFUNCTION(Exec) void CMLevelChoice(int32 Choice) { while (PendingLevelUps > 0) { ApplyLevelChoice(Choice); } }
 	/** Dev: press a bound button (0..6) for a moment. */

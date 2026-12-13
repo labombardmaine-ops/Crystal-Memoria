@@ -1,4 +1,4 @@
-#include "Game/CMPlayerController.h"
+﻿#include "Game/CMPlayerController.h"
 #include "Game/CMHUD.h"
 #include "Game/CMMenu.h"
 #include "Game/CMGameInstance.h"
@@ -53,6 +53,16 @@ void ACMPlayerController::CMMenuKey(FName Key)
 		M->HandleKey(FKey(Key), IE_Pressed);
 		M->HandleKey(FKey(Key), IE_Released);
 	}
+}
+
+void ACMPlayerController::CMOptions(FName FocusId)
+{
+	if (UCMMenu* M = GetMenu()) { M->DevOptions(FocusId); }
+}
+
+void ACMPlayerController::CMFocus(FName FocusId)
+{
+	if (UCMMenu* M = GetMenu()) { M->DevFocus = FocusId; }
 }
 
 void ACMPlayerController::CMUpdates(int32 View)

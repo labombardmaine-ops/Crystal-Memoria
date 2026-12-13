@@ -128,6 +128,41 @@ def finish(x, peak=0.8, fade=0.004):
 # ------------------------------------------------------------------------------------------------
 # Sounds
 # ------------------------------------------------------------------------------------------------
+def big_roar(d, strength=1.0):
+    """An original giant-beast roar (synthesized, no recordings): a short growling inhale, an
+    explosive bellow of layered sub rumble, rough mid growl and a shrieking formant-filtered top
+    whose pitch climbs into the peak, breaks and falls, then a long rattling tail and an echo."""
+    n = int(SR * d)
+    x = t(d)
+    u = x / d
+    inhale = 0.4 / d
+    # Loudness: a growling build, a hard onset, a long held bellow, a descending tail.
+    loud = np.interp(u, [0, inhale * 0.9, inhale + 0.02, 0.55, 0.78, 1.0], [0.12, 0.35, 1.0, 0.9, 0.5, 0.0])
+    # Pitch of the voice: low through the inhale, jumping up at the onset, climbing to a peak,
+    # a little break, then sagging down through the tail.
+    f = np.interp(u, [0, inhale, inhale + 0.05, 0.42, 0.44, 0.75, 1.0], [48, 58, 92, 118, 104, 78, 44])
+    fry = 1 + 0.55 * np.sign(np.sin(2 * np.pi * np.interp(u, [0, 1], [32, 24]) * x)) * lp(rng.uniform(0, 1, n), 60) * 2.5
+    wob = 1 + 0.08 * np.sin(2 * np.pi * 3.2 * x)
+    sub = 0.9 * osc(np.clip(f * 0.5, 38, 90) * wob, d)
+    chest = 0.7 * lp(osc(f * wob, d, 'saw'), 300) * fry
+    growl = bp(osc(f * (1 + 0.025 * np.sin(2 * np.pi * 7 * x)), d, 'saw'), 120, 1100) * fry
+    # The shriek: a sawtooth at a high multiple of the voice, vibrato, through two formants.
+    top_gate = np.interp(u, [0, inhale, inhale + 0.06, 0.6, 0.8, 1], [0, 0, 1, 1, 0.25, 0])
+    vib = 1 + 0.03 * np.sin(2 * np.pi * 6.5 * x)
+    shriek_src = osc(f * 6.3 * vib, d, 'saw') + 0.6 * osc(f * 9.1 * vib, d, 'saw')
+    shriek = 0.45 * (bp(shriek_src, 700, 1300) + 0.7 * bp(shriek_src, 2000, 3200)) * top_gate
+    rasp = 0.4 * bp(noise(d), 1500, 5000) * top_gate * fry
+    # The inhale: rising filtered noise and a throat rumble before the blast.
+    ib = np.clip(1 - u / inhale, 0, 1) * (u < inhale)
+    inh = 0.4 * sweep_noise(d, 300, 1400, 0.8) * ib * np.clip(u / inhale, 0, 1)
+    # Tail rattle: the voice breaking into a slow guttural flutter as it fades.
+    tail_gate = np.clip((u - 0.7) / 0.3, 0, 1)
+    rattle = 0.5 * lp(osc(f * 0.9, d, 'saw'), 600) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 14 * x))) * tail_gate
+    body = (mix(sub, chest, growl, shriek, rasp, rattle) * loud + inh) * strength
+    body = np.tanh(body * 2.2) / np.tanh(2.2)  # saturation for bite
+    return reverb(body, 0.5, 1.6)
+
+
 S = {}
 
 
@@ -256,6 +291,16 @@ S['ToadTongue'] = finish(mix(osc(glide(300, 1400, d), d, 'tri') * env(int(SR * d
 d = 1.2
 v = osc(glide(110, 70, d) * (1 + 0.04 * np.sin(2 * np.pi * 7 * t(d))), d, 'saw')
 S['SnapperRoar'] = finish(mix(bp(v, 150, 900) + 0.5 * bp(v, 1200, 2400), 0.5 * bp(noise(d), 300, 2000)) * adsr(int(SR * d), 0.08, 0.2, 0.8, 0.5), 0.85)
+S['SnapperRoarBig'] = finish(big_roar(3.5), 0.98)
+S['SnapperRoarHalf'] = finish(big_roar(1.9, 0.8), 0.82)
+d = 0.5
+S['SnapperStep'] = finish(mix(osc(glide(75, 34, d), d) * env(int(SR * d), 0.002, 0.25, 5),
+                              0.5 * lp(noise(d), 500) * env(int(SR * d), 0.001, 0.12, 6),
+                              0.25 * bp(noise(d), 1500, 4000) * env(int(SR * d), 0.001, 0.03, 8)), 0.85)
+d = 0.35
+S['SnapperClack'] = finish(reverb(mix(bp(noise(d), 900, 3500) * env(int(SR * d), 0.0005, 0.04, 9),
+                                      0.7 * osc(glide(420, 300, d), d, 'tri') * env(int(SR * d), 0.0005, 0.06, 8),
+                                      0.4 * at(bp(noise(0.2), 1200, 3000) * env(int(SR * 0.2), 0.0005, 0.03, 9), 0.05)), 0.15, 0.3), 0.9)
 d = 1.2
 S['SnapperSlam'] = finish(reverb(mix(osc(glide(70, 28, d), d) * env(int(SR * d), 0.001, 0.6, 4),
                                      lp(noise(d), 800) * env(int(SR * d), 0.001, 0.3, 5),

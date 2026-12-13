@@ -324,12 +324,10 @@ void ACMChest::TickBossOpen(float DeltaSeconds)
 			Hero->CinePitch = 0.f;
 			if (ItemReward == TEXT("Boots"))
 			{
-				const int32 B = Hero->FindBinding(TEXT("Boots"));
-				FString Btn = TEXT("their button");
-				if (B >= 0) { Btn = (B >= ACMHero::BindDUp ? FString(TEXT("D-pad ")) : FString()) + ACMHero::BindButtonName(B, true) + TEXT(" / ") + ACMHero::BindButtonName(B, false); }
+				// The boots are not put on a button for you: the tip says where to do it.
 				if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 				{
-					GM->ShowMessage(FText::FromString(FString::Printf(TEXT("Boots on %s: jump up ledges! Rebind in Menu > Equipment."), *Btn)), 6.f);
+					GM->ShowMessage(FText::FromString(TEXT("Put the Jumping Boots on a button in Menu > Equipment. Space jumps too.")), 7.f);
 				}
 			}
 		}

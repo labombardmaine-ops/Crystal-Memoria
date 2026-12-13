@@ -158,13 +158,28 @@ void ACMNPC::BuildBody()
 		S.Box(0, 0, 6, 1, 1, 29, Wood1);
 		S.Box(0, 0, 18, 1, 1, 29, Wood0);
 		Rod = AddPart(TEXT("Rod"), S, FVector(1, 1, 4), ArmR, FVector(1.5f, 0, -6));
-		Rod->SetRelativeScale3D(FVector(0.55f, 0.55f, 1.f));
-		FCMVoxelGrid Ln(1, 1, 34);
-		Ln.Box(0, 0, 3, 0, 0, 33, EyeWhite);
-		Ln.Box(0, 0, 0, 0, 0, 1, ClothRed);
-		Ln.Box(0, 0, 2, 0, 0, 2, EyeWhite);
-		Line = AddPart(TEXT("Line"), Ln, FVector(0.5f, 0.5f, 0), nullptr, FVector(27.f, 2.f, -8.f));
+		// Thick enough for a steady shadow (a sliver of a rod flickered in the shadow map).
+		Rod->SetRelativeScale3D(FVector(0.85f, 0.85f, 1.f));
+		// The line is a hair-thin thread: no shadow, it would only shimmer.
+		FCMVoxelGrid Ln(1, 1, 31);
+		Ln.Box(0, 0, 0, 0, 0, 30, EyeWhite);
+		Line = AddPart(TEXT("Line"), Ln, FVector(0.5f, 0.5f, 0), nullptr, FVector(27.f, 2.f, -5.f));
 		Line->SetRelativeScale3D(FVector(0.25f, 0.25f, 1.f));
+		Line->SetCastShadow(false);
+		// A red-and-white bobber floating on the water at the end of the line.
+		FCMVoxelGrid Bb(3, 3, 5);
+		Bb.Box(0, 0, 0, 2, 2, 1, EyeWhite);
+		Bb.Box(0, 0, 2, 2, 2, 3, ClothRed);
+		Bb.Box(1, 1, 4, 1, 1, 4, ClothRed);
+		Bb.Set(0, 0, 0, 0); Bb.Set(2, 0, 0, 0); Bb.Set(0, 2, 0, 0); Bb.Set(2, 2, 0, 0);
+		Bb.Set(0, 0, 3, 0); Bb.Set(2, 0, 3, 0); Bb.Set(0, 2, 3, 0); Bb.Set(2, 2, 3, 0);
+		Bobber = AddPart(TEXT("Bobber"), Bb, FVector(1.5f, 1.5f, 1.5f), nullptr, FVector(27.f, 2.f, -8.f));
+		Bobber->SetRelativeScale3D(FVector(1.5f)); // big enough to read as red-and-white from the camera
+		// A faint ring spreading on the water around it.
+		FCMVoxelGrid Rp(7, 7, 1);
+		for (int32 I = 1; I <= 5; ++I) { Rp.Set(I, 0, 0, EyeWhite); Rp.Set(I, 6, 0, EyeWhite); Rp.Set(0, I, 0, EyeWhite); Rp.Set(6, I, 0, EyeWhite); }
+		Ripple = AddPart(TEXT("Ripple"), Rp, FVector(3.5f, 3.5f, 0.5f), nullptr, FVector(27.f, 2.f, -8.6f));
+		Ripple->SetCastShadow(false);
 	}
 	else if (L.Prop == 3)
 	{
@@ -198,14 +213,29 @@ void ACMNPC::Tick(float DeltaSeconds)
 	// The fishing boy sits still with his rod out; the float bobs on the swell.
 	if (Rod && Torso)
 	{
-		ArmR->SetRelativeRotation(FRotator(62.f + 2.f * FMath::Sin(Phase * 1.3f), 0, 0));
+		ArmR->SetRelativeRotation(FRotator(62.f, 0, 0)); // a steady hand: no jitter in the rod's shadow
 		ArmL->SetRelativeRotation(FRotator(48.f, 0, 0));
 		Torso->SetRelativeLocation(FVector(0, 0, 6 * BodyVoxelSize + 0.2f * BodyVoxelSize * FMath::Sin(Phase * 1.1f)));
-		if (Line)
+		if (Line && Bobber)
 		{
-			// Every so often a nibble tugs the float under.
-			const float Nibble = FMath::Fmod(Phase, 9.f) > 8.2f ? FMath::Abs(FMath::Sin(Phase * 22.f)) * 6.f : 0.f;
-			Line->SetRelativeLocation(FVector(27.f, 2.f, -8.f) * BodyVoxelSize + FVector(0, 0, 3.f * FMath::Sin(Phase * 1.7f) - Nibble));
+			// The bobber rides the swell; every so often a nibble tugs it under.
+			const float Cycle = FMath::Fmod(Phase, 9.f);
+			const float Nibble = Cycle > 8.2f ? FMath::Abs(FMath::Sin(Phase * 22.f)) * 7.f : 0.f;
+			const float Bob = 1.5f * FMath::Sin(Phase * 1.7f) - Nibble;
+			const FVector At = FVector(27.f, 2.f, -4.8f) * BodyVoxelSize; // riding on top of the water, not under it
+			Bobber->SetRelativeLocation(At + FVector(0, 0, Bob));
+			// The line hangs from the rod tip down to the bobber: stretch it to fit.
+			const float TopZ = -5.f * BodyVoxelSize + 31.f * BodyVoxelSize;
+			const float BotZ = At.Z + Bob + 2.5f * BodyVoxelSize * 1.5f;
+			Line->SetRelativeLocation(FVector(At.X, At.Y, BotZ));
+			Line->SetRelativeScale3D(FVector(0.25f, 0.25f, FMath::Max(0.1f, (TopZ - BotZ) / (31.f * BodyVoxelSize))));
+			if (Ripple)
+			{
+				// A ring every 2.5 s (and one at each nibble) spreading out and fading.
+				const float R = Cycle > 8.2f ? FMath::Fmod(Phase * 2.f, 1.f) : FMath::Fmod(Phase, 2.5f) / 2.5f;
+				Ripple->SetRelativeScale3D(FVector(0.9f + 2.2f * R, 0.9f + 2.2f * R, 0.3f));
+				Ripple->SetVisibility(R < 0.75f);
+			}
 		}
 		FaceYaw(HomeYaw, DeltaSeconds, 120.f, false); // keeps his eyes on the float
 		return;

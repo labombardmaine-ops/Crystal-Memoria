@@ -25,6 +25,8 @@ public:
 	int32 Variant = 0;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Rod;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Line;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Bobber;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Ripple;
 
 	FText GetSpeakerName() const;
 	TArray<FText> GetLines() const;

@@ -188,6 +188,13 @@ void ACMHero::CMSpawn(FName Type, float Distance)
 	}
 }
 
+void ACMHero::CMHoldAttack(float Seconds)
+{
+	OnAttackPressed(FInputActionValue(true));
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { OnAttackReleased(FInputActionValue(true)); }), FMath::Max(0.05f, Seconds), false);
+}
+
 void ACMHero::CMGiveItem(FName ItemId)
 {
 	AddItem(ItemId, true);
@@ -797,16 +804,16 @@ void ACMHero::CMUse(FName Ability, float Yaw)
 void ACMHero::CMKillLater(float Delay, float Radius)
 {
 	FTimerHandle H;
-	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateUObject(this, &ACMHero::CMKillNear, Radius), FMath::Max(0.01f, Delay), false);
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateUObject(this, &ACMHero::CMKillNear, Radius, 9999.f), FMath::Max(0.01f, Delay), false);
 }
 
-void ACMHero::CMKillNear(float Radius)
+void ACMHero::CMKillNear(float Radius, float Damage)
 {
 	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead() || FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) > Radius) continue;
 		FCMHit Hit;
-		Hit.Damage = 9999.f;
+		Hit.Damage = Damage;
 		Hit.Source = this;
 		Hit.Direction = (It->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		Hit.ChargeLevel = 3;
@@ -1586,18 +1593,13 @@ void ACMHero::SetDefaultBinds()
 	Binds[BindX] = TEXT("Bow");
 	Binds[BindB] = TEXT("Fire");
 	Binds[BindDUp] = TEXT("Potion");
-	if (bHasBoots) { Binds[BindDRight] = TEXT("Boots"); }
 }
 
 void ACMHero::GiveBoots()
 {
+	// Owned, not equipped: the player puts them on a button in Menu > Equipment. Space (keyboard)
+	// jumps whenever the boots are owned. A binding an older save already has is left as it is.
 	bHasBoots = true;
-	if (FindBinding(TEXT("Boots")) >= 0) return;
-	for (const int32 I : { (int32)BindDRight, (int32)BindDDown, (int32)BindDLeft, (int32)BindDUp })
-	{
-		if (Binds[I].IsNone()) { Binds[I] = TEXT("Boots"); return; }
-	}
-	Binds[BindDRight] = TEXT("Boots");
 }
 
 void ACMHero::OnSlot(int32 Slot, bool bPressed)
@@ -1691,9 +1693,9 @@ void ACMHero::Tick(float DeltaSeconds)
 	{
 		struct FZoom { float Pitch, DistMul, FOV, Fstop, Sensor; };
 		static const FZoom Zooms[3] = {
-			{ -52.f, 1.35f, 35.f, 1.2f, 350.f },
-			{ -42.f, 1.0f, 35.f, 1.8f, 300.f },
-			{ -8.f, 0.4f, 62.f, 7.f, 110.f },
+			{ -55.f, 1.7f, 35.f, 1.2f, 350.f },
+			{ -40.f, 1.0f, 35.f, 1.8f, 300.f },
+			{ -22.f, 0.55f, 55.f, 4.f, 150.f }, // close: still a little top-down, sky at the top
 		};
 		const FZoom& Z = Zooms[FMath::Clamp(ZoomLevel, 0, 2)];
 		if (LookPitchInput != 0.f) { PitchOffset = FMath::Clamp(PitchOffset + LookPitchInput * 50.f * DeltaSeconds, ZoomLevel == 2 ? -8.f : -13.f, ZoomLevel == 2 ? 5.f : 10.f); }
@@ -1864,6 +1866,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		KneeL += 45.f * L; KneeR += 45.f * L; HipBend += 22.f * L;
 	}
 	if (DodgeTime >= 0.f) { KneeL += 90.f; KneeR += 90.f; HipBend += 50.f; }
+	if (bAttackHeld && ChargeHeldTime > 0.2f && SwingTime < 0.f) { KneeL += 22.f; KneeR += 22.f; HipBend += 12.f; } // a ready crouch while charging
 	const FRotator ThighLT(Leg + HipBend, 0, 0), ThighRT(-Leg + HipBend, 0, 0);
 	LegL->SetRelativeRotation(FMath::RInterpTo(LegL->GetRelativeRotation(), ThighLT, DeltaSeconds, 30.f));
 	LegR->SetRelativeRotation(FMath::RInterpTo(LegR->GetRelativeRotation(), ThighRT, DeltaSeconds, 30.f));
@@ -1922,10 +1925,18 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	}
 	else if (bAttackHeld && ChargeHeldTime > 0.2f)
 	{
-		// Wind up for the spin: the blade held low and out to the right.
-		RightArm = FRotator(60.f, 70.f, 0);
-		SwordRot = FRotator(-90.f, 0, 0);
-		ElbowR = 20.f;
+		// Wind up for the spin: the sword arm raised with the elbow bent, the hand up by the
+		// head and the blade laid back over the shoulder behind it. It eases in, and the hand
+		// trembles a little more as the charge builds.
+		const float In = FMath::Clamp((ChargeHeldTime - 0.2f) / 0.15f, 0.f, 1.f);
+		const float K = FMath::Clamp(ChargeProgress / 3.f, 0.f, 1.f);
+		const float Tremble = (0.6f + 2.2f * K) * FMath::Sin(ChargeHeldTime * 47.f);
+		const FRotator Wind(150.f + 6.f * K + Tremble, 18.f + 8.f * K, -10.f);
+		RightArm = FMath::Lerp(RightArm, Wind, In);
+		SwordRot = FMath::Lerp(SwordRot, FRotator(-235.f, 0, 0), In); // blade back and down behind the head
+		ElbowR = FMath::Lerp(ElbowR, 115.f, In);
+		ElbowL = FMath::Lerp(ElbowL, 70.f, In); // the off hand (or shield) forward for balance
+		LeftArm = FMath::Lerp(LeftArm, FRotator(45.f, -15.f, 0), In);
 	}
 	if (SpinTime >= 0.f)
 	{

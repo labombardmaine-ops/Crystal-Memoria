@@ -18,6 +18,7 @@
 #include "Game/CMMusic.h"
 #include "CrystalMemoria.h"
 #include "Camera/CameraActor.h"
+#include "Voxel/CMVoxelMesher.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "World/CMChest.h"
@@ -1017,6 +1018,20 @@ void ACMCrystalSnapper::BuildBody()
 		HeadRest = HeadPart->GetRelativeLocation();
 		TailYaw = 0.f; TailPitch = 0.f;
 		AddCrystalLights();
+		// Red eyes over the model's two eye voxels (head voxels 76,16,14 and 76,20,14), two voxels
+		// tall, in a glow material of their own so they shine red while the crystals stay cyan.
+		{
+			FCMVoxelGrid E(1, 5, 2);
+			for (int32 Z = 0; Z < 2; ++Z) { E.Set(0, 0, Z, CMPal::MouthRed); E.Set(0, 4, Z, CMPal::MouthRed); }
+			EyesPart = AddPart(TEXT("Eyes"), E, FVector(68 - 76, 18 - 16, 10 - 14), HeadPart, FVector(0.2f, 0.f, 0.f));
+			if (BodyMaterial && EyesPart)
+			{
+				EyeMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this);
+				EyeMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.05f, 0.02f));
+				EyesPart->SetMaterial(0, EyeMaterial);
+				EyesPart->SetCastShadow(false);
+			}
+		}
 		return;
 	}
 	for (UProceduralMeshComponent* P : Parts) { if (P) { P->DestroyComponent(); } }
@@ -1195,7 +1210,7 @@ void ACMCrystalSnapper::AddCrystalLights()
 		L->SetRelativeLocation(FVector(0, 0, 4.f * BodyVoxelSize));
 		L->SetIntensityUnits(ELightUnits::Candelas);
 		L->SetIntensity(0.f);
-		L->SetLightColor(FLinearColor(0.08f, 0.62f, 1.f));
+		L->SetLightColor(CrystalColor());
 		L->SetAttenuationRadius(380.f);
 		L->SetSourceRadius(20.f);
 		L->SetCastShadows(I == 0); // only the biggest cluster casts shadows, to keep it cheap
@@ -1227,6 +1242,7 @@ float ACMCrystalSnapper::ModifyDamage(const FCMHit& Hit, float Damage) const
 		if (Hit.bFire) { D *= 1.3f; }
 	}
 	if (Hit.bFire) { D *= 1.15f; } // the moss burns
+	if (State == EState::Strike && StateTime > 0.8f && StateTime < 1.65f) { D *= 1.5f; } // neck out: open to a counter
 	return D;
 }
 
@@ -1235,7 +1251,7 @@ void ACMCrystalSnapper::SetState(EState S)
 	State = S;
 	StateTime = 0.f;
 	UCharacterMovementComponent* M = GetCharacterMovement();
-	M->MaxWalkSpeed = S == EState::Lunge ? 1700.f : MoveSpeed;
+	M->MaxWalkSpeed = S == EState::Lunge ? 1300.f : MoveSpeed;
 	switch (S)
 	{
 	case EState::Walk:
@@ -1243,6 +1259,11 @@ void ACMCrystalSnapper::SetState(EState S)
 		break;
 	case EState::Bite:
 		bBiteHit = false;
+		break;
+	case EState::Strike:
+		bStrikeHit = bStrikeClack = false;
+		UE_LOG(LogCrystal, Log, TEXT("Snapper neck strike"));
+		CMSfx::PlayAt(this, TEXT("BoarSnort"), GetActorLocation(), 0.8f, 0.6f);
 		break;
 	case EState::Rear:
 		CMSfx::PlayAt(this, TEXT("SnapperRoar"), GetActorLocation(), 0.9f);
@@ -1350,6 +1371,7 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 		if (Hero->IsDead()) { break; }
 		if (DistToHero() > 230.f) { MoveToward(Hero->GetActorLocation(), 1.f); }
 		if (DistToHero() < 330.f && Now() > NextBite) { SetState(EState::Bite); break; }
+		if (IsPhase3() && Now() > NextStrike && DistToHero() > 300.f && DistToHero() < 700.f) { SetState(EState::Strike); break; }
 		if (Now() > NextSignature && DistToHero() < 1100.f) { SetState(EState::Rear); }
 		break;
 	case EState::Bite:
@@ -1373,15 +1395,52 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 	}
 	case EState::Lunge:
 	{
-		M->Velocity = FVector(LungeDir * 1500.f) + FVector(0, 0, M->Velocity.Z);
+		// A heavy, stomping charge: each step surges, then the weight lands (about 20% slower
+		// than before, a little longer, so it covers the same ground).
+		const float Surge = 0.75f + 0.25f * FMath::Abs(FMath::Sin(StepPhase));
+		M->Velocity = FVector(LungeDir * 1150.f * Surge) + FVector(0, 0, M->Velocity.Z);
 		const float Left = FVector::DotProduct(LungeTarget - GetActorLocation(), LungeDir);
-		const bool bBlocked = StateTime > 0.15f && GetVelocity().Size2D() < 400.f;
-		if (Left <= 0.f || StateTime > 0.6f || bBlocked) { StartImpact(); }
+		const bool bBlocked = StateTime > 0.2f && GetVelocity().Size2D() < 300.f;
+		if (Left <= 0.f || StateTime > 0.8f || bBlocked) { StartImpact(); }
 		break;
 	}
 	case EState::Impact:
 		if (StateTime > 0.35f) { SetState(EState::Recover); }
 		break;
+	case EState::Strike:
+	{
+		// Neck-stretch bite: pull the head into the shell (0.6 s, eyes flaring), shoot the neck
+		// out at the hero, snap, hold it out (a window to punish), then pull it back.
+		M->Velocity = FVector(0, 0, M->Velocity.Z);
+		if (StateTime < 0.55f) { FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 140.f, false); }
+		if (!bStrikeClack && StateTime >= 0.78f)
+		{
+			bStrikeClack = true;
+			CMSfx::PlayAt(this, TEXT("SnapperClack"), HeadPart->Bounds.Origin, 1.f, 1.f, 0.05f);
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+			{
+				for (int32 I = 0; I < 14; ++I)
+				{
+					FCMVoxelParticle P;
+					P.Location = HeadPart->Bounds.Origin + Forward() * 60.f;
+					P.Velocity = FMath::VRand() * FMath::FRandRange(250.f, 600.f);
+					P.Color = FLinearColor(1.f, 0.85f, 0.5f);
+					P.Size = 6.f; P.Life = 0.3f; P.Gravity = 600.f; P.Glow = 2.f; P.GlowDecay = 4.f;
+					FX->Add(P);
+				}
+			}
+		}
+		if (!bStrikeHit && Hero && StateTime > 0.66f && StateTime < 0.85f)
+		{
+			// Anywhere along the striking neck counts, out to the head.
+			const FVector A = GetActorLocation() + Forward() * 150.f, B = HeadPart->Bounds.Origin + Forward() * 60.f;
+			const FVector HL = Hero->GetActorLocation();
+			const FVector C = FMath::ClosestPointOnSegment(FVector(HL.X, HL.Y, A.Z), FVector(A.X, A.Y, A.Z), FVector(B.X, B.Y, A.Z));
+			if (FVector::Dist2D(C, HL) < 120.f) { bStrikeHit = true; HurtHero(16.f, GetActorLocation(), 900.f); }
+		}
+		if (StateTime > 2.f) { NextStrike = Now() + FMath::FRandRange(4.f, 6.f); SetState(EState::Walk); NextBite = Now() + 1.f; }
+		break;
+	}
 	case EState::Recover:
 		if (StateTime > 2.5f) { SetState(EState::Walk); NextBite = Now() + 0.8f; }
 		break;
@@ -1409,7 +1468,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 			FCMVoxelParticle P;
 			P.Location = FVector(WaveCenter.X, WaveCenter.Y, GZ) + Dir * Radius;
 			P.Velocity = Dir * 950.f + FVector(0, 0, FMath::FRandRange(20.f, 120.f));
-			P.Color = FMath::RandBool() ? FLinearColor(0.05f, 0.55f, 1.f) : FLinearColor(0.2f, 0.85f, 1.f);
+			P.Color = RedShift > 0.5f ? (FMath::RandBool() ? FLinearColor(1.f, 0.1f, 0.05f) : FLinearColor(1.f, 0.4f, 0.2f)) : (FMath::RandBool() ? FLinearColor(0.05f, 0.55f, 1.f) : FLinearColor(0.2f, 0.85f, 1.f));
 			P.Size = FMath::FRandRange(10.f, 15.f); P.Life = 0.12f; P.FadeStart = 0.4f; P.Gravity = 0.f;
 			P.Glow = 0.7f; P.GlowDecay = 2.f;
 			FX->Add(P);
@@ -1434,7 +1493,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 			FCMVoxelParticle P;
 			P.Location = FVector(Sh.Location.X, Sh.Location.Y, GZ) + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(0.f, 40.f));
 			P.Velocity = FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(550.f, 950.f));
-			P.Color = I % 3 == 0 ? Pal[CMPal::SnapCrystalLight] : FLinearColor(0.12f, 0.6f, 1.f);
+			P.Color = RedShift > 0.5f ? (I % 3 == 0 ? FLinearColor(1.f, 0.5f, 0.4f) : FLinearColor(1.f, 0.1f, 0.06f)) : (I % 3 == 0 ? Pal[CMPal::SnapCrystalLight] : FLinearColor(0.12f, 0.6f, 1.f));
 			P.Size = FMath::FRandRange(13.f, 24.f); P.Life = FMath::FRandRange(0.8f, 1.2f); P.Gravity = 1600.f;
 			P.Glow = 1.f; P.GlowDecay = 1.5f; P.MinGlow = 0.25f; P.SpinSpeed = 200.f; P.bBounce = true;
 			FX->Add(P);
@@ -1459,7 +1518,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 				FCMVoxelParticle P;
 				P.Location = Target + Off;
 				P.Velocity = -Off / 0.35f;
-				P.Color = Pal[CMPal::SnapCrystalLight];
+				P.Color = RedShift > 0.5f ? FLinearColor(1.f, 0.2f, 0.1f) : Pal[CMPal::SnapCrystalLight];
 				P.Size = FMath::FRandRange(5.f, 9.f); P.Life = 0.35f; P.FadeStart = 0.7f; P.Gravity = 0.f;
 				P.Glow = 1.2f; P.GlowDecay = 0.f;
 				FX->Add(P);
@@ -1507,7 +1566,11 @@ void ACMCrystalSnapper::StartIntro()
 		IntroStartYaw = (Hero->GetActorLocation() - IntroCenter).Rotation().Yaw;
 	}
 	// Facing the clearing (where the hero comes from).
-	if (Hero) { BodyYaw = (Hero->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw; }
+	// BodyYaw is only turned onto the mesh by TurnToward, so start from the way the body really
+	// faces. The camera is placed toward the hero's side of the clearing, and the Snapper swings
+	// round to face it before it roars.
+	BodyYaw = BodyRoot->GetRelativeRotation().Yaw;
+	IntroFaceYaw = Hero ? (Hero->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw : BodyYaw;
 	FActorSpawnParameters P;
 	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	CineCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, P);
@@ -1527,9 +1590,11 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 {
 	IntroTime += DeltaSeconds;
 	const float T = IntroTime;
-	// The full scene: 0-5 s orbit, 5-6.2 s it stirs, 6.2 s roar + name + music, 9 s back to the hero.
+	// The full scene: 0-5 s orbit, 5-6.2 s it stirs, 6.2 s a 3.5 s roar (its name on the peak,
+	// the music after it), then back to the hero.
 	const float RoarAt = bQuickIntro ? 0.6f : 6.2f;
-	const float BackAt = bQuickIntro ? 2.6f : 9.f;
+	const float RoarLen = bQuickIntro ? 1.9f : 3.5f;
+	const float BackAt = RoarAt + RoarLen + (bQuickIntro ? 0.3f : 0.6f);
 	const float EndAt = BackAt + (bQuickIntro ? 0.7f : 1.2f);
 	if (Hero && Hero->bSkipCutscene && T > 0.4f)
 	{
@@ -1544,7 +1609,7 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 	{
 		// A slow circle from behind the hero round to the Snapper's face, drifting lower and closer.
 		const float P = FMath::SmoothStep(0.f, 1.f, T / 5.f);
-		const float FaceYaw = BodyYaw;
+		const float FaceYaw = IntroFaceYaw;
 		const float Yaw = FMath::Lerp(IntroStartYaw + 70.f, FaceYaw + 18.f, P);
 		const float Rad = FMath::Lerp(1500.f, 720.f, P);
 		const float H = FMath::Lerp(650.f, 170.f, P);
@@ -1552,13 +1617,44 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 	}
 	else
 	{
-		CamLoc = IntroCenter + FRotator(0, BodyYaw + 18.f, 0).Vector() * 720.f + FVector(0, 0, 170.f);
+		CamLoc = IntroCenter + FRotator(0, IntroFaceYaw + 18.f, 0).Vector() * 720.f + FVector(0, 0, 170.f);
 	}
-	// Roar shake.
-	if (bRoared && T < RoarAt + 1.4f)
+	// Waking, it lifts its head and swings round, slow and heavy, to face the camera square,
+	// holds a beat, then roars straight into the lens.
+	if (T >= RoarAt - (bQuickIntro ? 0.5f : 1.2f) && T < RoarAt + RoarLen)
 	{
-		const float S = 18.f * (1.f - (T - RoarAt) / 1.4f);
+		const FVector CamFlat = IntroCenter + FRotator(0, IntroFaceYaw + 18.f, 0).Vector() * 720.f;
+		const float Want = (CamFlat - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw;
+		BodyYaw = FMath::FixedTurn(BodyYaw, Want, DeltaSeconds * (bQuickIntro ? 200.f : 130.f));
+		BodyRoot->SetRelativeRotation(FRotator(BodyRoot->GetRelativeRotation().Pitch, BodyYaw, BodyRoot->GetRelativeRotation().Roll));
+	}
+	// Roar: a heavy shake for the whole roar, strongest at the peak, plus a punch-in of the lens.
+	float RoarK = 0.f;
+	if (bRoared && T < RoarAt + RoarLen)
+	{
+		const float U = (T - RoarAt) / RoarLen;
+		RoarK = FMath::Clamp(FMath::Min(U / 0.18f, (1.f - U) / 0.45f), 0.f, 1.f);
+		const float S = (bQuickIntro ? 24.f : 40.f) * RoarK;
+		CamLoc += (CamLoc - Head).GetSafeNormal() * 110.f * FMath::SmoothStep(0.f, 1.f, FMath::Min(U / 0.2f, 1.f)) * (1.f - FMath::Clamp((U - 0.85f) / 0.15f, 0.f, 1.f)); // pull back to frame the reared head
 		CamLoc += FVector(FMath::FRandRange(-S, S), FMath::FRandRange(-S, S), FMath::FRandRange(-S, S));
+		RoarEffects(DeltaSeconds, RoarK, bQuickIntro ? 0.6f : 1.f);
+	}
+	if (CineCam) { CineCam->GetCameraComponent()->SetFieldOfView(50.f - 4.f * RoarK); }
+	if (bRoared && !bRoarTitle && T >= RoarAt + (bQuickIntro ? 0.4f : 0.9f))
+	{
+		bRoarTitle = true;
+		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+		{
+			GM->ShowTitleCard(NSLOCTEXT("CM", "BossTitle", "Giant Crystal Snapper"), bQuickIntro ? 1.9f : 2.7f);
+		}
+	}
+	if (bRoared && !bRoarMusic && T >= RoarAt + RoarLen - 0.5f)
+	{
+		bRoarMusic = true;
+		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+		{
+			if (GI->Music) { GI->Music->SetAreaFade(1.f); GI->Music->Play(TEXT("Boss"), 0.4f); }
+		}
 	}
 	if (CineCam)
 	{
@@ -1569,16 +1665,9 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 	{
 		bRoared = true;
 		if (SnoreSound) { SnoreSound->FadeOut(0.3f, 0.f); SnoreSound = nullptr; }
-		CMSfx::PlayAt(this, TEXT("SnapperRoar"), GetActorLocation(), 1.f, 0.9f, 0.f);
-		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 24, 420.f, 12.f, 1.f); }
-		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
-		{
-			if (GI->Music) { GI->Music->SetAreaFade(1.f); GI->Music->Play(TEXT("Boss"), 0.4f); }
-		}
-		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
-		{
-			GM->ShowTitleCard(NSLOCTEXT("CM", "BossTitle", "Giant Crystal Snapper"), bQuickIntro ? 1.9f : 2.7f);
-		}
+		bRoarTitle = bRoarMusic = false;
+		CMSfx::PlayAt(this, bQuickIntro ? TEXT("SnapperRoarHalf") : TEXT("SnapperRoarBig"), GetActorLocation(), 1.f, 1.f, 0.f);
+		StartRoarImpact(RoarLen, bQuickIntro ? 0.6f : 1.f);
 	}
 	if (!bBlendBack && T >= BackAt)
 	{
@@ -1589,6 +1678,93 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 		}
 	}
 	if (T >= EndAt) { EndIntro(); }
+}
+
+void ACMCrystalSnapper::StartRoarImpact(float Len, float Strength)
+{
+	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), FMath::RoundToInt(40 * Strength), 600.f * Strength, 14.f, 1.4f); }
+	if (Hero)
+	{
+		// The hero braces and is pushed back a step by the blast.
+		const FVector Away = (Hero->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Hero->LaunchCharacter(Away * 520.f * Strength + FVector(0, 0, 60.f * Strength), true, false);
+		Hero->AddCameraShake(1.6f * Strength, Len);
+	}
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		PC->PlayDynamicForceFeedback(Strength, Len, true, true, true, true);
+	}
+}
+
+void ACMCrystalSnapper::RoarEffects(float DeltaSeconds, float K, float Strength)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX || K <= 0.01f) return;
+	const FVector Fwd = Forward();
+	FVector Mouth = GetActorLocation() + Fwd * 300.f + FVector(0, 0, 150.f);
+	if (HeadPart && JawPart) { Mouth = (HeadPart->Bounds.Origin + JawPart->Bounds.Origin) * 0.5f + Fwd * 50.f; }
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Fwd);
+	// Lines and arcs radiate across the screen (in the plane facing the camera), like the
+	// speed lines of a cartoon, rather than flying into the lens.
+	FVector View = Fwd;
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { if (PC->PlayerCameraManager) { View = (Mouth - PC->PlayerCameraManager->GetCameraLocation()).GetSafeNormal(); } }
+	const FVector SR = FVector::CrossProduct(FVector::UpVector, View).GetSafeNormal();
+	const FVector SU = FVector::CrossProduct(View, SR).GetSafeNormal();
+	// Cartoon motion lines: streams of small white voxels shooting out of the open mouth,
+	// 14 fixed directions round the mouth so each stream reads as a streak.
+	RoarLineAcc += DeltaSeconds * 420.f * K * Strength;
+	while (RoarLineAcc >= 1.f)
+	{
+		RoarLineAcc -= 1.f;
+		const int32 Line = FMath::RandRange(0, 13);
+		const float A = Line / 14.f * 2.f * PI + 0.2f;
+		const FVector Dir = (SR * FMath::Cos(A) + SU * FMath::Sin(A) - View * 0.15f).GetSafeNormal();
+		FCMVoxelParticle P;
+		P.Location = Mouth + Dir * FMath::FRandRange(120.f, 200.f);
+		P.Velocity = Dir * FMath::FRandRange(1700.f, 2100.f);
+		P.Color = FLinearColor(0.95f, 0.98f, 1.f);
+		P.Size = FMath::FRandRange(4.f, 6.f);
+		P.Life = 0.45f; P.FadeStart = 0.4f; P.Gravity = 0.f; P.Drag = 1.5f; P.Glow = 3.f; P.GlowDecay = 3.f;
+		FX->Add(P);
+	}
+	// Shockwave arcs: an expanding ring of voxels from the mouth every ~0.35 s.
+	RoarRingAcc += DeltaSeconds;
+	if (RoarRingAcc >= 0.35f)
+	{
+		RoarRingAcc = 0.f;
+		const int32 N = FMath::RoundToInt(64 * Strength);
+		for (int32 I = 0; I < N; ++I)
+		{
+			const float A = I / (float)N * 2.f * PI;
+			const FVector Dir = (SR * FMath::Cos(A) + SU * FMath::Sin(A) - View * 0.1f).GetSafeNormal();
+			{
+				FCMVoxelParticle P;
+				P.Location = Mouth + Dir * 120.f;
+				P.Velocity = Dir * 1300.f;
+				P.Color = FLinearColor(0.8f, 0.95f, 1.f);
+				P.Size = 6.f;
+				P.Life = 0.6f; P.FadeStart = 0.3f; P.Gravity = 0.f; P.Drag = 2.f; P.Glow = 2.f; P.GlowDecay = 3.f;
+				FX->Add(P);
+			}
+		}
+	}
+	// Dust and leaves blown outward across the clearing.
+	RoarDustAcc += DeltaSeconds * 30.f * K * Strength;
+	while (RoarDustAcc >= 1.f)
+	{
+		RoarDustAcc -= 1.f;
+		const float A = FMath::FRandRange(-PI * 0.6f, PI * 0.6f);
+		const FVector Dir = Fwd * FMath::Cos(A) + Side * FMath::Sin(A);
+		const FVector G = GetActorLocation() + Dir * FMath::FRandRange(250.f, 900.f);
+		FCMVoxelParticle P;
+		P.Location = FVector(G.X, G.Y, FX->GroundZ(G) + 10.f);
+		P.Velocity = Dir * FMath::FRandRange(700.f, 1100.f) + FVector(0, 0, FMath::FRandRange(80.f, 260.f));
+		const bool bLeaf = FMath::FRand() < 0.4f;
+		P.Color = bLeaf ? FLinearColor(0.3f, 0.62f, 0.2f) : FLinearColor(0.62f, 0.52f, 0.36f);
+		P.Size = bLeaf ? 7.f : 12.f; P.Grow = bLeaf ? 0.f : 18.f;
+		P.Life = 1.f; P.FadeStart = 0.4f; P.Gravity = bLeaf ? 150.f : 60.f; P.Drag = 1.2f; P.SpinSpeed = bLeaf ? 400.f : 0.f;
+		FX->Add(P);
+	}
 }
 
 void ACMCrystalSnapper::EndIntro()
@@ -1607,6 +1783,52 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	if (bDead) return;
 	TickEffects(DeltaSeconds);
 	if (IntroTime >= 0.f && IntroTime < 999.f) { TickIntro(DeltaSeconds); }
+	// Below half health: a shorter, half-strength roar as it enrages.
+	if (IsEnraged() && !IsPhase3() && !bEnrageRoared && IntroTime >= 999.f)
+	{
+		bEnrageRoared = true;
+		EnrageRoarTime = 0.f;
+		CMSfx::PlayAt(this, TEXT("SnapperRoarHalf"), GetActorLocation(), 0.9f, 1.05f, 0.f);
+		StartRoarImpact(1.8f, 0.5f);
+	}
+	if (IsPhase3() && !bPhase3Started && IntroTime >= 999.f)
+	{
+		// A third of its health left: the crystals flash and burn red, and it roars again.
+		bPhase3Started = true;
+		bEnrageRoared = true;
+		LightFlash = 1.f;
+		EnrageRoarTime = 0.f;
+		NextStrike = Now() + 1.5f;
+		CMSfx::PlayAt(this, TEXT("SnapperRoarHalf"), GetActorLocation(), 1.f, 0.9f, 0.f);
+		CMSfx::PlayAt(this, TEXT("CrystalShatter"), GetActorLocation(), 0.6f, 0.7f);
+		StartRoarImpact(1.8f, 0.6f);
+		// Recolor the crystal voxels red (light, mid and dark by brightness) and rebuild them.
+		{
+			const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+			for (UProceduralMeshComponent* C : Crystals)
+			{
+				const int32 Idx = Parts.IndexOfByKey(C);
+				if (Idx == INDEX_NONE) continue;
+				FCMVoxelGrid& G = PartGrids[Idx];
+				for (uint8& V : G.Data)
+				{
+					if (!V) continue;
+					const float L = Pal.IsValidIndex(V) ? Pal[V].GetLuminance() : 0.5f;
+					V = L > 0.62f ? CMPal::PotionRed : (L > 0.35f ? CMPal::FireRed : CMPal::PotionRedDark);
+				}
+				CMVoxelMesher::BuildSection(C, 0, G, BodyVoxelSize, -PartPivots[Idx] * BodyVoxelSize, false, CrystalMaterial ? (UMaterialInterface*)CrystalMaterial : BodyMaterial);
+			}
+		}
+		UE_LOG(LogCrystal, Log, TEXT("Snapper phase 3"));
+	}
+	RedShift = FMath::FInterpConstantTo(RedShift, bPhase3Started ? 1.f : 0.f, DeltaSeconds, 1.2f);
+	if (EnrageRoarTime >= 0.f)
+	{
+		EnrageRoarTime += DeltaSeconds;
+		const float U = EnrageRoarTime / 1.8f;
+		if (U >= 1.f) { EnrageRoarTime = -1.f; }
+		else { RoarEffects(DeltaSeconds, FMath::Clamp(FMath::Min(U / 0.18f, (1.f - U) / 0.45f), 0.f, 1.f), 0.5f); }
+	}
 	// On the forest path the music fades away as the clearing comes near.
 	if (State == EState::Sleep && IntroTime < 0.f && Hero)
 	{
@@ -1633,9 +1855,11 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 			Glow = FMath::Lerp(Glow, 0.5f, Stir);
 			if (bRoared)
 			{
-				const float R = FMath::Clamp(1.f - (IntroTime - RoarAt - 1.6f) / 0.6f, 0.f, 1.f);
-				ShellPitch = 22.f * R; FrontLegPitch = 50.f * R; NeckPitch = 16.f * R; HeadPitch = -8.f * R;
-				Jaw = 50.f * R + 6.f * FMath::Sin(AnimTime * 40.f) * R; Glow = 0.9f;
+				const float RoarLen = bQuickIntro ? 1.9f : 3.5f;
+				const float R = FMath::Clamp(1.f - (IntroTime - RoarAt - (RoarLen - 0.3f)) / 0.6f, 0.f, 1.f);
+				const float Tremble = FMath::Sin(AnimTime * 47.f) * R;
+				ShellPitch = 26.f * R; FrontLegPitch = 55.f * R; NeckPitch = 20.f * R + 2.5f * Tremble; HeadPitch = -12.f * R + 2.f * Tremble;
+				Jaw = 58.f * R + 4.f * Tremble; Glow = 0.9f + 0.4f * R;
 				Interp = 12.f;
 			}
 		}
@@ -1657,9 +1881,21 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 		break;
 	}
 	case EState::Lunge:
-		ShellPitch = -6.f; FrontLegPitch = -30.f; NeckPitch = -6.f; Jaw = 25.f + 22.f * FMath::Abs(FMath::Sin(AnimTime * 22.f)); HeadFwd = 3.f; Glow = 0.9f;
-		Interp = 22.f;
+		ShellPitch = -6.f + 3.f * FMath::Abs(FMath::Sin(StepPhase)); NeckPitch = -6.f; Jaw = 25.f + 22.f * FMath::Abs(FMath::Sin(AnimTime * 14.f)); HeadFwd = 3.f; Glow = 0.9f;
+		Interp = 18.f;
 		break;
+	case EState::Strike:
+	{
+		float Out = 0.f; // 0 rest, 1 fully out
+		if (StateTime < 0.6f) { HeadFwd = -5.f * SnapEase(StateTime / 0.4f); Jaw = 6.f; NeckPitch = -10.f; ShellPitch = -4.f; }
+		else if (StateTime < 0.78f) { Out = SnapEase((StateTime - 0.6f) / 0.18f); Jaw = 52.f; }
+		else if (StateTime < 1.6f) { Out = 1.f; Jaw = StateTime < 0.86f ? 0.f : 10.f + 6.f * FMath::Sin(AnimTime * 9.f); }
+		else { Out = 1.f - FMath::Clamp((StateTime - 1.6f) / 0.35f, 0.f, 1.f); Jaw = 8.f; }
+		NeckStretch = 1.f + 12.f * Out;
+		Glow = 0.9f;
+		Interp = StateTime < 0.86f && StateTime > 0.6f ? 60.f : 18.f;
+		break;
+	}
 	case EState::Impact:
 		ShellPitch = -9.f; FrontLegPitch = -15.f; NeckPitch = -16.f; HeadPitch = -10.f; Jaw = 0.f; HeadFwd = 2.f; Glow = 0.8f;
 		Interp = 30.f;
@@ -1679,20 +1915,44 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	Pitch(HeadPart, HeadPitch);
 	Pitch(JawPart, -Jaw);
 	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), HeadRest + FVector(HeadFwd * BodyVoxelSize, 0.f, 0.f), DeltaSeconds, Interp));
+	// The neck stretches along its length for the strike; the head is scaled back so only the
+	// neck grows, and it rides out on the end of it.
+	if (State != EState::Strike) { NeckStretch = FMath::FInterpTo(NeckStretch, 1.f, DeltaSeconds, 10.f); }
+	NeckPart->SetRelativeScale3D(FVector(NeckStretch, 1.f, 1.f));
+	HeadPart->SetRelativeScale3D(FVector(1.f / NeckStretch, 1.f, 1.f));
 
-	// Walking: diagonal leg pairs swing, each footfall stomps up dust.
+	// Walking and charging: a heavy, stompy gait. Diagonal leg pairs lift, reach and plant;
+	// the body rocks from one side to the other as the weight lands, and every footfall thuds.
 	const float Gait = FMath::Min(1.f, Speed / 100.f);
 	const float PrevPhase = StepPhase;
-	StepPhase += DeltaSeconds * (2.f + Speed / 45.f) * (Gait > 0.05f ? 1.f : 0.f);
-	const float Swing = FMath::Sin(StepPhase) * 22.f * Gait;
-	Pitch(FrontLegs[0], FrontLegPitch + Swing);
-	Pitch(FrontLegs[1], FrontLegPitch - Swing);
-	Pitch(BackLegs[0], -Swing);
-	Pitch(BackLegs[1], Swing);
+	const bool bCharging = State == EState::Lunge;
+	StepPhase += DeltaSeconds * (bCharging ? 13.f : 1.6f + Speed / 60.f) * (Gait > 0.05f ? 1.f : 0.f);
+	const float Sn = FMath::Sin(StepPhase);
+	const float Swing = Sn * (bCharging ? 34.f : 26.f) * Gait;
+	if (LegRest.Num() == 0) { for (UProceduralMeshComponent* L : { FrontLegs[0], FrontLegs[1], BackLegs[0], BackLegs[1] }) { LegRest.Add(L ? L->GetRelativeLocation() : FVector::ZeroVector); } }
+	{
+		// A leg swinging forward is lifted off the ground; the planted ones stay down.
+		const float Lift = (bCharging ? 5.f : 3.5f) * BodyVoxelSize * Gait;
+		UProceduralMeshComponent* Legs[4] = { FrontLegs[0], FrontLegs[1], BackLegs[0], BackLegs[1] };
+		const float Sign[4] = { 1.f, -1.f, -1.f, 1.f };
+		for (int32 I = 0; I < 4; ++I)
+		{
+			if (!Legs[I]) continue;
+			Pitch(Legs[I], (I < 2 ? FrontLegPitch : 0.f) + Swing * Sign[I]);
+			const float Up = FMath::Max(0.f, Sign[I] * FMath::Cos(StepPhase)) * Lift;
+			Legs[I]->SetRelativeLocation(FMath::VInterpTo(Legs[I]->GetRelativeLocation(), LegRest[I] + FVector(0, 0, Up), DeltaSeconds, 20.f));
+		}
+	}
+	{
+		const FRotator BR = BodyRoot->GetRelativeRotation();
+		BodyRoot->SetRelativeRotation(FRotator(BR.Pitch, BR.Yaw, FMath::FInterpTo(BR.Roll, Sn * (bCharging ? 5.f : 3.f) * Gait, DeltaSeconds, 10.f)));
+	}
 	if (Gait > 0.3f && FMath::FloorToInt(PrevPhase / PI) != FMath::FloorToInt(StepPhase / PI))
 	{
-		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() + Forward() * 120.f, 6, 110.f, 10.f, 0.8f); }
-		if (Hero && DistToHero() < 900.f) { Hero->AddCameraShake(0.12f, 0.15f); }
+		const FVector Foot = FeetLocation() + Forward() * 120.f + FVector::CrossProduct(FVector::UpVector, Forward()) * (Sn > 0.f ? 110.f : -110.f);
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(Foot, bCharging ? 10 : 6, bCharging ? 170.f : 110.f, 11.f, 0.9f); }
+		CMSfx::PlayAt(this, TEXT("SnapperStep"), Foot, bCharging ? 0.9f : 0.55f, FMath::FRandRange(0.9f, 1.05f), 0.05f);
+		if (Hero && DistToHero() < 1000.f) { Hero->AddCameraShake(bCharging ? 0.3f : 0.15f, 0.18f); }
 	}
 	TailPart->SetRelativeRotation(FRotator(TailPitch, TailYaw + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
 	// Panting while it recovers, slow breathing while asleep.
@@ -1708,12 +1968,24 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	{
 		const float P = 0.85f + 0.15f * FMath::Sin(AnimTime * 2.1f + I * 1.7f);
 		CrystalLights[I]->SetIntensity((22.f + 80.f * CrystalGlow + 220.f * LightFlash) * P);
+		if (RedShift > 0.f) { CrystalLights[I]->SetLightColor(CrystalColor()); }
+	}
+	if (EyesPart)
+	{
+		// Shut while it sleeps; open and glowing once it stirs, brighter roaring or enraged.
+		const bool bAwake = State != EState::Sleep || (IntroTime >= 0.f && IntroTime >= (bQuickIntro ? 0.1f : 5.0f));
+		EyesPart->SetVisibility(bAwake);
+		const bool bRoaring = (State == EState::Sleep && bRoared) || State == EState::Rear || EnrageRoarTime >= 0.f;
+		EyeGlow = FMath::FInterpTo(EyeGlow, bRoaring ? 1.f : (IsEnraged() ? 0.85f : 0.6f), DeltaSeconds, 8.f);
+		if (EyeMaterial) { EyeMaterial->SetScalarParameterValue(TEXT("Flash"), EyeGlow); }
 	}
 	if (CrystalMaterial)
 	{
 		// Capped so the crystals stay cyan instead of blowing out to white.
 		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(FMath::Min(0.62f, CrystalGlow * 0.7f + 0.06f * Pulse + 0.15f * LightFlash), FlashAmount));
-		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.08f, 0.62f, 1.f));
+		// Phase 3: the crystals burn red (the flash pushed up so the red covers their cyan).
+		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), CrystalColor());
+		if (RedShift > 0.f) { CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(FMath::Lerp(0.f, 0.4f, RedShift), FMath::Min(0.62f, CrystalGlow * 0.7f + 0.06f * Pulse + 0.15f * LightFlash))); }
 	}
 }
 

@@ -56,6 +56,9 @@ public:
 	void Close();
 	/** Dev: 0 opens Check for Updates, 1 its release notes, 2 the notes scrolled to the end. */
 	void DevUpdateView(int32 View);
+	/** Dev: open Options (title screen or pause menu, whichever applies) and focus a widget by id. */
+	void DevOptions(FName FocusId);
+	FName DevFocus;
 
 	/**
 	 * Area change: the game blurs while a soft-edged wipe sweeps across the screen in the
@@ -104,6 +107,10 @@ private:
 	FString LevelUpHeading;
 	/** Equipment tab: the skill or item waiting for a button (after Confirm on it). */
 	FName BindPick;
+	/** With BindPick == Sword: the blade picked in the Swords row. */
+	FName BindPickBlade;
+	/** Bag cells drawn this frame: what each puts on a button, and which blade (Swords row). */
+	TMap<FName, FName> CellAbility, CellBlade;
 	/** Button index (Y X B, D-pad up right down left) a key stands for on the Equipment tab, or -1. */
 	int32 BindSlotForKey(const FKey& Key, bool bPickMode) const;
 	FName ShopKind;
@@ -184,4 +191,14 @@ private:
 	FConfirm Confirm;
 
 	TArray<FIntPoint> Resolutions;
+	/**
+	 * Window mode / resolution picked in Options, applied on the next engine tick. Applying them
+	 * right away happened in the middle of drawing the menu (inside the HUD's canvas pass):
+	 * switching to fullscreen rebuilds the viewport's back buffer under the canvas that is still
+	 * being drawn into, which crashed the game.
+	 */
+	int32 PendingWindowMode = -1;
+	FIntPoint PendingResolution = FIntPoint(0, 0);
+	bool bDisplayApplyQueued = false;
+	void QueueDisplayApply();
 };
