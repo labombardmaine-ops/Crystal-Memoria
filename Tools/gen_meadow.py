@@ -302,7 +302,7 @@ spawns = [
     # stays open), and bushes in front of the chest by the pond.
     ("HideTree", 11, 66), ("HideTree", 11, 68), ("HideTree", 8, 69), ("HideTree", 7, 65),
     ("HideBush", 10, 69), ("HideBush", 13, 66), ("HideBush", 13, 68),
-    ("HideBush", 57, 67), ("HideBush", 58, 67), ("HideBush", 59, 67), ("HideBush", 57, 66), ("HideBush", 59, 66),
+    ("HideBush", 57, 67), ("HideBush", 58, 67), ("HideBush", 59, 67), ("HideBush", 57, 66), ("HideBush", 59, 66), ("HideBush", 58, 66), ("HideBush", 58, 68),
     # Fish in the river and the pond, birds in the fields.
     ("Fish", 44, 12), ("Fish", 42, 30), ("Fish", 57, 62), ("Fish", 43, 66),
     ("Birds", 22, 45), ("Birds", 66, 22),
