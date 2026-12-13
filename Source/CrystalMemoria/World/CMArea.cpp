@@ -14,6 +14,7 @@
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
+#include "World/CMShardCluster.h"
 #include "World/CMLife.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
@@ -344,6 +345,23 @@ namespace
 		}
 	}
 
+	/** Whether a home's layout is mirrored (bed on the east wall). Shared with the hidden chest. */
+	bool HouseMirror(const FHouse& Hs)
+	{
+		const uint32 Seed = (uint32)(Hs.Min.X * 73856093 ^ Hs.Min.Y * 19349663);
+		bool bMirror = CMHash01((int32)(Seed & 0xffff), (int32)(Seed >> 16), 1, 211) < 0.5f;
+		if (Hs.Door == 2) { bMirror = false; }
+		else if (Hs.Door == 3) { bMirror = true; }
+		return bMirror;
+	}
+
+	/** The hidden chest's corner in a home: the south corner on the side away from the bed, x0..x0+5, y0..y0+8. */
+	FIntPoint HiddenChestCorner(const FHouse& Hs)
+	{
+		const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3, IY1 = (Hs.Max.Y + 1) * TileVoxels - 3;
+		return FIntPoint(HouseMirror(Hs) ? IX0 : IX1 - 5, IY1 - 8);
+	}
+
 	/**
 	 * Furniture for a house, written into its own grid (it never fades). Homes get a bed, a
 	 * kitchen corner with a stove, a table with food, shelves, pictures, rugs, plants and
@@ -624,6 +642,31 @@ namespace
 		}
 
 		// --- Home ---
+		// A treasure chest hidden in a south corner behind a folding screen (the chest itself is an actor).
+		if (Hs.bHiddenChest)
+		{
+			const FIntPoint HC = HiddenChestCorner(Hs);
+			const bool bEast = !bMirror;
+			// The screen: a north panel and a short side panel facing the room, three hinged leaves each.
+			const int32 SY = HC.Y - 1;
+			const int32 SX = bEast ? HC.X - 2 : HC.X + 7;
+			const int32 NX0 = bEast ? SX : IX0, NX1 = bEast ? IX1 : SX;
+			for (int32 X = NX0; X <= NX1; ++X)
+			{
+				const int32 Leaf = (X - NX0) / 3;
+				const int32 Y = SY - (Leaf & 1);
+				const bool bFrame = (X - NX0) % 3 == 0;
+				for (int32 Z = F; Z <= F + 13; ++Z) { W.Set(X, Y, Z, (bFrame || Z == F + 13 || Z == F) ? WoodDark : (Z > F + 8 ? Linen : ((X + Z) % 5 == 0 ? RugRed : Linen))); }
+			}
+			for (int32 Y = SY; Y <= SY + 4; ++Y)
+			{
+				const bool bFrame = Y == SY || Y == SY + 4;
+				for (int32 Z = F; Z <= F + 13; ++Z) { W.Set(SX, Y, Z, (bFrame || Z == F + 13 || Z == F) ? WoodDark : Linen); }
+			}
+			// Keep the corner, the screen and a way round its open end clear of other furniture.
+			Reserve(FMath::Min(NX0, SX) - 1, SY - 2, FMath::Max(NX1, SX) + 1, IY1);
+			Reserve(bEast ? SX - 6 : SX, IY1 - 5, bEast ? SX : SX + 6, IY1);
+		}
 		// Bed in a north corner, a stove and kitchen counter in the other north corner.
 		const int32 BedX = bMirror ? IX1 - 6 : IX0;
 		Bed(BedX, IY0, Blankets[(int32)(Rnd(2) * 4.f) & 3]);
@@ -1077,23 +1120,6 @@ namespace
 			}
 		}
 		G.Set(CX, CY, Z0 + 1, CMPal::Fern1);
-	}
-
-	/** A cluster of crystal spikes growing out of the ground near cliffs. */
-	void BuildCrystalCluster(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed)
-	{
-		const int32 Spikes[4][3] = { { 0, 0, 6 }, { 2, 1, 4 }, { -2, 1, 3 }, { 1, -2, 3 } };
-		for (const auto& Sp : Spikes)
-		{
-			const int32 H = Sp[2] + (int32)((Seed >> (Sp[0] + 4)) % 2);
-			for (int32 Z = 0; Z < H; ++Z)
-			{
-				const int32 W = Z < H - 2 ? 1 : 0;
-				const uint8 Col = Z >= H - 2 ? CMPal::CrystalGlow : CMPal::Crystal;
-				G.Box(CX + Sp[0], CY + Sp[1], Z0 + Z, CX + Sp[0] + W, CY + Sp[1] + W, Z0 + Z, Col);
-			}
-		}
-		G.Box(CX - 2, CY - 2, Z0, CX + 2, CY + 2, Z0, CMPal::Stone1);
 	}
 
 	/** Old stone ruins: a broken wall and toppled pillars, mossy, about two tiles across. */
@@ -1676,7 +1702,7 @@ namespace
 					}
 					const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
 						|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
-					if (bNearCliff && R < 0.06f) { BuildCrystalCluster(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 3, 137)); }
+					if ((bNearCliff && R < 0.06f) || (bFreshwater && !bNearWater && R < 0.014f)) { /* a gatherable crystal cluster (ACMShardCluster) */ }
 					else if (!bNearWater && R > 0.06f && R < 0.095f) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
 					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
 					continue;
@@ -1861,6 +1887,15 @@ void ACMArea::FindHouses()
 			}
 			Houses.Add(Hs);
 		}
+	// A spawn "ChestHidden" inside a home puts that home's treasure behind a folding screen.
+	for (const FCMSpawnEntry& E : Map.Spawns)
+	{
+		if (E.Type != TEXT("ChestHidden")) continue;
+		for (FHouse& Hs : Houses)
+		{
+			if (!Hs.Shop && E.Tile.X >= Hs.Min.X && E.Tile.X <= Hs.Max.X && E.Tile.Y >= Hs.Min.Y && E.Tile.Y <= Hs.Max.Y) { Hs.bHiddenChest = true; }
+		}
+	}
 }
 
 void ACMArea::OnConstruction(const FTransform& Transform)
@@ -2383,6 +2418,7 @@ void ACMArea::SpawnTownFolk()
 	int32 AnimalIndex = 0;
 	Secrets.Reset();
 	SpawnFoam();
+	SpawnShardClusters();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
@@ -2474,6 +2510,25 @@ void ACMArea::SpawnTownFolk()
 					Chest->PotionReward = 0;
 					Chest->FinishSpawning(T);
 				}
+			}
+			continue;
+		}
+		if (Type == TEXT("ChestHidden"))
+		{
+			const FHouse* Home = Houses.FindByPredicate([](const FHouse& Hs) { return Hs.bHiddenChest; });
+			if (!Home) continue;
+			const FIntPoint HC = HiddenChestCorner(*Home);
+			const bool bEast = !HouseMirror(*Home);
+			// Faces into the room, its back to the side wall.
+			const FVector Loc = GetActorLocation() + FVector((HC.X + 3.f) * VoxelSize, (HC.Y + 5.f) * VoxelSize, (Home->GroundZ + 1 - BaseZ) * VoxelSize);
+			const FTransform T(FRotator(0, bEast ? 180.f : 0.f, 0), Loc);
+			if (ACMChest* Chest = World->SpawnActorDeferred<ACMChest>(ACMChest::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
+			{
+				// The chest that used to sit on the Tidewell beach: same id, so opened saves stay opened.
+				const FIntPoint IdTile = MapName == TEXT("Tidewell") ? FIntPoint(36, 34) : E.Tile;
+				Chest->ChestId = FName(*FString::Printf(TEXT("%s_%d_%d"), *MapName, IdTile.X, IdTile.Y));
+				Chest->GoldReward = 30 + (IdTile.X * 7 + IdTile.Y * 13) % 4 * 10;
+				Chest->FinishSpawning(T);
 			}
 			continue;
 		}
@@ -2752,4 +2807,35 @@ void ACMArea::BuildFarSea()
 	FarSea->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
 	if (VoxelMaterial) { FarSea->SetMaterial(1, VoxelMaterial); }
 	UE_LOG(LogCrystal, Log, TEXT("Far sea: %d panels"), V.Num() / 4);
+}
+
+void ACMArea::SpawnShardClusters()
+{
+	// Same placement rule as the grass pass in BuildChunkGrids: near cliffs, plus a few in the open.
+	int32 N = 0;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			const TCHAR T = Map.TerrainAt(TX, TY);
+			if (T != 'G' && T != 'g') continue;
+			const float R = CMHash01(TX, TY, 9, 113);
+			bool bNearCliff = false;
+			static const int32 N4[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (int32 D = 0; D < 4; ++D) { bNearCliff |= Map.TerrainAt(TX + N4[D][0], TY + N4[D][1]) == 'R'; }
+			const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
+				|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
+			const bool bOpen = MapName != TEXT("Tidewell") && !bNearWater && R < 0.014f; // a few out in the open fields
+			if (!((bNearCliff && R < 0.06f) || bOpen)) continue;
+			const int32 SX = TX * TileVoxels + 2 + (int32)(CMHash(TX, TY, 1, 127) % 4);
+			const int32 SY = TY * TileVoxels + 2 + (int32)(CMHash(TX, TY, 2, 131) % 4);
+			const FVector Loc = GetActorLocation() + FVector((SX + 0.5f) * VoxelSize, (SY + 0.5f) * VoxelSize, Map.HeightAt(TX, TY) * LevelHeight);
+			const FTransform Tr(FRotator(0, (CMHash(TX, TY, 6, 151) % 4) * 90.f, 0), Loc);
+			if (ACMShardCluster* SC = GetWorld()->SpawnActorDeferred<ACMShardCluster>(ACMShardCluster::StaticClass(), Tr, this))
+			{
+				SC->Seed = CMHash(TX, TY, 3, 137);
+				SC->FinishSpawning(Tr);
+				++N;
+			}
+		}
+	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), N);
 }

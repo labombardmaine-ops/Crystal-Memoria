@@ -32,6 +32,7 @@ namespace CMWorld
 		int32 TopZ = 0;         // highest voxel of the roof
 		int32 Shop = 0;         // 0 home, 1 item shop, 2 weapons and armor
 		FIntPoint KeeperVoxel = FIntPoint(-1, -1); // where a shop's keeper stands (world voxels)
+		bool bHiddenChest = false;  // a home with a treasure chest tucked behind a folding screen
 	};
 	/** Wall height of a house above its floor, in voxels (2.75 m). */
 	constexpr int32 HouseWallH = 22;
@@ -181,6 +182,8 @@ private:
 	void BuildDeepWaterBlocker();
 	/** Open sea out to the horizon beyond the water margins, so the edge of the world never shows. */
 	void BuildFarSea();
+	/** Gatherable crystal clusters in the grass (they grow back each time the area is entered). */
+	void SpawnShardClusters();
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;

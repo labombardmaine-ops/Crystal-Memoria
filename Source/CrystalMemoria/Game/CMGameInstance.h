@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
@@ -36,6 +36,9 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) int32 PendingLevelUps = 0;
 	UPROPERTY(SaveGame) TArray<FName> Binds;
 	UPROPERTY(SaveGame) bool bHasBoots = false;
+	UPROPERTY(SaveGame) int32 Herbs = 0;
+	UPROPERTY(SaveGame) int32 Shards = 0;
+	UPROPERTY(SaveGame) int32 LanternStage = 0;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */

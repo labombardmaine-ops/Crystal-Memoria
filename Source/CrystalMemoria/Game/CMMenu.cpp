@@ -1,4 +1,4 @@
-﻿#include "Game/CMMenu.h"
+#include "Game/CMMenu.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
@@ -1287,7 +1287,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			// On a button: the button's badge. The worn blade carries the sword's button.
 			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() ? Hero->FindBinding(E.Ability) : -1);
 			if (B >= 0) { Kit->PadButton(ACMHero::BindButtonName(B, bPadUI), CXp + Cell - 11.f * S, RY + 11.f * S, 10.f * S, Appear); }
-			if (E.Ability == TEXT("Potion")) { Kit->TextRight(FString::Printf(TEXT("x%d"), Hero->Potions), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
+			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards : -1;
+			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
 			if (IsFocused(Id))
 			{
 				if (Def) { FocusedItem = Def; }
@@ -1298,6 +1299,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{
 				Activated = NAME_None;
 				if (Row <= 2 && Def) { Hero->Equip(Def->Id); PlayUI(TEXT("UIConfirm")); } // swords, armor, shields: confirm wears it
+				else if (E.Ability == TEXT("Shard") || E.Ability == TEXT("Lantern")) { PlayUI(TEXT("UIError")); } // key items: nothing to bind
 				else if (!E.Ability.IsNone()) { BindPick = E.Ability; BindPickBlade = NAME_None; }
 			}
 		}
@@ -1314,7 +1316,10 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		}
 	}
 	for (const FName Ab : { FName(TEXT("Bow")), FName(TEXT("Fire")), FName(TEXT("Boots")) }) { if (Hero->OwnsAbility(Ab)) { Tools.Add({ NAME_None, Ab }); } }
+	if (Hero->HasLantern()) { Tools.Add({ NAME_None, TEXT("Lantern") }); }
 	Consumables.Add({ NAME_None, TEXT("Potion") });
+	Consumables.Add({ NAME_None, TEXT("Herb") });
+	if (Hero->Shards > 0 || Hero->LanternStage == 1) { Consumables.Add({ NAME_None, TEXT("Shard") }); }
 	DrawRow(0, TEXT("Swords"), Swords);
 	DrawRow(1, TEXT("Armor"), Armors);
 	DrawRow(2, TEXT("Shields"), Shields);
@@ -1334,6 +1339,9 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{ TEXT("Bow"), { TEXT("Bow"), TEXT("Loose a wooden arrow. It sticks where it lands for a few seconds.") } },
 			{ TEXT("Fire"), { TEXT("Fire Spell"), TEXT("Hurl a ball of flame that bursts on impact. Costs MP.") } },
 			{ TEXT("Potion"), { TEXT("Potion"), TEXT("Restores half your HP. Monsters sometimes drop them.") } },
+			{ TEXT("Herb"), { TEXT("Blue Herb"), TEXT("Restores 40% of your MP. Sold at the item shop.") } },
+			{ TEXT("Lantern"), { TEXT("Lantern"), TEXT("Hangs on your belt and lights itself from dusk to dawn.") } },
+			{ TEXT("Shard"), { TEXT("Crystal Shards"), TEXT("Broken off the little crystal clusters in the meadow. The item shop keeper can make things from them.") } },
 			{ TEXT("Boots"), { TEXT("Jumping Boots"), TEXT("Lets you jump up ledges. Equip to a button. With a keyboard, Space jumps whenever you own them.") } },
 		};
 		if (const TPair<FString, FString>* T = SkillText.Find(Sk)) { Title = T->Key; Desc = T->Value; }
@@ -1341,6 +1349,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		Foot = !BindPick.IsNone() ? (B >= 0 ? FString(TEXT("Press a button (its own one takes it off)")) : FString(TEXT("Press a button to put it there")))
 			: (B >= 0 ? FString::Printf(TEXT("On %s  -  %s again takes it off"), *ACMHero::BindButtonName(B, bPadUI), *ACMHero::BindButtonName(B, bPadUI)) : FString(TEXT("Not on a button  -  press one to equip")));
 		FootCol = UCMUIKit::GoldText;
+		if (Sk == TEXT("Shard") || Sk == TEXT("Lantern")) { Foot = Sk == TEXT("Lantern") ? TEXT("Key item  -  always with you") : FString::Printf(TEXT("Key item  -  %d carried"), Hero->Shards); FootCol = UCMUIKit::Accent; }
 	}
 	else if (bPotionFocused)
 	{
@@ -1769,36 +1778,60 @@ void UCMMenu::DrawShop()
 	{
 		const FName ItemId = Stock[I];
 		const bool bPotion = ItemId == TEXT("Potion");
-		const FCMItemDef* Def = bPotion ? nullptr : CMItems::Find(ItemId);
-		if (!bPotion && !Def) continue;
+		const bool bHerb = ItemId == TEXT("Herb");
+		const bool bLantern = ItemId == TEXT("Lantern");
+		const bool bConsumable = bPotion || bHerb;
+		const FCMItemDef* Def = (bConsumable || bLantern) ? nullptr : CMItems::Find(ItemId);
+		if (!bConsumable && !bLantern && !Def) continue;
 		const FName Id(*FString::Printf(TEXT("Ware%d"), I));
 		const float RY = LY + I * (RowH + RowG);
 		Register(Id, LX, RY, LW, RowH);
 		const float F = FocusAnim(Id);
 		Kit->Glass(LX, RY, LW, RowH, Appear * 0.9f, F * 0.8f, 10.f * S);
 		if (IsFocused(Id)) { FocusedId = ItemId; }
-		const int32 Price = bPotion ? CMItems::PotionPrice : Def->Price;
-		const bool bOwned = !bPotion && Hero->HasItem(ItemId);
-		const bool bFull = bPotion && Hero->Potions >= ACMHero::MaxPotions;
+		const int32 Price = bPotion ? CMItems::PotionPrice : bHerb ? CMItems::HerbPrice : bLantern ? 0 : Def->Price;
+		const bool bOwned = bLantern ? Hero->HasLantern() : (!bConsumable && Hero->HasItem(ItemId));
+		const bool bOut = bLantern && !Hero->HasLantern();
+		const bool bFull = (bPotion && Hero->Potions >= ACMHero::MaxPotions) || (bHerb && Hero->Herbs >= ACMHero::MaxHerbs);
 		const bool bAfford = Hero->Gold >= Price;
-		Kit->Icon(bPotion ? FName(TEXT("Potion")) : Def->Icon, LX + 16.f * S, RY + (RowH - 60.f * S) * 0.5f, 5.f * S, Appear);
-		Kit->Text(bPotion ? FString(TEXT("Potion")) : Def->Name.ToString(), LX + 96.f * S, RY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
-		Kit->Text(bPotion ? FString(TEXT("Restores half your HP")) : CMItems::StatLine(*Def), LX + 96.f * S, RY + 56.f * S, Px2, Fade(UCMUIKit::TextDim));
-		const FString PriceText = bOwned ? FString(TEXT("Owned")) : (bFull ? FString(TEXT("Bag full")) : FString::Printf(TEXT("%d G"), Price));
-		const FLinearColor PriceCol = (bOwned || bFull) ? UCMUIKit::Accent : (bAfford ? UCMUIKit::GoldText : FLinearColor(0.95f, 0.45f, 0.45f, 1.f));
+		const float Dim = bOut ? 0.5f : 1.f;
+		const FName Icon = bConsumable || bLantern ? ItemId : Def->Icon;
+		Kit->Icon(Icon, LX + 16.f * S, RY + (RowH - 60.f * S) * 0.5f, 5.f * S, Appear * Dim);
+		const FString Name = bPotion ? FString(TEXT("Potion")) : bHerb ? FString(TEXT("Blue Herb")) : bLantern ? FString(TEXT("Lantern")) : Def->Name.ToString();
+		const FString Sub = bPotion ? FString(TEXT("Restores half your HP")) : bHerb ? FString(TEXT("Restores 40% of your MP"))
+			: bLantern ? FString(TEXT("Lights your way after dark")) : CMItems::StatLine(*Def);
+		Kit->Text(Name, LX + 96.f * S, RY + 18.f * S, Px3, Fade(UCMUIKit::TextColor * FLinearColor(Dim, Dim, Dim, 1.f)));
+		Kit->Text(Sub, LX + 96.f * S, RY + 56.f * S, Px2, Fade(UCMUIKit::TextDim * FLinearColor(Dim, Dim, Dim, 1.f)));
+		const FString PriceText = bOwned ? FString(bLantern ? TEXT("Yours") : TEXT("Owned")) : bOut ? FString(TEXT("Out of stock"))
+			: (bFull ? FString(TEXT("Bag full")) : FString::Printf(TEXT("%d G"), Price));
+		const FLinearColor PriceCol = bOut ? UCMUIKit::TextDim : (bOwned || bFull) ? UCMUIKit::Accent : (bAfford ? UCMUIKit::GoldText : FLinearColor(0.95f, 0.45f, 0.45f, 1.f));
 		Kit->TextRight(PriceText, LX + LW - 24.f * S, RY + (RowH - 8.f * Px3) * 0.5f, Px3, Fade(PriceCol));
 		if (!bBlockWidgets && Activated == Id)
 		{
 			Activated = NAME_None;
+			if (bLantern)
+			{
+				PlayUI(TEXT("UIError"));
+				if (Hero->HasLantern()) { ShopNote = TEXT("\"Take good care of it!\""); }
+				else
+				{
+					if (Hero->LanternStage == 0) { Hero->LanternStage = 1; }
+					ShopNote = FString::Printf(TEXT("\"Sold out! Bring me %d Crystal Shards from the meadow crystals and I'll make you one.\" (%d / %d)"),
+						ACMHero::ShardsForLantern, Hero->Shards, ACMHero::ShardsForLantern);
+				}
+				ShopNoteTime = Now;
+				continue;
+			}
 			if (bOwned || bFull || !bAfford) { PlayUI(TEXT("UIError")); }
 			if (bOwned) { ShopNote = TEXT("You already have that."); }
-			else if (bFull) { ShopNote = TEXT("You can't carry more potions."); }
+			else if (bFull) { ShopNote = bHerb ? TEXT("You can't carry more herbs.") : TEXT("You can't carry more potions."); }
 			else if (!bAfford) { ShopNote = FString::Printf(TEXT("You need %d more gold."), Price - Hero->Gold); }
 			else
 			{
 				Hero->AddGold(-Price);
 				PlayUI(TEXT("Buy"));
 				if (bPotion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + 1); ShopNote = TEXT("Bought a potion."); }
+				else if (bHerb) { Hero->Herbs = FMath::Min(ACMHero::MaxHerbs, Hero->Herbs + 1); ShopNote = TEXT("Bought a Blue Herb."); }
 				else
 				{
 					// Wear it if it is better than (or fills) its slot.
@@ -1817,7 +1850,23 @@ void UCMMenu::DrawShop()
 	Kit->Glass(DX, DY, DW, DH, Appear * 0.85f, 0.f, 10.f * S);
 	if (FocusedId.IsNone() && Stock.Num()) { FocusedId = Stock[0]; }
 	float TY = DY + 24.f * S;
-	if (FocusedId == TEXT("Potion"))
+	if (FocusedId == TEXT("Herb") || FocusedId == TEXT("Lantern"))
+	{
+		const bool bH = FocusedId == TEXT("Herb");
+		Kit->Text(bH ? TEXT("Blue Herb") : TEXT("Lantern"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
+		const TCHAR* Desc = bH ? TEXT("A cool blue leaf from the riverbanks. Chew it to restore 40% of your MP.")
+			: TEXT("A crystal lantern that hangs on your belt and lights itself when the sun goes down.");
+		for (const FString& L : Kit->Wrap(Desc, Px2, DW - 48.f * S))
+		{
+			Kit->Text(L, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim)); TY += 28.f * S;
+		}
+		TY += 16.f * S;
+		const FString Info = bH ? FString::Printf(TEXT("Carrying %d / %d"), Hero->Herbs, ACMHero::MaxHerbs)
+			: Hero->HasLantern() ? FString(TEXT("You have it."))
+			: FString::Printf(TEXT("Crystal Shards: %d / %d"), Hero->Shards, ACMHero::ShardsForLantern);
+		Kit->Text(Info, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
+	}
+	else if (FocusedId == TEXT("Potion"))
 	{
 		Kit->Text(TEXT("Potion"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
 		for (const FString& L : Kit->Wrap(TEXT("A red tonic brewed from meadow herbs. Drink it to restore half your HP."), Px2, DW - 48.f * S))

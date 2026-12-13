@@ -1,4 +1,4 @@
-﻿#include "Game/CMItems.h"
+#include "Game/CMItems.h"
 
 namespace CMItems
 {
@@ -73,7 +73,7 @@ namespace CMItems
 	TArray<FName> ShopStock(FName Shop)
 	{
 		if (Shop == TEXT("Weapon")) { return { TEXT("WoodenShield"), TEXT("ShortSword"), TEXT("LeatherArmor"), TEXT("IronShield") }; }
-		return { TEXT("Potion") };
+		return { TEXT("Potion"), TEXT("Herb"), TEXT("Lantern") };
 	}
 
 	FString StatLine(const FCMItemDef& Def)

@@ -1,4 +1,4 @@
-﻿#include "Game/CMHUD.h"
+#include "Game/CMHUD.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
@@ -150,6 +150,10 @@ namespace
 		switch (C)
 		{
 		case 'K': Out = FLinearColor(0.05f, 0.06f, 0.09f); return true;   // outline
+		case 'H': Out = FLinearColor(0.32f, 0.58f, 1.f); return true;      // herb blue
+		case 'h': Out = FLinearColor(0.16f, 0.32f, 0.72f); return true;    // herb shade
+		case 'J': Out = FLinearColor(0.3f, 0.6f, 0.3f); return true;       // stem
+		case 'D': Out = FLinearColor(0.25f, 0.6f, 0.85f); return true;     // crystal shade
 		case 'W': Out = FLinearColor(0.97f, 0.98f, 1.f); return true;      // white
 		case 'L': Out = FLinearColor(0.55f, 0.9f, 1.f); return true;       // crystal blade
 		case 'G': Out = FLinearColor(1.f, 0.78f, 0.22f); return true;      // gold
@@ -166,8 +170,55 @@ namespace
 		}
 	}
 
+	const TCHAR* const HUDHerbIcon[12] = {
+		TEXT("......J....."),
+		TEXT("....HHJ....."),
+		TEXT("...HHHJHH..."),
+		TEXT("..HhHJHHhH.."),
+		TEXT("..HHhJhHH..."),
+		TEXT("...HHJHH...."),
+		TEXT(".HH..J..HH.."),
+		TEXT("HHhH.J.HhHH."),
+		TEXT(".HHHhJhHHH.."),
+		TEXT("...HHJHH...."),
+		TEXT(".....J......"),
+		TEXT("....JJJ....."),
+	};
+	const TCHAR* const HUDShardIcon[12] = {
+		TEXT("......KK...."),
+		TEXT(".....KLLK..."),
+		TEXT("....KWLDK..."),
+		TEXT("....KWLDK..."),
+		TEXT("...KWLLDDK.."),
+		TEXT("...KWLLDDK.."),
+		TEXT("..KWLLLDDK.."),
+		TEXT("..KLLLDDK..."),
+		TEXT("...KLLDDK..."),
+		TEXT("....KLDK...."),
+		TEXT(".....KK....."),
+		TEXT("............"),
+	};
+	const TCHAR* const HUDLanternIcon[12] = {
+		TEXT("....KKKK...."),
+		TEXT("...K....K..."),
+		TEXT("....KBBK...."),
+		TEXT("...KBBBBK..."),
+		TEXT("..KBSYYSBK.."),
+		TEXT("..KBYOOYBK.."),
+		TEXT("..KBYOOYBK.."),
+		TEXT("..KBSYYSBK.."),
+		TEXT("..KBBBBBBK.."),
+		TEXT("...KBBBBK..."),
+		TEXT("....KKKK...."),
+		TEXT("............"),
+	};
+
 	const TCHAR* const* IconRows(FName Icon)
 	{
+		if (Icon == TEXT("Herb")) return HUDHerbIcon;
+		if (Icon == TEXT("Shard")) return HUDShardIcon;
+		if (Icon == TEXT("Lantern")) return HUDLanternIcon;
+
 		if (Icon == TEXT("Sword")) return SwordIcon;
 		if (Icon == TEXT("Bow")) return BowIcon;
 		if (Icon == TEXT("Fire")) return FireIcon;

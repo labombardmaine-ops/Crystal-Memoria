@@ -1,4 +1,4 @@
-﻿#include "Game/CMMusic.h"
+#include "Game/CMMusic.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMMenu.h"
 #include "CrystalMemoria.h"
@@ -7,6 +7,7 @@
 #include "Sound/SoundBase.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "World/CMDayNight.h"
 
 const UCMMusic::FTrackInfo* UCMMusic::Info(FName InTrack)
 {
@@ -14,10 +15,12 @@ const UCMMusic::FTrackInfo* UCMMusic::Info(FName InTrack)
 	// fade out over it); Volume evens out the two tracks' loudness.
 	static const FTrackInfo Town = { TEXT("/Game/Audio/Music/MUS_Town.MUS_Town"), 179.92f, 3.5f, 1.f };
 	static const FTrackInfo Field = { TEXT("/Game/Audio/Music/MUS_Field.MUS_Field"), 159.96f, 2.5f, 0.9f };
+	static const FTrackInfo FieldNight = { TEXT("/Game/Audio/Music/MUS_FieldNight.MUS_FieldNight"), 197.84f, 3.f, 0.9f };
 	static const FTrackInfo Boss = { TEXT("/Game/Audio/Music/MUS_Boss.MUS_Boss"), 131.84f, 2.f, 0.95f };
 	if (InTrack == TEXT("Boss")) return &Boss;
 	if (InTrack == TEXT("Town")) return &Town;
 	if (InTrack == TEXT("Field")) return &Field;
+	if (InTrack == TEXT("FieldNight")) return &FieldNight;
 	return nullptr;
 }
 
@@ -41,8 +44,19 @@ void UCMMusic::Shutdown()
 	Comps.Reset();
 }
 
+bool UCMMusic::IsNightNow() const
+{
+	const UGameInstance* GI = Owner.Get();
+	const UWorld* World = GI ? GI->GetWorld() : nullptr;
+	if (!World) { return false; }
+	const float H = ACMDayNight::GetHour(World);
+	return H >= 19.f || H < 5.5f; // dusk to dawn
+}
+
 void UCMMusic::Play(FName InTrack, float Fade)
 {
+	// The Meadow has a night version: "Field" means whichever suits the hour.
+	if (InTrack == TEXT("Field") && IsNightNow()) { InTrack = TEXT("FieldNight"); }
 	if (InTrack == Track && Voices.ContainsByPredicate([&](const FVoice& V) { return V.Track == InTrack && V.Target > 0.f; })) return;
 	for (FVoice& V : Voices) { Retire(V, Fade); }
 	Track = InTrack;
@@ -106,7 +120,18 @@ bool UCMMusic::Tick(float Dt)
 	Duck = FMath::FInterpConstantTo(Duck, bMenu ? 0.7f : 1.f, Dt, 1.2f);
 	if (HitDuckTime > 0.f) { HitDuckTime -= Dt; } else { HitDuck = FMath::FInterpConstantTo(HitDuck, 1.f, Dt, 1.5f); }
 	AreaFade = FMath::FInterpConstantTo(AreaFade, AreaFadeTarget, Dt, 0.8f);
-	const float Mul = Duck * HitDuck * AreaFade;
+	// Day and night in the Meadow: a slow crossfade at dusk and dawn. The town plays a little softer at night.
+	DayCheck -= Dt;
+	if (DayCheck <= 0.f)
+	{
+		DayCheck = 1.f;
+		const bool bNight = IsNightNow();
+		if (Track == TEXT("Field") && bNight) { Play(TEXT("FieldNight"), 5.f); }
+		else if (Track == TEXT("FieldNight") && !bNight) { Play(TEXT("Field"), 5.f); }
+		NightSoft = (Track == TEXT("Town") && bNight) ? 0.8f : 1.f;
+	}
+	NightGain = FMath::FInterpConstantTo(NightGain, NightSoft, Dt, 0.1f);
+	const float Mul = Duck * HitDuck * AreaFade * NightGain;
 
 	for (int32 I = 0; I < Voices.Num(); ++I)
 	{

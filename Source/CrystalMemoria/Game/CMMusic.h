@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -63,4 +63,6 @@ private:
 	float Duck = 1.f;
 	float HitDuck = 1.f, HitDuckTime = 0.f;
 	float AreaFade = 1.f, AreaFadeTarget = 1.f;
+	float DayCheck = 0.f, NightSoft = 1.f, NightGain = 1.f;
+	bool IsNightNow() const;
 };

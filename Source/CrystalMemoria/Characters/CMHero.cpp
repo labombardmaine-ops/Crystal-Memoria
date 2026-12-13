@@ -38,6 +38,11 @@
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
 #include "Game/CMItems.h"
+#include "World/CMShardCluster.h"
+#include "World/CMDayNight.h"
+#include "Components/PointLightComponent.h"
+#include "ProceduralMeshComponent.h"
+#include "Voxel/CMVoxelMesher.h"
 #include "Game/CMPlayerController.h"
 
 ACMHero::ACMHero()
@@ -728,7 +733,9 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 			// Shop keepers greet you, then offer their wares.
 			TWeakObjectPtr<ACMHero> Self(this);
 			const FText Title = Shop == TEXT("Item") ? NSLOCTEXT("CM", "ItemShop", "Item Shop") : NSLOCTEXT("CM", "WeaponShop", "Weapons & Armor");
-			GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(),
+			TArray<FText> Lines = NPC->GetLines();
+			if (Shop == TEXT("Item")) { LanternTalk(Lines); }
+			GM->StartDialogue(NPC->GetSpeakerName(), Lines,
 				{ NSLOCTEXT("CM", "ShopBuy", "Buy"), NSLOCTEXT("CM", "ShopLeave", "Leave") },
 				[Self, Shop, Title](int32 Choice)
 				{
@@ -795,6 +802,7 @@ void ACMHero::CMUse(FName Ability, float Yaw)
 	if (Ability == TEXT("Bow")) { OnBow(V); }
 	else if (Ability == TEXT("Fire")) { OnFireSpell(V); }
 	else if (Ability == TEXT("Potion")) { OnPotion(V); }
+	else if (Ability == TEXT("Herb")) { OnHerb(V); }
 	else if (Ability == TEXT("Sword")) { if (SwingTime < 0.f) { StartSwing(); } }
 }
 
@@ -838,6 +846,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.Binds.Reset();
 	for (int32 I = 0; I < NumBinds; ++I) { Out.Binds.Add(Binds[I]); }
 	Out.bHasBoots = bHasBoots;
+	Out.Herbs = Herbs; Out.Shards = Shards; Out.LanternStage = LanternStage;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -847,6 +856,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	MaxMP = In.MaxMP; MP = FMath::Clamp(In.MP, 0.f, MaxMP);
 	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
 	TotalXP = In.TotalXP; Potions = In.Potions;
+	Herbs = In.Herbs; Shards = In.Shards; LanternStage = In.LanternStage;
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.
@@ -1179,6 +1189,115 @@ void ACMHero::OnPotion(const FInputActionValue& V)
 	Flash(0.5f, FLinearColor(1.f, 0.4f, 0.5f));
 }
 
+void ACMHero::OnHerb(const FInputActionValue& V)
+{
+	if (bDead || IsInDialogue() || Herbs <= 0 || MP >= MaxMP) return;
+	--Herbs;
+	RestoreMP(MaxMP * 0.4f);
+	CMSfx::Play(this, TEXT("Potion"), 0.7f, 1.35f, 0.02f);
+	Flash(0.5f, FLinearColor(0.35f, 0.6f, 1.f));
+}
+
+void ACMHero::AddShards(int32 N)
+{
+	Shards += N;
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	{
+		const FText T = LanternStage < 2
+			? FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern))
+			: FText::Format(NSLOCTEXT("CM", "ShardsCount", "Crystal Shards x{0}"), FText::AsNumber(Shards));
+		GM->ShowMessage(T, 2.5f);
+	}
+}
+
+void ACMHero::LanternTalk(TArray<FText>& Lines)
+{
+	if (LanternStage >= 2) return;
+	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	if (LanternStage == 1 && Shards >= ShardsForLantern)
+	{
+		Shards -= ShardsForLantern;
+		LanternStage = 2;
+		Lines.Add(NSLOCTEXT("CM", "Lantern3", "Fifteen Crystal Shards! Hold on, this won't take a moment..."));
+		Lines.Add(NSLOCTEXT("CM", "Lantern4", "*tink* *tink* ... There! A crystal lantern. Hang it on your belt; it lights itself when the sun goes down."));
+		SetupLantern();
+		CMSfx::Play(this, TEXT("Fanfare"), 0.6f, 1.f, 0.f);
+		if (GM) { GM->ShowMessage(NSLOCTEXT("CM", "GotLantern", "You got the Lantern!"), 3.5f); }
+		return;
+	}
+	if (LanternStage == 0)
+	{
+		LanternStage = 1;
+		Lines.Add(NSLOCTEXT("CM", "Lantern1", "After a lantern? Sold my last one to the fisher boy, I'm afraid."));
+		Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern2", "Tell you what: bring me {0} Crystal Shards from those little crystals out in the meadow, and I'll make you a new one."), FText::AsNumber(ShardsForLantern)));
+		if (GM) { GM->ShowMessage(FText::Format(NSLOCTEXT("CM", "ShardsQuest", "Crystal Shards {0} / {1}"), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)), 3.f); }
+		return;
+	}
+	Lines.Add(FText::Format(NSLOCTEXT("CM", "Lantern5", "Still after that lantern? You've got {0} of the {1} Crystal Shards I need."), FText::AsNumber(Shards), FText::AsNumber(ShardsForLantern)));
+}
+
+void ACMHero::SetupLantern()
+{
+	if (!HasLantern() || LanternPivot || !Torso) return;
+	// Hangs from the belt on the right hip (the pouch is on the left).
+	LanternPivot = NewObject<USceneComponent>(this, TEXT("LanternPivot"));
+	LanternPivot->SetupAttachment(Torso);
+	LanternPivot->SetRelativeLocation(FVector(4.f, 27.f, 17.f));
+	LanternPivot->RegisterComponent();
+	FCMVoxelGrid G(5, 5, 9);
+	G.Box(2, 2, 8, 2, 2, 8, CMPal::LeatherDark);            // strap
+	G.Box(1, 1, 7, 3, 3, 7, CMPal::Steel);                  // cap
+	G.Box(1, 1, 1, 3, 3, 6, CMPal::Gold);                   // glow inside
+	for (int32 Z = 1; Z <= 6; ++Z) { G.Set(0, 0, Z, CMPal::SteelShade); G.Set(4, 0, Z, CMPal::SteelShade); G.Set(0, 4, Z, CMPal::SteelShade); G.Set(4, 4, Z, CMPal::SteelShade); }
+	G.Box(0, 0, 0, 4, 4, 0, CMPal::SteelShade);             // base
+	G.Box(0, 0, 6, 4, 4, 6, CMPal::Steel);
+	LanternMesh = NewObject<UProceduralMeshComponent>(this, TEXT("LanternMesh"));
+	LanternMesh->SetupAttachment(LanternPivot);
+	LanternMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LanternMesh->RegisterComponent();
+	CMVoxelMesher::BuildSection(LanternMesh, 0, G, 2.6f, FVector(-2.5f * 2.6f, -2.5f * 2.6f, -9.f * 2.6f), false, BodyMaterial);
+	LanternLight = NewObject<UPointLightComponent>(this, TEXT("LanternLight"));
+	LanternLight->SetupAttachment(LanternMesh);
+	LanternLight->SetRelativeLocation(FVector(0, 0, -12.f));
+	LanternLight->SetLightColor(FLinearColor(1.f, 0.72f, 0.42f));
+	LanternLight->SetAttenuationRadius(600.f);
+	LanternLight->SetSourceRadius(4.f);
+	LanternLight->SetCastShadows(false);
+	LanternLight->SetIntensityUnits(ELightUnits::Candelas);
+	LanternLight->SetIntensity(0.f);
+	LanternLight->RegisterComponent();
+	LanternPrevVel = GetVelocity();
+}
+
+void ACMHero::TickLantern(float Dt)
+{
+	if (!LanternPivot) { SetupLantern(); if (!LanternPivot) return; }
+	Dt = FMath::Clamp(Dt, 0.001f, 0.05f);
+	// Swing: a damped pendulum pushed by the hero's acceleration (in the body's frame) and turns.
+	const FVector Vel = GetVelocity();
+	const FVector Acc = (Vel - LanternPrevVel) / Dt;
+	LanternPrevVel = Vel;
+	const FVector LocalAcc = BodyRoot->GetComponentQuat().UnrotateVector(Acc);
+	const float W = 2.f * PI * 1.6f;
+	const FVector2D Push(-LocalAcc.X * 0.012f, -LocalAcc.Y * 0.012f);
+	const FVector2D A = (Push - LanternSwing) * W * W - LanternSwingV * 2.f * 0.18f * W;
+	LanternSwingV += A * Dt;
+	LanternSwing += LanternSwingV * Dt;
+	LanternSwing.X = FMath::Clamp(LanternSwing.X, -40.f, 40.f);
+	LanternSwing.Y = FMath::Clamp(LanternSwing.Y, -40.f, 40.f);
+	// Undo the torso's own tilt so the lantern keeps hanging down.
+	const FRotator TorsoRel = Torso->GetRelativeRotation();
+	LanternPivot->SetRelativeRotation(FRotator(-TorsoRel.Pitch + LanternSwing.X, 0.f, -TorsoRel.Roll - LanternSwing.Y));
+	// Lit from dusk to dawn, with a gentle flicker.
+	const float H = ACMDayNight::GetHour(this);
+	const bool bOn = H >= 18.5f || H < 5.75f;
+	LanternGlow = FMath::FInterpConstantTo(LanternGlow, bOn ? 1.f : 0.f, Dt, 0.8f);
+	LanternTime += Dt;
+	const float Flicker = 0.9f + 0.06f * FMath::Sin(LanternTime * 13.f) + 0.04f * FMath::Sin(LanternTime * 29.f + 1.3f);
+	LanternLight->SetIntensity(LanternGlow * 9.f * Flicker);
+	LanternLight->SetVisibility(LanternGlow > 0.01f);
+}
+
 void ACMHero::OnContext(const FInputActionValue& V)
 {
 	// A is the interact button only (potions moved to D-pad up / Q).
@@ -1214,6 +1333,10 @@ void ACMHero::ApplySwingHits()
 	const FVector Facing = FacingVector();
 	const FVector Center = GetActorLocation() + Facing * SwingReach * 0.5f;
 	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { if (It->CutGrass(Center, SwingReach * 0.55f) > 0) { CMSfx::PlayAt(this, TEXT("GrassCut"), Center, 0.6f); } }
+	for (TActorIterator<ACMShardCluster> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGathered() && FVector::Dist2D(It->GetActorLocation(), Center) < SwingReach * 0.7f) { It->Gather(this); }
+	}
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HeroSwing), false, this);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
@@ -1511,6 +1634,12 @@ ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
 		S.Count = Potions;
 		S.bUsable = bFree && Potions > 0 && Health < MaxHealth;
 	}
+	else if (Ability == TEXT("Herb"))
+	{
+		S.bKnown = true;
+		S.Count = Herbs;
+		S.bUsable = bFree && Herbs > 0 && MP < MaxMP;
+	}
 	else if (Ability == TEXT("Boots"))
 	{
 		S.bKnown = bHasBoots;
@@ -1555,7 +1684,7 @@ void ACMHero::ApplyLevelChoice(int32 Choice)
 
 const TArray<FName>& ACMHero::BindableAbilities()
 {
-	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Boots") };
+	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Herb"), TEXT("Boots") };
 	return L;
 }
 
@@ -1590,6 +1719,7 @@ void ACMHero::SetDefaultBinds()
 	Binds[BindX] = TEXT("Bow");
 	Binds[BindB] = TEXT("Fire");
 	Binds[BindDUp] = TEXT("Potion");
+	Binds[BindDRight] = TEXT("Herb");
 }
 
 void ACMHero::GiveBoots()
@@ -1610,6 +1740,7 @@ void ACMHero::OnSlot(int32 Slot, bool bPressed)
 	if (A == TEXT("Bow")) { OnBow(V); }
 	else if (A == TEXT("Fire")) { OnFireSpell(V); }
 	else if (A == TEXT("Potion")) { OnPotion(V); }
+	else if (A == TEXT("Herb")) { OnHerb(V); }
 	else if (A == TEXT("Boots")) { OnJumpPressed(V); }
 }
 
@@ -1665,6 +1796,7 @@ void ACMHero::Revive(const FVector& Location)
 void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (HasLantern()) { TickLantern(DeltaSeconds); }
 
 	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
 	// The title screen slowly circles the town.
@@ -2107,4 +2239,27 @@ void ACMHero::SetupSkelBody()
 void ACMHero::CMSkelHero(int32 On)
 {
 	if (SkelBody) { SkelBody->SetShown(On != 0); }
+}
+
+void ACMHero::CMShop()
+{
+	if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController()))
+	{
+		if (UCMMenu* Menu = PC->GetMenu()) { Menu->OpenShop(TEXT("Item"), NSLOCTEXT("CM", "ItemShop", "Item Shop")); }
+	}
+}
+
+void ACMHero::CMNearestCrystal()
+{
+	ACMShardCluster* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	int32 N = 0;
+	for (TActorIterator<ACMShardCluster> It(GetWorld()); It; ++It)
+	{
+		++N;
+		const float D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+		if (!It->IsGathered() && D < BestD) { BestD = D; Best = *It; }
+	}
+	UE_LOG(LogTemp, Log, TEXT("CMNearestCrystal: %d clusters"), N);
+	if (Best) { SetActorLocation(Best->GetActorLocation() + FVector(-70.f, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics); BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator::ZeroRotator); }
 }

@@ -212,7 +212,7 @@ spawns = [
     ("NPC_Villager", 12, 33),
     ("BoatEW", 3, 18),
     ("BoatNS", 17, 37),
-    ("ChestN", 36, 34),
+    ("ChestHidden", 34, 24),  # the old beach chest, now tucked inside a home (keeps id Tidewell_36_34)
     ("Lamp", 19, 17),               # plaza corners, clear of the shop and house doors
     ("Lamp", 27, 17),
     ("Lamp", 19, 23),

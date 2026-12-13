@@ -40,6 +40,7 @@ namespace CMItems
 	/** Item ids a shop sells ("Weapon"); "Potion" stands for a potion. */
 	CRYSTALMEMORIA_API TArray<FName> ShopStock(FName Shop);
 	constexpr int32 PotionPrice = 15;
+	constexpr int32 HerbPrice = 12;
 	/** "+2 Attack", "+1 Defense, blocks 67%". */
 	CRYSTALMEMORIA_API FString StatLine(const FCMItemDef& Def);
 	/** "Weapon", "Armor", "Shield". */

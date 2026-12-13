@@ -73,6 +73,18 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 TotalXP = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Potions = 3;
 	static constexpr int32 MaxPotions = 5;
+	/** Blue Herbs restore 40% of MP. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Herbs = 0;
+	static constexpr int32 MaxHerbs = 5;
+	/** Crystal Shards gathered from the meadow's crystal clusters. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Shards = 0;
+	/** The shopkeeper's lantern: 0 not asked yet, 1 bringing him shards, 2 the hero has it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 LanternStage = 0;
+	static constexpr int32 ShardsForLantern = 15;
+	void AddShards(int32 N);
+	bool HasLantern() const { return LanternStage >= 2; }
+	/** The item shop's lantern quest when talking to the shopkeeper: adds his lines and hands it over. */
+	void LanternTalk(TArray<FText>& Lines);
 	static constexpr float FireCost = 8.f;
 	static constexpr float BowCooldownTime = 0.45f;
 	static constexpr float FireCooldownTime = 0.8f;
@@ -106,7 +118,7 @@ public:
 	void BindAbility(FName Ability, int32 Slot);
 	/** Everything that can go on a button, in menu order: Sword, Bow, Fire, Potion, Boots. */
 	static const TArray<FName>& BindableAbilities();
-	bool OwnsAbility(FName Ability) const { return Ability != TEXT("Boots") || bHasBoots; }
+	bool OwnsAbility(FName Ability) const { return Ability != TEXT("Shard") && Ability != TEXT("Lantern") && (Ability != TEXT("Boots") || bHasBoots); }
 	static FString BindButtonName(int32 Slot, bool bPad);
 	bool HasBoots() const { return bHasBoots; }
 	/** Gives the Jumping Boots and puts them on a free D-pad direction. */
@@ -200,6 +212,11 @@ public:
 	/** Dev: put an ability on a button (0 Y, 1 X, 2 B, 3-6 D-pad up/right/down/left). */
 	UFUNCTION(Exec) void CMBind(FName Ability, int32 Slot) { BindAbility(Ability, Slot); }
 	UFUNCTION(Exec) void CMGiveBoots() { GiveBoots(); }
+	UFUNCTION(Exec) void CMShards(int32 N) { Shards = N; }
+	UFUNCTION(Exec) void CMLantern(int32 Stage) { LanternStage = Stage; SetupLantern(); }
+	UFUNCTION(Exec) void CMGold(int32 N) { Gold = N; }
+	UFUNCTION(Exec) void CMShop();
+	UFUNCTION(Exec) void CMNearestCrystal();
 	/** Dev: a charged spin attack (stage 1..3). */
 	UFUNCTION(Exec) void CMSpin(int32 Stage) { ReleaseCharge(Stage); }
 	/** Dev: hold the attack button for a number of seconds (charge pose), then let go. */
@@ -263,6 +280,15 @@ private:
 	void OnBow(const FInputActionValue& V);
 	void OnFireSpell(const FInputActionValue& V);
 	void OnPotion(const FInputActionValue& V);
+	void OnHerb(const FInputActionValue& V);
+	void SetupLantern();
+	void TickLantern(float Dt);
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> LanternPivot;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> LanternMesh;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> LanternLight;
+	FVector2D LanternSwing = FVector2D::ZeroVector, LanternSwingV = FVector2D::ZeroVector;
+	FVector LanternPrevVel = FVector::ZeroVector;
+	float LanternGlow = 0.f, LanternTime = 0.f;
 	/** Gamepad A: interact with what's in reach (talk, open, read...) or advance a dialogue. */
 	void OnContext(const FInputActionValue& V);
 	bool CanAct() const;
