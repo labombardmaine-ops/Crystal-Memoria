@@ -184,6 +184,13 @@ FText ACMNPC::GetSpeakerName() const
 	return NSLOCTEXT("CM", "NPC_Villager", "Villager");
 }
 
+FName ACMNPC::GetShopKind() const
+{
+	if (NPCRole == TEXT("Shopkeeper")) return TEXT("Item");
+	if (NPCRole == TEXT("Smith")) return TEXT("Weapon");
+	return NAME_None;
+}
+
 TArray<FText> ACMNPC::GetLines() const
 {
 	if (NPCRole == TEXT("Elder"))
@@ -203,17 +210,11 @@ TArray<FText> ACMNPC::GetLines() const
 	}
 	if (NPCRole == TEXT("Shopkeeper"))
 	{
-		return {
-			NSLOCTEXT("CM", "Shop1", "Welcome! I'm afraid the shelves are bare. The supply boat is late again."),
-			NSLOCTEXT("CM", "Shop2", "Come back soon. The shop opens the moment my crates arrive."),
-		};
+		return { NSLOCTEXT("CM", "Shop1", "Welcome, welcome! The supply boat finally came in. Potions, fresh from the meadow herbs!") };
 	}
 	if (NPCRole == TEXT("Smith"))
 	{
-		return {
-			NSLOCTEXT("CM", "Smith1", "The forge is cold until the next load of ore comes in."),
-			NSLOCTEXT("CM", "Smith2", "My shop opens soon. Then we'll see about putting a proper edge on that crystal."),
-		};
+		return { NSLOCTEXT("CM", "Smith1", "Forge is hot again. That little knife won't last out there. Want a proper blade, or a shield?") };
 	}
 	if (NPCRole == TEXT("Innkeeper"))
 	{

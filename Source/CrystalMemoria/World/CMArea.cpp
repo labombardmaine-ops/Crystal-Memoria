@@ -13,6 +13,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/BoxComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Async/ParallelFor.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
@@ -121,7 +122,7 @@ namespace
 		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
 		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
 		const int32 Z0 = Hs.GroundZ;
-		const int32 WallTop = Z0 + 20;
+		const int32 WallTop = Z0 + HouseWallH;
 		const bool bAlongX = (X1 - X0) >= (Y1 - Y0); // ridge runs along the longer side
 		static const uint8 Roofs[3][2] = { { CMPal::RoofRed0, CMPal::RoofRed1 }, { CMPal::RoofTeal0, CMPal::RoofTeal1 }, { CMPal::RoofSlate0, CMPal::RoofSlate1 } };
 		const uint8* Roof = Roofs[Hs.Style % 3];
@@ -137,15 +138,24 @@ namespace
 				const int32 RoofZ = WallTop + D;
 				if (bInside)
 				{
-					const bool bShell = X == X0 || X == X1 || Y == Y0 || Y == Y1;
+					// Hollow: walls two voxels thick around a plank floor.
+					const bool bOuter = X == X0 || X == X1 || Y == Y0 || Y == Y1;
+					const bool bShell = X <= X0 + 1 || X >= X1 - 1 || Y <= Y0 + 1 || Y >= Y1 - 1;
 					const bool bCorner = (X <= X0 + 1 || X >= X1 - 1) && (Y <= Y0 + 1 || Y >= Y1 - 1);
-					W.Set(X, Y, Z0, CMHash01(X, Y, 0, 71) < 0.5f ? CMPal::Stone0 : CMPal::Stone1); // foundation
-					for (int32 Z = Z0 + 1; Z <= RoofZ - 2; ++Z)
+					if (bShell)
 					{
-						uint8 Col = CMHash01(X >> 1, Y >> 1, Z >> 1, 73) < 0.18f ? CMPal::Plaster1 : CMPal::Plaster0;
-						if (bCorner && Z < WallTop) Col = CMPal::WoodDark;
-						else if (bShell && Z == WallTop - 1) Col = CMPal::WoodDark;
-						W.Set(X, Y, Z, Col);
+						W.Set(X, Y, Z0, CMHash01(X, Y, 0, 71) < 0.5f ? CMPal::Stone0 : CMPal::Stone1); // foundation
+						for (int32 Z = Z0 + 1; Z <= RoofZ - 2; ++Z)
+						{
+							uint8 Col = CMHash01(X >> 1, Y >> 1, Z >> 1, 73) < 0.18f ? CMPal::Plaster1 : CMPal::Plaster0;
+							if (bCorner && bOuter && Z < WallTop) Col = CMPal::WoodDark;
+							else if (Z == WallTop - 1) Col = CMPal::WoodDark;
+							W.Set(X, Y, Z, Col);
+						}
+					}
+					else
+					{
+						W.Set(X, Y, Z0, ((bAlongX ? X : Y) / 3) & 1 ? CMPal::Wood0 : CMPal::Wood1); // floorboards
 					}
 				}
 				W.Set(X, Y, RoofZ - 1, Roof[1]);
@@ -167,27 +177,35 @@ namespace
 		};
 		auto Window = [&](int32 Side, int32 C)
 		{
-			for (int32 Z = Z0 + 6; Z <= Z0 + 12; ++Z)
+			for (int32 Z = Z0 + 7; Z <= Z0 + 14; ++Z)
 				for (int32 U = C - 3; U <= C + 3; ++U)
 				{
-					const bool bFrame = Z == Z0 + 6 || Z == Z0 + 12 || U == C - 3 || U == C + 3;
+					const bool bFrame = Z == Z0 + 7 || Z == Z0 + 14 || U == C - 3 || U == C + 3;
 					if (bFrame) { FaceSet(Side, U, Z, 0, CMPal::WoodDark); continue; }
 					FaceSet(Side, U, Z, 0, CMPal::Empty);
-					FaceSet(Side, U, Z, 1, (U == C || Z == Z0 + 9) ? CMPal::WoodDark : CMPal::WindowGlass);
+					FaceSet(Side, U, Z, 1, (U == C || Z == Z0 + 10) ? CMPal::WoodDark : CMPal::WindowGlass);
 				}
 		};
 
-		// Door: recessed planks in a dark frame, with a stone step in front.
+		// Doorway: an open frame (1 m wide, 2.4 m tall) with the plank door swung in against the
+		// wall, and a stone step in front.
 		const int32 Door = Hs.Door;
 		const int32 L = SideLen(Door), C = L / 2;
-		for (int32 Z = Z0 + 1; Z <= Z0 + 14; ++Z)
-			for (int32 U = C - 4; U <= C + 3; ++U)
+		for (int32 Z = Z0 + 1; Z <= Z0 + 20; ++Z)
+			for (int32 U = C - 5; U <= C + 4; ++U)
 			{
-				if (U == C - 4 || U == C + 3 || Z == Z0 + 14) { FaceSet(Door, U, Z, 0, CMPal::WoodDark); continue; }
-				FaceSet(Door, U, Z, 0, CMPal::Empty);
-				FaceSet(Door, U, Z, 1, (U & 1) ? CMPal::Wood0 : CMPal::Wood1);
+				const bool bFrame = U == C - 5 || U == C + 4 || Z == Z0 + 20;
+				FaceSet(Door, U, Z, 0, bFrame ? CMPal::WoodDark : CMPal::Empty);
+				FaceSet(Door, U, Z, 1, bFrame ? CMPal::WoodDark : CMPal::Empty);
 			}
-		FaceSet(Door, C + 1, Z0 + 7, 1, CMPal::Gold);
+		for (int32 U = C - 4; U <= C + 3; ++U) { FaceSet(Door, U, Z0, 0, CMPal::Stone2); FaceSet(Door, U, Z0, 1, CMPal::Stone2); }
+		for (int32 Z = Z0 + 1; Z <= Z0 + 19; ++Z)
+			for (int32 Dp = 2; Dp <= 9; ++Dp)
+			{
+				const bool bEdge = Z == Z0 + 1 || Z == Z0 + 19 || Dp == 9;
+				FaceSet(Door, C + 4, Z, Dp, bEdge ? CMPal::WoodDark : ((Dp & 1) ? CMPal::Wood0 : CMPal::Wood1));
+			}
+		FaceSet(Door, C + 3, Z0 + 10, 8, CMPal::Gold);
 		for (int32 U = C - 4; U <= C + 3; ++U) { FaceSet(Door, U, Z0, -1, CMPal::Stone2); }
 		Window(Door, L / 4);
 		Window(Door, L - 1 - L / 4);
@@ -197,6 +215,324 @@ namespace
 			const int32 LS = SideLen(0);
 			Window(0, LS / 3);
 			Window(0, LS - 1 - LS / 3);
+		}
+	}
+
+	/**
+	 * Furniture for a house, written into its own grid (it never fades). Homes get a bed, a
+	 * kitchen corner with a stove, a table with food, shelves, pictures, rugs, plants and
+	 * barrels, varied by the house; shops get a counter, wares and a place for the keeper.
+	 */
+	void DecorateInterior(const FWorldGrid& W, const FHouse& Hs)
+	{
+		using namespace CMPal;
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const int32 IX0 = X0 + 2, IX1 = X1 - 2, IY0 = Y0 + 2, IY1 = Y1 - 2; // inside the walls
+		const int32 F = Hs.GroundZ + 1;                                     // first voxel above the floor
+		const int32 IW = IX1 - IX0 + 1, ID = IY1 - IY0 + 1;
+		const uint32 Seed = (uint32)(Hs.Min.X * 73856093 ^ Hs.Min.Y * 19349663);
+		auto Rnd = [Seed](int32 K) { return CMHash01((int32)(Seed & 0xffff), (int32)(Seed >> 16), K, 211); };
+		const bool bMirror = Rnd(1) < 0.5f;
+
+		TBitArray<> Used(false, IW * ID);
+		auto IsFree = [&](int32 AX0, int32 AY0, int32 AX1, int32 AY1)
+		{
+			if (AX0 < IX0 || AY0 < IY0 || AX1 > IX1 || AY1 > IY1) return false;
+			for (int32 Y = AY0; Y <= AY1; ++Y) for (int32 X = AX0; X <= AX1; ++X) { if (Used[(Y - IY0) * IW + (X - IX0)]) return false; }
+			return true;
+		};
+		auto Reserve = [&](int32 AX0, int32 AY0, int32 AX1, int32 AY1)
+		{
+			for (int32 Y = FMath::Max(AY0, IY0); Y <= FMath::Min(AY1, IY1); ++Y)
+				for (int32 X = FMath::Max(AX0, IX0); X <= FMath::Min(AX1, IX1); ++X) { Used[(Y - IY0) * IW + (X - IX0)] = true; }
+		};
+		auto Box = [&](int32 AX0, int32 AY0, int32 AZ0, int32 AX1, int32 AY1, int32 AZ1, uint8 V)
+		{
+			for (int32 Z = FMath::Min(AZ0, AZ1); Z <= FMath::Max(AZ0, AZ1); ++Z)
+				for (int32 Y = FMath::Min(AY0, AY1); Y <= FMath::Max(AY0, AY1); ++Y)
+					for (int32 X = FMath::Min(AX0, AX1); X <= FMath::Max(AX0, AX1); ++X) { W.Set(X, Y, Z, V); }
+		};
+		// Mirrors X across the room so neighbouring houses differ.
+		auto MX = [&](int32 X) { return bMirror ? IX0 + IX1 - X : X; };
+
+		// Keep the doorway and a path into the room clear.
+		{
+			const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2;
+			switch (Hs.Door)
+			{
+			case 0: Reserve(X0 + C - 7, IY1 - 13, X0 + C + 6, IY1); break;
+			case 2: Reserve(IX1 - 13, Y0 + C - 7, IX1, Y0 + C + 6); break;
+			default: Reserve(IX0, Y0 + C - 7, IX0 + 13, Y0 + C + 6); break;
+			}
+		}
+
+		// --- Pieces ---
+		auto Barrel = [&](int32 X, int32 Y)
+		{
+			for (int32 Z = F; Z <= F + 6; ++Z)
+				for (int32 J = 0; J < 4; ++J) for (int32 I = 0; I < 4; ++I)
+				{
+					if ((I == 0 || I == 3) && (J == 0 || J == 3)) continue;
+					const bool bBand = Z == F + 1 || Z == F + 5;
+					W.Set(X + I, Y + J, Z, bBand ? Iron : (Z == F + 6 ? WoodDark : (((I + J) & 1) ? Wood0 : Wood1)));
+				}
+			Reserve(X, Y, X + 3, Y + 3);
+		};
+		auto Crate = [&](int32 X, int32 Y, int32 Z)
+		{
+			for (int32 K = 0; K < 4; ++K) for (int32 J = 0; J < 4; ++J) for (int32 I = 0; I < 4; ++I)
+			{
+				const int32 Edges = (I == 0 || I == 3) + (J == 0 || J == 3) + (K == 0 || K == 3);
+				W.Set(X + I, Y + J, Z + K, Edges >= 2 ? ChestWoodDark : ChestWood);
+			}
+			Reserve(X, Y, X + 3, Y + 3);
+		};
+		auto Plant = [&](int32 X, int32 Y)
+		{
+			Box(X, Y, F, X + 2, Y + 2, F + 2, Clay);
+			Box(X, Y, F + 2, X + 2, Y + 2, F + 2, ClayDark);
+			W.Set(X + 1, Y + 1, F + 2, Dirt1);
+			for (int32 Z = F + 3; Z <= F + 7; ++Z)
+				for (int32 J = -1; J <= 3; ++J) for (int32 I = -1; I <= 3; ++I)
+				{
+					const float D = FVector2D(I - 1.f, J - 1.f).Size() + FMath::Abs(Z - (F + 5)) * 0.7f;
+					if (D < 2.3f && CMHash01(X + I, Y + J, Z, 223) < 0.85f) { W.Set(X + I, Y + J, Z, CMHash01(X + I, Y + J, Z, 227) < 0.5f ? Leaf0 : Leaf1); }
+				}
+			Reserve(X - 1, Y - 1, X + 3, Y + 3);
+		};
+		auto Food = [&](int32 X, int32 Y, int32 Z, int32 K)
+		{
+			switch (K % 4)
+			{
+			case 0: Box(X, Y, Z, X + 1, Y, Z, Bread); break;
+			case 1: W.Set(X, Y, Z, Apple); W.Set(X + 1, Y, Z, Apple); W.Set(X, Y + 1, Z, PotionGreen); break;
+			case 2: Box(X, Y, Z, X + 1, Y + 1, Z, Cheese); break;
+			default: W.Set(X, Y, Z, Clay); W.Set(X, Y, Z + 1, Clay); break; // a mug
+			}
+		};
+		auto Table = [&](int32 X, int32 Y, int32 TW, int32 TD)
+		{
+			for (int32 Z = F; Z <= F + 4; ++Z)
+			{
+				W.Set(X, Y, Z, WoodDark); W.Set(X + TW - 1, Y, Z, WoodDark);
+				W.Set(X, Y + TD - 1, Z, WoodDark); W.Set(X + TW - 1, Y + TD - 1, Z, WoodDark);
+			}
+			Box(X, Y, F + 5, X + TW - 1, Y + TD - 1, F + 5, Wood1);
+			Box(X + 1, Y + 1, F + 6, X + 2, Y + 2, F + 6, Linen); // a plate
+			Food(X + 1, Y + 1, F + 7, (int32)(Rnd(7) * 4.f));
+			Food(X + TW - 3, Y + TD - 3, F + 6, (int32)(Rnd(8) * 4.f) + 1);
+			Reserve(X, Y, X + TW - 1, Y + TD - 1);
+		};
+		auto Chair = [&](int32 X, int32 Y, int32 BackDY)
+		{
+			for (int32 Z = F; Z <= F + 1; ++Z) { W.Set(X, Y, Z, WoodDark); W.Set(X + 2, Y, Z, WoodDark); W.Set(X, Y + 2, Z, WoodDark); W.Set(X + 2, Y + 2, Z, WoodDark); }
+			Box(X, Y, F + 2, X + 2, Y + 2, F + 2, Wood0);
+			const int32 BY = BackDY < 0 ? Y : Y + 2;
+			Box(X, BY, F + 3, X + 2, BY, F + 5, Wood0);
+			Reserve(X, Y, X + 2, Y + 2);
+		};
+		auto Picture = [&](int32 X, int32 Y, int32 DX, int32 DY, int32 Z, int32 K)
+		{
+			// On a wall: X/Y is the left end, (DX, DY) runs along the wall. 6 wide, 5 tall.
+			for (int32 V = 0; V < 5; ++V)
+				for (int32 U = 0; U < 6; ++U)
+				{
+					const bool bFrame = U == 0 || U == 5 || V == 0 || V == 4;
+					uint8 C = bFrame ? (K & 1 ? Gold : WoodDark) : (V >= 3 ? Painting0 : (V == 2 ? (K & 2 ? Painting1 : Pine1) : Grass1));
+					if (!bFrame && U == 3 + (K & 1) && V == 3) C = FlowerYellow; // the sun
+					W.Set(X + U * DX, Y + U * DY, Z + V, C);
+				}
+		};
+		auto Rug = [&](int32 AX0, int32 AY0, int32 AX1, int32 AY1, uint8 Edge, uint8 Field)
+		{
+			const int32 CX = (AX0 + AX1) / 2, CY = (AY0 + AY1) / 2;
+			for (int32 Y = AY0; Y <= AY1; ++Y)
+				for (int32 X = AX0; X <= AX1; ++X)
+				{
+					const bool bEdge = X == AX0 || X == AX1 || Y == AY0 || Y == AY1;
+					const bool bDiamond = FMath::Abs(X - CX) + FMath::Abs(Y - CY) == 3;
+					W.Set(X, Y, F - 1, bEdge ? Edge : (bDiamond ? RugGold : Field));
+				}
+		};
+		auto Shelf = [&](int32 AX0, int32 AX1, int32 Y, int32 DY, bool bPotions)
+		{
+			// Against a north or south wall; DY points into the room. Boards at three heights.
+			for (int32 Z = F; Z <= F + 15; ++Z) { W.Set(AX0, Y, Z, WoodDark); W.Set(AX1, Y, Z, WoodDark); W.Set(AX0, Y + DY, Z, WoodDark); W.Set(AX1, Y + DY, Z, WoodDark); }
+			for (const int32 BZ : { F + 4, F + 9, F + 14 })
+			{
+				Box(AX0, Y, BZ, AX1, Y + DY, BZ, Wood1);
+				for (int32 X = AX0 + 1; X < AX1; ++X)
+				{
+					const float R = CMHash01(X, Y, BZ, 229);
+					if (bPotions)
+					{
+						if ((X & 1) == 0) { const uint8 C = R < 0.4f ? PotionRed : R < 0.7f ? PotionBlue : PotionGreen; W.Set(X, Y, BZ + 1, C); W.Set(X, Y, BZ + 2, C); W.Set(X, Y, BZ + 3, Cork); }
+					}
+					else if (R < 0.6f)
+					{
+						const uint8 C = R < 0.2f ? BookRed : R < 0.4f ? BookBlue : BookGreen;
+						Box(X, Y, BZ + 1, X, Y, BZ + 3, C);
+					}
+					else if (R < 0.75f) { W.Set(X, Y, BZ + 1, Clay); W.Set(X, Y, BZ + 2, Clay); }
+				}
+			}
+			Reserve(AX0, FMath::Min(Y, Y + DY), AX1, FMath::Max(Y, Y + DY));
+		};
+		auto Bed = [&](int32 X, int32 Y, uint8 Blanket)
+		{
+			// Head against the north wall at Y; 7 wide, 13 long.
+			Box(X, Y, F, X + 6, Y + 12, F + 1, Wood0);
+			Box(X, Y, F, X + 6, Y, F + 6, WoodDark);          // headboard
+			Box(X, Y + 12, F, X + 6, Y + 12, F + 3, WoodDark); // footboard
+			Box(X + 1, Y + 1, F + 2, X + 5, Y + 11, F + 2, Linen);
+			Box(X + 1, Y + 1, F + 3, X + 5, Y + 2, F + 3, Linen); // pillow
+			Box(X, Y + 4, F + 3, X + 6, Y + 11, F + 3, Blanket);
+			Box(X, Y + 4, F + 2, X, Y + 11, F + 2, Blanket); Box(X + 6, Y + 4, F + 2, X + 6, Y + 11, F + 2, Blanket);
+			Reserve(X, Y, X + 6, Y + 12);
+		};
+		auto Stove = [&](int32 X, int32 Y)
+		{
+			// Against the north wall: a stone range with a fire, a pot of soup and a pipe to the roof.
+			Box(X, Y, F, X + 5, Y + 4, F + 6, Stone1);
+			Box(X, Y, F + 6, X + 5, Y + 4, F + 6, RockDark);
+			Box(X + 1, Y + 4, F + 1, X + 4, Y + 4, F + 3, Black);
+			W.Set(X + 2, Y + 4, F + 1, FireOrange); W.Set(X + 3, Y + 4, F + 1, FireYellow); W.Set(X + 2, Y + 3, F + 2, FireRed);
+			Box(X + 1, Y + 1, F + 7, X + 3, Y + 3, F + 8, SteelShade);
+			W.Set(X + 2, Y + 2, F + 8, Soup);
+			Box(X + 4, Y, F + 7, X + 5, Y + 1, Hs.GroundZ + HouseWallH + 1, Iron);
+			Reserve(X, Y, X + 5, Y + 4);
+		};
+		auto Counter = [&](int32 AX0, int32 AX1, int32 Y)
+		{
+			// Three deep, a meter tall, with a front of dark panels.
+			Box(AX0, Y, F, AX1, Y + 2, F + 6, Wood0);
+			for (int32 X = AX0; X <= AX1; X += 4) { Box(X, Y + 2, F, X, Y + 2, F + 6, WoodDark); }
+			Box(AX0, Y, F + 7, AX1, Y + 2, F + 7, Wood1);
+			Reserve(AX0, Y, AX1, Y + 2);
+		};
+
+		const uint8 Blankets[4] = { ClothBlue, ClothRed, ClothGreen, ClothPurple };
+		if (Hs.Shop != 0)
+		{
+			// --- Shop: a counter across the room, the keeper behind it, wares on the back wall. ---
+			const int32 CY = IY0 + 8;
+			Counter(IX0 + 5, IX1 - 5, CY);
+			Reserve(IX0, IY0, IX1, CY - 1); // the keeper's side stays clear except for the back wall
+			const int32 KX = (IX0 + IX1) / 2; // the keeper stands at Hs.KeeperVoxel (set in FindHouses)
+			if (Hs.Shop == 1)
+			{
+				Shelf(IX0, IX0 + 12, IY0, 1, true);
+				Shelf(IX1 - 12, IX1, IY0, 1, true);
+				// On the counter: potions, a brass scale and a ledger.
+				for (int32 I = 0; I < 3; ++I) { const uint8 C = I == 0 ? PotionRed : I == 1 ? PotionBlue : PotionGreen; W.Set(IX0 + 8 + I * 2, CY + 1, F + 8, C); W.Set(IX0 + 8 + I * 2, CY + 1, F + 9, Cork); }
+				Box(IX1 - 10, CY + 1, F + 8, IX1 - 8, CY + 1, F + 8, Gold); W.Set(IX1 - 9, CY + 1, F + 9, GoldDark);
+				Box(KX + 2, CY, F + 8, KX + 4, CY + 1, F + 8, BookRed);
+				Barrel(IX0, IY1 - 3); Crate(IX0 + 5, IY1 - 3, F); Crate(IX0 + 5, IY1 - 3, F + 4);
+				Plant(IX1 - 3, IY1 - 3);
+			}
+			else
+			{
+				// Weapon rack: swords and shields hung on the back wall, an anvil and a mannequin in leather.
+				for (int32 I = 0; I < 4; ++I)
+				{
+					const int32 X = IX0 + 3 + I * 3;
+					Box(X, IY0, F + 6, X, IY0, F + 14, Steel); W.Set(X, IY0, F + 15, Steel);
+					Box(X - 1, IY0, F + 5, X + 1, IY0, F + 5, I == 3 ? Gold : SteelShade);
+					Box(X, IY0, F + 2, X, IY0, F + 4, Leather);
+				}
+				for (int32 I = 0; I < 2; ++I)
+				{
+					const int32 CXs = IX1 - 5 - I * 9, CZ = F + 11;
+					for (int32 V = -3; V <= 3; ++V) for (int32 U = -3; U <= 3; ++U)
+					{
+						const float D = FVector2D(U, V).Size();
+						if (D > 3.4f) continue;
+						W.Set(CXs + U, IY0, CZ + V, I == 0 ? (D > 2.5f ? Wood0 : (D > 1.6f ? Gold : HeroShieldFace)) : (D > 2.5f ? SteelShade : (U == 0 || V == 0 ? Steel : Wood1)));
+					}
+				}
+				Box(IX0, IY0 + 1, F + 4, IX1, IY0 + 1, F + 4, WoodDark); // rack rail
+				// Anvil by the counter's end.
+				Box(IX1 - 3, CY - 4, F, IX1 - 1, CY - 2, F + 2, Iron);
+				Box(IX1 - 4, CY - 4, F + 3, IX1, CY - 2, F + 4, SteelShade);
+				// Mannequin wearing leather armor, near the door side.
+				const int32 MXp = IX0 + 2, MYp = IY1 - 6;
+				Box(MXp + 1, MYp + 1, F, MXp + 1, MYp + 1, F + 6, WoodDark);
+				Box(MXp, MYp, F + 7, MXp + 3, MYp + 2, F + 12, Leather);
+				Box(MXp, MYp, F + 9, MXp + 3, MYp + 2, F + 9, LeatherDark);
+				Box(MXp + 1, MYp, F + 13, MXp + 2, MYp + 2, F + 14, Wood1);
+				Reserve(MXp, MYp, MXp + 3, MYp + 2);
+				Barrel(IX1 - 3, IY1 - 3);
+				// Spears standing in the barrel.
+				for (int32 I = 0; I < 3; ++I) { Box(IX1 - 2 + (I & 1), IY1 - 2 + I / 2, F + 7, IX1 - 2 + (I & 1), IY1 - 2 + I / 2, F + 15, WoodDark); W.Set(IX1 - 2 + (I & 1), IY1 - 2 + I / 2, F + 16, Steel); }
+				Crate(IX1 - 8, IY1 - 3, F);
+			}
+			// A picture on a side wall.
+			Picture(IX0, IY0 + 14, 0, 1, F + 10, (int32)(Rnd(3) * 4.f));
+			return;
+		}
+
+		// --- Home ---
+		// Bed in a north corner, a stove and kitchen counter in the other north corner.
+		const int32 BedX = bMirror ? IX1 - 6 : IX0;
+		Bed(BedX, IY0, Blankets[(int32)(Rnd(2) * 4.f) & 3]);
+		if (IsFree(MX(IX0 + 8), IY0, MX(IX0 + 8), IY0)) { Plant(bMirror ? IX1 - 10 : IX0 + 8, IY0); }
+		const int32 StoveX = bMirror ? IX0 : IX1 - 5;
+		Stove(StoveX, IY0);
+		// Kitchen counter next to the stove with pots and food.
+		{
+			const int32 KX0 = bMirror ? IX0 + 6 : IX1 - 13, KX1 = KX0 + 7;
+			if (IsFree(KX0, IY0, KX1, IY0 + 2))
+			{
+				Box(KX0, IY0, F, KX1, IY0 + 2, F + 5, Wood0);
+				Box(KX0, IY0, F + 6, KX1, IY0 + 2, F + 6, Wood1);
+				Box(KX0 + 1, IY0, F + 7, KX0 + 2, IY0 + 1, F + 8, SteelShade); // pot
+				Food(KX0 + 4, IY0 + 1, F + 7, (int32)(Rnd(3) * 4.f));
+				Reserve(KX0, IY0, KX1, IY0 + 2);
+				// Shelf above the counter.
+				Box(KX0, IY0, F + 12, KX1, IY0 + 1, F + 12, Wood1);
+				for (int32 X = KX0; X <= KX1; X += 2) { W.Set(X, IY0, F + 13, (X / 2) & 1 ? Clay : PotionGlass); }
+			}
+		}
+		// Pictures: one on the north wall between bed and kitchen, one on a side wall.
+		Picture((IX0 + IX1) / 2 - 3, IY0, 1, 0, F + 11, (int32)(Rnd(4) * 4.f));
+		Picture(bMirror ? IX0 : IX1, IY0 + 15, 0, 1, F + 10, (int32)(Rnd(5) * 4.f) + 1);
+		// Rug and table with chairs in the middle.
+		const int32 MidX = (IX0 + IX1) / 2, MidY = (IY0 + IY1) / 2 + 2;
+		const uint8 RugEdge = Rnd(6) < 0.5f ? RugRed : RugBlue;
+		Rug(MidX - 7, MidY - 5, MidX + 7, MidY + 5, RugEdge, RugCream);
+		if (IsFree(MidX - 4, MidY - 3, MidX + 3, MidY + 2))
+		{
+			Table(MidX - 4, MidY - 2, 8, 5);
+			if (IsFree(MidX - 2, MidY - 6, MidX, MidY - 4)) { Chair(MidX - 2, MidY - 6, -1); }
+			if (IsFree(MidX - 2, MidY + 4, MidX, MidY + 6)) { Chair(MidX - 2, MidY + 4, 1); }
+		}
+		// Bookshelf on a side wall if there is room, then barrels, crates and plants along the south wall.
+		{
+			const int32 SX = bMirror ? IX1 - 1 : IX0;
+			const int32 SY0 = IY0 + 15, SY1 = FMath::Min(IY1 - 6, SY0 + 9);
+			if (SY1 > SY0 + 3 && IsFree(SX, SY0, SX + 1, SY1))
+			{
+				for (int32 Z = F; Z <= F + 12; ++Z) { W.Set(SX, SY0, Z, WoodDark); W.Set(SX, SY1, Z, WoodDark); W.Set(SX + 1, SY0, Z, WoodDark); W.Set(SX + 1, SY1, Z, WoodDark); }
+				for (const int32 BZ : { F + 3, F + 7, F + 11 })
+				{
+					Box(SX, SY0, BZ, SX + 1, SY1, BZ, Wood1);
+					for (int32 Y = SY0 + 1; Y < SY1; ++Y) { const float R = CMHash01(SX, Y, BZ, 233); if (R < 0.7f) { Box(SX, Y, BZ + 1, SX, Y, BZ + 2, R < 0.25f ? BookRed : R < 0.5f ? BookBlue : BookGreen); } }
+				}
+				Reserve(SX, SY0, SX + 1, SY1);
+			}
+		}
+		int32 K = 0;
+		for (int32 X = IX0; X + 3 <= IX1 && K < 4; X += 5)
+		{
+			const int32 PX = MX(X);
+			const int32 AX = bMirror ? PX - 3 : PX;
+			if (!IsFree(AX - 1, IY1 - 4, AX + 4, IY1)) continue;
+			const float R = Rnd(20 + K);
+			if (R < 0.4f) { Barrel(AX, IY1 - 3); }
+			else if (R < 0.7f) { Crate(AX, IY1 - 3, F); if (R < 0.55f) { Food(AX + 1, IY1 - 2, F + 4, K); } }
+			else { Plant(AX + 1, IY1 - 3); }
+			++K;
 		}
 	}
 
@@ -477,15 +813,16 @@ namespace
 	/** Voxel extent of a house with room for the roof overhang and the door step. */
 	constexpr int32 HousePad = 2;
 
-	/** A house split into its low walls (with collision) and the part above them (hidden when it blocks the view). */
+	/**
+	 * A house split into what always shows (low walls, floor, furniture, with collision) and the
+	 * pieces that fade: roof, the upper part of each wall and tall furniture.
+	 */
 	struct FHouseBuild
 	{
-		FCMMeshData Walls, Roof;
-		TArray<TArray<FVector>> CollisionBoxes; // the whole house (walls, floor and roof)
+		FCMMeshData Walls;
+		FCMMeshData Pieces[HousePieces];
+		TArray<TArray<FVector>> CollisionBoxes; // walls, floor and furniture
 	};
-
-	/** Floorboards run across the house's long side. */
-	bool bAlongXFloor(const FHouse& Hs) { return (Hs.Max.X - Hs.Min.X) < (Hs.Max.Y - Hs.Min.Y); }
 
 	void MeshHouse(const FHouse& Hs, FHouseBuild& Out)
 	{
@@ -493,36 +830,60 @@ namespace
 		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
 		const int32 OX = X0 - HousePad, OY = Y0 - HousePad;
 		FCMVoxelGrid G(X1 - X0 + 1 + 2 * HousePad, Y1 - Y0 + 1 + 2 * HousePad, Hs.TopZ + 3);
+		FCMVoxelGrid FG(G.SX, G.SY, G.SZ);
 		BuildHouse(FWorldGrid{ G, OX, OY }, Hs);
+		DecorateInterior(FWorldGrid{ FG, OX, OY }, Hs);
+		// Rugs replace floorboards in the house grid itself.
+		for (int32 Y = 0; Y < G.SY; ++Y)
+			for (int32 X = 0; X < G.SX; ++X)
+			{
+				if (const uint8 V = FG.Get(X, Y, Hs.GroundZ)) { G.Set(X, Y, Hs.GroundZ, V); FG.Set(X, Y, Hs.GroundZ, CMPal::Empty); }
+			}
 
-		// The cut-away part: the walls above knee height (1 m), the roof and its overhanging eaves.
-		// What stays is a low wall ring around a plank floor, so the hero is visible behind the house.
-		const int32 WallTop = Hs.GroundZ + 20;
+		// The fading part: everything above knee height (1 m) - walls by side, roof by color.
+		const int32 WallTop = Hs.GroundZ + HouseWallH;
 		const int32 CutZ = Hs.GroundZ + 8;
-		FCMVoxelGrid WallGrid(G.SX, G.SY, G.SZ), RoofGrid(G.SX, G.SY, G.SZ);
+		FCMVoxelGrid WallGrid(G.SX, G.SY, G.SZ);
+		TArray<FCMVoxelGrid> PieceGrids;
+		for (int32 I = 0; I < HousePieces; ++I) { PieceGrids.Emplace(G.SX, G.SY, G.SZ); }
+		auto IsRoofColor = [](uint8 V)
+		{
+			return V == CMPal::RoofRed0 || V == CMPal::RoofRed1 || V == CMPal::RoofTeal0 || V == CMPal::RoofTeal1 || V == CMPal::RoofSlate0 || V == CMPal::RoofSlate1;
+		};
 		for (int32 Z = 0; Z < G.SZ; ++Z)
 			for (int32 Y = 0; Y < G.SY; ++Y)
 				for (int32 X = 0; X < G.SX; ++X)
 				{
-					uint8 V = G.Get(X, Y, Z);
-					if (!V) continue;
 					const int32 WX = X + OX, WY = Y + OY;
-					const bool bInside = WX >= X0 && WX <= X1 && WY >= Y0 && WY <= Y1;
-					const bool bCut = (bInside && Z >= CutZ) || (!bInside && Z >= WallTop - 1);
-					if (!bCut && bInside && Z == CutZ - 1)
+					if (const uint8 FV = FG.Get(X, Y, Z))
 					{
-						const bool bWall = WX <= X0 + 1 || WX >= X1 - 1 || WY <= Y0 + 1 || WY >= Y1 - 1;
-						if (!bWall && V != CMPal::Wood0 && V != CMPal::Wood1 && V != CMPal::WoodDark)
-						{
-							V = ((bAlongXFloor(Hs) ? WY : WX) / 3) & 1 ? CMPal::Wood0 : CMPal::Wood1;
-						}
+						(Z >= CutZ + 4 ? PieceGrids[5] : WallGrid).Set(X, Y, Z, FV);
 					}
-					(bCut ? RoofGrid : WallGrid).Set(X, Y, Z, V);
+					const uint8 V = G.Get(X, Y, Z);
+					if (!V) continue;
+					const bool bInside = WX >= X0 && WX <= X1 && WY >= Y0 && WY <= Y1;
+					if (IsRoofColor(V) || (!bInside && Z >= WallTop - 1)) { PieceGrids[0].Set(X, Y, Z, V); continue; }
+					if (Z < CutZ || !bInside) { WallGrid.Set(X, Y, Z, V); continue; }
+					// Upper wall: the nearest side (1 north, 2 south, 3 east, 4 west).
+					const int32 DN = WY - Y0, DS = Y1 - WY, DE = X1 - WX, DW = WX - X0;
+					const int32 M = FMath::Min(FMath::Min(DN, DS), FMath::Min(DE, DW));
+					const int32 Piece = M == DN ? 1 : M == DS ? 2 : M == DE ? 3 : 4;
+					PieceGrids[Piece].Set(X, Y, Z, V);
 				}
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
 		CMVoxelMesher::Build(WallGrid, VoxelSize, Origin, Out.Walls);
-		CMVoxelMesher::Build(RoofGrid, VoxelSize, Origin, Out.Roof);
-		CollisionBoxesFor(G, FCMVoxelGrid(), VoxelSize, Origin, Out.CollisionBoxes);
+		for (int32 I = 0; I < HousePieces; ++I) { CMVoxelMesher::Build(PieceGrids[I], VoxelSize, Origin, Out.Pieces[I]); }
+		// Collision for the walls and furniture, not the roof (nothing can reach it).
+		FCMVoxelGrid Solid(G.SX, G.SY, G.SZ);
+		for (int32 Z = 0; Z < FMath::Min(G.SZ, WallTop + 1); ++Z)
+			for (int32 Y = 0; Y < G.SY; ++Y)
+				for (int32 X = 0; X < G.SX; ++X)
+				{
+					const uint8 V = G.Get(X, Y, Z) ? G.Get(X, Y, Z) : FG.Get(X, Y, Z);
+					if (V && !IsRoofColor(V)) { Solid.Set(X, Y, Z, V); }
+				}
+		// Close the top of the walls so nothing can climb in over them.
+		CollisionBoxesFor(Solid, FCMVoxelGrid(), VoxelSize, Origin, Out.CollisionBoxes);
 	}
 
 	void BuildChunkGrids(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& C, bool bFreshwater)
@@ -952,6 +1313,8 @@ ACMArea::ACMArea()
 	if (Mat.Succeeded()) { VoxelMaterial = Mat.Object; }
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaterMat(TEXT("/Game/Voxel/M_VoxelWater.M_VoxelWater"));
 	if (WaterMat.Succeeded()) { WaterMaterial = WaterMat.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FadeMat(TEXT("/Game/Voxel/M_VoxelFade.M_VoxelFade"));
+	if (FadeMat.Succeeded()) { FadeMaterial = FadeMat.Object; }
 
 	EnemyClasses.Add(TEXT("Capling"), ACMCapling::StaticClass());
 	EnemyClasses.Add(TEXT("Reedskitter"), ACMReedskitter::StaticClass());
@@ -1041,7 +1404,19 @@ void ACMArea::FindHouses()
 			Hs.Style = Houses.Num();
 			Hs.GroundZ = BaseZ + Map.HeightAt(Hs.Min.X, Hs.Min.Y) * LevelVoxels;
 			const int32 Span = (FMath::Min(W, H) * TileVoxels + 2) / 2;
-			Hs.TopZ = Hs.GroundZ + 20 + Span + 1;
+			Hs.TopZ = Hs.GroundZ + HouseWallH + Span + 1;
+			// A shopkeeper (items) or smith (weapons and armor) placed inside makes it a shop.
+			for (const FCMSpawnEntry& E : Map.Spawns)
+			{
+				if (E.Tile.X < Hs.Min.X || E.Tile.X > Hs.Max.X || E.Tile.Y < Hs.Min.Y || E.Tile.Y > Hs.Max.Y) continue;
+				if (E.Type == TEXT("NPC_Shopkeeper")) { Hs.Shop = 1; }
+				else if (E.Type == TEXT("NPC_Smith")) { Hs.Shop = 2; }
+			}
+			if (Hs.Shop)
+			{
+				const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3;
+				Hs.KeeperVoxel = FIntPoint((IX0 + IX1) / 2, Hs.Min.Y * TileVoxels + 2 + 4);
+			}
 			Houses.Add(Hs);
 		}
 }
@@ -1174,10 +1549,65 @@ void ACMArea::BuildHouseMeshes()
 		Mesh->SetCastShadow(true);
 		return Mesh;
 	};
+	PieceFade.Init(0.f, Builds.Num() * HousePieces);
+	PieceTarget.Init(0.f, Builds.Num() * HousePieces);
+	PieceMIDs.Init(nullptr, Builds.Num() * HousePieces);
 	for (int32 I = 0; I < Builds.Num(); ++I)
 	{
 		HouseWalls.Add(MakeMesh(Houses[I], Builds[I].Walls, &Builds[I].CollisionBoxes));
-		HouseRoofs.Add(MakeMesh(Houses[I], Builds[I].Roof, nullptr));
+		// The fading pieces: one section each, so each can fade on its own.
+		UProceduralMeshComponent* Up = MakeMesh(Houses[I], FCMMeshData(), nullptr);
+		for (int32 P = 0; P < HousePieces; ++P)
+		{
+			const FCMMeshData& D = Builds[I].Pieces[P];
+			if (D.IsEmpty()) { continue; }
+			Up->CreateMeshSection_LinearColor(P, D.Vertices, D.Triangles, D.Normals, D.UVs, D.Colors, NoTangents, false);
+			if (VoxelMaterial) { Up->SetMaterial(P, VoxelMaterial); }
+		}
+		HouseRoofs.Add(Up);
+	}
+}
+
+int32 ACMArea::HouseAt(const FVector& WorldLoc) const
+{
+	const FIntPoint T = WorldToTile(WorldLoc);
+	for (int32 I = 0; I < Houses.Num(); ++I)
+	{
+		const FHouse& Hs = Houses[I];
+		if (T.X >= Hs.Min.X && T.X <= Hs.Max.X && T.Y >= Hs.Min.Y && T.Y <= Hs.Max.Y) return I;
+	}
+	return -1;
+}
+
+void ACMArea::UpdateHouseFades(float Dt)
+{
+	// Each piece eases toward its target in about 0.3 s. Solid pieces use the plain opaque
+	// material; while fading they switch to a dithered copy; fully faded ones are hidden.
+	const float Step = Dt / 0.3f;
+	for (int32 I = 0; I < HouseRoofs.Num(); ++I)
+	{
+		UProceduralMeshComponent* Up = HouseRoofs[I];
+		if (!Up) continue;
+		for (int32 P = 0; P < HousePieces && P < Up->GetNumSections(); ++P)
+		{
+			const int32 K = I * HousePieces + P;
+			if (!PieceFade.IsValidIndex(K)) continue;
+			const float Old = PieceFade[K];
+			const float New = FMath::FInterpConstantTo(Old, PieceTarget[K], 1.f, Step);
+			if (New == Old && Dt > 0.f) continue;
+			PieceFade[K] = New;
+			Up->SetMeshSectionVisible(P, New < 0.999f);
+			if (New <= 0.001f || !FadeMaterial)
+			{
+				Up->SetMaterial(P, VoxelMaterial);
+			}
+			else
+			{
+				if (!PieceMIDs[K]) { PieceMIDs[K] = UMaterialInstanceDynamic::Create(FadeMaterial, this); }
+				PieceMIDs[K]->SetScalarParameterValue(TEXT("Fade"), New);
+				Up->SetMaterial(P, PieceMIDs[K]);
+			}
+		}
 	}
 }
 
@@ -1211,11 +1641,27 @@ void ACMArea::UpdateRoofCutaway()
 				if (FMath::LineBoxIntersection(Box, Cam, P, P - Cam)) { bCut = true; break; }
 			}
 		}
-		if (UProceduralMeshComponent* Roof = HouseRoofs[I])
+		// Inside this house: the roof, tall furniture stays, and the walls facing the camera fade.
+		const bool bInside = HeroLoc.X >= A.X + Hs.Min.X * TileSize && HeroLoc.X <= A.X + (Hs.Max.X + 1) * TileSize
+			&& HeroLoc.Y >= A.Y + Hs.Min.Y * TileSize && HeroLoc.Y <= A.Y + (Hs.Max.Y + 1) * TileSize;
+		static const FVector2D Normals[HousePieces] = { FVector2D::ZeroVector, FVector2D(0, -1), FVector2D(0, 1), FVector2D(1, 0), FVector2D(-1, 0), FVector2D::ZeroVector };
+		for (int32 P = 0; P < HousePieces; ++P)
 		{
-			if (Roof->IsVisible() == bCut) { Roof->SetVisibility(!bCut); }
+			const int32 K = I * HousePieces + P;
+			if (!PieceTarget.IsValidIndex(K)) continue;
+			float T = 0.f;
+			if (bInside)
+			{
+				T = (P == 0) ? 1.f : (P == 5 ? 0.f : (FVector2D::DotProduct(Normals[P], FVector2D(ToCam2D)) > 0.3f ? 1.f : 0.f));
+			}
+			else if (bCut)
+			{
+				T = 1.f;
+			}
+			PieceTarget[K] = T;
 		}
 	}
+	UpdateHouseFades(GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.033f);
 }
 
 void ACMArea::BuildBounds()
@@ -1296,7 +1742,7 @@ void ACMArea::BeginPlay()
 	SpawnAll();
 	if (Houses.Num() > 0)
 	{
-		GetWorldTimerManager().SetTimer(RoofTimer, this, &ACMArea::UpdateRoofCutaway, 0.1f, true);
+		GetWorldTimerManager().SetTimer(RoofTimer, this, &ACMArea::UpdateRoofCutaway, 0.0166f, true);
 	}
 }
 
@@ -1330,12 +1776,44 @@ void ACMArea::SpawnTownFolk()
 		}
 		if (!Type.StartsWith(TEXT("NPC_"))) continue;
 		const FName RoleName(*Type.RightChop(4));
-		const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile) + FVector(0, 0, 92));
+		FVector NPCLoc = TileToWorld(E.Tile) + FVector(0, 0, 92);
+		// Shop keepers stand behind their counter.
+		const int32 HouseIdx = HouseAt(TileToWorld(E.Tile));
+		if (Houses.IsValidIndex(HouseIdx) && Houses[HouseIdx].Shop && Houses[HouseIdx].KeeperVoxel.X >= 0)
+		{
+			const FHouse& Hs = Houses[HouseIdx];
+			NPCLoc = GetActorLocation() + FVector((Hs.KeeperVoxel.X + 0.5f) * VoxelSize, (Hs.KeeperVoxel.Y + 0.5f) * VoxelSize,
+				(Hs.GroundZ + 1 - BaseZ) * VoxelSize + 92.f);
+		}
+		const FTransform T(FRotator::ZeroRotator, NPCLoc);
 		if (ACMNPC* NPC = World->SpawnActorDeferred<ACMNPC>(ACMNPC::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			NPC->NPCRole = RoleName;
 			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : 0;
 			NPC->FinishSpawning(T);
+		}
+	}
+	// Shop signs hang beside the door: a potion for the item shop, a sword and shield for the smith.
+	for (const FHouse& Hs : Houses)
+	{
+		if (!Hs.Shop) continue;
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2, U = C - 9;
+		FVector2D P; float Yaw;
+		switch (Hs.Door)
+		{
+		case 0: P = FVector2D(X0 + U, Y1 + 1); Yaw = 90.f; break;
+		case 2: P = FVector2D(X1 + 1, Y0 + U); Yaw = 0.f; break;
+		default: P = FVector2D(X0, Y0 + U); Yaw = 180.f; break;
+		}
+		const FVector Loc = GetActorLocation() + FVector(P.X * VoxelSize, P.Y * VoxelSize, (Hs.GroundZ + 18 - BaseZ) * VoxelSize);
+		// The bracket sticks out along the wall's normal; turn it so the board faces along the wall.
+		const FTransform T(FRotator(0, Yaw, 0), Loc);
+		if (ACMShopSign* Sign = World->SpawnActorDeferred<ACMShopSign>(ACMShopSign::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Sign->Kind = Hs.Shop == 1 ? FName(TEXT("Item")) : FName(TEXT("Weapon"));
+			Sign->FinishSpawning(T);
 		}
 	}
 	for (int32 Y = 0; Y < Map.Height; ++Y)

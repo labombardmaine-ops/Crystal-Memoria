@@ -18,7 +18,7 @@ class UTexture2D;
 class UTexture;
 class UMediaPlayer;
 
-enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker };
+enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop };
 
 /**
  * All menus and text boxes, drawn with the glass UI kit in immediate mode: each frame a screen
@@ -49,6 +49,8 @@ public:
 	void OpenTitle();
 	void OpenPause(int32 Tab = 0);
 	void OpenSavePicker();
+	/** A shop's wares ("Item" or "Weapon"), bought with gold; ShopName titles the panel. */
+	void OpenShop(FName ShopKind, const FText& ShopName);
 	void Close();
 
 	/**
@@ -87,6 +89,11 @@ private:
 	// --- Screens ---
 	void DrawTitle();
 	void DrawTitleLoad();
+	void DrawShop();
+	FName ShopKind;
+	FText ShopTitle;
+	FString ShopNote;
+	float ShopNoteTime = -10.f;
 	void DrawTitleOptions();
 	void DrawPause();
 	void DrawSavePicker();

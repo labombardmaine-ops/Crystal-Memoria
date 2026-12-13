@@ -76,10 +76,10 @@ void ACMLampPost::BeginPlay()
 
 	// Flame: a small teardrop of yellow and orange voxels on its own glowing material.
 	FCMVoxelGrid F(3, 3, 5);
-	F.Box(0, 0, 0, 2, 2, 1, CMPal::FlowerYellow);
-	F.Set(1, 1, 0, CMPal::Berry);
-	F.Box(0, 1, 2, 2, 1, 2, CMPal::FlowerYellow); F.Box(1, 0, 2, 1, 2, 2, CMPal::FlowerYellow);
-	F.Set(1, 1, 3, CMPal::LilyFlowerCore); F.Set(1, 1, 4, CMPal::FlowerWhite);
+	F.Box(0, 0, 0, 2, 2, 1, CMPal::FireOrange);
+	F.Set(1, 1, 0, CMPal::FireRed);
+	F.Box(0, 1, 2, 2, 1, 2, CMPal::FireYellow); F.Box(1, 0, 2, 1, 2, 2, CMPal::FireYellow);
+	F.Set(1, 1, 3, CMPal::FireCore); F.Set(1, 1, 4, CMPal::FireCore);
 	if (Mat)
 	{
 		FlameMaterial = UMaterialInstanceDynamic::Create(Mat, this);
@@ -166,10 +166,10 @@ void ACMShopSign::BeginPlay()
 		for (int32 Z = 1; Z <= 5; ++Z) for (int32 X = 3; X <= 8; ++X)
 		{
 			const float DX = X - 5.5f, DZ = Z - 3.f;
-			if (DX * DX + DZ * DZ <= 6.5f) { Paint(X, Z, Z >= 4 ? CMPal::FlowerPink : CMPal::Berry); }
+			if (DX * DX + DZ * DZ <= 6.5f) { Paint(X, Z, Z >= 4 ? CMPal::PotionRed : CMPal::PotionRedDark); }
 		}
-		Paint(5, 6, CMPal::FlowerWhite); Paint(6, 6, CMPal::FlowerWhite);
-		Paint(5, 7, CMPal::Leather); Paint(6, 7, CMPal::Leather);
+		Paint(5, 6, CMPal::PotionGlass); Paint(6, 6, CMPal::PotionGlass);
+		Paint(5, 7, CMPal::Cork); Paint(6, 7, CMPal::Cork);
 		Paint(4, 3, CMPal::FlowerWhite);
 	}
 	CMVoxelMesher::BuildSection(Board, 0, S, PropVoxel, FVector(-BW * 0.5f, -1.5f, -(BH + 3)) * PropVoxel, false, Mat);

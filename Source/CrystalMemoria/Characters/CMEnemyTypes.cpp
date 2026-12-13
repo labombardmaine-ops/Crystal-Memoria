@@ -644,10 +644,11 @@ void ACMTuskboar::UpdateAI(float DeltaSeconds)
 			if (!Hero->IsDead() && DistToHero() < 190.f && FVector::DotProduct(DirToHero(), ChargeDir) > 0.1f)
 			{
 				FCMHit Hit;
-				Hit.Damage = 12.f; Hit.Source = this; Hit.Direction = ChargeDir; Hit.Knockback = 520.f;
+				Hit.Damage = 12.f; Hit.Source = this; Hit.Direction = ChargeDir; Hit.Knockback = 520.f; Hit.bHeavy = true;
 				if (Hero->ReceiveHit(Hit) == ECMHitResult::Damaged)
 				{
-					Hero->LaunchCharacter(ChargeDir * 520.f + FVector(0, 0, 560.f), true, true);
+					const bool bBlocked = Hero->WasLastHitBlocked();
+					Hero->LaunchCharacter(ChargeDir * (bBlocked ? 380.f : 520.f) + FVector(0, 0, bBlocked ? 120.f : 560.f), true, true);
 					Hero->AddCameraShake(0.5f, 0.25f);
 				}
 				bGoreHit = true;
@@ -1199,6 +1200,7 @@ void ACMCrystalSnapper::HurtHero(float Damage, const FVector& From, float Knockb
 	H.Source = this;
 	H.Direction = (Hero->GetActorLocation() - From).GetSafeNormal2D();
 	H.Knockback = Knockback;
+	H.bHeavy = true;
 	Hero->ReceiveHit(H);
 }
 

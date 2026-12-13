@@ -26,6 +26,8 @@ public:
 
 	FText GetSpeakerName() const;
 	TArray<FText> GetLines() const;
+	/** "Item" or "Weapon" for shop keepers, otherwise none. */
+	FName GetShopKind() const;
 
 protected:
 	virtual void BeginPlay() override;

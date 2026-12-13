@@ -23,6 +23,8 @@ struct FCMHit
 	UPROPERTY(BlueprintReadWrite) int32 ChargeLevel = 0;
 	/** Fire spell damage (the Crystal Snapper's moss takes extra). */
 	UPROPERTY(BlueprintReadWrite) bool bFire = false;
+	/** A heavy blow (a goring boar, a slam): a raised shield still gets pushed back a little. */
+	UPROPERTY(BlueprintReadWrite) bool bHeavy = false;
 };
 
 UENUM()

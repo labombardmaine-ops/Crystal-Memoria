@@ -161,6 +161,17 @@ public:
 	UFUNCTION(Exec) void CMZoomOut() { bZoomedOut = !bZoomedOut; }
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
+	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
+	bool IsBlocking() const;
+	/** True if the last hit taken landed on the raised shield. */
+	bool WasLastHitBlocked() const { return bLastHitBlocked; }
+	/** Dev: hold the shield up for a few seconds. */
+	UFUNCTION(Exec) void CMBlock(float Seconds = 3.f);
+	/** Adds an item to the bag (and wears it if its slot is empty). Returns false if unknown or owned. */
+	bool AddItem(FName ItemId, bool bEquip = true);
+	bool HasItem(FName ItemId) const { return Inventory.Contains(ItemId); }
+	/** Dev: gives (and equips) an item, e.g. CMGiveItem WoodenShield. */
+	UFUNCTION(Exec) void CMGiveItem(FName ItemId);
 
 protected:
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
@@ -257,6 +268,20 @@ private:
 	/** >= 0 while the reach-back-to-sheathe motion plays. */
 	float SheatheAnim = -1.f;
 	void SetSwordSheathed(bool bSheathed);
+	static FCMVoxelGrid MakeWeaponGrid(const struct FCMItemDef* Def);
+	static FCMVoxelGrid MakeScabbardGrid(int32 BladeLength);
+	static FCMVoxelGrid MakeShieldGrid(int32 Look);
+	void RebuildPart(UProceduralMeshComponent* Part, const FCMVoxelGrid& Grid, UMaterialInterface* Mat);
+	float DefaultSwingReach = -1.f, DefaultSwingDuration = -1.f;
+	const struct FCMItemDef* BuiltWeapon = nullptr;
+	int32 BuiltShieldLook = -1;
+	bool bGearBuilt = false;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> BlockAction;
+	void OnBlockPressed(const FInputActionValue& V);
+	void OnBlockReleased(const FInputActionValue& V);
+	bool bBlockHeld = false;
+	float BlockPose = 0.f, BlockFlash = 0.f;
+	bool bLastHitBlocked = false;
 	TArray<FName> Inventory;
 	FName Equipped[3];
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SwordMaterial;

@@ -88,8 +88,8 @@ Start 40 20
 Entry_Meadow 41 20
 NPC_Elder 21 10
 NPC_Guard 42 18
-NPC_Shopkeeper 18 17
-NPC_Smith 28 17
+NPC_Shopkeeper 13 16
+NPC_Smith 32 16
 NPC_Innkeeper 26 27
 NPC_Villager 19 23
 NPC_Villager 9 17

@@ -1,0 +1,149 @@
+"""Crystal Memoria: extra voxel materials added in v0.5.
+
+  /Game/Voxel/M_VoxelFade   - vertex-colored and masked; the scalar "Fade" (0 solid .. 1 gone) dithers it
+                              away. House roofs and walls fade with it when the hero walks inside.
+  /Game/Voxel/M_VoxelSlime  - translucent jelly: vertex color, a fresnel rim, a glossy highlight and a
+                              "Flash" hit glow (FlashColor). "Opacity" sets how see-through it is.
+  /Game/Voxel/M_SlimeResidue - a wet, glossy puddle that fades out with the scalar "Fade".
+
+Called by cm_setup.py; can also be run on its own:
+  UnrealEditor-Cmd.exe "<path>\\CrystalMemoria.uproject" -ExecutePythonScript="<path>\\Content\\Python\\cm_materials.py" -unattended -nosplash -nullrhi
+"""
+import unreal
+
+FADE_PATH = "/Game/Voxel/M_VoxelFade"
+SLIME_PATH = "/Game/Voxel/M_VoxelSlime"
+RESIDUE_PATH = "/Game/Voxel/M_SlimeResidue"
+assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+mel = unreal.MaterialEditingLibrary
+
+
+def log(msg):
+    unreal.log("[CrystalMemoria materials] " + msg)
+
+
+def fresh(path):
+    if assets.does_asset_exist(path):
+        assets.delete_asset(path)
+    folder, name = path.rsplit("/", 1)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    return tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+
+
+def scalar(mat, name, default, x, y):
+    p = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x, y)
+    p.set_editor_property("parameter_name", name)
+    p.set_editor_property("default_value", default)
+    return p
+
+
+def const(mat, v, x, y):
+    c = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x, y)
+    c.set_editor_property("r", v)
+    return c
+
+
+def custom(mat, code, out_type, inputs, x, y):
+    c = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, x, y)
+    c.set_editor_property("code", code)
+    c.set_editor_property("output_type", out_type)
+    ins = []
+    for name in inputs:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        ins.append(ci)
+    c.set_editor_property("inputs", ins)
+    return c
+
+
+def dither(mat, x, y):
+    d = mel.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, x, y)
+    d.set_editor_property("material_function", unreal.load_asset(
+        "/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
+    return d
+
+
+def make_fade_material():
+    mat = fresh(FADE_PATH)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("used_with_static_lighting", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
+    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(const(mat, 0.85, -500, 50), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    fade = scalar(mat, "Fade", 0.0, -1100, 300)
+    inv = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -850, 300)
+    mel.connect_material_expressions(fade, "", inv, "")
+    d = dither(mat, -600, 300)
+    if not mel.connect_material_expressions(inv, "", d, "Alpha Threshold"):
+        log("could not wire the fade dither")
+    mel.connect_material_property(d, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.recompile_material(mat)
+    assets.save_asset(FADE_PATH, only_if_is_dirty=False)
+    log("created " + FADE_PATH)
+
+
+def make_slime_material():
+    mat = fresh(SLIME_PATH)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    mat.set_editor_property("used_with_static_lighting", False)
+    mat.set_editor_property("two_sided", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -1200, -200)
+    fres = mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -1200, 100)
+    fres.set_editor_property("exponent", 2.5)
+    fres.set_editor_property("base_reflect_fraction", 0.05)
+    flash = scalar(mat, "Flash", 0.0, -1200, 300)
+    fcol = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1200, 420)
+    fcol.set_editor_property("parameter_name", "FlashColor")
+    fcol.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    opac = scalar(mat, "Opacity", 0.62, -1200, 560)
+
+    base = custom(mat, "return VC.rgb * (0.85 + 0.35 * F);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                  ["VC", "F"], -800, -200)
+    # A cool rim glow, the slime's own color a little self-lit, plus the hit flash.
+    emis = custom(mat, "return VC.rgb * 0.18 + float3(0.55, 0.85, 1.0) * F * 0.35 + FC.rgb * Fl * 4.0;",
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["VC", "F", "FC", "Fl"], -800, 50)
+    # Opaque-looking where the vertex color is dark (the core and the eyes), clearer at the rim.
+    alpha = custom(mat, "float L = dot(VC.rgb, float3(0.3, 0.59, 0.11)); return saturate(Op + (0.45 - L) * 0.9 + F * 0.25 + Fl);",
+                   unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["VC", "F", "Op", "Fl"], -800, 300)
+    for node, pins in ((base, ("VC", "F")), (emis, ("VC", "F", "FC", "Fl")), (alpha, ("VC", "F", "Op", "Fl"))):
+        src = {"VC": vc, "F": fres, "FC": fcol, "Fl": flash, "Op": opac}
+        for p in pins:
+            mel.connect_material_expressions(src[p], "", node, p)
+    mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.connect_material_property(const(mat, 0.08, -500, 500), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(const(mat, 0.9, -500, 600), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    assets.save_asset(SLIME_PATH, only_if_is_dirty=False)
+    log("created " + SLIME_PATH)
+
+
+def make_residue_material():
+    mat = fresh(RESIDUE_PATH)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    mat.set_editor_property("used_with_static_lighting", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
+    fade = scalar(mat, "Fade", 0.0, -900, 200)
+    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    alpha = custom(mat, "return saturate((1.0 - Fade) * 0.55);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                   ["Fade"], -600, 200)
+    mel.connect_material_expressions(fade, "", alpha, "Fade")
+    mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.connect_material_property(const(mat, 0.04, -500, 400), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(const(mat, 1.0, -500, 500), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    assets.save_asset(RESIDUE_PATH, only_if_is_dirty=False)
+    log("created " + RESIDUE_PATH)
+
+
+def make_all():
+    make_fade_material()
+    make_slime_material()
+    make_residue_material()
+
+
+if __name__ == "__main__":
+    make_all()

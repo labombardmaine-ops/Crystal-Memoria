@@ -140,7 +140,7 @@ void UCMMenu::Open(ECMScreen NewScreen)
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PC->SetInputMode(Mode);
 	}
-	SetPaused(Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker);
+	SetPaused(Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop);
 	RefreshSlots();
 }
 
@@ -158,6 +158,14 @@ void UCMMenu::OpenPause(int32 InTab)
 }
 
 void UCMMenu::OpenSavePicker() { Open(ECMScreen::SavePicker); }
+
+void UCMMenu::OpenShop(FName InKind, const FText& InName)
+{
+	ShopKind = InKind;
+	ShopTitle = InName;
+	ShopNote.Reset();
+	Open(ECMScreen::Shop);
+}
 
 void UCMMenu::Close()
 {
@@ -311,7 +319,7 @@ void UCMMenu::OnAction(EAction A)
 			Open(ECMScreen::Title);
 			Focus = Back;
 		}
-		else if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker) { Close(); }
+		else if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop) { Close(); }
 		break;
 	case EAction::PrevTab:
 	case EAction::NextTab:
@@ -323,7 +331,7 @@ void UCMMenu::OnAction(EAction A)
 		}
 		break;
 	case EAction::Menu:
-		if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker) { Close(); }
+		if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop) { Close(); }
 		break;
 	case EAction::MapKey:
 		if (Screen == ECMScreen::Pause) { Tab = TabMap; Focus = NAME_None; }
@@ -553,6 +561,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	case ECMScreen::TitleOptions: DrawTitleOptions(); break;
 	case ECMScreen::Pause: DrawPause(); break;
 	case ECMScreen::SavePicker: DrawSavePicker(); break;
+	case ECMScreen::Shop: DrawShop(); break;
 	default: break;
 	}
 	bBlockWidgets = false;
@@ -819,7 +828,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		Kit->Text(Def ? Def->Name.ToString() : TEXT("(none)"), TX, SY + 44.f * S, Px3, Fade(UCMUIKit::TextColor));
 		if (Def)
 		{
-			const FString Stat = Def->Attack ? FString::Printf(TEXT("+%d Attack"), Def->Attack) : FString::Printf(TEXT("+%d Defense"), Def->Defense);
+			const FString Stat = CMItems::StatLine(*Def);
 			Kit->Text(Stat, TX, SY + 82.f * S, Px2, Fade(UCMUIKit::GoldText));
 		}
 		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; }
@@ -1232,6 +1241,136 @@ void UCMMenu::DrawSavePicker()
 }
 
 // =================================================================================================
+// Shop
+// =================================================================================================
+
+void UCMMenu::DrawShop()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const APlayerController* PC = HUD->GetOwningPlayerController();
+	ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	if (!Hero) { Close(); return; }
+	const float PW = FMath::Min(1280.f * S, C->ClipX - 60.f), PH = FMath::Min(780.f * S, C->ClipY - 60.f);
+	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	Kit->Glass(PX, PY, PW, PH, Appear);
+	const float Px2 = Kit->FontPx(2.f), Px3 = Kit->FontPx(3.f);
+	Kit->Text(ShopTitle.ToString().ToUpper(), PX + 40.f * S, PY + 30.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
+	// Gold in the top right.
+	Kit->Icon(TEXT("Coin"), PX + PW - 230.f * S, PY + 30.f * S, 3.f * S, Appear);
+	Kit->TextRight(FString::Printf(TEXT("%d"), Hero->Gold), PX + PW - 40.f * S, PY + 34.f * S, Px3, Fade(UCMUIKit::GoldText));
+
+	// Wares on the left, details on the right.
+	const TArray<FName> Stock = CMItems::ShopStock(ShopKind);
+	const float LX = PX + 40.f * S, LY = PY + 100.f * S, LW = PW * 0.55f - 60.f * S, RowH = 96.f * S, RowG = 12.f * S;
+	FName FocusedId;
+	for (int32 I = 0; I < Stock.Num(); ++I)
+	{
+		const FName ItemId = Stock[I];
+		const bool bPotion = ItemId == TEXT("Potion");
+		const FCMItemDef* Def = bPotion ? nullptr : CMItems::Find(ItemId);
+		if (!bPotion && !Def) continue;
+		const FName Id(*FString::Printf(TEXT("Ware%d"), I));
+		const float RY = LY + I * (RowH + RowG);
+		Register(Id, LX, RY, LW, RowH);
+		const float F = FocusAnim(Id);
+		Kit->Glass(LX, RY, LW, RowH, Appear * 0.9f, F * 0.8f, 10.f * S);
+		if (IsFocused(Id)) { FocusedId = ItemId; }
+		const int32 Price = bPotion ? CMItems::PotionPrice : Def->Price;
+		const bool bOwned = !bPotion && Hero->HasItem(ItemId);
+		const bool bFull = bPotion && Hero->Potions >= ACMHero::MaxPotions;
+		const bool bAfford = Hero->Gold >= Price;
+		Kit->Icon(bPotion ? FName(TEXT("Potion")) : Def->Icon, LX + 16.f * S, RY + (RowH - 60.f * S) * 0.5f, 5.f * S, Appear);
+		Kit->Text(bPotion ? FString(TEXT("Potion")) : Def->Name.ToString(), LX + 96.f * S, RY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
+		Kit->Text(bPotion ? FString(TEXT("Restores half your HP")) : CMItems::StatLine(*Def), LX + 96.f * S, RY + 56.f * S, Px2, Fade(UCMUIKit::TextDim));
+		const FString PriceText = bOwned ? FString(TEXT("Owned")) : (bFull ? FString(TEXT("Bag full")) : FString::Printf(TEXT("%d G"), Price));
+		const FLinearColor PriceCol = (bOwned || bFull) ? UCMUIKit::Accent : (bAfford ? UCMUIKit::GoldText : FLinearColor(0.95f, 0.45f, 0.45f, 1.f));
+		Kit->TextRight(PriceText, LX + LW - 24.f * S, RY + (RowH - 8.f * Px3) * 0.5f, Px3, Fade(PriceCol));
+		if (!bBlockWidgets && Activated == Id)
+		{
+			Activated = NAME_None;
+			if (bOwned) { ShopNote = TEXT("You already have that."); }
+			else if (bFull) { ShopNote = TEXT("You can't carry more potions."); }
+			else if (!bAfford) { ShopNote = FString::Printf(TEXT("You need %d more gold."), Price - Hero->Gold); }
+			else
+			{
+				Hero->AddGold(-Price);
+				if (bPotion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + 1); ShopNote = TEXT("Bought a potion."); }
+				else
+				{
+					// Wear it if it is better than (or fills) its slot.
+					const FCMItemDef* Worn = CMItems::Find(Hero->GetEquipped(Def->Slot));
+					const bool bBetter = !Worn || (Def->Attack + Def->Defense + Def->BlockPct * 10.f) > (Worn->Attack + Worn->Defense + Worn->BlockPct * 10.f);
+					Hero->AddItem(ItemId, bBetter);
+					ShopNote = FString::Printf(TEXT("Bought the %s%s"), *Def->Name.ToString(), bBetter ? TEXT(" and put it on!") : TEXT(". It's in your bag."));
+				}
+			}
+			ShopNoteTime = Now;
+		}
+	}
+
+	// Details: the focused ware's description and how it compares with what you wear.
+	const float DX = PX + PW * 0.55f, DW = PW * 0.45f - 40.f * S, DY = LY, DH = PH - 290.f * S;
+	Kit->Glass(DX, DY, DW, DH, Appear * 0.85f, 0.f, 10.f * S);
+	if (FocusedId.IsNone() && Stock.Num()) { FocusedId = Stock[0]; }
+	float TY = DY + 24.f * S;
+	if (FocusedId == TEXT("Potion"))
+	{
+		Kit->Text(TEXT("Potion"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
+		for (const FString& L : Kit->Wrap(TEXT("A red tonic brewed from meadow herbs. Drink it to restore half your HP."), Px2, DW - 48.f * S))
+		{
+			Kit->Text(L, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim)); TY += 28.f * S;
+		}
+		TY += 16.f * S;
+		Kit->Text(FString::Printf(TEXT("Carrying %d / %d"), Hero->Potions, ACMHero::MaxPotions), DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
+	}
+	else if (const FCMItemDef* Def = CMItems::Find(FocusedId))
+	{
+		Kit->Text(Def->Name.ToString(), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
+		for (const FString& L : Kit->Wrap(Def->Description.ToString(), Px2, DW - 48.f * S))
+		{
+			Kit->Text(L, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim)); TY += 28.f * S;
+		}
+		TY += 20.f * S;
+		const FCMItemDef* Worn = CMItems::Find(Hero->GetEquipped(Def->Slot));
+		Kit->Text(FString::Printf(TEXT("Now: %s"), Worn ? *Worn->Name.ToString() : TEXT("nothing")), DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
+		TY += 40.f * S;
+		auto CompareRow = [&](const TCHAR* Label, int32 Cur, int32 New, const TCHAR* Suffix)
+		{
+			const int32 D = New - Cur;
+			Kit->Text(Label, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim));
+			const FString V = FString::Printf(TEXT("%d%s  >  %d%s"), Cur, Suffix, New, Suffix);
+			Kit->Text(V, DX + DW * 0.42f, TY, Px2, Fade(UCMUIKit::TextColor));
+			const FLinearColor DC = D > 0 ? FLinearColor(0.5f, 1.f, 0.55f, 1.f) : (D < 0 ? FLinearColor(1.f, 0.5f, 0.5f, 1.f) : UCMUIKit::TextDim);
+			Kit->TextRight(D > 0 ? FString::Printf(TEXT("+%d"), D) : FString::FromInt(D), DX + DW - 24.f * S, TY, Px2, Fade(DC));
+			TY += 36.f * S;
+		};
+		const int32 BaseAtk = FMath::RoundToInt(Hero->Attack);
+		if (Def->Slot == ECMEquipSlot::Weapon)
+		{
+			CompareRow(TEXT("Attack"), BaseAtk + (Worn ? Worn->Attack : 0), BaseAtk + Def->Attack, TEXT(""));
+			CompareRow(TEXT("Reach"), FMath::RoundToInt((Worn ? Worn->ReachScale : 1.f) * 100.f), FMath::RoundToInt(Def->ReachScale * 100.f), TEXT("%"));
+		}
+		else
+		{
+			const int32 Def0 = Hero->GetDefense();
+			CompareRow(TEXT("Defense"), Def0, Def0 - (Worn ? Worn->Defense : 0) + Def->Defense, TEXT(""));
+			if (Def->Slot == ECMEquipSlot::Shield)
+			{
+				CompareRow(TEXT("Block"), FMath::RoundToInt((Worn ? Worn->BlockPct : 0.f) * 100.f), FMath::RoundToInt(Def->BlockPct * 100.f), TEXT("%"));
+			}
+		}
+	}
+	// A short note after buying (or failing to).
+	if (!ShopNote.IsEmpty() && Now - ShopNoteTime < 3.f)
+	{
+		const float A = FMath::Clamp((3.f - (Now - ShopNoteTime)) / 0.5f, 0.f, 1.f);
+		Kit->TextCentered(ShopNote, DX + DW * 0.5f, DY + DH + 18.f * S, Px2, FLinearColor(UCMUIKit::GoldText.R, UCMUIKit::GoldText.G, UCMUIKit::GoldText.B, A * Appear));
+	}
+	if (Button(TEXT("ShopLeave"), PX + PW - 300.f * S, PY + PH - 92.f * S, 260.f * S, 60.f * S, TEXT("Leave"))) { Close(); return; }
+}
+
+// =================================================================================================
 // Options
 // =================================================================================================
 
@@ -1319,7 +1458,7 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 	static const FRow Rows[] = {
 		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("Left stick") },
 		{ TEXT("Sword (hold to charge)"), TEXT("J / Left mouse"), TEXT("Y / RT") },
-		{ TEXT("Block with the shield"), TEXT("Left Ctrl / Middle mouse"), TEXT("LT (L2)") },
+		{ TEXT("Block with the shield"), TEXT("Left Ctrl / mouse thumb button"), TEXT("LT (L2)") },
 		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("X") },
 		{ TEXT("Fire spell"), TEXT("L"), TEXT("B") },
 		{ TEXT("Potion"), TEXT("Q"), TEXT("A") },

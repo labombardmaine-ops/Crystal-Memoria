@@ -56,6 +56,11 @@ namespace CMPal
 		// World dressing (v0.4)
 		Leaf0, Leaf1, Leaf2, LeafDark, BarkLight, Fern0, Fern1, Berry, RuinStone0, RuinStone1, RuinMoss,
 		Toad0, Toad1, ToadBelly, ToadTongue, ChestWood, ChestWoodDark, ChestBand,
+		// Interiors and shops (v0.5)
+		Clay, ClayDark, Bread, Linen, RugRed, RugBlue, RugCream, RugGold, PotionBlue, PotionGreen, Iron,
+		BookRed, BookBlue, BookGreen, Soup, Cheese, Apple, Painting0, Painting1,
+		// Slime, spores, cut grass (v0.5)
+		Slime0, Slime1, SlimeCore, SlimeCoreDark, SlimeEye, SlimeShine, Spore0, Spore1, GrassStub,
 		Count
 	};
 

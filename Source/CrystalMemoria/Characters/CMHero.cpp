@@ -1,4 +1,6 @@
 #include "Characters/CMHero.h"
+#include "Game/CMMenu.h"
+#include "Game/CMPlayerController.h"
 #include "Characters/CMEnemy.h"
 #include "Combat/CMSlashWave.h"
 #include "Combat/CMProjectile.h"
@@ -81,7 +83,7 @@ void ACMHero::BeginPlay()
 		for (int32 I = 0; I < 3; ++I)
 		{
 			Equipped[I] = CMItems::StartingItem((ECMEquipSlot)I);
-			Inventory.Add(Equipped[I]);
+			if (!Equipped[I].IsNone()) { Inventory.Add(Equipped[I]); }
 		}
 	}
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
@@ -141,6 +143,21 @@ bool ACMHero::Equip(FName ItemId)
 	return true;
 }
 
+bool ACMHero::AddItem(FName ItemId, bool bEquip)
+{
+	const FCMItemDef* Def = CMItems::Find(ItemId);
+	if (!Def || Inventory.Contains(ItemId)) return false;
+	Inventory.Add(ItemId);
+	if (bEquip) { Equip(ItemId); }
+	return true;
+}
+
+void ACMHero::CMGiveItem(FName ItemId)
+{
+	AddItem(ItemId, true);
+	Equip(ItemId);
+}
+
 float ACMHero::GetAttackPower() const
 {
 	const FCMItemDef* W = CMItems::Find(Equipped[(int32)ECMEquipSlot::Weapon]);
@@ -172,7 +189,110 @@ void ACMHero::RefreshEquipmentLook()
 			for (int32 I = 0; I < 3; ++I) { Equipped[I] = Player->Equipped[I]; }
 		}
 	}
-	if (ShieldPart) { ShieldPart->SetVisibility(!Equipped[(int32)ECMEquipSlot::Shield].IsNone()); }
+	const FCMItemDef* W = CMItems::Find(Equipped[(int32)ECMEquipSlot::Weapon]);
+	const FCMItemDef* Sh = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]);
+	if (DefaultSwingReach < 0.f) { DefaultSwingReach = SwingReach; DefaultSwingDuration = SwingDuration; }
+	SwingReach = DefaultSwingReach * (W ? W->ReachScale : 1.f);
+	SwingDuration = DefaultSwingDuration * (W ? W->SwingTimeScale : 1.f);
+	if (W != BuiltWeapon || !bGearBuilt)
+	{
+		RebuildPart(Sword, MakeWeaponGrid(W), SwordMaterial);
+		RebuildPart(Scabbard, MakeScabbardGrid(W ? W->BladeLength : 15), nullptr);
+		BuiltWeapon = W;
+	}
+	if (Sh && (Sh->Look != BuiltShieldLook || !bGearBuilt))
+	{
+		RebuildPart(ShieldPart, MakeShieldGrid(Sh->Look), nullptr);
+		BuiltShieldLook = Sh->Look;
+	}
+	bGearBuilt = true;
+	if (ShieldPart) { ShieldPart->SetVisibility(Sh != nullptr); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gear meshes
+// ---------------------------------------------------------------------------------------------
+
+FCMVoxelGrid ACMHero::MakeWeaponGrid(const FCMItemDef* Def)
+{
+	using namespace CMPal;
+	// Grip (4) + guard (1) + blade + point, running along +X. Grip voxel 0 is the pommel.
+	const int32 Blade = Def ? Def->BladeLength : 15;
+	const bool bCrystal = Def ? Def->bCrystalFuller : true;
+	const bool bDagger = Blade < 10;
+	FCMVoxelGrid S(5 + Blade + 1, 3, 3);
+	const int32 Grip = bDagger ? 3 : 4;
+	S.Box(0, 1, 1, Grip - 1, 1, 1, Leather);
+	S.Set(0, 1, 1, bCrystal ? CMPal::Gold : SteelShade);
+	const uint8 GuardCol = bCrystal ? CMPal::Gold : (bDagger ? LeatherDark : SteelShade);
+	S.Box(Grip, 0, 1, Grip, 2, 1, GuardCol);
+	if (!bDagger) { S.Set(Grip, 1, 0, GuardCol); S.Set(Grip, 1, 2, GuardCol); }
+	const int32 B0 = Grip + 1, B1 = Grip + Blade;
+	S.Box(B0, 0, 1, B1, 2, 1, Steel);
+	S.Box(B0, 0, 1, B1, 0, 1, SteelShade);
+	if (bCrystal) { S.Box(B0 + 1, 1, 1, B1 - 2, 1, 1, Crystal); }
+	else if (!bDagger) { S.Box(B0 + 1, 1, 1, B1 - 3, 1, 1, SteelShade); }
+	S.Set(B1 + 1, 1, 1, Steel);
+	if (bDagger) { S.Set(B1, 0, 1, 0); S.Set(B1, 2, 1, 0); S.Set(B1 + 1, 1, 1, Steel); }
+	return S;
+}
+
+FCMVoxelGrid ACMHero::MakeScabbardGrid(int32 BladeLength)
+{
+	using namespace CMPal;
+	// Brown leather with gold at the mouth and tip, sized to the blade.
+	const int32 L = FMath::Max(8, BladeLength + 2);
+	FCMVoxelGrid Sc(L, 5, 3);
+	Sc.Box(0, 0, 0, L - 1, 4, 2, Leather);
+	Sc.Box(0, 0, 0, L - 1, 0, 2, LeatherDark);
+	Sc.Box(0, 0, 0, 1, 4, 2, CMPal::Gold);                  // mouth
+	Sc.Box(L - 2, 0, 0, L - 1, 4, 2, CMPal::Gold);          // chape
+	Sc.Box(L - 1, 1, 0, L - 1, 3, 2, HeroBootLight);
+	Sc.Box(L / 2 - 1, 0, 0, L / 2 - 1, 4, 2, LeatherDark); // strap loop
+	return Sc;
+}
+
+FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
+{
+	using namespace CMPal;
+	FCMVoxelGrid Sh(9, 2, 9);
+	if (Look == 1)
+	{
+		// Iron-banded kite: oak boards, iron rim and cross band, steel boss.
+		for (int32 Z = 0; Z < 9; ++Z)
+			for (int32 X = 0; X < 9; ++X)
+			{
+				const float HalfW = Z >= 4 ? 4.4f : 0.9f + Z * 0.9f; // narrows to a point at the bottom
+				const float DX = FMath::Abs(X - 4.f);
+				if (DX > HalfW) continue;
+				const bool bRim = DX > HalfW - 1.f || Z == 8;
+				const bool bBand = Z == 5 || X == 4;
+				Sh.Set(X, 1, Z, bRim ? SteelShade : (bBand ? Steel : (X % 2 ? Wood0 : Wood1)));
+				Sh.Set(X, 0, Z, WoodDark);
+			}
+		Sh.Set(4, 1, 5, CMPal::Gold);
+		return Sh;
+	}
+	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
+	for (int32 Z = 0; Z < 9; ++Z)
+		for (int32 X = 0; X < 9; ++X)
+		{
+			const float D = FMath::Sqrt(FMath::Square(X - 4.f) + FMath::Square(Z - 4.f));
+			if (D > 4.6f) continue;
+			Sh.Set(X, 1, Z, D > 3.5f ? Wood0 : (D > 2.6f ? CMPal::Gold : HeroShieldFace));
+			if (D > 3.5f) { Sh.Set(X, 0, Z, WoodDark); }
+		}
+	Sh.Set(4, 0, 4, Steel); Sh.Set(4, 1, 4, SteelShade);
+	return Sh;
+}
+
+void ACMHero::RebuildPart(UProceduralMeshComponent* Part, const FCMVoxelGrid& Grid, UMaterialInterface* Mat)
+{
+	if (!Part) return;
+	const int32 I = Parts.IndexOfByKey(Part);
+	const FVector Pivot = PartPivots.IsValidIndex(I) ? PartPivots[I] : FVector::ZeroVector;
+	if (PartGrids.IsValidIndex(I)) { PartGrids[I] = Grid; }
+	CMVoxelMesher::BuildSection(Part, 0, Grid, BodyVoxelSize, -Pivot * BodyVoxelSize, false, Mat ? Mat : BodyMaterial.Get());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -268,41 +388,13 @@ void ACMHero::BuildBody()
 	H.Set(10, 5, 7, Heart); H.Set(10, 5, 8, Steel); H.Set(10, 4, 7, Steel); H.Set(10, 6, 7, Steel);
 	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
-	// Sword: steel blade with a crystal fuller (it glows with stored memories), gold guard and pommel.
-	FCMVoxelGrid S(21, 3, 3);
-	S.Box(0, 1, 1, 3, 1, 1, Leather);
-	S.Set(0, 1, 1, Gold);
-	S.Box(4, 0, 1, 4, 2, 1, Gold); S.Set(4, 1, 0, Gold); S.Set(4, 1, 2, Gold);
-	S.Box(5, 0, 1, 19, 2, 1, Steel);
-	S.Box(5, 0, 1, 19, 0, 1, SteelShade);
-	S.Box(6, 1, 1, 17, 1, 1, Crystal);
-	S.Set(20, 1, 1, Steel);
-	Sword = AddPart(TEXT("Sword"), S, FVector(1.5f, 1.5f, 1.5f), ForearmR, FVector(0.5f, 0, -5));
-
-	// Scabbard: brown leather with gold at the mouth and tip, in the sword's own frame so the
-	// blade slides into it. Worn on the back on the bandolier strap (right shoulder to left hip).
-	FCMVoxelGrid Sc(17, 5, 3);
-	Sc.Box(0, 0, 0, 16, 4, 2, Leather);
-	Sc.Box(0, 0, 0, 16, 0, 2, LeatherDark);
-	Sc.Box(0, 0, 0, 1, 4, 2, Gold);              // mouth
-	Sc.Box(15, 0, 0, 16, 4, 2, Gold);            // chape
-	Sc.Box(16, 1, 0, 16, 3, 2, HeroBootLight);
-	Sc.Box(7, 0, 0, 7, 4, 2, LeatherDark);       // strap loop
-	Scabbard = AddPart(TEXT("Scabbard"), Sc, FVector(-3.5f, 2.5f, 1.5f), Torso, FVector(-6.2f, 4.5f, 12.5f));
+	// Weapon, scabbard and shield meshes are rebuilt from the worn gear (RefreshEquipmentLook).
+	Sword = AddPart(TEXT("Sword"), MakeWeaponGrid(nullptr), FVector(1.5f, 1.5f, 1.5f), ForearmR, FVector(0.5f, 0, -5));
+	Scabbard = AddPart(TEXT("Scabbard"), MakeScabbardGrid(15), FVector(-3.5f, 2.5f, 1.5f), Torso, FVector(-6.2f, 4.5f, 12.5f));
 	Scabbard->SetRelativeRotation(FRotator(-73.f, -62.f, 90.f));
 	SetSwordSheathed(true);
 
-	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
-	FCMVoxelGrid Sh(9, 2, 9);
-	for (int32 Z = 0; Z < 9; ++Z)
-		for (int32 X = 0; X < 9; ++X)
-		{
-			const float D = FMath::Sqrt(FMath::Square(X - 4.f) + FMath::Square(Z - 4.f));
-			if (D > 4.6f) continue;
-			Sh.Set(X, 1, Z, D > 3.5f ? Wood0 : (D > 2.6f ? Gold : HeroShieldFace));
-			if (D > 3.5f) { Sh.Set(X, 0, Z, WoodDark); }
-		}
-	Sh.Set(4, 0, 4, Steel); Sh.Set(4, 1, 4, SteelShade);
+	FCMVoxelGrid Sh = MakeShieldGrid(0);
 	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ForearmL, FVector(0.f, -1.3f, -1.f));
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
@@ -342,6 +434,7 @@ void ACMHero::CreateInput()
 	DevKillAction = MakeAction(TEXT("IA_DevKill"), EInputActionValueType::Boolean);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
+	BlockAction = MakeAction(TEXT("IA_Block"), EInputActionValueType::Boolean);
 
 	InputContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Hero"));
 	auto Map = [this](UInputAction* A, const FKey& Key, bool bNegate = false, bool bDeadZone = false)
@@ -377,6 +470,8 @@ void ACMHero::CreateInput()
 #endif
 	Map(ZoomAction, EKeys::MouseWheelAxis);
 	Map(InteractAction, EKeys::E);
+	// Shield: L2 / left trigger, Left Ctrl, or the mouse thumb button (middle mouse orbits the camera).
+	Map(BlockAction, EKeys::Gamepad_LeftTrigger); Map(BlockAction, EKeys::LeftControl); Map(BlockAction, EKeys::ThumbMouseButton);
 }
 
 void ACMHero::PawnClientRestart()
@@ -423,6 +518,8 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 #endif
 	EIC->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &ACMHero::OnZoom);
 	EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ACMHero::OnInteract);
+	EIC->BindAction(BlockAction, ETriggerEvent::Started, this, &ACMHero::OnBlockPressed);
+	EIC->BindAction(BlockAction, ETriggerEvent::Completed, this, &ACMHero::OnBlockReleased);
 }
 
 bool ACMHero::IsInDialogue() const
@@ -479,7 +576,27 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 		// Face the speaker.
 		BodyYaw = (NPC->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
-		GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(), TArray<FText>(), nullptr, NPC);
+		const FName Shop = NPC->GetShopKind();
+		if (!Shop.IsNone())
+		{
+			// Shop keepers greet you, then offer their wares.
+			TWeakObjectPtr<ACMHero> Self(this);
+			const FText Title = Shop == TEXT("Item") ? NSLOCTEXT("CM", "ItemShop", "Item Shop") : NSLOCTEXT("CM", "WeaponShop", "Weapons & Armor");
+			GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(),
+				{ NSLOCTEXT("CM", "ShopBuy", "Buy"), NSLOCTEXT("CM", "ShopLeave", "Leave") },
+				[Self, Shop, Title](int32 Choice)
+				{
+					if (Choice != 0 || !Self.IsValid()) return;
+					if (ACMPlayerController* PC = Cast<ACMPlayerController>(Self->GetController()))
+					{
+						if (UCMMenu* Menu = PC->GetMenu()) { Menu->OpenShop(Shop, Title); }
+					}
+				}, NPC);
+		}
+		else
+		{
+			GM->StartDialogue(NPC->GetSpeakerName(), NPC->GetLines(), TArray<FText>(), nullptr, NPC);
+		}
 	}
 	else if (ACMMemoryCrystal* Crystal = Cast<ACMMemoryCrystal>(InteractTarget.Get()))
 	{
@@ -765,8 +882,61 @@ void ACMHero::HitStop(float RealSeconds)
 	}, RealSeconds * 0.05f, false);
 }
 
+bool ACMHero::IsBlocking() const
+{
+	return bBlockHeld && !bDead && DodgeTime < 0.f && SwingTime < 0.f && !IsInDialogue()
+		&& CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]) != nullptr;
+}
+
+void ACMHero::OnBlockPressed(const FInputActionValue&) { bBlockHeld = true; }
+void ACMHero::OnBlockReleased(const FInputActionValue&) { bBlockHeld = false; }
+
+void ACMHero::CMBlock(float Seconds)
+{
+	bBlockHeld = true;
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { bBlockHeld = false; }), FMath::Max(0.05f, Seconds), false);
+}
+
 ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 {
+	// Shield block: a hit from the front (within about 70 degrees) loses the shield's share of
+	// its damage and most of its push. Heavy blows (a goring boar, a slam) still shove you back a bit.
+	const FCMItemDef* Shield = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]);
+	if (Shield && IsBlocking() && !IsInvulnerable())
+	{
+		FVector From = -Hit.Direction.GetSafeNormal2D();
+		if (From.IsNearlyZero() && Hit.Source) { From = (Hit.Source->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(); }
+		if (FVector::DotProduct(From, FacingVector()) > 0.34f)
+		{
+			FCMHit Blocked = Hit;
+			Blocked.Damage = Hit.Damage * (1.f - Shield->BlockPct);
+			Blocked.Knockback = Hit.bHeavy ? Hit.Knockback * 0.6f : Hit.Knockback * 0.1f;
+			bLastHitBlocked = true;
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+			{
+				const FVector P = GetActorLocation() + FacingVector() * 34.f + FVector(0, 0, 8.f);
+				for (int32 I = 0; I < 14; ++I)
+				{
+					FCMVoxelParticle Pt;
+					Pt.Location = P + FMath::VRand() * 4.f;
+					Pt.Velocity = (FacingVector() * 0.6f + FMath::VRand()).GetSafeNormal() * FMath::FRandRange(260.f, 520.f) + FVector(0, 0, 160.f);
+					Pt.Color = I % 3 == 0 ? FLinearColor(1.f, 1.f, 0.85f) : FLinearColor(1.f, 0.75f, 0.25f);
+					Pt.Size = FMath::FRandRange(2.5f, 4.5f);
+					Pt.Life = FMath::FRandRange(0.18f, 0.35f);
+					Pt.Gravity = 900.f;
+					Pt.Glow = 6.f; Pt.GlowDecay = 10.f;
+					FX->Add(Pt);
+				}
+			}
+			BlockFlash = 1.f;
+			AddCameraShake(0.25f, 0.12f);
+			const ECMHitResult R = Super::ReceiveHit(Blocked);
+			Flash(0.6f, FLinearColor(1.f, 0.85f, 0.5f));
+			return R;
+		}
+	}
+	bLastHitBlocked = false;
 	const ECMHitResult R = Super::ReceiveHit(Hit);
 	if (R == ECMHitResult::Damaged)
 	{
@@ -951,10 +1121,11 @@ void ACMHero::Tick(float DeltaSeconds)
 	}
 	else if (!MoveDir.IsNearlyZero())
 	{
-		const float SpeedScale = (bAttackHeld && ChargeHeldTime > 0.2f) ? 0.55f : (SwingTime >= 0.f ? 0.35f : 1.f);
+		const bool bBlocking = IsBlocking();
+		const float SpeedScale = bBlocking ? 0.4f : ((bAttackHeld && ChargeHeldTime > 0.2f) ? 0.55f : (SwingTime >= 0.f ? 0.35f : 1.f));
 		AddMovementInput(MoveDir, SpeedScale);
 		LastMoveDir = MoveDir.GetSafeNormal();
-		if (SwingTime < 0.f || SwingTime > SwingDuration * 0.7f)
+		if (!bBlocking && (SwingTime < 0.f || SwingTime > SwingDuration * 0.7f))
 		{
 			FaceYaw(LastMoveDir.Rotation().Yaw, DeltaSeconds, 1440.f, true);
 		}
@@ -1077,6 +1248,15 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	}
 	if (bSwordSheathed) { SwordRot = FRotator(-73.f, -62.f, 90.f); }
 	if (DodgeTime >= 0.f) { ElbowL = 80.f; ElbowR = FMath::Max(ElbowR, 80.f); }
+	// Block: the shield arm comes up across the chest, the shield facing forward.
+	BlockPose = FMath::FInterpTo(BlockPose, IsBlocking() ? 1.f : 0.f, DeltaSeconds, 18.f);
+	BlockFlash = FMath::Max(0.f, BlockFlash - DeltaSeconds * 5.f);
+	if (BlockPose > 0.01f)
+	{
+		LeftArm = FMath::Lerp(LeftArm, FRotator(62.f + 8.f * BlockFlash, 30.f, 0.f), BlockPose);
+		ElbowL = FMath::Lerp(ElbowL, 95.f, BlockPose);
+	}
+	if (ShieldPart) { ShieldPart->SetRelativeRotation(FRotator(0.f, -75.f * BlockPose, 0.f)); }
 	ArmL->SetRelativeRotation(LeftArm);
 	ArmR->SetRelativeRotation(FMath::RInterpTo(ArmR->GetRelativeRotation(), RightArm, DeltaSeconds, 40.f));
 	ForearmL->SetRelativeRotation(FMath::RInterpTo(ForearmL->GetRelativeRotation(), FRotator(ElbowL, 0, 0), DeltaSeconds, 30.f));

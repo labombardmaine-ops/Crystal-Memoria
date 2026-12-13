@@ -51,6 +51,13 @@ namespace CMPal
 			S(Fern0, 78, 150, 64); S(Fern1, 104, 172, 70); S(Berry, 210, 50, 70); S(RuinStone0, 172, 170, 160); S(RuinStone1, 140, 138, 132); S(RuinMoss, 104, 140, 80);
 			S(Toad0, 108, 172, 80); S(Toad1, 78, 136, 62); S(ToadBelly, 226, 222, 160); S(ToadTongue, 230, 96, 120);
 			S(ChestWood, 150, 96, 52); S(ChestWoodDark, 104, 64, 36); S(ChestBand, 230, 186, 70);
+			S(Clay, 196, 110, 74); S(ClayDark, 150, 80, 56); S(Bread, 214, 160, 90); S(Linen, 238, 234, 222);
+			S(RugRed, 170, 52, 58); S(RugBlue, 58, 86, 150); S(RugCream, 232, 214, 170); S(RugGold, 220, 168, 60);
+			S(PotionBlue, 70, 130, 240); S(PotionGreen, 90, 200, 110); S(Iron, 70, 72, 80);
+			S(BookRed, 160, 40, 48); S(BookBlue, 44, 70, 140); S(BookGreen, 50, 120, 70);
+			S(Soup, 200, 120, 50); S(Cheese, 240, 200, 80); S(Apple, 220, 40, 40); S(Painting0, 96, 160, 220); S(Painting1, 120, 180, 90);
+			S(Slime0, 92, 178, 236); S(Slime1, 140, 210, 248); S(SlimeCore, 40, 110, 210); S(SlimeCoreDark, 26, 78, 168);
+			S(SlimeEye, 20, 34, 70); S(SlimeShine, 230, 250, 255); S(Spore0, 214, 230, 160); S(Spore1, 186, 210, 120); S(GrassStub, 104, 150, 60);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
 			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);

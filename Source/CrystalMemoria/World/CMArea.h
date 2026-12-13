@@ -8,6 +8,7 @@
 class UProceduralMeshComponent;
 class UMaterialInterface;
 class UBoxComponent;
+class UMaterialInstanceDynamic;
 class ACMEnemy;
 
 /** World scale constants shared by the voxel world. */
@@ -29,7 +30,13 @@ namespace CMWorld
 		int32 Style = 0;        // roof color variant
 		int32 GroundZ = 0;      // first empty voxel above the ground under the house
 		int32 TopZ = 0;         // highest voxel of the roof
+		int32 Shop = 0;         // 0 home, 1 item shop, 2 weapons and armor
+		FIntPoint KeeperVoxel = FIntPoint(-1, -1); // where a shop's keeper stands (world voxels)
 	};
+	/** Wall height of a house above its floor, in voxels (2.75 m). */
+	constexpr int32 HouseWallH = 22;
+	/** Upper house pieces that fade: roof, north / south / east / west walls, tall furniture. */
+	constexpr int32 HousePieces = 6;
 }
 
 /**
@@ -69,6 +76,13 @@ public:
 	/** Translucent shimmering material for water surfaces and waterfalls. */
 	UPROPERTY(EditAnywhere, Category = "Area")
 	TObjectPtr<UMaterialInterface> WaterMaterial;
+
+	/** Masked voxel material with a dithered "Fade" (house roofs and walls fade with it). */
+	UPROPERTY(EditAnywhere, Category = "Area")
+	TObjectPtr<UMaterialInterface> FadeMaterial;
+
+	/** Index of the house containing a world point, or -1. */
+	int32 HouseAt(const FVector& World) const;
 
 	/** World location of the center of a tile, standing on its ground. */
 	FVector TileToWorld(FIntPoint Tile) const;
@@ -133,6 +147,11 @@ private:
 	TArray<TObjectPtr<UProceduralMeshComponent>> HouseRoofs;
 
 	FTimerHandle RoofTimer;
+	/** Per house and piece: current fade (0 solid .. 1 gone) and target. */
+	TArray<float> PieceFade, PieceTarget;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> PieceMIDs;
+	void UpdateHouseFades(float Dt);
 
 	FCMTileMap Map;
 	TArray<CMWorld::FHouse> Houses;
