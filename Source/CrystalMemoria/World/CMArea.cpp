@@ -694,6 +694,63 @@ namespace
 		return N < 0.3f ? CMPal::Grass0 : N < 0.6f ? CMPal::Grass1 : N < 0.85f ? CMPal::Grass2 : CMPal::Grass3;
 	}
 
+	/**
+	 * Cliff looks. 0: canyon strata - terraced red-brown layers, one per height level, each topped
+	 * with a cream cap and undercut by a dark crevice, faint diagonal grain inside the layers.
+	 * 1: mossy boulders - grey-brown blocks with dark cracks between them, moss on the upper
+	 * faces and a grassy lip overhanging the top edge. Town cliffs and the Snapper's forest are
+	 * boulders; the meadow is mostly strata with boulder outcrops.
+	 */
+	int32 CliffStyle(int32 TX, int32 TY, bool bFreshwater)
+	{
+		if (!bFreshwater) return 1;
+		if (TX >= 86) return 1;
+		return CMHash01(TX / 11, TY / 9, 0, 211) < 0.28f ? 1 : 0;
+	}
+
+	uint8 StrataColor(int32 WX, int32 WY, int32 Z, int32 TX, int32 TY, bool bFace)
+	{
+		const int32 Rel = Z - BaseZ + 64;
+		const int32 Layer = Rel / LevelVoxels, InLayer = Rel % LevelVoxels;
+		if (InLayer == LevelVoxels - 1) { return CMHash01(WX, WY, Z, 223) < 0.8f ? CMPal::Rock1 : CMPal::Sand2; } // cream cap
+		if (InLayer == 0 && bFace && CMHash01(WX >> 1, WY >> 1, Layer, 227) < 0.55f) { return CMPal::RockDark; } // crevice
+		static const uint8 Body[5] = { CMPal::Rock0, CMPal::Clay, CMPal::Rock2, CMPal::ClayDark, CMPal::Rock3 };
+		uint8 C = Body[CMHash(Layer, TX / 6, TY / 6, 229) % 5];
+		// Diagonal grain.
+		if (((WX + WY + Z * 2) >> 1) % 5 == 0) { C = C == CMPal::Rock2 ? CMPal::RockDark : CMPal::Rock2; }
+		return C;
+	}
+
+	uint8 BoulderColor(int32 WX, int32 WY, int32 Z, int32 Depth, bool bFace)
+	{
+		// Rounded boulders: a jittered grid of centers on the face (along it, and up), each voxel
+		// takes the nearest; a dark crack where two boulders meet, lighter toward the middle.
+		const int32 A = WX + WY;
+		const float CW = 7.f, CH = 6.f;
+		const int32 CA = FMath::FloorToInt(A / CW), CZ = FMath::FloorToInt((Z + 64) / CH);
+		float D1 = 1e9f, D2 = 1e9f; int32 Best = 0;
+		for (int32 DZ = -1; DZ <= 1; ++DZ)
+			for (int32 DA = -1; DA <= 1; ++DA)
+			{
+				const int32 IA = CA + DA, IZ = CZ + DZ;
+				const float PA = (IA + 0.2f + 0.6f * CMHash01(IA, IZ, 0, 301)) * CW;
+				const float PZ = (IZ + 0.2f + 0.6f * CMHash01(IA, IZ, 1, 303)) * CH - 64.f;
+				const float D = FMath::Square((A + 0.5f - PA) / CW) + FMath::Square((Z + 0.5f - PZ) / CH);
+				if (D < D1) { D2 = D1; D1 = D; Best = (int32)CMHash(IA, IZ, 0, 307); }
+				else if (D < D2) { D2 = D; }
+			}
+		const float Edge = FMath::Sqrt(D2) - FMath::Sqrt(D1);
+		if (bFace && Edge < 0.12f) return CMPal::RockDark;
+		// Moss on the tops of the cliff and on the upper sides of boulders.
+		if (Depth <= 2 && CMHash01(WX, WY, Z, 251) < 0.55f) return CMHash01(WX, WY, Z, 253) < 0.5f ? CMPal::Moss0 : CMPal::Moss1;
+		if (bFace && Edge < 0.3f && (Best & 7) == 0) return CMPal::RuinMoss;
+		static const uint8 Dark[4] = { CMPal::Stone1, CMPal::Shell, CMPal::Stone1, CMPal::Dirt1 };
+		static const uint8 Mid[4] = { CMPal::Stone0, CMPal::Stone0, CMPal::Pebble, CMPal::Shell };
+		static const uint8 Lite[4] = { CMPal::Stone2, CMPal::Pebble, CMPal::Stone2, CMPal::Stone2 };
+		const int32 K = Best & 3;
+		return Edge < 0.3f ? Dark[K] : (FMath::Sqrt(D1) < 0.35f ? Lite[K] : Mid[K]);
+	}
+
 	uint8 PickRock(int32 VX, int32 VY, int32 Z)
 	{
 		// Diagonal stripes like layered sandstone.
@@ -1230,13 +1287,40 @@ namespace
 				}
 
 				const int32 Top = GroundTop(Map, TX, TY, LX, LY); // first empty voxel
+				// Is this column on a cliff face (an edge over lower ground)?
+				bool bOnFace = false;
+				int32 FaceDX = 0, FaceDY = 0, FaceDrop = 0;
+				if (T == 'R')
+				{
+					static const int32 Sides[4][2] = { {0, 1}, {1, 0}, {-1, 0}, {0, -1} }; // south first: the camera sees it
+					for (const auto& S : Sides)
+					{
+						const bool bEdge = (S[0] == 1 && LX == TileVoxels - 1) || (S[0] == -1 && LX == 0) || (S[1] == 1 && LY == TileVoxels - 1) || (S[1] == -1 && LY == 0);
+						if (!bEdge) continue;
+						const TCHAR NT = Map.TerrainAt(TX + S[0], TY + S[1]);
+						const int32 Drop = Map.HeightAt(TX, TY) - Map.HeightAt(TX + S[0], TY + S[1]);
+						if (NT != 'R' || Drop > 0)
+						{
+							if (!bOnFace || Drop > FaceDrop) { FaceDX = S[0]; FaceDY = S[1]; FaceDrop = FMath::Max(Drop, 1); }
+							bOnFace = true;
+						}
+					}
+				}
 				for (int32 Z = 0; Z < Top && Z < C.Solid.SZ; ++Z)
 				{
 					uint8 Col;
 					const int32 Depth = Top - 1 - Z;
 					if (T == 'R')
 					{
-						Col = Depth == 0 ? (CMHash01(WX, WY, Z, 7) < 0.5f ? CMPal::Rock1 : CMPal::Rock3) : PickRock(WX, WY, Z);
+						if (CliffStyle(TX, TY, bFreshwater) == 0)
+						{
+							Col = Depth == 0 ? (CMHash01(WX, WY, Z, 7) < 0.75f ? CMPal::Rock1 : CMPal::Sand2) : StrataColor(WX, WY, Z, TX, TY, bOnFace);
+						}
+						else
+						{
+							// Grassy cliff tops on the boulders.
+							Col = Depth == 0 ? PickGrass(WX, WY) : Depth == 1 ? CMPal::GrassDark1 : BoulderColor(WX, WY, Z, Depth, bOnFace);
+						}
 					}
 					else if (T == 'C')
 					{
@@ -1339,6 +1423,33 @@ namespace
 						C.Solid.Box(VX, VY, Top, VX, VY, Line + 1, CMPal::WoodDark); // stringer
 						if (Al % 6 == 0) { C.Solid.Box(VX, VY, Line + 2, VX, VY, Line + 8, CMPal::WoodDark); }
 						C.Solid.Set(VX, VY, Line + 9, CMPal::Wood0); // handrail
+					}
+				}
+
+				// Cliff face dressing (decor only: the collision stays the plain block).
+				if (T == 'R' && bOnFace && FaceDY >= 0)
+				{
+					const int32 LipX = VX + FaceDX, LipY = VY + FaceDY;
+					if (LipX >= 0 && LipY >= 0 && LipX < N && LipY < N)
+					{
+						const int32 BelowTop = BaseZ + Map.HeightAt(TX + FaceDX, TY + FaceDY) * LevelVoxels;
+						if (CliffStyle(TX, TY, bFreshwater) == 0)
+						{
+							// Terraces: each cream cap juts out a voxel, so the face reads as stepped strata.
+							for (int32 Z = BelowTop + LevelVoxels - 1; Z < Top - 1; Z += LevelVoxels)
+							{
+								if (((Z - BaseZ + 64) % LevelVoxels) != LevelVoxels - 1) continue;
+								if (CMHash01(WX >> 2, WY >> 2, Z, 271) < 0.78f) { C.Decor.Set(LipX, LipY, Z, CMHash01(WX, WY, Z, 277) < 0.7f ? CMPal::Rock1 : CMPal::Sand2); }
+							}
+						}
+						else if (Top - BelowTop >= 3)
+						{
+							// A grassy lip curling over the edge, with tufts and the odd hanging blade.
+							C.Decor.Set(LipX, LipY, Top - 1, PickGrass(WX, WY));
+							if (CMHash01(WX, WY, 1, 281) < 0.5f) { C.Decor.Set(LipX, LipY, Top - 2, CMPal::GrassDark0); }
+							if (CMHash01(WX, WY, 2, 283) < 0.25f) { C.Decor.Set(LipX, LipY, Top - 3, CMPal::GrassDark2); }
+							if (CMHash01(WX, WY, 3, 293) < 0.45f) { C.Decor.Set(VX, VY, Top, CMPal::GrassTip); }
+						}
 					}
 				}
 

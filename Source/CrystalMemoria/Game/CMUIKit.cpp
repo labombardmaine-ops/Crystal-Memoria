@@ -380,7 +380,7 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 	const float Size = PxCell * 12.f;
 	const float X0 = FMath::RoundToFloat(CX - Size * 0.5f), Y0 = FMath::RoundToFloat(CY - Size * 0.5f);
 	auto Px = [&](int32 I, int32 J, const FLinearColor& C) { Rect(X0 + I * PxCell, Y0 + J * PxCell, PxCell, PxCell, C * FLinearColor(1, 1, 1, Alpha)); };
-	const FLinearColor Outline(0.03f, 0.03f, 0.05f, 1.f);
+	const FLinearColor InkLine(0.03f, 0.03f, 0.05f, 1.f);
 	const FLinearColor White(1.f, 1.f, 1.f, 1.f);
 	auto Shade = [](const FLinearColor& C, float K) { return FLinearColor(C.R * K, C.G * K, C.B * K, 1.f); };
 	auto Light = [](const FLinearColor& C, float K) { return FLinearColor(FMath::Lerp(C.R, 1.f, K), FMath::Lerp(C.G, 1.f, K), FMath::Lerp(C.B, 1.f, K), 1.f); };
@@ -401,7 +401,7 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 				else if (B == TEXT("Down")) bArm = bV && J > 7;
 				else if (B == TEXT("Left")) bArm = bH && I < 4;
 				else if (B == TEXT("Right")) bArm = bH && I > 7;
-				FLinearColor C = bEdge ? Outline : (bArm ? Lit : Base);
+				FLinearColor C = bEdge ? InkLine : (bArm ? Lit : Base);
 				if (!bEdge && !bArm && (I + J) < 9) { C = Light(Base, 0.18f); } // plastic sheen, top left
 				if (!bEdge && !bArm && (I + J) > 15) { C = Shade(Base, 0.7f); }
 				Px(I, J, C);
@@ -422,7 +422,7 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 				const float D = FMath::Sqrt(DX * DX + DY * DY);
 				if (D > 6.1f) continue;
 				FLinearColor C;
-				if (D > 5.1f) { C = Outline; }
+				if (D > 5.1f) { C = InkLine; }
 				else if (D > 4.3f) { C = Shade(Face, DY > 0 ? 0.55f : 0.75f); } // bevel
 				else
 				{
@@ -454,7 +454,7 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 			const bool bCorner = (I == 0 || I == Cols - 1) && (J == 0 || J == 11);
 			if (bCorner) continue;
 			const bool bEdge = I == 0 || I == Cols - 1 || J == 0 || J == 11;
-			FLinearColor C = bEdge ? Outline : Face;
+			FLinearColor C = bEdge ? InkLine : Face;
 			if (!bEdge && J >= 9) { C = Shade(Face, 0.6f); }        // the key's front edge
 			else if (!bEdge && J <= 2) { C = Light(Face, 0.35f); }  // sheen
 			Rect(KX0 + I * PxCell, Y0 + J * PxCell, PxCell, PxCell, C * FLinearColor(1, 1, 1, Alpha));
