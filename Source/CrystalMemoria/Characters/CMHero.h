@@ -157,6 +157,10 @@ public:
 	void RefreshEquipmentLook();
 	/** Hero parts write custom depth, which the outline post-process uses to show him behind things. */
 	void MarkOutlineParts();
+	/** Applies the "Show hero behind objects" option. */
+	void ApplyHeroOutline();
+	UPROPERTY(Transient) TObjectPtr<UObject> OutlineMaterial;
+	bool bOutlineOn = false;
 	/** Turns the tilt-shift depth of field on or off (Options). */
 	void ApplyDepthOfField();
 

@@ -1244,10 +1244,12 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float LabelW = 104.f * S;
 	const float RowsTop = BagY + 54.f * S;
 	const float RowGap = 10.f * S;
-	const float Cell = FMath::Clamp((BagY + BagH - 14.f * S - RowsTop - 4.f * RowGap) / 5.f, 40.f * S, 72.f * S);
-	const float CG = 10.f * S;
+	// v0.7.1: ten boxes in every row; the boxes shrink to fit the width.
+	const int32 Cols = 10;
+	const float CG = 8.f * S;
 	const float GX = RX + 24.f * S + LabelW;
-	const int32 Cols = FMath::Max(1, FMath::FloorToInt((RX + RW - 20.f * S - GX + CG) / (Cell + CG)));
+	const float CellW = (RX + RW - 20.f * S - GX - (Cols - 1) * CG) / Cols;
+	const float Cell = FMath::Min(FMath::Clamp((BagY + BagH - 14.f * S - RowsTop - 4.f * RowGap) / 5.f, 40.f * S, 72.f * S), CellW);
 	const float IconPx = FMath::Max(2.f, FMath::RoundToFloat(Cell / 15.f));
 	const float IconSz = IconPx * 12.f;
 	const TArray<FName>& Inv = Hero->GetInventory();
@@ -1341,7 +1343,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{ TEXT("Potion"), { TEXT("Potion"), TEXT("Restores half your HP. Monsters sometimes drop them.") } },
 			{ TEXT("Herb"), { TEXT("Blue Herb"), TEXT("Restores 40% of your MP. Sold at the item shop.") } },
 			{ TEXT("Lantern"), { TEXT("Lantern"), TEXT("Hangs on your belt and lights itself from dusk to dawn.") } },
-			{ TEXT("Shard"), { TEXT("Crystal Shards"), TEXT("Broken off the little crystal clusters in the meadow. The item shop keeper can make things from them.") } },
+			{ TEXT("Shard"), { TEXT("Crystal Shards"), TEXT("Broken off the little crystal clusters in the meadow. They hum faintly in your pack.") } },
 			{ TEXT("Boots"), { TEXT("Jumping Boots"), TEXT("Lets you jump up ledges. Equip to a button. With a keyboard, Space jumps whenever you own them.") } },
 		};
 		if (const TPair<FString, FString>* T = SkillText.Find(Sk)) { Title = T->Key; Desc = T->Value; }
@@ -1943,6 +1945,16 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		if (const APlayerController* PC = HUD->GetOwningPlayerController())
 		{
 			if (ACMHero* Hero = Cast<ACMHero>(PC->GetPawn())) { Hero->ApplyDepthOfField(); }
+		}
+	}
+	RY += RH + RG;
+	if (OptionRow(TEXT("OptOutline"), X, RY, W, RH, TEXT("Show hero behind objects"), GI->bHeroOutline ? TEXT("On") : TEXT("Off")) != 0)
+	{
+		GI->bHeroOutline = !GI->bHeroOutline;
+		GI->SaveSettings();
+		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+		{
+			if (ACMHero* Hero = Cast<ACMHero>(PC->GetPawn())) { Hero->ApplyHeroOutline(); }
 		}
 	}
 	RY += RH + RG;

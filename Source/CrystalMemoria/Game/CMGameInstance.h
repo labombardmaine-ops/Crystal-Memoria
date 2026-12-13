@@ -72,6 +72,8 @@ class CRYSTALMEMORIA_API UCMSettingsSave : public USaveGame
 
 public:
 	UPROPERTY(SaveGame) bool bDepthOfField = true;
+	/** v0.7.1: the hero's silhouette through walls and trees (off by default). */
+	UPROPERTY(SaveGame) bool bHeroOutline = false;
 	UPROPERTY(SaveGame) float MusicVolume = 0.8f;
 	UPROPERTY(SaveGame) float SoundVolume = 0.8f;
 };
@@ -147,6 +149,7 @@ public:
 
 	// --- Options ---
 	bool bDepthOfField = true;
+	bool bHeroOutline = false;
 	float MusicVolume = 0.8f;
 	float SoundVolume = 0.8f;
 	void SaveSettings();

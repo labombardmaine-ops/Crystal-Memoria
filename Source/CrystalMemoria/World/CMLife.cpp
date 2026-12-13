@@ -1,4 +1,5 @@
 #include "World/CMLife.h"
+#include "World/CMSea.h"
 #include "World/CMArea.h"
 #include "World/CMDayNight.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -531,6 +532,8 @@ void ACMFoam::Tick(float DeltaSeconds)
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
 	if (!Hero || !FX) return;
 	const FVector HL = Hero->GetActorLocation();
+	// v0.7.1: the sea's own surface (ACMSea) swells, breaks and foams now; no particle waves.
+	if (bOcean && ACMSea::Get(this)) { return; }
 	if (bOcean) { TickWaves(FMath::Min(DeltaSeconds, 0.1f), HL, FX); }
 	Acc += FMath::Min(DeltaSeconds, 0.1f);
 	const float Every = 0.03f;

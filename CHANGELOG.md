@@ -6,6 +6,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+A polish pass from play-testing feedback.
+
+### Added
+- **A real forge** on the north wall of the weapon shop: a stone hearth with glowing coals that
+  light up the shop, bellows, a quench barrel, tongs and hammer, and a chimney that puffs voxel
+  smoke. It crackles and the hammer clinks while the shop is open, and it's banked low at night.
+- **A raised cargo deck** on the big pier, two steps up, stacked with barrels, crates and sacks;
+  some crates are open with fish, apples, cloth, ore, bottles and grain.
+- **Option: "Show hero behind objects"** (Options menu, off by default) for the outline that shows
+  your hero through walls and roofs.
+
+### Changed
+- **The sea swells.** The Tidewell sea rises and falls in slow, uneven swells that grow, tighten
+  and steepen near the shore, wash up the beach, leave foam that lingers and fades, then draw
+  back. Boats bob and rock on it and the fishing float rides it. This replaces the particle waves.
+- **Higher mountains** close in the north, east and west edges of Tidewell, so you can't see past
+  the edge of the world at the closest camera. The sea side stays open.
+- **The town tunnels stay solid**: no more fading roof and walls; you walk through in the dark.
+  The "MEADOW" / "TIDEWELL" boards are gone.
+- **Crystal Shards are rare.** Only 10 crystal clusters, tucked away around the meadow (two of them
+  need the boots), each giving 1 shard. They grow back when you come back to the meadow. The item
+  shop only mentions the lantern deal once you've found its Lantern sold out.
+- **Hidden secrets**: the guardian statue is tucked behind big trees and glows more softly, and
+  the chest by the pond is hidden in bushes. The leaves turn see-through when you're close.
+- **The big pier** is wider and the barrels no longer block the way.
+- **Bag rows** hold 10 items each (weapons, armor, shields, tools and items).
+- **Indoor lamps** hang higher, and the shop lamps no longer hit the shopkeepers' heads.
+
+### Fixed
+- **Shimmering** around the town tunnels and the crystals: the tunnel is one mesh now (no
+  overlapping faces with the cliffs), its stone, moss and vines use larger, calmer patterns, the
+  crystal spikes are thicker, and the crystal glow pulses gently instead of flickering.
+
 ## [0.7.0] - 2026-12-13
 
 A big look-and-feel update: rounder, more detailed characters, a living coast, stone tunnels at
@@ -463,7 +498,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...v0.6.0
