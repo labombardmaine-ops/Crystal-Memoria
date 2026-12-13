@@ -1,4 +1,4 @@
-#include "Game/CMHUD.h"
+﻿#include "Game/CMHUD.h"
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
@@ -299,7 +299,6 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 	const TArray<FVector2D> P = {
 		FVector2D(CX, Top), FVector2D(CX + HalfW, Top + Tip), FVector2D(CX + HalfW, Bottom - Tip),
 		FVector2D(CX, Bottom), FVector2D(CX - HalfW, Bottom - Tip), FVector2D(CX - HalfW, Top + Tip) };
-	const float LX = CX - HalfW * 0.38f, RX = CX + HalfW * 0.38f;
 	const float H = Bottom - Top;
 	// Full sits a little below the top point so the surface line stays inside the glass.
 	auto LevelY = [&](float F) { return Bottom - F * (H - Tip * 0.55f); };
@@ -318,22 +317,19 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		const float BaseY = LevelY(Level) + Amp; // flat body sits below the wave crests
 		auto WaveY = [&](float X) { const float U = (X - CX) / HalfW; return LevelY(Level) + Amp * FMath::Sin(U * 2.6f + Now * 3.2f) * (0.6f + 0.4f * FMath::Sin(Now * 1.7f + Index)); };
 
-		// Body: translucent, darker toward the bottom (bands), each facet shaded.
-		const int32 Bands = 8;
+		// Body: translucent, darker toward the bottom. Bands share exact edges (no overlap) so no seams show.
+		const int32 Bands = 24;
 		const float Span = FMath::Max(1.f, Bottom - BaseY);
 		for (int32 B = 0; B < Bands; ++B)
 		{
-			const float Y0 = BaseY + Span * B / Bands, Y1 = BaseY + Span * (B + 1) / Bands + 0.5f;
+			const float Y0 = BaseY + Span * B / Bands, Y1 = BaseY + Span * (B + 1) / Bands;
 			const float Depth = (B + 0.5f) / Bands;
-			const FLinearColor C = FMath::Lerp(Liquid, Liquid * FLinearColor(0.35f, 0.35f, 0.35f, 1.f), Depth) * FLinearColor(1, 1, 1, 0.78f + 0.14f * Depth);
-			const TArray<FVector2D> Band = ClipRange(P, 1, Y0, Y1);
-			DrawPoly(ClipHalf(Band, 0, LX, false), C * FLinearColor(0.75f, 0.75f, 0.75f, 1.f));
-			DrawPoly(ClipRange(Band, 0, LX, RX), C);
-			DrawPoly(ClipHalf(Band, 0, RX, true), C * FLinearColor(0.88f, 0.88f, 0.88f, 1.f));
+			const FLinearColor C = FMath::Lerp(Liquid, Liquid * FLinearColor(0.35f, 0.35f, 0.35f, 1.f), Depth) * FLinearColor(1, 1, 1, 0.82f + 0.1f * Depth);
+			DrawPoly(ClipRange(P, 1, Y0, Y1), C);
 		}
 		// Wave crest: thin columns from the wave down to the body.
 		const int32 Cols = 14;
-		const FLinearColor Crest = Liquid * FLinearColor(1, 1, 1, 0.75f);
+		const FLinearColor Crest = Liquid * FLinearColor(1, 1, 1, 0.82f);
 		TArray<FVector2D> Surface;
 		for (int32 K = 0; K <= Cols; ++K)
 		{
@@ -342,7 +338,7 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		}
 		for (int32 K = 0; K < Cols; ++K)
 		{
-			const TArray<FVector2D> Q = { Surface[K], Surface[K + 1], FVector2D(Surface[K + 1].X, BaseY + 0.5f), FVector2D(Surface[K].X, BaseY + 0.5f) };
+			const TArray<FVector2D> Q = { Surface[K], Surface[K + 1], FVector2D(Surface[K + 1].X, BaseY), FVector2D(Surface[K].X, BaseY) };
 			TArray<FVector2D> Clipped = Q;
 			for (int32 E = 0; E < P.Num() && Clipped.Num() >= 3; ++E)
 			{
@@ -388,14 +384,7 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		}
 	}
 
-	// Glass over the liquid: highlight stripe, facet edges, outline.
-	DrawPoly(ClipRange(ClipRange(P, 0, CX - HalfW * 0.7f, CX - HalfW * 0.52f), 1, Top + Tip * 0.6f, Bottom - Tip * 1.4f), FLinearColor(1, 1, 1, 0.3f));
-	DrawPoly(ClipRange(ClipRange(P, 0, CX + HalfW * 0.55f, CX + HalfW * 0.65f), 1, Top + Tip * 1.2f, Top + Tip * 2.4f), FLinearColor(1, 1, 1, 0.22f));
-	for (const float X : { LX, RX })
-	{
-		const float D = FMath::Abs(X - CX) / HalfW;
-		DrawLine(X, Top + Tip * D, X, Bottom - Tip * D, FLinearColor(1, 1, 1, 0.22f), 1.5f * UI);
-	}
+	// Glass over the liquid: just the outline (no inner facet lines or stripes).
 	DrawOutline(P, Outline, 2.5f * UI);
 
 	UFont* Font = GEngine->GetMediumFont();
@@ -714,16 +703,20 @@ void ACMHUD::DrawHUD()
 		}
 	}
 
-	// Controls hint for the first seconds (two short lines, clear of the vials and the minimap).
-	if (Kit && GetWorld()->GetTimeSeconds() < 12.f)
+	// Controls hint for the first seconds: two lines at the top center, clear of the vials, wheel and minimap.
+	if (HintStart < 0.f && Menu && Menu->HasCheckedTitle() && !Menu->IsOpen()) { HintStart = GetWorld()->GetTimeSeconds(); }
+	const float HintAge = HintStart < 0.f ? 0.f : GetWorld()->GetTimeSeconds() - HintStart;
+	if (Kit && HintStart >= 0.f && HintAge < 12.f)
 	{
 		const FString Lines[2] = {
 			TEXT("Move: WASD / stick    Sword: J / LMB / (Y)    Bow: K / RMB / (X)    Fire: L / (B)    Potion: Q / (A)"),
 			TEXT("Jump: Space / LB    Dodge: Shift / RB    Talk: E / (A)    Camera: Z C / R stick    Menu: Esc / Start    Map: M") };
 		const float Px = Kit->FontPx(2.f);
+		const float HW = FMath::Max(Kit->TextWidth(Lines[0], Px), Kit->TextWidth(Lines[1], Px)) + 48.f * UI;
+		Kit->Glass((Canvas->ClipX - HW) * 0.5f, 12.f * UI, HW, 76.f * UI, FMath::Clamp(12.f - HintAge, 0.f, 1.f), 0.f, 12.f * UI);
 		for (int32 I = 0; I < 2; ++I)
 		{
-			Kit->TextCentered(Lines[I], Canvas->ClipX * 0.5f, Canvas->ClipY - (92.f - I * 32.f) * UI, Px, FLinearColor(0.95f, 0.97f, 1.f, 0.85f));
+			Kit->TextCentered(Lines[I], Canvas->ClipX * 0.5f, (26.f + I * 32.f) * UI, Px, FLinearColor(0.95f, 0.97f, 1.f, 0.9f * FMath::Clamp(12.f - HintAge, 0.f, 1.f)));
 		}
 	}
 }

@@ -553,9 +553,7 @@ void UCMMenu::DrawTitle()
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 1.6f);
 		Kit->RoundRect(LX + LW * 0.15f, LY + LH * 0.2f, LW * 0.7f, LH * 0.6f, LH * 0.3f,
 			FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear), FLinearColor(0.4f, 0.85f, 1.f, (0.05f + 0.07f * Pulse) * Appear));
-		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_AlphaBlend);
-		// Additive pulse over the logo makes the crystal letters breathe.
-		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(0.25f, 0.55f, 0.7f, 0.22f * Pulse * Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Additive);
+		DrawTexture(C, Logo, LX, LY, LW, LH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
 		for (int32 I = 0; I < 14; ++I)
 		{
 			const float Seed = Hash2(I, 7);

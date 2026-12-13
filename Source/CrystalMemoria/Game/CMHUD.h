@@ -73,6 +73,8 @@ private:
 	TArray<FString> WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth);
 
 	UPROPERTY(Transient) TObjectPtr<UCMMenu> Menu;
+	/** World time when play first started (after the title screen); the controls hint shows from then. */
+	float HintStart = -1.f;
 	TWeakObjectPtr<ACMArea> Area;
 	float VialLevel[2] = { -1.f, -1.f };
 	float VialLag[2] = { -1.f, -1.f };

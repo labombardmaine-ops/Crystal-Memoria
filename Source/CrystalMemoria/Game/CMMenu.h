@@ -41,6 +41,7 @@ public:
 	/** True when the key was used by the UI (it then does not reach the hero). */
 	bool HandleKey(const FKey& Key, EInputEvent Event);
 
+	bool HasCheckedTitle() const { return bTitleChecked; }
 	bool IsOpen() const { return Screen != ECMScreen::None; }
 	bool IsTitle() const { return Screen == ECMScreen::Title || Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions; }
 	UCMUIKit* GetKit() const { return Kit; }

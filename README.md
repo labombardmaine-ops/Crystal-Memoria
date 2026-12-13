@@ -1,3 +1,5 @@
+<p align="center"><img src="Docs/Images/logo.jpg" alt="Crystal Memoria" width="720"></p>
+
 # Crystal Memoria
 
 ![Brackenfold Meadow](Docs/Images/polish_run.jpg)
@@ -19,7 +21,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
 
-*Status: early prototype (v0.4.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
+*Status: early prototype (v0.3.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
@@ -28,7 +30,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 3. Open the project in the editor, then Tools > Execute Python Script > `Content/Python/cm_setup.py`.
    This creates the voxel materials (`/Game/Voxel/M_Voxel`, `/Game/Voxel/M_VoxelDebris`), the menu blur (`/Game/UI/M_MenuBlur`),
    the volume sound classes (`/Game/Audio`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
-   If `Docs/Images/logo.jpg` or `Content/Movies/title_loop.mp4` exist it also imports the title logo and the looping title video.
+   If `Docs/Images/logo_title.png` (made from the logo by `Tools/make_title_logo.py`) or `Content/Movies/title_loop.mp4` exist it also imports the title logo and the looping title video.
 4. Press Play.
 
 ## Controls

@@ -290,10 +290,10 @@ def make_audio():
 
 
 def import_logo():
-    """The game logo (Docs/Images/logo.jpg) as a UI texture for the title screen."""
-    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo.jpg"])
+    """The game logo, cut out of its background by Tools/make_title_logo.py, as the title screen texture."""
+    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_title.png"])
     if not unreal.Paths.file_exists(src):
-        log("no Docs/Images/logo.jpg yet, title shows the pixel-font name")
+        log("no Docs/Images/logo_title.png yet, title shows the pixel-font name")
         return
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", src)
@@ -306,6 +306,7 @@ def import_logo():
     tex = unreal.load_asset(UI_DIR + "/T_Logo")
     if tex:
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        tex.set_editor_property("srgb", True)
         tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
         tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
         assets.save_asset(UI_DIR + "/T_Logo", only_if_is_dirty=False)
