@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMCombatCharacter.h"
@@ -40,6 +40,7 @@ protected:
 	virtual bool CanBeHurtBy(const FCMHit& Hit) const override { return false; }
 
 private:
+	UPROPERTY(Transient) TObjectPtr<class UCMSkelBody> SkelBody;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> Torso;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> ArmL;
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> ArmR;

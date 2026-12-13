@@ -1,4 +1,5 @@
-﻿#include "Characters/CMNPC.h"
+#include "Characters/CMNPC.h"
+#include "Characters/CMSkelBody.h"
 #include "World/CMDayNight.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -187,6 +188,28 @@ void ACMNPC::BuildBody()
 		S.Box(1, 1, 0, 1, 1, 6, Wood1);
 		S.Box(0, 0, 6, 3, 2, 8, SteelShade);
 		AddPart(TEXT("Hammer"), S, FVector(1.5f, 1.5f, 1), ArmR, FVector(1.5f, 0, -6));
+	}
+
+	// v0.7: the rounded, skinned villager body, driven by the parts above.
+	{
+		const FString Look = (NPCRole == TEXT("Elder") || NPCRole == TEXT("Guard") || NPCRole == TEXT("Shopkeeper") ||
+			NPCRole == TEXT("Smith") || NPCRole == TEXT("Fisher") || NPCRole == TEXT("Innkeeper"))
+			? NPCRole.ToString() : FString::Printf(TEXT("Villager%d"), ((Variant % 12) + 12) % 12);
+		const FString Path = FString::Printf(TEXT("/Game/Characters/NPC/SK_NPC_%s/SK_NPC_%s/SkeletalMeshes/SK_NPC_%s.SK_NPC_%s"),
+			*Look, *Look, *Look, *Look);
+		if ((SkelBody = UCMSkelBody::Create(this, BodyRoot, *Path, BodyMaterial)) != nullptr)
+		{
+			SkelBody->SetRelativeScale3D(FVector(BodyVoxelSize / 7.5f));
+			for (UProceduralMeshComponent* P : Parts)
+			{
+				const FName N = P ? P->GetFName() : NAME_None;
+				if (N == TEXT("Torso") || N == TEXT("Head") || N == TEXT("ArmL") || N == TEXT("ArmR") || N == TEXT("LegL") || N == TEXT("LegR"))
+				{
+					SkelBody->Bind(N, P);
+				}
+			}
+			SkelBody->Sync();
+		}
 	}
 }
 

@@ -325,13 +325,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> InteractAction;
 	TWeakObjectPtr<AActor> InteractTarget;
 
-	/** v0.7 skinned, rounded body. The voxel part rig still runs every animation; its parts are
-	 *  hidden and each frame their transforms are copied onto the matching bones. */
-	UPROPERTY(Transient) TObjectPtr<class UPoseableMeshComponent> SkelBody;
+	/** v0.7 skinned, rounded body (see UCMSkelBody). */
+	UPROPERTY(Transient) TObjectPtr<class UCMSkelBody> SkelBody;
 	void SetupSkelBody();
-	void SyncSkelBody();
-	void SetSkelBodyEnabled(bool bOn);
-	bool bSkelBody = false;
 
 	/** v0.7 follow-through layer: damped springs for the torso and head, so the body leans into
 	 *  speed and turns, twists with each step and swing, and the head steadies and lags. */

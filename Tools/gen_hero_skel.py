@@ -253,7 +253,8 @@ def ue_to_gltf(v):
     return np.stack([v[..., 0], v[..., 2], v[..., 1]], axis=-1) / 100.0
 
 
-def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs):
+def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs, bones=None, name='SK_Hero'):
+    bones = bones or BONES
     P = ue_to_gltf(pos).astype(np.float32)
     N = (ue_to_gltf(nrm) * 100.0).astype(np.float32)
     # The winding is already Unreal's; the importer's axis swap and the glTF handedness cancel out.
@@ -265,15 +266,16 @@ def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs):
     W = wgt.astype(np.float32)
 
     nodes = []
-    for name, parent, p in BONES:
-        local = np.array(p, float) - (np.array(dict((b[0], b[2]) for b in BONES)[parent]) if parent else 0)
-        nodes.append({'name': name, 'translation': [float(x) for x in ue_to_gltf(local)]})
-    for i, (name, parent, _) in enumerate(BONES):
-        kids = [k for k, b in enumerate(BONES) if b[1] == name]
+    bpos = dict((b[0], b[2]) for b in bones)
+    for bname, parent, p in bones:
+        local = np.array(p, float) - (np.array(bpos[parent]) if parent else 0)
+        nodes.append({'name': bname, 'translation': [float(x) for x in ue_to_gltf(local)]})
+    for i, (bname, parent, _) in enumerate(bones):
+        kids = [k for k, b in enumerate(bones) if b[1] == bname]
         if kids:
             nodes[i]['children'] = kids
     ibm = []
-    for name, _, p in BONES:
+    for _, _, p in bones:
         g = ue_to_gltf(p)
         m = np.eye(4)
         m[:3, 3] = -g
@@ -316,11 +318,11 @@ def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs):
         'scene': 0,
         'scenes': [{'nodes': [0, mesh_node]}],
         'nodes': nodes,
-        'meshes': [{'name': 'SK_Hero', 'primitives': [{
+        'meshes': [{'name': name, 'primitives': [{
             'attributes': {'POSITION': aP, 'NORMAL': aN, 'COLOR_0': aC, 'JOINTS_0': aJ, 'WEIGHTS_0': aW, 'TEXCOORD_0': aT},
             'indices': aI, 'material': 0}]}],
         'materials': [{'name': 'M_HeroVoxel', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.9}}],
-        'skins': [{'name': 'HeroSkeleton', 'joints': list(range(len(BONES))), 'skeleton': 0, 'inverseBindMatrices': aB}],
+        'skins': [{'name': name + 'Skeleton', 'joints': list(range(len(bones))), 'skeleton': 0, 'inverseBindMatrices': aB}],
         'accessors': accs,
         'bufferViews': views,
         'buffers': [{'byteLength': sum(len(b) for b in blobs)}],
@@ -332,7 +334,7 @@ def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs):
         f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(bin_)))
         f.write(struct.pack('<II', len(js), 0x4E4F534A) + js)
         f.write(struct.pack('<II', len(bin_), 0x004E4942) + bin_)
-    print(f'wrote {path}: {len(P)} vertices, {len(I) // 3} triangles, {len(BONES)} bones')
+    print(f'wrote {path}: {len(P)} vertices, {len(I) // 3} triangles, {len(bones)} bones')
 
 
 if __name__ == '__main__':
