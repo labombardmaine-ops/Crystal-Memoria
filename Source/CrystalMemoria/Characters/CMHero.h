@@ -332,6 +332,25 @@ private:
 	void SyncSkelBody();
 	void SetSkelBodyEnabled(bool bOn);
 	bool bSkelBody = false;
+
+	/** v0.7 follow-through layer: damped springs for the torso and head, so the body leans into
+	 *  speed and turns, twists with each step and swing, and the head steadies and lags. */
+	struct FCMSpring
+	{
+		float X = 0.f, V = 0.f;
+		float Step(float Target, float Dt, float Freq, float Damp)
+		{
+			const float W = 2.f * PI * Freq;
+			V += (W * W * (Target - X) - 2.f * Damp * W * V) * Dt;
+			X += V * Dt;
+			return X;
+		}
+	};
+	FCMSpring SpTorsoPitch, SpTorsoRoll, SpTorsoYaw, SpHeadPitch, SpHeadYaw, SpHeadRoll;
+	FVector PrevVelocity = FVector::ZeroVector;
+	float PrevBodyYaw = 0.f;
+	float IdleLookTime = 0.f, IdleLookYaw = 0.f, IdleLookNext = 4.f;
+	void AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase);
 public:
 	UFUNCTION(Exec) void CMSkelHero(int32 On);
 protected:

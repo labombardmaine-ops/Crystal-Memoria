@@ -1978,6 +1978,77 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	// Dodge squash.
 	const float Squash = DodgeTime >= 0.f ? 0.75f : 1.f;
 	BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(1.f, 1.f, Squash), DeltaSeconds, 25.f));
+
+	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
+}
+
+void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase)
+{
+	if (!Torso || !Head || DeltaSeconds <= 0.f) { return; }
+	const float Dt = FMath::Min(DeltaSeconds, 1.f / 30.f);
+
+	// Motion in the body's own frame: forward/side acceleration and how fast it is turning.
+	const FVector Vel = GetVelocity();
+	const FVector Acc = (Vel - PrevVelocity) / DeltaSeconds;
+	PrevVelocity = Vel;
+	const FRotator Facing(0, BodyYaw, 0);
+	const float AccFwd = FVector::DotProduct(Acc, Facing.Vector());
+	const float YawRate = FMath::FindDeltaAngleDegrees(PrevBodyYaw, BodyYaw) / DeltaSeconds;
+	PrevBodyYaw = BodyYaw;
+	const float Turn = FMath::Clamp(YawRate / 500.f, -1.f, 1.f);
+	const float S = FMath::Sin(Phase);
+	const bool bGround = GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround();
+
+	// Torso: lean into speed and acceleration, bank into turns, shift weight over the standing
+	// leg, and twist the shoulders against the hips.
+	float TP = -6.f * Moving - 7.f * FMath::Clamp(AccFwd / 2500.f, -1.f, 1.f);
+	float TR = 7.f * Turn * Moving + 2.5f * S * Moving;
+	float TY = -7.f * S * Moving;
+	// Breathing and a slow weight shift at rest.
+	const float Idle = 1.f - Moving;
+	const float T = GetWorld()->GetTimeSeconds();
+	TP += Idle * 1.4f * FMath::Sin(T * 1.7f);
+	TR += Idle * 1.2f * FMath::Sin(T * 0.6f);
+
+	// The whole upper body joins the swing: wound up toward the blade, then carried through.
+	if (SwingTime >= 0.f)
+	{
+		const float K = FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f);
+		const float Ease = 1.f - FMath::Square(1.f - K);
+		TY += FMath::Lerp(28.f, -32.f, Ease) * (Equipped[(int32)ECMEquipSlot::Weapon] == TEXT("Dagger") ? SwingSide * 0.6f : 1.f);
+		TP += -10.f * FMath::Sin(K * PI);
+	}
+	else if (bAttackHeld && ChargeHeldTime > 0.2f)
+	{
+		TY += 22.f; // shoulders turned back, coiled for the spin
+		TP += -5.f;
+	}
+	if (BlockPose > 0.01f) { TP += -6.f * BlockPose; TY += -10.f * BlockPose; }
+	if (DodgeTime >= 0.f || !bGround) { TY *= 0.3f; TR *= 0.3f; }
+
+	const float TPx = SpTorsoPitch.Step(TP, Dt, 6.f, 0.55f);
+	const float TRx = SpTorsoRoll.Step(TR, Dt, 5.f, 0.5f);
+	const float TYx = SpTorsoYaw.Step(TY, Dt, 6.5f, 0.6f);
+	Torso->SetRelativeRotation(FRotator(TPx, TYx, TRx));
+
+	// Head: keeps the eyes level against the lean, looks into turns, glances around when idle,
+	// and trails the body a little so it settles after each move.
+	if (Moving < 0.05f && SwingTime < 0.f && !bAttackHeld)
+	{
+		IdleLookTime += DeltaSeconds;
+		if (IdleLookTime > IdleLookNext)
+		{
+			IdleLookTime = 0.f;
+			IdleLookNext = FMath::FRandRange(3.5f, 7.f);
+			IdleLookYaw = FMath::Abs(IdleLookYaw) > 1.f ? 0.f : FMath::FRandRange(-28.f, 28.f);
+		}
+	}
+	else { IdleLookTime = 0.f; IdleLookYaw = 0.f; }
+	const float HP = -0.7f * TPx + (SwingTime >= 0.f ? 4.f : 0.f);
+	const float HY = 14.f * Turn - 0.6f * TYx + IdleLookYaw;
+	const float HR = -0.6f * TRx;
+	Head->SetRelativeRotation(FRotator(SpHeadPitch.Step(HP, Dt, 4.5f, 0.45f), SpHeadYaw.Step(HY, Dt, 3.5f, 0.55f),
+		SpHeadRoll.Step(HR, Dt, 4.f, 0.4f)));
 }
 
 void ACMHero::SetSwordSheathed(bool bSheathed)
