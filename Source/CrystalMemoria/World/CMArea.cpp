@@ -1,4 +1,4 @@
-﻿#include "World/CMArea.h"
+#include "World/CMArea.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
 #include "Game/CMGameInstance.h"
@@ -1270,14 +1270,18 @@ namespace
 					// its own grid (M_VoxelWater), tinted lighter near the banks with foam at the edge.
 					const float Dist = WaterDistance(Map, TX, TY, LX, LY);
 					// Shallows ('w') stay wadeable: at most two voxels deep. Deep water ('W') drops away.
-					const int32 Steps = T == 'w' ? (Dist < 2.5f ? 1 : 2) : FMath::Max(Dist < 2.5f ? 1 : Dist < 6.f ? 2 : Dist < 11.f ? 3 : 4, 3);
+					// Deep water ('W') shelves away from the shore: three voxels at the edge, down to
+					// fifteen (almost 2 m) a few tiles out, so the sea and lakes really get deep.
+					const int32 Steps = T == 'w' ? (Dist < 2.5f ? 1 : 2)
+						: FMath::Clamp(FMath::RoundToInt(2.f + Dist * 0.55f + 2.f * CMHash01(WX >> 2, WY >> 2, 9, 77)), 3, 15);
 					const int32 BedTop = BaseZ - 2 - Steps;
-					const int32 Bed = BaseZ - 4; // dock and bridge posts reach down to here
+					const int32 Bed = BedTop; // dock and bridge posts reach down to the bed
 					const float BH = CMHash01(WX, WY, 5, 61);
 					uint8 BedCol;
 					if (Steps == 1) { BedCol = BH < 0.5f ? CMPal::BedSand : CMPal::Sand1; }
 					else if (Steps == 2) { BedCol = BH < 0.12f ? CMPal::Pebble : BH < 0.2f ? CMPal::Stone1 : BH < 0.6f ? CMPal::RiverBed : CMPal::BedSand; }
-					else { BedCol = BH < 0.1f ? CMPal::Stone0 : BH < 0.35f ? CMPal::BedMoss : CMPal::RiverBed; }
+					else if (Steps < 8) { BedCol = BH < 0.1f ? CMPal::Stone0 : BH < 0.35f ? CMPal::BedMoss : CMPal::RiverBed; }
+					else { BedCol = BH < 0.25f ? CMPal::BedMoss : BH < 0.3f ? CMPal::Stone0 : CMPal::WaterAbyss; } // dim, far down
 					C.Solid.Box(VX, VY, 0, VX, VY, BedTop - 1, CMPal::RiverBed);
 					C.Solid.Set(VX, VY, BedTop, BedCol);
 					// The odd rock on the bed.
@@ -1956,6 +1960,7 @@ void ACMArea::BuildChunks()
 	BuildHouseMeshes();
 	BuildGrass();
 	BuildDeepWaterBlocker();
+	BuildFarSea();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -2695,4 +2700,56 @@ void ACMArea::OnExitOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherAc
 	{
 		GM->TravelToArea(*Target);
 	}
+}
+
+void ACMArea::BuildFarSea()
+{
+	if (FarSea) { FarSea->DestroyComponent(); FarSea = nullptr; }
+	bool bSide[4];
+	bool bAny = false;
+	for (int32 I = 0; I < 4; ++I) { bSide[I] = IsWaterish(Map.MarginTerrain[I]); bAny |= bSide[I]; }
+	if (!bAny) { return; }
+
+	// The built chunks reach one chunk past the map on every side; the far sea starts there.
+	const float X0 = -ChunkTiles * TileSize;
+	const float Y0 = -ChunkTiles * TileSize;
+	const float X1 = (FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 1) * ChunkTiles * TileSize;
+	const float Y1 = (FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 1) * ChunkTiles * TileSize;
+	const float R = 60000.f; // 600 m: well past the fog
+	const float Z = -VoxelSize; // the top of the water voxels
+	const float XS[4] = { X0 - R, X0, X1, X1 + R };
+	const float YS[4] = { Y0 - R, Y0, Y1, Y1 + R };
+
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	const FLinearColor Deep = CMPal::LinearColors()[CMPal::WaterAbyss];
+	for (int32 IY = 0; IY < 3; ++IY)
+		for (int32 IX = 0; IX < 3; ++IX)
+		{
+			if (IX == 1 && IY == 1) { continue; } // the area itself
+			// Which sides this cell lies beyond: N = small Y, S = large Y, W = small X, E = large X.
+			const bool bN = IY == 0, bS = IY == 2, bW = IX == 0, bE = IX == 2;
+			const bool bWater = (bN && bSide[0]) || (bS && bSide[2]) || (bW && bSide[3]) || (bE && bSide[1]);
+			if (!bWater) { continue; }
+			const int32 B = V.Num();
+			V.Add(FVector(XS[IX], YS[IY], Z)); V.Add(FVector(XS[IX + 1], YS[IY], Z));
+			V.Add(FVector(XS[IX + 1], YS[IY + 1], Z)); V.Add(FVector(XS[IX], YS[IY + 1], Z));
+			for (int32 K = 0; K < 4; ++K) { N.Add(FVector::UpVector); Col.Add(Deep); Tan.Add(FProcMeshTangent(1, 0, 0)); }
+			UV.Add(FVector2D(0, 0)); UV.Add(FVector2D(1, 0)); UV.Add(FVector2D(1, 1)); UV.Add(FVector2D(0, 1));
+			Tri.Append({ B, B + 2, B + 1, B, B + 3, B + 2 });
+		}
+	FarSea = NewObject<UProceduralMeshComponent>(this, TEXT("FarSea"), RF_Transient);
+	FarSea->SetupAttachment(Root);
+	FarSea->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FarSea->SetCastShadow(false);
+	FarSea->RegisterComponent();
+	// Section 0: the same translucent water as the near sea; section 1: a dark floor below it,
+	// as deep as the deepest voxel sea bed, so both read alike.
+	TArray<FLinearColor> SurfCol; SurfCol.Init(CMPal::LinearColors()[CMPal::WaterAbyss], Col.Num());
+	FarSea->CreateMeshSection_LinearColor(0, V, Tri, N, UV, SurfCol, Tan, false);
+	TArray<FVector> VB = V;
+	for (FVector& P : VB) { P.Z = -18.f * VoxelSize; }
+	FarSea->CreateMeshSection_LinearColor(1, VB, Tri, N, UV, Col, Tan, false);
+	FarSea->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
+	if (VoxelMaterial) { FarSea->SetMaterial(1, VoxelMaterial); }
+	UE_LOG(LogCrystal, Log, TEXT("Far sea: %d panels"), V.Num() / 4);
 }

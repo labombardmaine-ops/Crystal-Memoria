@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -18,7 +18,7 @@ namespace CMWorld
 	constexpr float VoxelSize = 12.5f;       // cm
 	constexpr float TileSize = 100.f;        // cm
 	constexpr int32 LevelVoxels = 4;         // one height level = 4 voxels = 50 cm
-	constexpr int32 BaseZ = 8;               // voxels of ground below height level 0
+	constexpr int32 BaseZ = 20;              // voxels of ground below height level 0 (room for deep water)
 	constexpr int32 ChunkTiles = 16;
 	constexpr float LevelHeight = LevelVoxels * VoxelSize;
 
@@ -179,6 +179,9 @@ private:
 	FTimerHandle GrassTimer;
 	void BuildGrass();
 	void BuildDeepWaterBlocker();
+	/** Open sea out to the horizon beyond the water margins, so the edge of the world never shows. */
+	void BuildFarSea();
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;
 	void UpdateGrass();

@@ -401,7 +401,7 @@ void ACMDayNight::Apply(float Hour)
 
 	if (Fog)
 	{
-		const FLinearColor DayFog(0.55f, 0.7f, 0.95f), DuskFog(0.9f, 0.55f, 0.4f), NightFog(0.05f, 0.08f, 0.18f);
+		const FLinearColor DayFog(0.16f, 0.4f, 0.66f), DuskFog(0.75f, 0.42f, 0.3f), NightFog(0.03f, 0.05f, 0.12f); // close to the sky at the horizon
 		FLinearColor C = FMath::Lerp(DayFog, DuskFog, Twilight * (1.f - Night));
 		C = FMath::Lerp(C, NightFog, Night);
 		Fog->SetFogInscatteringColor(C);
