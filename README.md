@@ -10,12 +10,17 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 - **Real-time combat** from a 3/4 top-down camera you can turn: swing, jump, dodge and read enemy patterns.
 - **Memory Charge:** hold the attack button to charge the crystal blade through three stages and release a slash wave that can break guards and stagger brutes.
-- **A bow, a fire spell and potions** alongside the sword, mapped to a diamond action wheel like a gamepad's face buttons.
+- **A bow, a fire spell, a shield and potions** alongside the sword, mapped to a diamond action wheel like a gamepad's face buttons, with A as a dedicated Interact button.
+- **Towns to explore:** walk into houses (the roof fades away), shop for a shield and a better sword, read signposts, and wade in the shallows (but don't go out too deep).
 - **Classic RPG growth:** earn XP, level up, collect gold and potions dropped by monsters.
 - **Voxels all the way down:** defeated monsters burst into their own voxels, and feet, hooves and shells kick up voxel dust.
 - **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with clear stepped rivers, ponds and a waterfall, tall grass, stepped cliffs, forests, ruins and treasure chests.
 
 ![The Meadow river and its bridge](Docs/Images/water_river.jpg)
+
+![Inside a Tidewell home: the roof fades away as you walk in](Docs/Images/home_interior.jpg)
+
+![A signpost with its green A prompt](Docs/Images/interact_prompt.jpg)
 
 ![Tidewell plaza](Docs/Images/tidewell.jpg)
 
@@ -23,7 +28,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
 
-*Status: early prototype (v0.4.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
+*Status: early prototype (v0.5.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with houses to walk into, an item shop, a weapon shop, villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
@@ -42,8 +47,9 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 | Sword (tap to swing, hold to charge) | J / Left mouse | Y / RT |
 | Bow | K / Right mouse | X |
 | Fire spell (8 MP) | L | B |
-| Potion (restores half your HP) | Q | A |
-| Talk / next line | E | A (next to a villager or the crystal) |
+| Interact: talk, buy, open, read, next line | E | A |
+| Block with the shield (hold) | Left Ctrl / mouse thumb button | LT (L2) |
+| Potion (restores half your HP) | Q | D-pad up |
 | Jump | Space | LB |
 | Dodge | Shift | RB |
 | Turn the camera | Z / C, or hold the middle mouse button and drag | Right stick (left/right turns, up/down tilts) |

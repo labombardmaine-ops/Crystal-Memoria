@@ -6,6 +6,57 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+Towns you can walk into, shops, a shield, slimes and spitting mushrooms, water you can wade
+(and drown) in, a new A = Interact button with on-screen prompts, a Star Wars style area wipe,
+and Check for Updates on the title screen.
+
+### Added
+- **A is the Interact button.** Gamepad A / keyboard E talks to people, opens shops and chests,
+  touches Memory Crystals and reads signs. When you are next to something you can use, a small
+  button pops up above it (a green A on a gamepad, an E key on the keyboard) with the action beside
+  it: Read, Open, Talk, Buy or Touch, in the pixel font with a drop shadow. It fades out when you
+  walk away. Things like switches, levers and push blocks can plug into the same system later.
+- **Signposts** are now carved posts with a pointed arrow board, a little hanging lantern, vines
+  and flowers. Reading one shows its directions in a speech bubble. There is a new one by the
+  Tidewell gate.
+- **Houses you can enter.** The roof and upper walls fade away in 0.3 s as you step through the
+  door, showing a furnished room: beds, tables, a kitchen corner, rugs, plants, pictures and food.
+- **Shops.** Tidewell has an item shop and a weapons and armor shop, each with a wooden sign
+  hanging outside. Talk to the keeper to open a buy menu.
+  - The weapon shop sells the Wooden Shield and the Short Sword.
+- **Shield block.** Hold LT (L2), Left Ctrl or the mouse thumb button to raise your shield.
+  Blocked hits do 1/3 damage with the Wooden Shield, and less with better shields.
+- **Slimes** replace the crabs. They are see-through blue jelly with a little face; they hop,
+  then charge and leap at you, and leave wet puddles that fade after a few seconds.
+- **Caplings** (mushrooms) now have eyes and a mouth. They puff up and spit a cloud of spores that
+  drifts at you, hurts a little and slows you for a moment.
+- **Water you can wade in.** The edges of rivers, ponds and the sea are shallow: you slow down and
+  splash. Deep water drowns you: you sink, lose some HP and are put back on the bank. Swimming
+  will come later. Enemies stay out of deep water.
+- **Water reflections**: the water now reflects the world around it (Lumen, with screen-space
+  reflections as a fallback). It costs well under a millisecond on the test machine.
+- **Tall grass** sways as you walk through it, and your sword cuts it down to stubs. Cut grass
+  sometimes drops a heart or gold.
+- **Area transition**: instead of a fade to black, the screen blurs and a diagonal wipe sweeps
+  across, then sweeps away on the other side.
+- **Lamp posts** with a flickering fire light in Tidewell.
+- **Check for Updates** in the bottom-left corner of the title screen. It asks GitHub for the
+  newest release and tells you if a newer version is out, with buttons to read the changes in the
+  game or open the release page to update. It says when you are up to date, and when there is no
+  internet. No sign-in or account is needed.
+- **Controls** button in Options with the full keyboard, mouse and gamepad list.
+- Grass, pebbles and dirt now blend at the edges of paths instead of a hard line.
+
+### Changed
+- You start with a dagger and no shield. The Crystal Sword is saved for later.
+- Potions moved to D-pad up (keyboard Q). The HUD shows a bottle and how many you have above
+  your level; the A slot on the action wheel is now Interact.
+- Dialogue is shown in speech bubbles above whoever is talking, with drop-shadowed text.
+- The on-screen keyboard and gamepad hints were removed; they live in Options > Controls.
+- Fences are taller, and the bridge railings are taller and arch up in the middle.
+
 ## [0.4.0] - 2026-12-13
 
 Water and a livelier world: clear stepped rivers and ponds with lily pads and a waterfall, the
@@ -208,7 +259,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.1.0...v0.2.0
