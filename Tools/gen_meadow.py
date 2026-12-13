@@ -293,13 +293,18 @@ spawns = [
     # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
     ("Chest50", 31, 8), ("Secret", 31, 8),
     ("GuardianStatue", 9, 67), ("Secret", 9, 67),
+    # v0.7.1: only ten crystal clusters (1 shard each, they grow back), tucked into corners
+    # against the cliffs and woods; two of them on the boots-only shelves.
+    ("Crystal", 8, 63), ("Crystal", 98, 18), ("Crystal", 78, 36), ("Crystal", 69, 14),
+    ("Crystal", 63, 66), ("Crystal", 53, 23), ("Crystal", 28, 11), ("Crystal", 64, 47),
+    ("Crystal", 29, 9), ("Crystal", 11, 65),
     # Fish in the river and the pond, birds in the fields.
     ("Fish", 44, 12), ("Fish", 42, 30), ("Fish", 57, 62), ("Fish", 43, 66),
     ("Birds", 22, 45), ("Birds", 66, 22),
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell", "Crystal"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

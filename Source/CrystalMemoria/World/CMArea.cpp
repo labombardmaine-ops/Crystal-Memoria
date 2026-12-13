@@ -18,6 +18,7 @@
 #include "World/CMLife.h"
 #include "World/CMArena.h"
 #include "World/CMTunnel.h"
+#include "World/CMForge.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -638,7 +639,10 @@ namespace
 						W.Set(CXs + U, IY0, CZ + V, I == 0 ? (D > 2.5f ? Wood0 : (D > 1.6f ? Gold : HeroShieldFace)) : (D > 2.5f ? SteelShade : (U == 0 || V == 0 ? Steel : Wood1)));
 					}
 				}
-				Box(IX0, IY0 + 1, F + 4, IX1, IY0 + 1, F + 4, WoodDark); // rack rail
+				// Rack rails either side of the forge's hearth (v0.7.1; the forge is its own actor).
+				Box(IX0, IY0 + 1, F + 4, KX - 10, IY0 + 1, F + 4, WoodDark);
+				Box(KX + 10, IY0 + 1, F + 4, IX1, IY0 + 1, F + 4, WoodDark);
+				Reserve(KX - 9, IY0, KX + 9, IY0 + 4);
 				// Anvil by the counter's end.
 				Box(IX1 - 3, CY - 4, F, IX1 - 1, CY - 2, F + 2, Iron);
 				Box(IX1 - 4, CY - 4, F + 3, IX1, CY - 2, F + 4, SteelShade);
@@ -1481,6 +1485,15 @@ namespace
 							// Grassy cliff tops on the boulders.
 							Col = Depth == 0 ? PickGrass(WX, WY) : Depth == 1 ? CMPal::GrassDark1 : BoulderColor(WX, WY, Z, Depth, bOnFace);
 						}
+						// v0.7.1: the mountains past the map edge turn to hazy blue rock and snow up high,
+						// blending into the painted mountains of the sky.
+						if (!Map.InBounds(TX, TY))
+						{
+							const int32 Alt = (Z - BaseZ) / LevelVoxels; // levels above the base
+							const int32 Edge = 16 + (int32)(CMHash01(WX >> 3, WY >> 3, 0, 241) * 4.f);
+							if (Alt >= Edge + 8) { Col = Depth <= 2 || CMHash01(WX >> 1, WY >> 1, Z >> 1, 243) < 0.6f ? CMPal::CloudWhite : CMPal::CloudShade; }
+							else if (Alt >= Edge) { Col = Depth == 0 ? CMPal::CloudWhite : (CMHash01(WX >> 1, WY >> 1, Z >> 1, 245) < 0.5f ? CMPal::Mountain0 : CMPal::Mountain1); }
+						}
 					}
 					else if (T == 'C')
 					{
@@ -1946,7 +1959,7 @@ void ACMArea::FindHouses()
 			if (Hs.Shop)
 			{
 				const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3;
-				Hs.KeeperVoxel = FIntPoint((IX0 + IX1) / 2, Hs.Min.Y * TileVoxels + 2 + 4);
+				Hs.KeeperVoxel = FIntPoint((IX0 + IX1) / 2 + (Hs.Shop == 2 ? 8 : 0), Hs.Min.Y * TileVoxels + 2 + (Hs.Shop == 2 ? 5 : 4)); // the smith stands beside his hearth, not in front of it
 			}
 			Houses.Add(Hs);
 		}
@@ -2699,6 +2712,19 @@ void ACMArea::SpawnTownFolk()
 			Door->FinishSpawning(T);
 		}
 	}
+	// v0.7.1: the smith's forge on the weapon shop's north wall.
+	for (const FHouse& Hs : Houses)
+	{
+		if (Hs.Shop != 2) continue;
+		const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3;
+		const int32 KX = (IX0 + IX1) / 2;
+		const FTransform T(FRotator::ZeroRotator, GetActorLocation() + FVector((KX + 0.5f) * VoxelSize, Hs.Min.Y * TileVoxels * VoxelSize, (Hs.GroundZ + 1 - BaseZ) * VoxelSize));
+		if (ACMForge* Fg = World->SpawnActorDeferred<ACMForge>(ACMForge::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Fg->ChimneyTopZ = Hs.TopZ - (Hs.GroundZ + 1) + 3;
+			Fg->FinishSpawning(T);
+		}
+	}
 	// A lamp hangs from every ceiling over the middle of the room, lit in the evening.
 	for (const FHouse& Hs : Houses)
 	{
@@ -2943,42 +2969,12 @@ void ACMArea::BuildFarSea()
 
 void ACMArea::SpawnShardClusters()
 {
-	// v0.7.1: only ten clusters, all in the Meadow, tucked into corners against the cliffs.
-	if (MapName != TEXT("Meadow")) { return; }
-	struct FCand { int32 X, Y; float Score; };
-	TArray<FCand> Cands;
-	static const int32 N8[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
-	for (int32 TY = 2; TY < Map.Height - 2; ++TY)
-		for (int32 TX = 2; TX < Map.Width - 2; ++TX)
-		{
-			const TCHAR T = Map.TerrainAt(TX, TY);
-			if (T != 'G' && T != 'g') continue;
-			// Tucked away: walled in by cliffs or trees on as many sides as possible, never by paths.
-			int32 Walls = 0; bool bPath = false;
-			for (int32 D = 0; D < 8; ++D)
-			{
-				const TCHAR Q = Map.TerrainAt(TX + N8[D][0], TY + N8[D][1]);
-				Walls += (Q == 'R' || Q == 'E' || Q == 'O' || Map.HeightAt(TX + N8[D][0], TY + N8[D][1]) > Map.HeightAt(TX, TY)) ? 1 : 0;
-				bPath |= (Q == 'D' || Q == 'B' || Q == 'S' || Q == 'X' || Q == 'N' || Q == 'C' || IsWaterish(Q));
-			}
-			if (Walls < 3 || bPath) continue;
-			Cands.Add({ TX, TY, Walls + CMHash01(TX, TY, 9, 113) });
-		}
-	Cands.Sort([](const FCand& A, const FCand& B) { return A.Score > B.Score; });
-	TArray<FIntPoint> Picked;
-	for (int32 MinD : { 12, 8, 5 })
+	// v0.7.1: the map data places the (few, tucked-away) clusters: "Crystal" spawns.
+	int32 N = 0;
+	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
-		for (const FCand& C : Cands)
-		{
-			if (Picked.Num() >= 10) break;
-			bool bFar = true;
-			for (const FIntPoint& P : Picked) { bFar &= FMath::Max(FMath::Abs(P.X - C.X), FMath::Abs(P.Y - C.Y)) >= MinD; }
-			if (bFar) { Picked.Add(FIntPoint(C.X, C.Y)); }
-		}
-	}
-	for (const FIntPoint& Pt : Picked)
-	{
-		const int32 TX = Pt.X, TY = Pt.Y;
+		if (E.Type != FName(TEXT("Crystal"))) continue;
+		const int32 TX = E.Tile.X, TY = E.Tile.Y;
 		const int32 SX = TX * TileVoxels + 2 + (int32)(CMHash(TX, TY, 1, 127) % 4);
 		const int32 SY = TY * TileVoxels + 2 + (int32)(CMHash(TX, TY, 2, 131) % 4);
 		const FVector Loc = GetActorLocation() + FVector((SX + 0.5f) * VoxelSize, (SY + 0.5f) * VoxelSize, Map.HeightAt(TX, TY) * LevelHeight);
@@ -2987,10 +2983,10 @@ void ACMArea::SpawnShardClusters()
 		{
 			SC->Seed = CMHash(TX, TY, 3, 137);
 			SC->FinishSpawning(Tr);
-			UE_LOG(LogCrystal, Log, TEXT("Crystal cluster at %d,%d"), TX, TY);
+			++N;
 		}
 	}
-	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), Picked.Num());
+	UE_LOG(LogCrystal, Log, TEXT("Crystal clusters: %d"), N);
 }
 
 void ACMArea::SpawnSwayTrees()

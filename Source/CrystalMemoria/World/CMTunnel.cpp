@@ -75,18 +75,22 @@ void ACMTunnel::Build()
 	const int32 W = WidthTiles * TV;                      // floor width in voxels
 	const int32 Mouth = MouthSide < 0 ? XA : XB - 1;      // the mouth's first column
 	const int32 Far = MouthSide < 0 ? XB - 1 : XA;        // the far end column
-	const int32 NX = XB - XA + 2, NY = W + 2 * Wall + 6, NZ = Hc + RoofT + 12;
+	// v0.7.1: one solid mesh (nothing fades any more), so no two meshes share a face (that z-fought
+	// and shimmered). The inner wall faces sit one voxel inside the floor, in front of the terrain's
+	// cliff faces instead of on the same plane, and the rock face over the mouth stands one voxel
+	// out from the cliffs for the same reason.
+	const int32 NX = XB - XA + 4, NY = W + 2 * Wall + 6, NZ = Hc + RoofT + 12;
 	const int32 OY = Wall + 3;                             // grid Y of floor y=0
-	auto GX = [&](int32 X) { return X - XA + 1; };
-	FCMVoxelGrid GF(NX, NY, NZ), GR(NX, NY, NZ), GN(NX, NY, NZ);
+	auto GX = [&](int32 X) { return X - XA + 2; };
+	FCMVoxelGrid G(NX, NY, NZ);
 	auto StoneCol = [&](int32 X, int32 Y, int32 Z)
 	{
-		// Rough stone blocks with dark mortar lines.
+		// Rough stone blocks with dark mortar lines (two voxels per noise cell: calmer at a distance).
 		const bool bCourse = (Z % 4) == 0;
 		const bool bJoint = ((X + (Z / 4) * 3) % 7) == 0;
-		if (bCourse || bJoint) return (uint8)RockDark;
-		const float N = CMHash01(X >> 1, Y, Z >> 1, 521);
-		return (uint8)(N < 0.35f ? Stone0 : N < 0.7f ? Stone1 : N < 0.9f ? Stone2 : Rock2);
+		if (bCourse || bJoint) return (uint8)Stone2;
+		const float N = CMHash01(X >> 1, Y >> 1, Z >> 1, 521);
+		return (uint8)(N < 0.4f ? Stone0 : N < 0.8f ? Stone1 : Rock2);
 	};
 	const int32 FrameStep = 2 * TV;
 	auto IsFrameX = [&](int32 X) { const int32 D = FMath::Abs(X - Mouth); return D % FrameStep == 2 || D % FrameStep == 3; };
@@ -94,26 +98,26 @@ void ACMTunnel::Build()
 	{
 		const int32 Gx = GX(X);
 		const bool bMouthCol = FMath::Abs(X - Mouth) <= 1;
-		// Walls: the far (north, -Y side in the grid is y<0) wall stays; the near (+Y) wall fades.
+		// Walls: north y = 0 .. -(Wall-1), south y = W-1 .. W+Wall-2.
 		for (int32 Z = 0; Z < Hc + 2; ++Z)
 			for (int32 T = 0; T < Wall; ++T)
 			{
-				GF.Set(Gx, OY - 1 - T, Z, StoneCol(X, -1 - T, Z));
-				GN.Set(Gx, OY + W + T, Z, StoneCol(X, W + T, Z));
+				G.Set(Gx, OY - T, Z, StoneCol(X, -T, Z));
+				G.Set(Gx, OY + W - 1 + T, Z, StoneCol(X, W - 1 + T, Z));
 			}
 		// Roof slab with a rough mossy top.
 		for (int32 Y = -Wall - 2; Y < W + Wall + 2; ++Y)
 		{
-			const int32 Bump = (int32)(CMHash01(X >> 1, Y >> 1, 3, 523) * 3.f);
+			const int32 Bump = (int32)(CMHash01(X >> 2, Y >> 2, 3, 523) * 3.f);
 			for (int32 Z = Hc; Z < Hc + RoofT + Bump; ++Z)
 			{
 				const bool bTop = Z == Hc + RoofT + Bump - 1;
-				const float N = CMHash01(X, Y, Z, 527);
-				GR.Set(Gx, OY + Y, Z, bTop ? (N < 0.55f ? GrassDark0 : N < 0.85f ? Moss0 : Rock1) : StoneCol(X, Y, Z));
+				const float N = CMHash01(X >> 1, Y >> 1, 0, 527);
+				G.Set(Gx, OY + Y, Z, bTop ? (N < 0.7f ? GrassDark0 : Moss0) : StoneCol(X, Y, Z));
 			}
 		}
 		// Plank lagging just under the roof: boards across the tunnel with dark gaps.
-		for (int32 Y = 0; Y < W; ++Y) { if ((X % 3) != 0) { GR.Set(Gx, OY + Y, Hc - 1, (X / 3) % 2 ? Wood0 : Wood1); } else { GR.Set(Gx, OY + Y, Hc - 1, WoodDark); } }
+		for (int32 Y = 1; Y < W - 1; ++Y) { G.Set(Gx, OY + Y, Hc - 1, (X % 3) != 0 ? ((X / 3) % 2 ? Wood0 : Wood1) : WoodDark); }
 		// Timber frames: posts against both walls, a crossbeam and corner braces.
 		if (IsFrameX(X) || bMouthCol)
 		{
@@ -122,54 +126,54 @@ void ACMTunnel::Build()
 				for (int32 T = 0; T < PostW - 1; ++T)
 				{
 					const uint8 C = (Z + X) % 5 == 0 ? WoodDark : Trunk;
-					GF.Set(Gx, OY + T, Z, C);           // north post (stays)
-					GN.Set(Gx, OY + W - 1 - T, Z, C);   // south post (fades with its wall)
+					G.Set(Gx, OY + 1 + T, Z, C);
+					G.Set(Gx, OY + W - 2 - T, Z, C);
 				}
-			for (int32 Y = 0; Y < W; ++Y) { GR.Set(Gx, OY + Y, Hc - 2, Trunk); GR.Set(Gx, OY + Y, Hc - 3, (Y % 6 == 0) ? WoodDark : Trunk); }
+			for (int32 Y = 1; Y < W - 1; ++Y) { G.Set(Gx, OY + Y, Hc - 2, Trunk); G.Set(Gx, OY + Y, Hc - 3, (Y % 6 == 0) ? WoodDark : Trunk); }
 			for (int32 K = 1; K <= 4; ++K)
 			{
-				GR.Set(Gx, OY + K, Hc - 3 - K, Trunk);
-				GR.Set(Gx, OY + W - 1 - K, Hc - 3 - K, Trunk);
+				G.Set(Gx, OY + 1 + K, Hc - 3 - K, Trunk);
+				G.Set(Gx, OY + W - 2 - K, Hc - 3 - K, Trunk);
 			}
 		}
 	}
-	// From outside, the frames show through the near wall: timber columns set into the stone,
-	// and a long beam along its top.
+	// From outside, the frames show on the south wall: timber columns set into the stone, and a
+	// long beam along its top.
 	for (int32 X = XA; X < XB; ++X)
 	{
 		const int32 Gx = GX(X);
-		const int32 Yo = OY + W + Wall - 1;
-		if (IsFrameX(X) || FMath::Abs(X - Mouth) <= 1) { for (int32 Z = 0; Z < Hc; ++Z) { GN.Set(Gx, Yo, Z, (Z + X) % 5 == 0 ? WoodDark : Trunk); } }
-		GN.Set(Gx, Yo, Hc, Trunk); GN.Set(Gx, Yo, Hc + 1, (X % 4) ? Trunk : WoodDark);
-		GN.Set(Gx, Yo - 1, Hc + 1, Trunk);
+		const int32 Yo = OY + W + Wall - 2;
+		if (IsFrameX(X) || FMath::Abs(X - Mouth) <= 1) { for (int32 Z = 0; Z < Hc; ++Z) { G.Set(Gx, Yo, Z, (Z + X) % 5 == 0 ? WoodDark : Trunk); } }
+		G.Set(Gx, Yo, Hc, Trunk); G.Set(Gx, Yo, Hc + 1, Trunk);
+		G.Set(Gx, Yo - 1, Hc + 1, Trunk);
 	}
 	// The dark far end: a black wall past the map edge so the tunnel seems to go on into the dark.
-	for (int32 Y = -Wall; Y < W + Wall; ++Y) for (int32 Z = 0; Z < Hc + 2; ++Z) { GF.Set(GX(Far), OY + Y, Z, Black); }
-	// The rock face over the mouth, and vines trailing down from it.
+	for (int32 Y = -Wall; Y < W + Wall; ++Y) for (int32 Z = 0; Z < Hc + 2; ++Z) { G.Set(GX(Far), OY + Y, Z, Black); }
+	// The rock face over the mouth (one voxel out from the cliffs), and vines trailing down from it.
 	const int32 Out = MouthSide < 0 ? -1 : 1;
+	const int32 FaceX = Mouth + Out;
 	for (int32 Y = -Wall - 4; Y < W + Wall + 4; ++Y)
 		for (int32 Z = Hc - 2; Z < Hc + RoofT + 8; ++Z)
 		{
-			const int32 Top = Hc + RoofT + 4 + (int32)(CMHash01(Y >> 1, 0, 5, 529) * 4.f);
+			const int32 Top = Hc + RoofT + 4 + (int32)(CMHash01(Y >> 2, 0, 5, 529) * 4.f);
 			if (Z > Top) continue;
 			if (Z < Hc && Y >= 0 && Y < W) continue; // keep the opening clear
-			GR.Set(GX(Mouth), OY + Y, Z, Z >= Top - 1 ? GrassDark1 : StoneCol(Mouth, Y, Z));
+			G.Set(GX(FaceX), OY + Y, Z, Z >= Top - 1 ? GrassDark1 : StoneCol(FaceX, Y, Z));
 		}
-	for (int32 Y = -2; Y < W + 2; ++Y)
+	for (int32 Y = -2; Y < W + 2; Y += 2)
 	{
 		if (CMHash01(Y, 0, 7, 531) < 0.45f) continue;
 		const int32 L = 3 + (int32)(CMHash01(Y, 1, 7, 533) * 9.f);
 		for (int32 K = 0; K < L; ++K)
 		{
-			const int32 Gx = GX(Mouth) + Out;
+			const int32 Gx = GX(FaceX + Out);
 			if (Gx < 0 || Gx >= NX) break;
-			GR.Set(Gx, OY + Y, Hc + 3 - K, (K + Y) % 3 == 0 ? VineDark : Vine);
+			// Two voxels wide, one colour per strand: thin, alternating strands shimmered.
+			G.Set(Gx, OY + Y, Hc + 3 - K, Vine); G.Set(Gx, OY + Y + 1, Hc + 3 - K, Vine);
 		}
 	}
-	const FVector Origin(-(1 - XA) * VS, -OY * VS, 0.f);
-	CMVoxelMesher::BuildSection(Fixed, 0, GF, VS, Origin + FVector(-XA * VS + XA * VS, 0, 0), false, VoxelMat);
-	CMVoxelMesher::BuildSection(Roof, 0, GR, VS, Origin, false, VoxelMat);
-	CMVoxelMesher::BuildSection(NearWall, 0, GN, VS, Origin, false, VoxelMat);
+	const FVector Origin((XA - 2) * VS, -OY * VS, 0.f);
+	CMVoxelMesher::BuildSection(Fixed, 0, G, VS, Origin, false, VoxelMat);
 
 	// The name board (removed in v0.7.1: built only if a text is given).
 	if (!BoardText.IsEmpty())
@@ -233,8 +237,8 @@ void ACMTunnel::Build()
 		Blockers.Add(Bx);
 	};
 	const float CX = (XA + XB) * 0.5f * VS, HX = (XB - XA) * 0.5f * VS;
-	AddBox(FVector(CX, -Wall * 0.5f * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
-	AddBox(FVector(CX, (W + Wall * 0.5f) * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
+	AddBox(FVector(CX, (1.f - Wall * 0.5f) * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
+	AddBox(FVector(CX, (W - 1 + Wall * 0.5f) * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
 	AddBox(FVector((Far + 0.5f) * VS, W * 0.5f * VS, 300.f), FVector(VS, W * 0.5f * VS, 300.f), false);
 	AddBox(FVector((Mouth + (MouthSide < 0 ? 2.f : -1.f)) * VS, W * 0.5f * VS, 150.f), FVector(VS * 0.5f, W * 0.5f * VS, 150.f), true);
 
