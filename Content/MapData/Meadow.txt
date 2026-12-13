@@ -185,6 +185,17 @@ Tuskboar 80 26
 Tuskboar 74 12
 Capling 66 24
 CrystalSnapper 84 13
+Lilytoad 53 60
+Lilytoad 62 61
+Lilytoad 55 65
+Lilytoad 46 52
+Chest 72 6
+ChestN 58 66
+Ruin 24 30
+Ruin 60 24
+Ruin 24 66
+Sign 12 38
+Sign 31 41
 [margin]
 N R 6
 E R 6

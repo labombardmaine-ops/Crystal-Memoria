@@ -6,9 +6,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+Water and a livelier world: clear stepped rivers and ponds with lily pads and a waterfall, the
+Lilytoad, treasure chests, new trees and props, a taller hero with knees, elbows and a back
+scabbard, the Crystal Snapper and Tuskboar, and Return to Title.
+
 ### Added
+- Stylized voxel water. Rivers and ponds are a translucent, shimmering water surface over a
+  stepped bed you can see through: pale sand at the banks, pebbles, then deep mossy stone in the
+  middle. Ripples and sun glints are drawn in voxel-sized steps so they match the world, and the
+  surface turns from pale aqua at the banks to deep blue in the middle, with foam at the edge.
+  - Lily pads drift in calm water, some with pink flowers.
+  - Reeds and cattails grow along the banks, with mossy stones at the water's edge.
+  - A waterfall pours from the northern cliffs where the Meadow river begins.
+  - I tried the Unreal Water plugin first. Its water drew as a flat, opaque beige or dark teal
+    surface that clashed with the voxel look, so this release uses the voxel water instead.
+- The Lilytoad, a plump pond toad on the Meadow's river banks (14 HP). It hops toward you, puffs
+  its throat, then lashes out a long sticky tongue that hits from about 2.5 m away.
+- Treasure chests: two in Brackenfold Meadow and one on the Tidewell beach. Press E / (A) to
+  open one: the lid swings up in a burst of golden sparkles and you find gold and a potion.
+  Opened chests stay open and are kept in save files.
+- A livelier world:
+  - Round broadleaf trees among the pines.
+  - Bushes (some with red berries), ferns and crystal clusters at the foot of cliffs.
+  - Vines hanging down the cliff faces.
+  - Old stone ruins in the Meadow, and signposts by the paths.
 - Return to Title in the pause menu's Options tab, with a confirm box; fades out and reloads the
   title screen with a fresh journey.
+
+- Tools/voxelize_model.py turns a textured 3D model (GLB) into a voxel model in Content/Models,
+  split into animated parts (head, jaw, legs, tail, crystals). The game builds characters from
+  these files.
 
 ### Changed
 - The hero has knees and elbows: knees bend and shins trail when running, tuck in jumps, bend on
@@ -43,11 +72,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - If it charges into a tree, rock, cliff or house it crashes: splinters and falling leaves
     (stone chips on rock), a scuff mark on the trunk, then it sits dazed under circling stars and
     takes double damage, shakes it off and backs away before charging again.
-
-### Added
-- Tools/voxelize_model.py turns a textured 3D model (GLB) into a voxel model in Content/Models,
-  split into animated parts (head, jaw, legs, tail, crystals). The game builds characters from
-  these files.
 
 ## [0.3.0] - 2026-12-13
 
@@ -184,7 +208,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/releases/tag/v0.1.0

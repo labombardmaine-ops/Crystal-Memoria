@@ -205,7 +205,7 @@ spawns = [
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
     # Zone 2
     ("Capling", 54, 46), ("Reedskitter", 49, 44), ("Reedskitter", 58, 50),
-    ("Reedskitter", 50, 64), ("Shoalcrab", 45, 34), ("Shoalcrab", 38, 52), ("Shoalcrab", 54, 60),
+    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 41), ("Shoalcrab", 45, 34), ("Shoalcrab", 38, 52), ("Shoalcrab", 54, 60),
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss

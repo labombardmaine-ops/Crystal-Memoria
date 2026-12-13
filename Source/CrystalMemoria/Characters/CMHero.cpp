@@ -8,6 +8,7 @@
 #include "Game/CMGameInstance.h"
 #include "Characters/CMNPC.h"
 #include "World/CMMemoryCrystal.h"
+#include "World/CMChest.h"
 #include "World/CMArea.h"
 #include "EngineUtils.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -445,6 +446,12 @@ AActor* ACMHero::FindInteractTarget() const
 		const float D = FVector::Dist2D(It->GetActorLocation(), Me) - 100.f; // pedestal radius
 		if (D < 200.f && D < BestDist) { Best = *It; BestDist = D; }
 	}
+	for (TActorIterator<ACMChest> It(GetWorld()); It; ++It)
+	{
+		if (It->IsOpened()) continue;
+		const float D = FVector::Dist2D(It->GetActorLocation(), Me) - 40.f;
+		if (D < 160.f && D < BestDist) { Best = *It; BestDist = D; }
+	}
 	return Best;
 }
 
@@ -453,6 +460,7 @@ FText ACMHero::GetInteractPrompt() const
 	if (IsInDialogue()) return FText::GetEmpty();
 	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "E / (A)  Talk");
 	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "E / (A)  Touch the crystal");
+	if (Cast<ACMChest>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptChest", "E / (A)  Open");
 	return FText::GetEmpty();
 }
 
@@ -476,6 +484,12 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 	else if (ACMMemoryCrystal* Crystal = Cast<ACMMemoryCrystal>(InteractTarget.Get()))
 	{
 		Crystal->Activate(this);
+	}
+	else if (ACMChest* Chest = Cast<ACMChest>(InteractTarget.Get()))
+	{
+		BodyYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		Chest->Open(this);
 	}
 }
 

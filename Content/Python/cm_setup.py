@@ -5,6 +5,9 @@ Run from the editor: Tools > Execute Python Script... and pick this file, or hea
 Safe to run more than once: existing assets are updated, not duplicated.
 """
 import unreal
+import os, sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from cm_water import make_water_material
 
 MAT_DIR = "/Game/Voxel"
 MAT_PATH = MAT_DIR + "/M_Voxel"
@@ -341,6 +344,7 @@ def make_title_video():
 
 make_voxel_material()
 make_debris_material()
+make_water_material()
 make_menu_blur()
 make_audio()
 import_logo()

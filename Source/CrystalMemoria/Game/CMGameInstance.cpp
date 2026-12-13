@@ -25,6 +25,7 @@ void UCMGameInstance::ResetJourney()
 	CrystalRespawn = FVector::ZeroVector;
 	RevealedRegions = { TEXT("Tidewell"), TEXT("Meadow") };
 	DefeatedBosses.Reset();
+	OpenedChests.Reset();
 	PlayTime = 0.f;
 	CurrentSlot = -1;
 	bSpawnAtCrystal = false;
@@ -73,6 +74,7 @@ bool UCMGameInstance::SaveToSlot(int32 Slot, const ACMHero* Hero, const FString&
 	S->CrystalRespawn = CrystalRespawn;
 	S->RevealedRegions = RevealedRegions.Array();
 	S->DefeatedBosses = DefeatedBosses.Array();
+	S->OpenedChests = OpenedChests.Array();
 	S->PlayTime = PlayTime;
 	S->SavedAt = FDateTime::Now();
 	const bool bOk = UGameplayStatics::SaveGameToSlot(S, SlotName(Slot), 0);
@@ -93,6 +95,7 @@ bool UCMGameInstance::LoadFromSlot(int32 Slot)
 	CrystalRespawn = S->CrystalRespawn;
 	RevealedRegions = TSet<FName>(S->RevealedRegions);
 	DefeatedBosses = TSet<FName>(S->DefeatedBosses);
+	OpenedChests = TSet<FName>(S->OpenedChests);
 	// Saves from before the Giant Crystal Snapper replaced the Mossback.
 	if (DefeatedBosses.Remove(TEXT("Mossback")) > 0) { DefeatedBosses.Add(TEXT("CrystalSnapper")); }
 	PlayTime = S->PlayTime;

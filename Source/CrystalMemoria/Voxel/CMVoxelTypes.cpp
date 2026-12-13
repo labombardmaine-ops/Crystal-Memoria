@@ -43,6 +43,14 @@ namespace CMPal
 			S(HeroPink, 222, 66, 138); S(HeroPinkShade, 176, 46, 108); S(HeroTrim, 182, 146, 222); S(HeroPants, 96, 64, 150); S(HeroPantsDark, 70, 46, 116);
 			S(HeroCape, 176, 58, 130); S(HeroCapeShade, 134, 40, 100); S(HeroHair, 140, 84, 48); S(HeroHairDark, 98, 58, 34);
 			S(HeroEye, 120, 64, 170); S(HeroBoot, 126, 82, 46); S(HeroBootLight, 160, 108, 64); S(HeroShieldFace, 128, 60, 132);
+			S(WaterShallow, 104, 200, 206); S(WaterMid, 58, 156, 196); S(WaterAbyss, 30, 92, 150); S(BedSand, 196, 178, 128); S(BedMoss, 96, 122, 84);
+			S(Reed, 120, 168, 72); S(ReedDark, 82, 128, 52); S(Cattail, 116, 72, 40); S(LilyPad, 76, 156, 72); S(LilyPadDark, 52, 118, 56);
+			S(LilyFlower, 246, 180, 210); S(LilyFlowerCore, 252, 222, 96); S(Vine, 70, 140, 60); S(VineDark, 46, 100, 46);
+			S(Fall0, 200, 236, 248); S(Fall1, 150, 210, 236);
+			S(Leaf0, 92, 176, 70); S(Leaf1, 118, 196, 82); S(Leaf2, 150, 212, 96); S(LeafDark, 62, 130, 56); S(BarkLight, 132, 98, 64);
+			S(Fern0, 78, 150, 64); S(Fern1, 104, 172, 70); S(Berry, 210, 50, 70); S(RuinStone0, 172, 170, 160); S(RuinStone1, 140, 138, 132); S(RuinMoss, 104, 140, 80);
+			S(Toad0, 108, 172, 80); S(Toad1, 78, 136, 62); S(ToadBelly, 226, 222, 160); S(ToadTongue, 230, 96, 120);
+			S(ChestWood, 150, 96, 52); S(ChestWoodDark, 104, 64, 36); S(ChestBand, 230, 186, 70);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
 			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);

@@ -47,6 +47,7 @@ public:
 	UPROPERTY(SaveGame) FVector CrystalRespawn = FVector::ZeroVector;
 	UPROPERTY(SaveGame) TArray<FName> RevealedRegions;
 	UPROPERTY(SaveGame) TArray<FName> DefeatedBosses;
+	UPROPERTY(SaveGame) TArray<FName> OpenedChests;
 	UPROPERTY(SaveGame) float PlayTime = 0.f;
 	UPROPERTY(SaveGame) FDateTime SavedAt;
 };
@@ -97,6 +98,8 @@ public:
 	/** World map regions uncovered from the clouds, and mini-bosses already beaten. */
 	UPROPERTY() TSet<FName> RevealedRegions;
 	UPROPERTY() TSet<FName> DefeatedBosses;
+	/** Treasure chests already opened on this journey. */
+	UPROPERTY() TSet<FName> OpenedChests;
 	/** Seconds played on this journey (game time, not counting menus). */
 	UPROPERTY() float PlayTime = 0.f;
 	/** File this journey was loaded from or last saved to (-1 = none). */

@@ -208,6 +208,7 @@ spawns = [
     ("NPC_Villager", 12, 33),
     ("BoatEW", 3, 18),
     ("BoatNS", 17, 37),
+    ("ChestN", 36, 34),
 ]
 
 for name, x, y in spawns:

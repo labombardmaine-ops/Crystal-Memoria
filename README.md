@@ -2,7 +2,7 @@
 
 # Crystal Memoria
 
-![Brackenfold Meadow](Docs/Images/polish_run.jpg)
+![A lily pond in Brackenfold Meadow](Docs/Images/water_pond.jpg)
 
 **Crystal Memoria** is an action RPG built in Unreal Engine 5.9 with a handcrafted voxel look. It is inspired by the fast, real-time adventure games of the 8-bit and 16-bit era, rebuilt as a sunlit 3D diorama.
 
@@ -13,7 +13,9 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 - **A bow, a fire spell and potions** alongside the sword, mapped to a diamond action wheel like a gamepad's face buttons.
 - **Classic RPG growth:** earn XP, level up, collect gold and potions dropped by monsters.
 - **Voxels all the way down:** defeated monsters burst into their own voxels, and feet, hooves and shells kick up voxel dust.
-- **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with rivers, tall grass, stepped cliffs and pine forests.
+- **A voxel world built from data:** every area is a plain-text tile map turned into greedy-meshed voxel terrain with clear stepped rivers, ponds and a waterfall, tall grass, stepped cliffs, forests, ruins and treasure chests.
+
+![The Meadow river and its bridge](Docs/Images/water_river.jpg)
 
 ![Tidewell plaza](Docs/Images/tidewell.jpg)
 
@@ -21,7 +23,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
 
-*Status: early prototype (v0.3.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
+*Status: early prototype (v0.4.0). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. The east gate leads to Brackenfold Meadow, the first combat area.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.

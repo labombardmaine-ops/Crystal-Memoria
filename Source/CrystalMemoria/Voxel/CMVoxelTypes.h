@@ -50,6 +50,12 @@ namespace CMPal
 		// Hero (rose tunic, magenta cape)
 		HeroPink, HeroPinkShade, HeroTrim, HeroPants, HeroPantsDark, HeroCape, HeroCapeShade,
 		HeroHair, HeroHairDark, HeroEye, HeroBoot, HeroBootLight, HeroShieldFace,
+		// Water and banks (v0.4)
+		WaterShallow, WaterMid, WaterAbyss, BedSand, BedMoss, Reed, ReedDark, Cattail, LilyPad, LilyPadDark,
+		LilyFlower, LilyFlowerCore, Vine, VineDark, Fall0, Fall1,
+		// World dressing (v0.4)
+		Leaf0, Leaf1, Leaf2, LeafDark, BarkLight, Fern0, Fern1, Berry, RuinStone0, RuinStone1, RuinMoss,
+		Toad0, Toad1, ToadBelly, ToadTongue, ChestWood, ChestWoodDark, ChestBand,
 		Count
 	};
 

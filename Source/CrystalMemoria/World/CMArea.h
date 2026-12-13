@@ -66,6 +66,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Area")
 	TObjectPtr<UMaterialInterface> VoxelMaterial;
 
+	/** Translucent shimmering material for water surfaces and waterfalls. */
+	UPROPERTY(EditAnywhere, Category = "Area")
+	TObjectPtr<UMaterialInterface> WaterMaterial;
+
 	/** World location of the center of a tile, standing on its ground. */
 	FVector TileToWorld(FIntPoint Tile) const;
 	FIntPoint WorldToTile(const FVector& World) const;
