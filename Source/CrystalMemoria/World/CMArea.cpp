@@ -8,6 +8,7 @@
 #include "Characters/CMNPC.h"
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
+#include "World/CMProps.h"
 #include "Game/CMGameMode.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/BoxComponent.h"
@@ -70,6 +71,24 @@ namespace
 			for (int32 DX = -1; DX <= 1; ++DX)
 			{
 				if (Map.TerrainAt(TX + DX, TY + DY) != 'W') continue;
+				const float X0 = (TX + DX) * TileVoxels, Y0 = (TY + DY) * TileVoxels;
+				const float QX = FMath::Max3(X0 - PX, 0.f, PX - (X0 + TileVoxels));
+				const float QY = FMath::Max3(Y0 - PY, 0.f, PY - (Y0 + TileVoxels));
+				Best = FMath::Min(Best, FMath::Sqrt(QX * QX + QY * QY));
+			}
+		return Best;
+	}
+
+	/** Distance in voxels from a voxel to the nearest tile (one tile around) whose terrain is in Chars; 99 if none. */
+	float DistToTerrain(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY, const TCHAR* Chars)
+	{
+		const float PX = TX * TileVoxels + LX + 0.5f, PY = TY * TileVoxels + LY + 0.5f;
+		float Best = 99.f;
+		for (int32 DY = -1; DY <= 1; ++DY)
+			for (int32 DX = -1; DX <= 1; ++DX)
+			{
+				if (!FCString::Strchr(Chars, Map.TerrainAt(TX + DX, TY + DY))) continue;
+				if (Map.HeightAt(TX + DX, TY + DY) != Map.HeightAt(TX, TY)) continue;
 				const float X0 = (TX + DX) * TileVoxels, Y0 = (TY + DY) * TileVoxels;
 				const float QX = FMath::Max3(X0 - PX, 0.f, PX - (X0 + TileVoxels));
 				const float QY = FMath::Max3(Y0 - PY, 0.f, PY - (Y0 + TileVoxels));
@@ -618,10 +637,19 @@ namespace
 							: ((LX == 0 && Map.TerrainAt(TX - 1, TY) != 'B') || (LX == TileVoxels - 1 && Map.TerrainAt(TX + 1, TY) != 'B'));
 						if (bRailSide)
 						{
+							// Railings arch up toward the middle of the span: posts every four voxels,
+							// a wooden handrail on top and a rope halfway down.
 							const int32 Along = bAlongX ? WX : WY;
-							if (Along % 4 == 0) { C.Solid.Box(VX, VY, BaseZ, VX, VY, BaseZ + 4, CMPal::WoodDark); }
-							else { C.Solid.Set(VX, VY, BaseZ + 3, CMPal::Rope); }
-							C.Block.Box(VX, VY, BaseZ, VX, VY, BaseZ + 12, 1);
+							int32 T0 = bAlongX ? TX : TY, T1 = T0;
+							while (T0 - (bAlongX ? TX : TY) > -16 && Map.TerrainAt(bAlongX ? T0 - 1 : TX, bAlongX ? TY : T0 - 1) == 'B') { --T0; }
+							while (T1 - (bAlongX ? TX : TY) < 16 && Map.TerrainAt(bAlongX ? T1 + 1 : TX, bAlongX ? TY : T1 + 1) == 'B') { ++T1; }
+							const float Span = (T1 - T0 + 1) * TileVoxels;
+							const float Pos = (Along - T0 * TileVoxels + 0.5f) / Span;
+							const int32 RailH = 6 + FMath::RoundToInt(3.f * FMath::Sin(PI * FMath::Clamp(Pos, 0.f, 1.f)));
+							if (Along % 4 == 0) { C.Solid.Box(VX, VY, BaseZ, VX, VY, BaseZ + RailH, CMPal::WoodDark); }
+							else { C.Solid.Set(VX, VY, BaseZ + RailH / 2, CMPal::Rope); }
+							C.Solid.Set(VX, VY, BaseZ + RailH, CMPal::Wood0);
+							C.Block.Box(VX, VY, BaseZ, VX, VY, BaseZ + 14, 1);
 						}
 						// Posts under the deck.
 						if ((WX % 8 == 0) && (WY % 8 == 0)) { C.Solid.Box(VX, VY, BaseZ - 6, VX, VY, BaseZ - 2, CMPal::WoodDark); }
@@ -653,8 +681,15 @@ namespace
 							break;
 						}
 						case 'D':
+						{
 							Col = CMHash01(WX >> 1, WY >> 1, 0, 19) < 0.5f ? CMPal::Path0 : CMPal::Path1;
+							// Ragged edges: grass creeps onto the path, with the odd pebble.
+							const float ToGrass = DistToTerrain(Map, TX, TY, LX, LY, TEXT("GgTEO"));
+							const float R = CMHash01(WX, WY, 0, 157);
+							if (ToGrass < 2.5f && R < 0.55f - ToGrass * 0.18f) { Col = PickGrass(WX, WY); }
+							else if (R > 0.975f) { Col = CMPal::Pebble; }
 							break;
+						}
 						case 'T':
 							Col = CMHash01(WX, WY, 0, 23) < 0.5f ? CMPal::GrassDark0 : CMPal::GrassDark2;
 							break;
@@ -666,8 +701,22 @@ namespace
 							Col = CMPal::Stone1;
 							break;
 						default:
+						{
 							Col = PickGrass(WX, WY);
+							// Patchy, worn grass along dirt paths: bare spots, darker dirt and pebbles.
+							if (T == 'G' || T == 'g')
+							{
+								const float ToPath = DistToTerrain(Map, TX, TY, LX, LY, TEXT("D"));
+								if (ToPath < 3.f)
+								{
+									const float R = CMHash01(WX, WY, 0, 163), R2 = CMHash01(WX >> 1, WY >> 1, 1, 167);
+									const float Chance = 0.5f - ToPath * 0.16f;
+									if (R2 < Chance) { Col = R < 0.5f ? CMPal::Path1 : CMPal::Dirt0; }
+									else if (R < 0.05f) { Col = CMPal::Pebble; }
+								}
+							}
 							break;
+						}
 						}
 					}
 					else if (Depth <= 2 && T != 'S' && T != 'X')
@@ -770,15 +819,15 @@ namespace
 					}
 					if (bPost)
 					{
-						C.Solid.Box(VX, VY, Top, VX, VY, Top + 4, CMPal::WoodDark);
-						C.Solid.Set(VX, VY, Top + 5, CMPal::Wood0);
+						C.Solid.Box(VX, VY, Top, VX, VY, Top + 6, CMPal::WoodDark);
+						C.Solid.Set(VX, VY, Top + 7, CMPal::Wood0);
 					}
 					else if (bRail)
 					{
-						C.Solid.Set(VX, VY, Top + 2, CMPal::Wood1);
-						C.Solid.Set(VX, VY, Top + 4, CMPal::Wood0);
+						C.Solid.Set(VX, VY, Top + 3, CMPal::Wood1);
+						C.Solid.Set(VX, VY, Top + 6, CMPal::Wood0);
 					}
-					if (bPost || bRail) { C.Block.Box(VX, VY, Top, VX, VY, Top + 5, 1); } // low enough to jump over
+					if (bPost || bRail) { C.Block.Box(VX, VY, Top, VX, VY, Top + 7, 1); }
 				}
 
 				// Decoration on walkable tiles.
@@ -1261,6 +1310,11 @@ void ACMArea::SpawnTownFolk()
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
+		if (Type == TEXT("Lamp"))
+		{
+			World->SpawnActor<ACMLampPost>(ACMLampPost::StaticClass(), TileToWorld(E.Tile), FRotator(0, 90.f, 0), Params);
+			continue;
+		}
 		if (Type.StartsWith(TEXT("Chest")))
 		{
 			// "Chest" faces south (toward the camera); ChestE / ChestW / ChestN turn it.

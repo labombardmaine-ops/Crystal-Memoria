@@ -209,6 +209,13 @@ spawns = [
     ("BoatEW", 3, 18),
     ("BoatNS", 17, 37),
     ("ChestN", 36, 34),
+    ("Lamp", 17, 16),
+    ("Lamp", 29, 16),
+    ("Lamp", 17, 24),
+    ("Lamp", 29, 24),
+    ("Lamp", 41, 17),
+    ("Lamp", 41, 22),
+    ("Lamp", 8, 19),
 ]
 
 for name, x, y in spawns:
