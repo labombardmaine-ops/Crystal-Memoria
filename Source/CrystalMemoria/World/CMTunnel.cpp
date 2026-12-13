@@ -315,6 +315,8 @@ void ACMTunnel::Tick(float DeltaSeconds)
 	}
 	SetFade(Roof, RoofMID, RoofFade, bRoofOff ? 0.85f : 0.f, DeltaSeconds);
 	SetFade(NearWall, WallMID, WallFade, bWallOff ? 0.85f : 0.f, DeltaSeconds);
+	// The name board hangs on the near wall: it gets out of the way with it.
+	if (Board) { Board->SetVisibility(WallFade < 0.3f, true); }
 	// Lanterns: lit from dusk to dawn.
 	const float H = ACMDayNight::GetHour(this);
 	LampOn = FMath::FInterpConstantTo(LampOn, (H >= 18.f || H < 6.5f) ? 1.f : 0.f, DeltaSeconds, 1.f);
