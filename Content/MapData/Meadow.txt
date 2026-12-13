@@ -180,9 +180,9 @@ Reedskitter 50 64
 Shoalcrab 39 42
 Shoalcrab 42 48
 Shoalcrab 54 59
-Thornhorn 70 18
-Thornhorn 80 26
-Thornhorn 74 12
+Tuskboar 70 18
+Tuskboar 80 26
+Tuskboar 74 12
 Capling 66 24
 CrystalSnapper 84 13
 [margin]

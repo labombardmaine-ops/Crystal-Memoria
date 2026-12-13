@@ -8,6 +8,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 ACMCombatCharacter::ACMCombatCharacter()
 {
@@ -56,6 +58,68 @@ UProceduralMeshComponent* ACMCombatCharacter::AddPart(FName Name, const FCMVoxel
 	PartGrids.Add(Grid);
 	PartPivots.Add(Pivot);
 	return Part;
+}
+
+TMap<FName, UProceduralMeshComponent*> ACMCombatCharacter::LoadVoxelModel(const FString& Name, UMaterialInterface* GlowMaterial)
+{
+	TMap<FName, UProceduralMeshComponent*> Out;
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), Name + TEXT(".cmvox"));
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *Path) || Lines.Num() < 3 || !Lines[0].StartsWith(TEXT("CMVOX")))
+	{
+		UE_LOG(LogTemp, Error, TEXT("LoadVoxelModel: can't read %s"), *Path);
+		return Out;
+	}
+	auto Nums = [](const FString& L, int32 Skip)
+	{
+		TArray<FString> T; L.ParseIntoArrayWS(T);
+		TArray<float> V;
+		for (int32 I = Skip; I < T.Num(); ++I) { V.Add(FCString::Atof(*T[I])); }
+		return V;
+	};
+	int32 Line = 1;
+	TArray<float> O = Nums(Lines[Line++], 1);
+	const FVector Origin(O[0], O[1], O[2]);
+	const int32 NumColors = FCString::Atoi(*Lines[Line++].RightChop(7));
+	TArray<uint8> Map;
+	for (int32 I = 0; I < NumColors; ++I)
+	{
+		TArray<float> C = Nums(Lines[Line++], 0);
+		Map.Add(CMPal::AddColor(FColor((uint8)C[0], (uint8)C[1], (uint8)C[2])));
+	}
+	TMap<FName, FVector> Pivots;
+	while (Line < Lines.Num())
+	{
+		TArray<FString> T; Lines[Line++].ParseIntoArrayWS(T);
+		if (T.Num() < 8 || T[0] != TEXT("part")) continue;
+		const FName PartName(*T[1]);
+		const FName Parent = T[2] == TEXT("-") ? NAME_None : FName(*T[2]);
+		const FVector Pivot(FCString::Atof(*T[3]), FCString::Atof(*T[4]), FCString::Atof(*T[5]));
+		const bool bGlow = FCString::Atoi(*T[6]) != 0;
+		const int32 N = FCString::Atoi(*T[7]);
+		TArray<FIntVector> Vox; TArray<uint8> Col;
+		FIntVector Lo(MAX_int32), Hi(MIN_int32);
+		for (int32 I = 0; I < N && Line < Lines.Num(); ++I)
+		{
+			TArray<FString> V; Lines[Line++].ParseIntoArrayWS(V);
+			if (V.Num() < 4) continue;
+			const FIntVector P(FCString::Atoi(*V[0]), FCString::Atoi(*V[1]), FCString::Atoi(*V[2]));
+			Vox.Add(P); Col.Add(Map.IsValidIndex(FCString::Atoi(*V[3])) ? Map[FCString::Atoi(*V[3])] : 1);
+			Lo = FIntVector(FMath::Min(Lo.X, P.X), FMath::Min(Lo.Y, P.Y), FMath::Min(Lo.Z, P.Z));
+			Hi = FIntVector(FMath::Max(Hi.X, P.X), FMath::Max(Hi.Y, P.Y), FMath::Max(Hi.Z, P.Z));
+		}
+		if (Vox.Num() == 0) { Lo = Hi = FIntVector(0); }
+		FCMVoxelGrid G(Hi.X - Lo.X + 1, Hi.Y - Lo.Y + 1, Hi.Z - Lo.Z + 1);
+		for (int32 I = 0; I < Vox.Num(); ++I) { G.Set(Vox[I].X - Lo.X, Vox[I].Y - Lo.Y, Vox[I].Z - Lo.Z, Col[I]); }
+		UProceduralMeshComponent* ParentComp = Parent.IsNone() ? nullptr : Out.FindRef(Parent);
+		const FVector ParentPivot = ParentComp ? Pivots[Parent] : Origin;
+		UProceduralMeshComponent* Part = AddPart(PartName, G, Pivot - FVector(Lo), ParentComp, Pivot - ParentPivot);
+		if (bGlow && GlowMaterial) { Part->SetMaterial(0, GlowMaterial); }
+		if (bGlow) { for (uint8 C : Col) { GlowColors.Add(C); } }
+		Out.Add(PartName, Part);
+		Pivots.Add(PartName, Pivot);
+	}
+	return Out;
 }
 
 FVector ACMCombatCharacter::FeetLocation() const
@@ -117,7 +181,7 @@ void ACMCombatCharacter::BurstIntoVoxels(const FVector& Away, int32 MaxVoxels, b
 					P.GlowDecay = 4.f;
 					P.SpinSpeed = FMath::FRandRange(-600.f, 600.f);
 					P.bBounce = true;
-					if (GlowColor != 0 && V == GlowColor)
+					if ((GlowColor != 0 && V == GlowColor) || GlowColors.Contains(V))
 					{
 						// Crystal shards: fly highest, keep glowing, fade last.
 						P.Velocity.Z += FMath::FRandRange(500.f, 800.f) * Power;

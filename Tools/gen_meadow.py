@@ -207,7 +207,7 @@ spawns = [
     ("Capling", 54, 46), ("Reedskitter", 49, 44), ("Reedskitter", 58, 50),
     ("Reedskitter", 50, 64), ("Shoalcrab", 45, 34), ("Shoalcrab", 38, 52), ("Shoalcrab", 54, 60),
     # Zone 3
-    ("Thornhorn", 70, 18), ("Thornhorn", 80, 26), ("Thornhorn", 74, 12), ("Capling", 66, 24),
+    ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
     ("CrystalSnapper", 84, 13),
 ]

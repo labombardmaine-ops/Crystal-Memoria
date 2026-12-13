@@ -57,25 +57,50 @@ protected:
 	float StrafeSign = 1.f;
 };
 
-/** Horned brute: paws the ground, then charges in a straight line. Stuns itself on obstacles. */
+/**
+ * Tuskboar: a stocky wild boar. Paws the ground and snorts, then charges in a straight line at
+ * where the hero stood and gores upward with its tusks. Charging into a tree, rock or wall
+ * crashes it: it sits dazed under circling stars (double damage) and then shakes it off.
+ */
 UCLASS()
-class CRYSTALMEMORIA_API ACMThornhorn : public ACMEnemy
+class CRYSTALMEMORIA_API ACMTuskboar : public ACMEnemy
 {
 	GENERATED_BODY()
 public:
-	ACMThornhorn();
+	ACMTuskboar();
 protected:
-	enum class EState : uint8 { Roam, Windup, Charge, Stunned };
+	enum class EState : uint8 { Roam, Paw, Charge, Gore, Recover, Crash, Dazed, Shake };
 	virtual void BuildBody() override;
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
-	virtual float CurrentContactDamage() const override { return State == EState::Charge ? ContactDamage * 1.6f : ContactDamage; }
-	virtual bool IsContactDangerous() const override { return State != EState::Stunned; }
+	virtual float CurrentContactDamage() const override { return State == EState::Charge ? ContactDamage * 1.4f : ContactDamage; }
+	virtual bool IsContactDangerous() const override { return State != EState::Dazed && State != EState::Crash && State != EState::Shake && State != EState::Recover; }
+	void SetState(EState S);
+	/** Sharp stop against blocking geometry: debris by what was hit, then dazed. */
+	void StartCrash();
+	FVector SnoutLocation() const;
+
 	EState State = EState::Roam;
 	FVector ChargeDir = FVector::ForwardVector;
-	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Legs;
+	FVector ChargeStart = FVector::ZeroVector;
+	float ChargeLength = 0.f;
+	FVector LastChargeLoc = FVector::ZeroVector;
+	float BlockedTime = 0.f;
+	bool bGoreHit = false;
+	/** No new charge before this time; after a crash it also backs off sideways first. */
+	float NoChargeUntil = 0.f;
+	FVector BackOffDir = FVector::ZeroVector;
+	float BackOffUntil = 0.f;
+	float NextPuff = 0.f;
+
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BodyPart;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> HeadPart;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TailPart;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> DizzyEyes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Legs;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Stars;
+	UPROPERTY(Transient) TObjectPtr<class ACMArea> Area;
 };
 
 /** One crystal shard due to burst out of the ground. */
@@ -140,5 +165,7 @@ protected:
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Crystals;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> CrystalMaterial;
 	float CrystalGlow = 0.1f;
+	FVector HeadRest = FVector::ZeroVector;
+	float TailYaw = 180.f, TailPitch = -8.f;
 };
 

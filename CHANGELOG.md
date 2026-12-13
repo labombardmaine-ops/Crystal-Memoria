@@ -8,7 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - The Giant Crystal Snapper replaces the Mossback as the Brackenfold Meadow mini-boss: a huge
-  snapping turtle with a stepped, spiked, mossy shell and three clusters of glowing crystals.
+  snapping turtle with a spiked, mossy shell and three clusters of glowing crystals. Its body is
+  voxelized from Matt's 3D model.
   - It stomps toward you and snaps with a short bite up close.
   - Signature attack: it rears up as its crystals flare, lunges at where you stood, then slams the
     ground. The slam cracks the earth, sends out a shockwave ring (jump over it) and a line of
@@ -18,6 +19,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
     takes extra damage, most of all from charged slashes and fire.
   - It bursts into voxels and its crystals shatter into glowing shards when defeated.
   - Saves that beat the Mossback count it as defeated.
+- The Tuskboar replaces the Thornhorn: a stocky reddish-brown boar with a spiky dark mane,
+  pink snout and curved ivory tusks.
+  - It paws the dirt and snorts steam, charges at where you stood, then rears and gores upward
+    with its tusks. A hit tosses you up and back. It stands panting for a moment afterward.
+  - If it charges into a tree, rock, cliff or house it crashes: splinters and falling leaves
+    (stone chips on rock), a scuff mark on the trunk, then it sits dazed under circling stars and
+    takes double damage, shakes it off and backs away before charging again.
+
+### Added
+- Tools/voxelize_model.py turns a textured 3D model (GLB) into a voxel model in Content/Models,
+  split into animated parts (head, jaw, legs, tail, crystals). The game builds characters from
+  these files.
 
 ## [0.3.0] - 2026-12-13
 

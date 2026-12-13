@@ -81,6 +81,13 @@ protected:
 		USceneComponent* Parent, const FVector& LocalOffsetVoxels);
 
 	/**
+	 * Builds the body from a voxelized model file, Content/Models/<Name>.cmvox (made by
+	 * Tools/voxelize_model.py). Every part becomes a voxel part with its parent and pivot from the
+	 * file; parts marked glow get GlowMaterial. Returns the parts by name (empty if it failed).
+	 */
+	TMap<FName, UProceduralMeshComponent*> LoadVoxelModel(const FString& Name, UMaterialInterface* GlowMaterial = nullptr);
+
+	/**
 	 * Hides the body and throws every voxel of it into the voxel FX pool.
 	 * Away: point the burst flies away from (the hero). Radial bursts fly out in every direction.
 	 * GlowColor: palette index whose voxels become glowing shards that fly highest and fade last.
@@ -104,6 +111,8 @@ protected:
 	/** Voxel grids and pivots of each part, kept for death bursts. */
 	TArray<FCMVoxelGrid> PartGrids;
 	TArray<FVector> PartPivots;
+	/** Palette indices that burst as glowing crystal shards (from glowing model parts). */
+	TSet<uint8> GlowColors;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;

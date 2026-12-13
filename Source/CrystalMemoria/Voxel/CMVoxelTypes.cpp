@@ -38,6 +38,8 @@ namespace CMPal
 			S(SnapSkin, 74, 90, 76);  S(SnapSkinLight, 108, 126, 106); S(SnapSkinDark, 50, 62, 54); S(SnapOutline, 32, 40, 36);
 			S(Ivory, 236, 226, 196);  S(MouthRed, 112, 40, 36); S(Plastron, 196, 172, 128); S(SnapBelly, 150, 162, 140);
 			S(SnapCrystal, 127, 224, 255); S(SnapCrystalLight, 210, 248, 255); S(CrackDark, 34, 28, 26);
+			S(BoarFur, 150, 74, 42); S(BoarFurLight, 182, 104, 62); S(BoarFurDark, 102, 52, 32); S(BoarMane, 56, 34, 24);
+			S(BoarPink, 226, 146, 146); S(BoarNostril, 70, 30, 34); S(StarYellow, 255, 224, 70); S(WoodChip, 226, 196, 140);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
 			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);
@@ -66,6 +68,24 @@ namespace CMPal
 			return L;
 		}();
 		return Table;
+	}
+
+	uint8 AddColor(const FColor& C)
+	{
+		TArray<FColor>& Table = const_cast<TArray<FColor>&>(Colors());
+		TArray<FLinearColor>& Lin = const_cast<TArray<FLinearColor>&>(LinearColors());
+		int32 Best = 1, BestD = MAX_int32;
+		for (int32 I = 1; I < Table.Num(); ++I)
+		{
+			const FColor& T = Table[I];
+			const int32 D = FMath::Square(T.R - C.R) + FMath::Square(T.G - C.G) + FMath::Square(T.B - C.B);
+			if (D == 0) return (uint8)I;
+			if (D < BestD) { BestD = D; Best = I; }
+		}
+		if (Table.Num() >= 255) return (uint8)Best;
+		Table.Add(FColor(C.R, C.G, C.B, 255));
+		Lin.Add(FLinearColor::FromSRGBColor(Table.Last()));
+		return (uint8)(Table.Num() - 1);
 	}
 }
 

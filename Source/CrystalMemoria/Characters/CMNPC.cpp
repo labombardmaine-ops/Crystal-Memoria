@@ -230,7 +230,7 @@ TArray<FText> ACMNPC::GetLines() const
 		return { NSLOCTEXT("CM", "Vil1", "Fishing's been poor. Some days I just watch the boats."),
 		         NSLOCTEXT("CM", "Vil1b", "Tall grass hides Reedskitters. If the reeds twitch, step back.") };
 	case 2:
-		return { NSLOCTEXT("CM", "Vil2", "Thornhorns charge in a straight line. Lead one into a rock and it'll stun itself silly.") };
+		return { NSLOCTEXT("CM", "Vil2", "Tuskboars paw the dirt before they charge. Lead one into a tree or a rock and it'll sit there seeing stars.") };
 	default:
 		return { NSLOCTEXT("CM", "Vil3", "Hold your attack to fill the Memory crystals. The more you fill, the bigger the wave."),
 		         NSLOCTEXT("CM", "Vil3b", "And if you get hurt, Q calls on Mending Light, as long as you have the MP.") };

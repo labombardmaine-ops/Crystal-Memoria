@@ -45,6 +45,8 @@ namespace CMPal
 		// Giant Crystal Snapper
 		SnapSkin, SnapSkinLight, SnapSkinDark, SnapOutline, Ivory, MouthRed, Plastron, SnapBelly,
 		SnapCrystal, SnapCrystalLight, CrackDark,
+		// Tuskboar
+		BoarFur, BoarFurLight, BoarFurDark, BoarMane, BoarPink, BoarNostril, StarYellow, WoodChip,
 		Count
 	};
 
@@ -53,6 +55,12 @@ namespace CMPal
 
 	/** Linear colors (what the vertex color material expects). */
 	CRYSTALMEMORIA_API const TArray<FLinearColor>& LinearColors();
+
+	/**
+	 * Palette index for an extra color (voxelized models bring their own colors). Reuses an
+	 * identical entry; appends otherwise, up to 255 entries, then falls back to the nearest one.
+	 */
+	CRYSTALMEMORIA_API uint8 AddColor(const FColor& C);
 }
 
 /** Dense 3D voxel volume of palette indices. */

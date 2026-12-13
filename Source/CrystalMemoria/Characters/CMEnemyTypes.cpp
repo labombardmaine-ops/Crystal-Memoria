@@ -10,6 +10,8 @@
 #include "Effects/CMVoxelFX.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "EngineUtils.h"
+#include "World/CMArea.h"
 
 using namespace CMPal;
 
@@ -231,10 +233,21 @@ void ACMShoalcrab::Tick(float DeltaSeconds)
 }
 
 // =============================================================================================
-// Thornhorn
+// Tuskboar
 // =============================================================================================
 
-ACMThornhorn::ACMThornhorn()
+namespace
+{
+	constexpr float BoarChargeSpeed = 1250.f;
+	constexpr float BoarPawTime = 0.8f;
+	constexpr float BoarGoreTime = 0.42f;
+	constexpr float BoarRecoverTime = 0.7f;
+	constexpr float BoarCrashTime = 0.3f;
+	constexpr float BoarDazeTime = 2.5f;
+	constexpr float BoarShakeTime = 0.6f;
+}
+
+ACMTuskboar::ACMTuskboar()
 {
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 60.f);
 	MaxHealth = 44.f; ContactDamage = 9.f; MoveSpeed = 200.f; XPReward = 16; GoldMin = 5; GoldMax = 10;
@@ -242,114 +255,476 @@ ACMThornhorn::ACMThornhorn()
 	BodyVoxelSize = 8.f;
 }
 
-void ACMThornhorn::BuildBody()
+void ACMTuskboar::BuildBody()
 {
-	// Stocky four-legged brute with a heavy brow and two forward horns.
-	FCMVoxelGrid Body(12, 9, 7);
-	Body.Ellipsoid(6, 4.5f, 3.5f, 6.f, 4.5f, 3.5f, HornBrown);
-	Body.Box(0, 0, 0, 11, 8, 1, HornBrownDark);
-	Body.Box(2, 3, 6, 8, 5, 7, HornBrownDark); // mane ridge
-	AddPart(TEXT("Body"), Body, FVector(6, 4.5f, 0), nullptr, FVector(0, 0, 5));
+	// Barrel body with a shoulder hump, mottled reddish-brown fur and a spiky dark mane.
+	FCMVoxelGrid Body(15, 10, 11);
+	Body.Ellipsoid(7.f, 5.f, 4.4f, 7.2f, 4.9f, 4.2f, BoarFur);
+	Body.Ellipsoid(10.f, 5.f, 5.6f, 4.2f, 4.4f, 3.6f, BoarFur);
+	for (int32 Z = 0; Z < 11; ++Z)
+		for (int32 Y = 0; Y < 10; ++Y)
+			for (int32 X = 0; X < 15; ++X)
+			{
+				if (Body.Get(X, Y, Z) == 0) continue;
+				const float N = CMHash01(X / 2, Y / 2, Z / 2, 811);
+				const float F = CMHash01(X, Y, Z, 812);
+				uint8 C = N < 0.22f ? BoarFurDark : (F < 0.3f ? BoarFurLight : BoarFur);
+				if (Z <= 1) { C = BoarFurDark; }
+				Body.Set(X, Y, Z, C);
+			}
+	// Mane: spikes along the spine, taller over the shoulders.
+	for (int32 X = 1; X < 15; ++X)
+	{
+		int32 Top = -1;
+		for (int32 Z = 10; Z >= 0; --Z) { if (Body.Get(X, 5, Z) || Body.Get(X, 4, Z)) { Top = Z; break; } }
+		if (Top < 0 || Top >= 10) continue;
+		const int32 H = (X % 2 == 0) ? (X >= 8 ? 2 : 1) : 1;
+		for (int32 K = 1; K <= H && Top + K < 11; ++K) { Body.Set(X, 4, Top + K, BoarMane); Body.Set(X, 5, Top + K, BoarMane); }
+		if (X % 3 == 0 && Top + 1 < 11) { Body.Set(X, 3, Top, BoarMane); Body.Set(X, 6, Top, BoarMane); }
+	}
+	BodyPart = AddPart(TEXT("Body"), Body, FVector(7, 5, 0), nullptr, FVector(0, 0, 4));
 
-	FCMVoxelGrid H(6, 7, 6);
-	H.Box(0, 0, 0, 5, 6, 4, HornBrown);
-	H.Box(4, 1, 0, 5, 5, 1, HornBrownDark); // snout
-	H.Set(5, 2, 1, Black); H.Set(5, 4, 1, Black);
-	H.Box(5, 1, 3, 5, 1, 3, BossCrystal); H.Box(5, 5, 3, 5, 5, 3, BossCrystal); // eyes
-	H.Box(0, 0, 4, 5, 6, 4, HornBrownDark); // brow
-	H.Box(3, 0, 5, 5, 0, 5, Horn); H.Box(3, 6, 5, 5, 6, 5, Horn);
-	FCMVoxelGrid Horns(5, 9, 3);
-	Horns.Box(0, 0, 0, 4, 0, 0, Horn); Horns.Box(3, 0, 1, 4, 0, 2, Horn);
-	Horns.Box(0, 8, 0, 4, 8, 0, Horn); Horns.Box(3, 8, 1, 4, 8, 2, Horn);
-	HeadPart = AddPart(TEXT("Head"), H, FVector(0, 3.5f, 2), nullptr, FVector(10, 0, 9));
-	AddPart(TEXT("Horns"), Horns, FVector(0, 4.5f, 0), HeadPart, FVector(4, 0, 3));
+	// Head: low and forward. Pink snout disc with nostrils, small angry eyes under heavy brows,
+	// pointed ears with pink insides, ivory tusks curling up out of the lower jaw.
+	FCMVoxelGrid H(10, 10, 10);
+	H.Box(0, 2, 1, 5, 7, 6, BoarFur);
+	H.Box(0, 3, 7, 3, 6, 7, BoarFur);
+	H.Set(0, 2, 6, 0); H.Set(0, 7, 6, 0); H.Set(5, 2, 6, 0); H.Set(5, 7, 6, 0); H.Set(5, 2, 1, 0); H.Set(5, 7, 1, 0);
+	H.Box(1, 3, 2, 4, 6, 5, BoarFurLight);
+	H.Box(0, 2, 1, 5, 2, 1, BoarFurDark); H.Box(0, 7, 1, 5, 7, 1, BoarFurDark);
+	H.Box(0, 4, 8, 2, 5, 8, BoarMane); H.Set(1, 4, 9, BoarMane); H.Set(1, 5, 9, BoarMane);
+	H.Box(6, 3, 1, 8, 6, 4, BoarFurLight);
+	H.Box(6, 3, 1, 8, 6, 1, BoarFurDark); // jaw line
+	H.Box(9, 3, 1, 9, 6, 4, BoarPink);
+	H.Set(9, 4, 2, BoarNostril); H.Set(9, 5, 2, BoarNostril);
+	H.Set(4, 2, 4, Black); H.Set(4, 7, 4, Black);           // eyes
+	H.Box(3, 2, 5, 5, 2, 5, BoarMane); H.Box(3, 7, 5, 5, 7, 5, BoarMane); // heavy brows
+	H.Set(5, 3, 6, BoarMane); H.Set(5, 6, 6, BoarMane);
+	H.Box(1, 1, 7, 2, 2, 8, BoarFur); H.Box(1, 7, 7, 2, 8, 8, BoarFur); // ears
+	H.Set(1, 1, 9, BoarFur); H.Set(1, 8, 9, BoarFur);
+	H.Set(2, 1, 8, BoarPink); H.Set(2, 8, 8, BoarPink); H.Set(2, 2, 7, BoarPink); H.Set(2, 7, 7, BoarPink);
+	for (int32 S = 0; S < 2; ++S) // tusks
+	{
+		const int32 Y0 = S == 0 ? 2 : 7, Y1 = S == 0 ? 1 : 8;
+		H.Set(6, Y0, 1, Ivory); H.Set(7, Y0, 1, Ivory); H.Set(8, Y1, 2, Ivory); H.Set(8, Y1, 3, Ivory); H.Set(8, Y1, 4, Horn); H.Set(7, Y1, 5, Horn);
+	}
+	HeadPart = AddPart(TEXT("Head"), H, FVector(0, 4.5f, 3), BodyPart, FVector(6, 0, 1));
 
+	// Dizzy eyes: white swirls over the eyes, shown only while dazed.
+	FCMVoxelGrid Dz(3, 10, 3);
+	for (int32 Y : { 1, 8 })
+	{
+		Dz.Set(0, Y, 0, EyeWhite); Dz.Set(2, Y, 0, EyeWhite); Dz.Set(1, Y, 1, EyeWhite); Dz.Set(0, Y, 2, EyeWhite); Dz.Set(2, Y, 2, EyeWhite);
+	}
+	DizzyEyes = AddPart(TEXT("DizzyEyes"), Dz, FVector(1.5f, 4.5f, 1.5f), HeadPart, FVector(1.5f, 0, 1.5f));
+	DizzyEyes->SetVisibility(false);
+
+	// Thin curly tail with a dark tuft.
+	FCMVoxelGrid T(3, 1, 5);
+	T.Set(2, 0, 4, BoarFur); T.Set(1, 0, 4, BoarFur); T.Set(0, 0, 3, BoarFur); T.Set(1, 0, 2, BoarFur); T.Set(0, 0, 1, BoarMane); T.Set(0, 0, 0, BoarMane);
+	TailPart = AddPart(TEXT("Tail"), T, FVector(2.5f, 0.5f, 4), BodyPart, FVector(-7, 0, 6));
+
+	// Short legs with black split hooves.
 	FCMVoxelGrid Leg(3, 3, 5);
-	Leg.Box(0, 0, 0, 2, 2, 4, HornBrownDark);
-	Leg.Box(0, 0, 0, 2, 2, 0, Black);
-	Legs.Add(AddPart(TEXT("LegFL"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(3.5f, -3, 5)));
-	Legs.Add(AddPart(TEXT("LegFR"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(3.5f, 3, 5)));
-	Legs.Add(AddPart(TEXT("LegBL"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(-3.5f, -3, 5)));
-	Legs.Add(AddPart(TEXT("LegBR"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(-3.5f, 3, 5)));
+	Leg.Box(0, 0, 2, 2, 2, 4, BoarFurDark);
+	Leg.Box(0, 0, 0, 2, 2, 1, Black);
+	Leg.Set(2, 1, 0, BoarMane); Leg.Set(2, 1, 1, BoarMane);
+	Legs.Add(AddPart(TEXT("LegFL"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(4, -2.6f, 5)));
+	Legs.Add(AddPart(TEXT("LegFR"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(4, 2.6f, 5)));
+	Legs.Add(AddPart(TEXT("LegBL"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(-4.2f, -2.6f, 5)));
+	Legs.Add(AddPart(TEXT("LegBR"), Leg, FVector(1.5f, 1.5f, 5), nullptr, FVector(-4.2f, 2.6f, 5)));
+
+	// Dizzy stars (shown only while dazed).
+	FCMVoxelGrid Star(3, 3, 1);
+	Star.Set(1, 0, 0, StarYellow); Star.Set(0, 1, 0, StarYellow); Star.Set(1, 1, 0, StarYellow); Star.Set(2, 1, 0, StarYellow); Star.Set(1, 2, 0, StarYellow);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		UProceduralMeshComponent* P = AddPart(*FString::Printf(TEXT("Star%d"), I), Star, FVector(1.5f, 1.5f, 0.5f), nullptr, FVector::ZeroVector);
+		P->SetVisibility(false);
+		P->SetCastShadow(false);
+		Stars.Add(P);
+	}
+
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
 }
 
-float ACMThornhorn::ModifyDamage(const FCMHit& Hit, float Damage) const
+float ACMTuskboar::ModifyDamage(const FCMHit& Hit, float Damage) const
 {
-	return State == EState::Stunned ? Damage * 2.f : Damage;
+	return State == EState::Dazed || State == EState::Crash ? Damage * 2.f : Damage;
 }
 
-void ACMThornhorn::UpdateAI(float DeltaSeconds)
+void ACMTuskboar::SetState(EState S)
+{
+	State = S; StateTime = 0.f;
+	GetCharacterMovement()->MaxWalkSpeed = S == EState::Charge ? BoarChargeSpeed : MoveSpeed;
+	const bool bDazed = S == EState::Dazed;
+	for (UProceduralMeshComponent* P : Stars) { P->SetVisibility(bDazed); }
+	DizzyEyes->SetVisibility(bDazed || S == EState::Crash);
+}
+
+FVector ACMTuskboar::SnoutLocation() const
+{
+	return HeadPart->GetComponentTransform().TransformPosition(FVector(10.f * BodyVoxelSize, 0, 0));
+}
+
+void ACMTuskboar::UpdateAI(float DeltaSeconds)
 {
 	UCharacterMovementComponent* M = GetCharacterMovement();
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	const float T = Now();
 	switch (State)
 	{
 	case EState::Roam:
-		if (DistToHero() < AggroRadius && !Hero->IsDead() && StateTime > 1.f)
+		if (T < BackOffUntil)
 		{
-			State = EState::Windup; StateTime = 0.f;
+			MoveToward(GetActorLocation() + BackOffDir * 300.f, 0.6f);
+		}
+		else if (DistToHero() < AggroRadius && !Hero->IsDead() && StateTime > 1.f && T >= NoChargeUntil)
+		{
+			SetState(EState::Paw);
 			ChargeDir = DirToHero();
 		}
 		else if (DistToHero() < AggroRadius) { MoveToward(Hero->GetActorLocation(), 0.4f); }
 		else { Wander(DeltaSeconds); }
 		break;
-	case EState::Windup:
+
+	case EState::Paw:
+	{
+		M->Velocity = FVector(0, 0, M->Velocity.Z);
 		ChargeDir = DirToHero();
 		FaceYaw(ChargeDir.Rotation().Yaw, DeltaSeconds, 720.f, false);
-		if (StateTime > 0.85f)
+		// Front hoof scrapes the ground: small dust puffs at the hoof.
+		if (FX && StateTime < 0.55f && StateTime >= NextPuff)
 		{
-			State = EState::Charge; StateTime = 0.f;
-			M->MaxWalkSpeed = 1250.f;
+			NextPuff = StateTime + 0.16f;
+			const FVector Hoof = Legs[0]->GetComponentLocation() - FVector(0, 0, 5.f * BodyVoxelSize) - ChargeDir * 10.f;
+			FX->Dust(FVector(Hoof.X, Hoof.Y, FX->GroundZ(Hoof)), 4, 45.f, 6.f, 0.5f, -ChargeDir * 90.f);
+		}
+		// Snort: two grey-white steam puffs out of the snout.
+		if (FX && StateTime >= 0.55f && NextPuff < 100.f)
+		{
+			NextPuff = 1000.f;
+			const FVector Snout = SnoutLocation();
+			for (int32 I = 0; I < 10; ++I)
+			{
+				FCMVoxelParticle P;
+				P.Location = Snout + FMath::VRand() * 6.f;
+				P.Velocity = ChargeDir * FMath::FRandRange(80.f, 160.f) + FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(10.f, 60.f));
+				P.Color = FMath::RandBool() ? FLinearColor(0.92f, 0.94f, 0.96f) : FLinearColor(0.7f, 0.72f, 0.75f);
+				P.Size = FMath::FRandRange(5.f, 8.f); P.Life = FMath::FRandRange(0.45f, 0.7f); P.FadeStart = 0.3f;
+				P.Gravity = -60.f; P.Drag = 3.f; P.Grow = 10.f;
+				FX->Add(P);
+			}
+		}
+		if (StateTime > BoarPawTime)
+		{
+			SetState(EState::Charge);
+			ChargeStart = LastChargeLoc = GetActorLocation();
+			BlockedTime = 0.f;
+			ChargeLength = FMath::Clamp(FVector::Dist2D(ChargeStart, Hero->GetActorLocation()) + 120.f, 300.f, 1500.f);
+			bGoreHit = false;
 		}
 		break;
+	}
+
 	case EState::Charge:
-		M->Velocity = FVector(ChargeDir * 1250.f) + FVector(0, 0, M->Velocity.Z);
+	{
 		FaceYaw(ChargeDir.Rotation().Yaw, DeltaSeconds, 9999.f, false);
-		// Slammed into a cliff, tree or boulder?
-		if (StateTime > 0.15f && GetVelocity().Size2D() < 400.f)
+		const float Done = FVector::Dist2D(ChargeStart, GetActorLocation());
+		const bool bHeroClose = !Hero->IsDead() && DistToHero() < 150.f + 48.f && FVector::DotProduct(DirToHero(), ChargeDir) > 0.2f;
+		if (bHeroClose)
 		{
-			State = EState::Stunned; StateTime = 0.f;
-			M->MaxWalkSpeed = MoveSpeed;
-			LaunchCharacter(-ChargeDir * 300.f + FVector(0, 0, 300.f), true, true);
-			Flash(0.5f, FLinearColor(1.f, 1.f, 0.4f));
-			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() + ChargeDir * 40.f, 26, 260.f, 10.f, 1.f, FVector(0, 0, 90.f)); }
+			SetState(EState::Gore);
 		}
-		else if (StateTime > 1.4f)
+		else if (StateTime > 0.12f && (BlockedTime += (FVector::DotProduct(GetActorLocation() - LastChargeLoc, ChargeDir) < BoarChargeSpeed * 0.45f * DeltaSeconds ? DeltaSeconds : -BlockedTime)) > 0.05f)
 		{
-			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 14, 180.f, 9.f, 0.9f); }
-			State = EState::Roam; StateTime = 0.f;
-			M->MaxWalkSpeed = MoveSpeed;
+			StartCrash(); // slammed into a tree, rock, wall or house: barely moving forward any more
+		}
+		else if (Done >= ChargeLength || StateTime > 1.6f)
+		{
+			SetState(EState::Gore);
+		}
+		if (State == EState::Charge) { M->Velocity = FVector(ChargeDir * BoarChargeSpeed) + FVector(0, 0, M->Velocity.Z); }
+		LastChargeLoc = GetActorLocation();
+		break;
+	}
+
+	case EState::Gore:
+	{
+		// Skid to a stop while rearing up and hooking the tusks upward.
+		M->Velocity = FVector(ChargeDir * BoarChargeSpeed * FMath::Max(0.f, 0.35f - StateTime * 2.f)) + FVector(0, 0, M->Velocity.Z);
+		if (StateTime >= 0.1f && NextPuff < 2000.f)
+		{
+			NextPuff = 3000.f;
+			if (FX)
+			{
+				// White swipe arc in front of the tusks, rising from low to high, with a sparkle.
+				const FVector Base = FeetLocation() + ChargeDir * 85.f;
+				const FVector Side = FVector::CrossProduct(FVector::UpVector, ChargeDir);
+				for (int32 I = 0; I < 14; ++I)
+				{
+					const float A = FMath::Lerp(-0.9f, 1.1f, I / 13.f);
+					FCMVoxelParticle P;
+					P.Location = Base + ChargeDir * (FMath::Cos(A) * 55.f) + FVector(0, 0, 45.f + FMath::Sin(A) * 55.f) + Side * FMath::FRandRange(-25.f, 25.f);
+					P.Velocity = FVector(0, 0, 120.f) + ChargeDir * 60.f;
+					P.Color = FLinearColor(1.f, 1.f, 1.f);
+					P.Size = I % 3 == 0 ? 7.f : 5.f; P.Life = 0.22f + I * 0.008f; P.FadeStart = 0.2f;
+					P.Gravity = 0.f; P.Drag = 4.f; P.Glow = 1.2f; P.GlowDecay = 3.f;
+					FX->Add(P);
+				}
+				for (int32 I = 0; I < 5; ++I)
+				{
+					FCMVoxelParticle P;
+					P.Location = Base + FVector(0, 0, 100.f);
+					P.Velocity = FMath::VRand() * 160.f + FVector(0, 0, 80.f);
+					P.Color = FLinearColor(1.f, 0.95f, 0.7f);
+					P.Size = 4.f; P.Life = 0.35f; P.FadeStart = 0.3f; P.Gravity = 200.f; P.Glow = 2.f; P.GlowDecay = 4.f; P.SpinSpeed = 600.f;
+					FX->Add(P);
+				}
+			}
+			// The gore: hits a hero in front and tosses them up and back.
+			if (!Hero->IsDead() && DistToHero() < 190.f && FVector::DotProduct(DirToHero(), ChargeDir) > 0.1f)
+			{
+				FCMHit Hit;
+				Hit.Damage = 12.f; Hit.Source = this; Hit.Direction = ChargeDir; Hit.Knockback = 520.f;
+				if (Hero->ReceiveHit(Hit) == ECMHitResult::Damaged)
+				{
+					Hero->LaunchCharacter(ChargeDir * 520.f + FVector(0, 0, 560.f), true, true);
+					Hero->AddCameraShake(0.5f, 0.25f);
+				}
+				bGoreHit = true;
+			}
+		}
+		if (StateTime > BoarGoreTime)
+		{
+			SetState(EState::Recover);
+			NextPuff = 0.f;
+			if (FX) { FX->DustRing(FeetLocation(), 10, 110.f, 7.f, 0.8f); }
 		}
 		break;
-	case EState::Stunned:
-		if (StateTime > 1.6f) { State = EState::Roam; StateTime = 0.f; }
+	}
+
+	case EState::Recover:
+		M->Velocity = FVector(0, 0, M->Velocity.Z);
+		if (StateTime > BoarRecoverTime)
+		{
+			SetState(EState::Roam);
+			NoChargeUntil = T + 1.f;
+		}
+		break;
+
+	case EState::Crash:
+		if (StateTime > BoarCrashTime) { SetState(EState::Dazed); }
+		break;
+
+	case EState::Dazed:
+		M->Velocity = FVector(0, 0, M->Velocity.Z);
+		if (FX && FMath::FRand() < DeltaSeconds * 6.f)
+		{
+			// Little sparkles around the circling stars.
+			FCMVoxelParticle P;
+			P.Location = HeadPart->GetComponentLocation() + FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(70.f, 100.f));
+			P.Velocity = FVector(0, 0, 30.f);
+			P.Color = FLinearColor(1.f, 0.95f, 0.6f);
+			P.Size = 3.f; P.Life = 0.4f; P.FadeStart = 0.3f; P.Gravity = 0.f; P.Glow = 2.f; P.GlowDecay = 3.f; P.SpinSpeed = 400.f;
+			FX->Add(P);
+		}
+		if (StateTime > BoarDazeTime) { SetState(EState::Shake); NextPuff = 0.f; }
+		break;
+
+	case EState::Shake:
+		M->Velocity = FVector(0, 0, M->Velocity.Z);
+		if (FX && StateTime >= NextPuff)
+		{
+			// White motion lines flicking off both sides of the shaking head.
+			NextPuff = StateTime + 0.1f;
+			const FVector HeadLoc = HeadPart->GetComponentLocation() + FVector(0, 0, 30.f);
+			const FVector Side = HeadPart->GetRightVector();
+			for (int32 S = -1; S <= 1; S += 2)
+			{
+				for (int32 K = 0; K < 3; ++K)
+				{
+					FCMVoxelParticle P;
+					P.Location = HeadLoc + Side * S * (45.f + K * 9.f) + FVector(0, 0, K * 6.f - 6.f);
+					P.Velocity = Side * S * 220.f;
+					P.Color = FLinearColor::White;
+					P.Size = 4.f; P.Life = 0.15f; P.FadeStart = 0.2f; P.Gravity = 0.f; P.Drag = 6.f;
+					FX->Add(P);
+				}
+			}
+		}
+		if (StateTime > BoarShakeTime)
+		{
+			SetState(EState::Roam);
+			NoChargeUntil = T + 2.f;
+		}
 		break;
 	}
 }
 
-void ACMThornhorn::Tick(float DeltaSeconds)
+void ACMTuskboar::StartCrash()
+{
+	SetState(EState::Crash);
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	M->Velocity = FVector::ZeroVector;
+	LaunchCharacter(-ChargeDir * 260.f + FVector(0, 0, 220.f), true, true);
+	Flash(0.5f, FLinearColor(1.f, 1.f, 0.4f));
+	if (Hero && !Hero->IsDead() && DistToHero() < 700.f) { Hero->AddCameraShake(0.45f, 0.25f); }
+
+	// Back off sideways after recovering, and don't charge the same wall straight away.
+	BackOffDir = (-ChargeDir + FVector::CrossProduct(FVector::UpVector, ChargeDir) * (FMath::RandBool() ? 1.f : -1.f)).GetSafeNormal2D();
+	BackOffUntil = Now() + BoarCrashTime + BoarDazeTime + BoarShakeTime + 1.2f;
+	NoChargeUntil = BackOffUntil + 1.f;
+
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	const FVector Feet = FeetLocation();
+	const FVector Contact = Feet + ChargeDir * 70.f + FVector(0, 0, 40.f);
+
+	// What did it run into? Look at the tile just ahead.
+	TCHAR Hit = 0;
+	FIntPoint Tile(0, 0);
+	bool bHigher = false;
+	if (Area)
+	{
+		const FCMTileMap& Map = Area->GetMap();
+		const FIntPoint Here = Area->WorldToTile(Feet);
+		for (float D : { 60.f, 100.f, 140.f })
+		{
+			const FIntPoint Ahead = Area->WorldToTile(Feet + ChargeDir * D);
+			if (Ahead == Here) continue;
+			const TCHAR C = Map.TerrainAt(Ahead.X, Ahead.Y);
+			if (C == 'E' || C == 'O' || C == 'H' || Map.HeightAt(Ahead.X, Ahead.Y) > Map.HeightAt(Here.X, Here.Y))
+			{
+				Hit = C; Tile = Ahead; bHigher = Map.HeightAt(Ahead.X, Ahead.Y) > Map.HeightAt(Here.X, Here.Y);
+				break;
+			}
+		}
+	}
+
+	UE_LOG(LogTemp, Verbose, TEXT("Tuskboar crashed into '%c' at tile %d,%d"), Hit ? Hit : TEXT('?'), Tile.X, Tile.Y);
+	FX->Dust(Feet + ChargeDir * 40.f, 22, 240.f, 10.f, 1.f, FVector(0, 0, 90.f));
+	if (Hit == 'E')
+	{
+		// Tree: bark splinters, a pale chip mark left on the trunk, leaves raining down.
+		const uint32 Seed = CMHash(Tile.X, Tile.Y, 0, 53);
+		const float JX = (float)((int32)(Seed % 3) - 1), JY = (float)((int32)((Seed >> 4) % 3) - 1);
+		const FVector Origin = Area->GetActorLocation();
+		const FVector Trunk(Origin.X + Tile.X * 100.f + 50.f + JX * 12.5f, Origin.Y + Tile.Y * 100.f + 50.f + JY * 12.5f, Feet.Z);
+		const FVector ToBoar = (Feet - Trunk).GetSafeNormal2D();
+		const FVector Face = Trunk + ToBoar * 14.f;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, ToBoar);
+		for (int32 I = 0; I < 7; ++I) // the scuff mark, which stays a while
+		{
+			FCMVoxelParticle P;
+			P.Location = Face + Side * FMath::FRandRange(-9.f, 9.f) + FVector(0, 0, FMath::FRandRange(28.f, 58.f));
+			P.Color = Pal[I % 3 == 0 ? CMPal::WoodDark : CMPal::WoodChip];
+			P.Size = FMath::FRandRange(4.f, 6.f); P.Life = 25.f; P.FadeStart = 0.92f; P.Gravity = 0.f;
+			FX->Add(P);
+		}
+		for (int32 I = 0; I < 14; ++I) // splinters
+		{
+			FCMVoxelParticle P;
+			P.Location = Face + FVector(0, 0, FMath::FRandRange(25.f, 60.f));
+			P.Velocity = ToBoar * FMath::FRandRange(80.f, 260.f) + Side * FMath::FRandRange(-160.f, 160.f) + FVector(0, 0, FMath::FRandRange(100.f, 300.f));
+			P.Color = Pal[FMath::RandBool() ? CMPal::WoodChip : CMPal::Trunk];
+			P.Size = FMath::FRandRange(3.f, 6.f); P.Life = FMath::FRandRange(0.8f, 1.4f); P.FadeStart = 0.6f; P.bBounce = true; P.SpinSpeed = 500.f;
+			FX->Add(P);
+		}
+		for (int32 I = 0; I < 26; ++I) // leaves
+		{
+			FCMVoxelParticle P;
+			P.Location = Trunk + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(110.f, 190.f));
+			P.Velocity = FVector(FMath::FRandRange(-50.f, 50.f), FMath::FRandRange(-50.f, 50.f), FMath::FRandRange(0.f, 60.f));
+			static const uint8 Leaves[3] = { CMPal::Pine0, CMPal::Pine1, CMPal::Pine2 };
+			P.Color = Pal[Leaves[I % 3]];
+			P.Size = FMath::FRandRange(4.f, 7.f); P.Life = FMath::FRandRange(2.f, 3.2f); P.FadeStart = 0.75f;
+			P.Gravity = 160.f; P.Drag = 1.6f; P.SpinSpeed = FMath::FRandRange(90.f, 260.f); P.bBounce = false;
+			FX->Add(P);
+		}
+	}
+	else if (Hit == 'O' || Hit == 'H' || bHigher)
+	{
+		// Rock, cliff or wall: grey stone chips (wood for a house).
+		const bool bWood = Hit == 'H';
+		for (int32 I = 0; I < 20; ++I)
+		{
+			FCMVoxelParticle P;
+			P.Location = Contact + FMath::VRand() * 10.f;
+			P.Velocity = -ChargeDir * FMath::FRandRange(80.f, 260.f) + FMath::VRand() * 140.f + FVector(0, 0, FMath::FRandRange(150.f, 350.f));
+			P.Color = bWood ? Pal[FMath::RandBool() ? CMPal::Wood0 : CMPal::Plaster0] : Pal[I % 3 == 0 ? CMPal::Stone2 : (I % 2 ? CMPal::Stone0 : CMPal::Stone1)];
+			P.Size = FMath::FRandRange(4.f, 8.f); P.Life = FMath::FRandRange(0.8f, 1.5f); P.FadeStart = 0.6f; P.bBounce = true; P.SpinSpeed = 400.f;
+			FX->Add(P);
+		}
+	}
+}
+
+void ACMTuskboar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bDead) return;
 	const float Speed = GetVelocity().Size2D();
-	const float Rate = State == EState::Charge ? 22.f : 10.f;
-	// Charging: a thick trail of dust kicked up behind the hooves.
+	const float Rate = State == EState::Charge ? 24.f : 11.f;
 	if (State == EState::Charge && Speed > 400.f)
 	{
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() - ChargeDir * 35.f, 3, 60.f, 9.f, 1.2f, -ChargeDir * 140.f); }
 	}
+
+	// Legs: trot, paw, tuck under while sitting dazed.
 	const float Amp = FMath::Min(1.f, Speed / 200.f) * 35.f;
 	for (int32 I = 0; I < Legs.Num(); ++I)
 	{
 		float A = FMath::Sin(AnimTime * Rate + (I == 0 || I == 3 ? 0.f : PI)) * Amp;
-		if (State == EState::Windup && I == 0) { A = FMath::Sin(AnimTime * 18.f) * 40.f; } // pawing
-		Legs[I]->SetRelativeRotation(FRotator(A, 0, 0));
+		if (State == EState::Paw && I == 0) { A = -FMath::Abs(FMath::Sin(AnimTime * 16.f)) * 45.f; } // scraping hoof
+		if ((State == EState::Dazed || State == EState::Crash) && I >= 2) { A = 70.f; }       // haunches
+		Legs[I]->SetRelativeRotation(FMath::RInterpTo(Legs[I]->GetRelativeRotation(), FRotator(A, 0, 0), DeltaSeconds, 25.f));
 	}
-	float HeadPitch = 0.f, Roll = 0.f;
-	if (State == EState::Windup) { HeadPitch = -20.f; }
-	else if (State == EState::Charge) { HeadPitch = -25.f; }
-	else if (State == EState::Stunned) { Roll = FMath::Sin(AnimTime * 14.f) * 10.f; }
-	HeadPart->SetRelativeRotation(FMath::RInterpTo(HeadPart->GetRelativeRotation(), FRotator(HeadPitch, 0, 0), DeltaSeconds, 10.f));
-	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, Roll));
+
+	// Body: rear for the gore, sit back while dazed, heave while panting.
+	float BodyPitch = 0.f, HeadPitch = 0.f, HeadRoll = 0.f, BodyZ = 0.f;
+	FVector BodyScale(1.f);
+	switch (State)
+	{
+	case EState::Paw:    HeadPitch = -18.f - 6.f * FMath::Sin(AnimTime * 16.f); break;
+	case EState::Charge: HeadPitch = -22.f; break;
+	case EState::Gore:
+	{
+		const float K = FMath::Sin(FMath::Clamp(StateTime / BoarGoreTime, 0.f, 1.f) * PI);
+		BodyPitch = 24.f * K; HeadPitch = FMath::Lerp(-22.f, 38.f, FMath::Clamp(StateTime / 0.16f, 0.f, 1.f)) * (StateTime < 0.16f ? 1.f : K);
+		break;
+	}
+	case EState::Recover:
+		HeadPitch = -10.f;
+		BodyScale = FVector(1.f, 1.f + 0.04f * FMath::Sin(AnimTime * 18.f), 1.f + 0.05f * FMath::Sin(AnimTime * 18.f));
+		break;
+	case EState::Crash:  BodyPitch = 10.f; HeadPitch = 15.f; break;
+	case EState::Dazed:
+		BodyPitch = 22.f; BodyZ = -8.f; HeadPitch = -6.f;
+		HeadRoll = FMath::Sin(AnimTime * 3.f) * 10.f;
+		break;
+	case EState::Shake:  HeadRoll = FMath::Sin(StateTime * 55.f) * 28.f * (1.f - StateTime / BoarShakeTime); break;
+	default: break;
+	}
+	HeadPart->SetRelativeRotation(FMath::RInterpTo(HeadPart->GetRelativeRotation(), FRotator(HeadPitch, 0, HeadRoll), DeltaSeconds, State == EState::Shake ? 40.f : 12.f));
+	BodyPart->SetRelativeRotation(FMath::RInterpTo(BodyPart->GetRelativeRotation(), FRotator(BodyPitch, 0, 0), DeltaSeconds, 14.f));
+	BodyPart->SetRelativeLocation(FMath::VInterpTo(BodyPart->GetRelativeLocation(), FVector(0, 0, 4.f * BodyVoxelSize + BodyZ), DeltaSeconds, 12.f));
+	BodyPart->SetRelativeScale3D(BodyScale);
+	TailPart->SetRelativeRotation(FRotator(0, FMath::Sin(AnimTime * (State == EState::Recover ? 14.f : 6.f)) * 25.f, 0));
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+
+	// Dizzy: stars circle over the head and the swirl eyes spin.
+	if (State == EState::Dazed || State == EState::Crash)
+	{
+		DizzyEyes->SetRelativeRotation(FRotator(AnimTime * 540.f, 0, 0));
+		const FVector Center = BodyRoot->GetComponentTransform().InverseTransformPosition(HeadPart->GetComponentLocation()) + FVector(0, 0, 80.f);
+		for (int32 I = 0; I < Stars.Num(); ++I)
+		{
+			const float A = AnimTime * 4.f + I * 2.f * PI / Stars.Num();
+			Stars[I]->SetRelativeLocation(Center + FVector(FMath::Cos(A) * 38.f, FMath::Sin(A) * 38.f, FMath::Sin(A * 2.f) * 6.f));
+			Stars[I]->SetRelativeRotation(FRotator(0, AnimTime * 300.f, 0));
+		}
+	}
 }
 
 // =============================================================================================
@@ -401,6 +776,24 @@ ACMCrystalSnapper::ACMCrystalSnapper()
 
 void ACMCrystalSnapper::BuildBody()
 {
+	// Voxelized from Matt's 3D model (Tools/voxelize_model.py); the hand-built body below is the fallback.
+	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
+	BodyVoxelSize = 7.f;
+	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("Snapper"), CrystalMaterial);
+	if (M.Contains(TEXT("Shell")) && M.Contains(TEXT("Head")) && M.Contains(TEXT("Jaw")) && M.Contains(TEXT("Neck")) && M.Contains(TEXT("Tail")))
+	{
+		ShellPart = M[TEXT("Shell")]; NeckPart = M[TEXT("Neck")]; HeadPart = M[TEXT("Head")]; JawPart = M[TEXT("Jaw")]; TailPart = M[TEXT("Tail")];
+		FrontLegs = { M.FindRef(TEXT("LegFL")), M.FindRef(TEXT("LegFR")) };
+		BackLegs = { M.FindRef(TEXT("LegBL")), M.FindRef(TEXT("LegBR")) };
+		for (int32 I = 0; M.Contains(*FString::Printf(TEXT("Crystal%d"), I)); ++I) { Crystals.Add(M[*FString::Printf(TEXT("Crystal%d"), I)]); }
+		HeadRest = HeadPart->GetRelativeLocation();
+		TailYaw = 0.f; TailPitch = 0.f;
+		return;
+	}
+	for (UProceduralMeshComponent* P : Parts) { if (P) { P->DestroyComponent(); } }
+	Parts.Reset(); PartGrids.Reset(); PartPivots.Reset(); GlowColors.Reset();
+	BodyVoxelSize = 9.f;
+
 	// ---- Shell: plastron, domed carapace with stepped scutes, overhanging marginal plates,
 	// three spike ridges, moss patches and hanging moss. X runs forward.
 	const int32 SX = 28, SY = 24, SZ = 21;
@@ -473,7 +866,6 @@ void ACMCrystalSnapper::BuildBody()
 	ShellPart = AddPart(TEXT("Shell"), S, FVector(0, 12, 0), nullptr, FVector(-14, 0, 2));
 
 	// ---- Crystal clusters: front-left and front-right shoulders, and the top of the back.
-	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
 	const FIntPoint Spots[3] = { FIntPoint(19, 4), FIntPoint(19, 19), FIntPoint(8, 12) };
 	const FRotator Tilts[3] = { FRotator(-8, 0, -28), FRotator(-8, 0, 28), FRotator(-22, 0, 0) };
 	for (int32 I = 0; I < 3; ++I)
@@ -561,6 +953,7 @@ void ACMCrystalSnapper::BuildBody()
 	}
 	TailPart = AddPart(TEXT("Tail"), T, FVector(0, 3.f, 2.5f), nullptr, FVector(-13, 0, 6));
 	TailPart->SetRelativeRotation(FRotator(-8, 180, 0));
+	HeadRest = FVector(5.f, 0.f, -1.f) * BodyVoxelSize;
 }
 
 bool ACMCrystalSnapper::IsFromFront(const FCMHit& Hit) const
@@ -904,7 +1297,7 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	Pitch(NeckPart, NeckPitch);
 	Pitch(HeadPart, HeadPitch);
 	Pitch(JawPart, -Jaw);
-	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), FVector(5.f + HeadFwd, 0.f, -1.f) * BodyVoxelSize, DeltaSeconds, Interp));
+	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), HeadRest + FVector(HeadFwd * BodyVoxelSize, 0.f, 0.f), DeltaSeconds, Interp));
 
 	// Walking: diagonal leg pairs swing, each footfall stomps up dust.
 	const float Gait = FMath::Min(1.f, Speed / 100.f);
@@ -920,7 +1313,7 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation() + Forward() * 120.f, 6, 110.f, 10.f, 0.8f); }
 		if (Hero && DistToHero() < 900.f) { Hero->AddCameraShake(0.12f, 0.15f); }
 	}
-	TailPart->SetRelativeRotation(FRotator(-8.f, 180.f + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
+	TailPart->SetRelativeRotation(FRotator(TailPitch, TailYaw + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
 	// Panting while it recovers, slow breathing while asleep.
 	const float Breath = State == EState::Recover ? 0.035f * FMath::Sin(AnimTime * 9.f) : State == EState::Sleep ? 0.02f * FMath::Sin(AnimTime * 1.5f) : 0.f;
 	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, 1.f + Breath));
@@ -929,7 +1322,7 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	if (CrystalMaterial)
 	{
 		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(CrystalGlow, FlashAmount));
-		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.45f, 0.88f, 1.f));
+		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.08f, 0.62f, 1.f));
 	}
 }
 

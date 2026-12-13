@@ -616,7 +616,8 @@ ACMArea::ACMArea()
 	EnemyClasses.Add(TEXT("Capling"), ACMCapling::StaticClass());
 	EnemyClasses.Add(TEXT("Reedskitter"), ACMReedskitter::StaticClass());
 	EnemyClasses.Add(TEXT("Shoalcrab"), ACMShoalcrab::StaticClass());
-	EnemyClasses.Add(TEXT("Thornhorn"), ACMThornhorn::StaticClass());
+	EnemyClasses.Add(TEXT("Tuskboar"), ACMTuskboar::StaticClass());
+	EnemyClasses.Add(TEXT("Thornhorn"), ACMTuskboar::StaticClass()); // older map files
 	EnemyClasses.Add(TEXT("CrystalSnapper"), ACMCrystalSnapper::StaticClass());
 	EnemyClasses.Add(TEXT("Mossback"), ACMCrystalSnapper::StaticClass()); // older map files
 }
