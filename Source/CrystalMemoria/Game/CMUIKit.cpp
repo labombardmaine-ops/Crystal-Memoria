@@ -75,10 +75,10 @@ namespace
 		case 'R': Out = FLinearColor(0.85f, 0.18f, 0.08f); return true;    // flame red
 		case 'O': Out = FLinearColor(1.f, 0.5f, 0.1f); return true;        // flame orange
 		case 'P': Out = FLinearColor(0.9f, 0.16f, 0.32f); return true;     // potion
-		case 'C': Out = FLinearColor(0.93f, 0.88f, 0.74f); return true;    // tunic cream
-		case 'c': Out = FLinearColor(0.75f, 0.69f, 0.56f); return true;    // tunic shade
-		case 'M': Out = FLinearColor(0.7f, 0.74f, 0.8f); return true;      // steel guard
-		case 'r': Out = FLinearColor(0.85f, 0.2f, 0.2f); return true;      // scarf
+		case 'C': Out = FLinearColor(0.87f, 0.26f, 0.54f); return true;    // tunic rose
+		case 'c': Out = FLinearColor(0.69f, 0.18f, 0.42f); return true;    // tunic shade
+		case 'M': Out = FLinearColor(0.62f, 0.2f, 0.46f); return true;      // cape
+		case 'r': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender collar
 		default: return false;
 		}
 	}

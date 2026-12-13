@@ -47,6 +47,9 @@ namespace CMPal
 		SnapCrystal, SnapCrystalLight, CrackDark,
 		// Tuskboar
 		BoarFur, BoarFurLight, BoarFurDark, BoarMane, BoarPink, BoarNostril, StarYellow, WoodChip,
+		// Hero (rose tunic, magenta cape)
+		HeroPink, HeroPinkShade, HeroTrim, HeroPants, HeroPantsDark, HeroCape, HeroCapeShade,
+		HeroHair, HeroHairDark, HeroEye, HeroBoot, HeroBootLight, HeroShieldFace,
 		Count
 	};
 

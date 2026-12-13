@@ -38,8 +38,11 @@ namespace CMPal
 			S(SnapSkin, 74, 90, 76);  S(SnapSkinLight, 108, 126, 106); S(SnapSkinDark, 50, 62, 54); S(SnapOutline, 32, 40, 36);
 			S(Ivory, 236, 226, 196);  S(MouthRed, 112, 40, 36); S(Plastron, 196, 172, 128); S(SnapBelly, 150, 162, 140);
 			S(SnapCrystal, 127, 224, 255); S(SnapCrystalLight, 210, 248, 255); S(CrackDark, 34, 28, 26);
-			S(BoarFur, 150, 74, 42); S(BoarFurLight, 182, 104, 62); S(BoarFurDark, 102, 52, 32); S(BoarMane, 56, 34, 24);
+			S(BoarFur, 132, 66, 38); S(BoarFurLight, 164, 92, 54); S(BoarFurDark, 88, 44, 28); S(BoarMane, 56, 34, 24);
 			S(BoarPink, 226, 146, 146); S(BoarNostril, 70, 30, 34); S(StarYellow, 255, 224, 70); S(WoodChip, 226, 196, 140);
+			S(HeroPink, 222, 66, 138); S(HeroPinkShade, 176, 46, 108); S(HeroTrim, 182, 146, 222); S(HeroPants, 96, 64, 150); S(HeroPantsDark, 70, 46, 116);
+			S(HeroCape, 176, 58, 130); S(HeroCapeShade, 134, 40, 100); S(HeroHair, 140, 84, 48); S(HeroHairDark, 98, 58, 34);
+			S(HeroEye, 120, 64, 170); S(HeroBoot, 126, 82, 46); S(HeroBootLight, 160, 108, 64); S(HeroShieldFace, 128, 60, 132);
 			S(Gold, 250, 200, 60);    S(GoldDark, 200, 150, 30); S(Heart, 236, 60, 80);    S(HeartDark, 180, 36, 56);
 			S(Slash, 160, 240, 255);  S(SlashCore, 240, 255, 255); S(Black, 12, 10, 14);
 			S(Plaster0, 236, 226, 204); S(Plaster1, 222, 210, 186);

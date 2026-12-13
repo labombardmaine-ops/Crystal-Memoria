@@ -166,6 +166,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> CrystalMaterial;
 	float CrystalGlow = 0.1f;
 	FVector HeadRest = FVector::ZeroVector;
+	/** Cyan lights in the crystal clusters, so their glow spills onto the shell, ground and hero. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> CrystalLights;
+	float LightFlash = 0.f;
+	void AddCrystalLights();
 	float TailYaw = 180.f, TailPitch = -8.f;
 };
 

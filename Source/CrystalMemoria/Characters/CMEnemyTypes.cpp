@@ -12,6 +12,7 @@
 #include "TimerManager.h"
 #include "EngineUtils.h"
 #include "World/CMArea.h"
+#include "Components/PointLightComponent.h"
 
 using namespace CMPal;
 
@@ -788,6 +789,7 @@ void ACMCrystalSnapper::BuildBody()
 		for (int32 I = 0; M.Contains(*FString::Printf(TEXT("Crystal%d"), I)); ++I) { Crystals.Add(M[*FString::Printf(TEXT("Crystal%d"), I)]); }
 		HeadRest = HeadPart->GetRelativeLocation();
 		TailYaw = 0.f; TailPitch = 0.f;
+		AddCrystalLights();
 		return;
 	}
 	for (UProceduralMeshComponent* P : Parts) { if (P) { P->DestroyComponent(); } }
@@ -954,6 +956,25 @@ void ACMCrystalSnapper::BuildBody()
 	TailPart = AddPart(TEXT("Tail"), T, FVector(0, 3.f, 2.5f), nullptr, FVector(-13, 0, 6));
 	TailPart->SetRelativeRotation(FRotator(-8, 180, 0));
 	HeadRest = FVector(5.f, 0.f, -1.f) * BodyVoxelSize;
+	AddCrystalLights();
+}
+
+void ACMCrystalSnapper::AddCrystalLights()
+{
+	for (int32 I = 0; I < Crystals.Num(); ++I)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this, *FString::Printf(TEXT("CrystalLight%d"), I));
+		L->SetupAttachment(Crystals[I]);
+		L->SetRelativeLocation(FVector(0, 0, 4.f * BodyVoxelSize));
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetIntensity(0.f);
+		L->SetLightColor(FLinearColor(0.08f, 0.62f, 1.f));
+		L->SetAttenuationRadius(380.f);
+		L->SetSourceRadius(20.f);
+		L->SetCastShadows(I == 0); // only the biggest cluster casts shadows, to keep it cheap
+		L->RegisterComponent();
+		CrystalLights.Add(L);
+	}
 }
 
 bool ACMCrystalSnapper::IsFromFront(const FCMHit& Hit) const
@@ -1026,6 +1047,7 @@ void ACMCrystalSnapper::HurtHero(float Damage, const FVector& From, float Knockb
 
 void ACMCrystalSnapper::StartImpact()
 {
+	LightFlash = 1.f;
 	SetState(EState::Impact);
 	GetCharacterMovement()->Velocity = FVector::ZeroVector;
 	const FVector Feet = FeetLocation();
@@ -1319,9 +1341,17 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, 1.f + Breath));
 
 	CrystalGlow = FMath::FInterpTo(CrystalGlow, Glow, DeltaSeconds, 6.f);
+	LightFlash = FMath::Max(0.f, LightFlash - DeltaSeconds * 3.f);
+	const float Pulse = 0.5f + 0.5f * FMath::Sin(AnimTime * 2.1f);
+	for (int32 I = 0; I < CrystalLights.Num(); ++I)
+	{
+		const float P = 0.85f + 0.15f * FMath::Sin(AnimTime * 2.1f + I * 1.7f);
+		CrystalLights[I]->SetIntensity((22.f + 80.f * CrystalGlow + 220.f * LightFlash) * P);
+	}
 	if (CrystalMaterial)
 	{
-		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(CrystalGlow, FlashAmount));
+		// Capped so the crystals stay cyan instead of blowing out to white.
+		CrystalMaterial->SetScalarParameterValue(TEXT("Flash"), FMath::Max(FMath::Min(0.62f, CrystalGlow * 0.7f + 0.06f * Pulse + 0.15f * LightFlash), FlashAmount));
 		CrystalMaterial->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.08f, 0.62f, 1.f));
 	}
 }
@@ -1341,6 +1371,7 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 	World->GetTimerManager().SetTimer(Burst, FTimerDelegate::CreateWeakLambda(World, [Self]()
 	{
 		if (!Self.IsValid()) return;
+		for (UPointLightComponent* L : Self->CrystalLights) { L->SetVisibility(false); } // the crystals shatter, their light goes out
 		Self->BurstIntoVoxels(Self->GetActorLocation() - FVector(0, 0, 100.f), 3500, true, 1.1f, 2.f, SnapCrystal);
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(Self.Get())) { FX->DustRing(Self->FeetLocation(), 36, 480.f, 15.f, 1.4f); }
 	}), 0.06f, false);
