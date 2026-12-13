@@ -131,6 +131,8 @@ public:
 
 	/** Nearest NPC or Memory Crystal in reach, and the HUD prompt for it (empty if none). */
 	AActor* GetInteractTarget() const { return InteractTarget.Get(); }
+	/** World point the interact prompt floats at (above the target). */
+	FVector GetInteractPromptLocation() const;
 	FText GetInteractPrompt() const;
 
 	// --- Developer console commands (also usable via -ExecCmds="...") ---
@@ -200,7 +202,7 @@ private:
 	void OnBow(const FInputActionValue& V);
 	void OnFireSpell(const FInputActionValue& V);
 	void OnPotion(const FInputActionValue& V);
-	/** Gamepad A: talk when someone is in reach (or a dialogue is open), otherwise drink a potion. */
+	/** Gamepad A: interact with what's in reach (talk, open, read...) or advance a dialogue. */
 	void OnContext(const FInputActionValue& V);
 	bool CanAct() const;
 	void SpawnProjectile(ECMProjectileKind Kind);

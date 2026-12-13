@@ -152,7 +152,7 @@ void ACMSlime::SpawnResidue(float Size)
 {
 	FActorSpawnParameters P;
 	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const FTransform T(FRotator(0, FMath::FRandRange(0.f, 360.f), 0), FeetLocation() + FVector(0, 0, 0.6f));
+	const FTransform T(FRotator(0, FMath::FRandRange(0.f, 360.f), 0), FeetLocation() + FVector(0, 0, 1.5f));
 	if (ACMSlimeResidue* R = GetWorld()->SpawnActorDeferred<ACMSlimeResidue>(ACMSlimeResidue::StaticClass(), T, this))
 	{
 		R->Size = Size;
@@ -241,9 +241,9 @@ void ACMSlimeResidue::BeginPlay()
 		}
 	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_SlimeResidue.M_SlimeResidue"));
 	if (M) { Material = UMaterialInstanceDynamic::Create(M, this); }
-	const float VS = 6.f * Size;
+	const float VS = 8.f * Size;
 	CMVoxelMesher::BuildSection(Mesh, 0, G, VS, FVector(-N * 0.5f, -N * 0.5f, 0.f) * VS, false, Material ? static_cast<UMaterialInterface*>(Material) : M);
-	Mesh->SetRelativeScale3D(FVector(1.f, 1.f, 0.6f / VS)); // a puddle 0.6 cm thick
+	Mesh->SetRelativeScale3D(FVector(1.f, 1.f, 1.5f / VS)); // a puddle 1.5 cm thick
 }
 
 void ACMSlimeResidue::Tick(float DeltaSeconds)

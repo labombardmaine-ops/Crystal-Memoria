@@ -1,4 +1,5 @@
 ﻿#include "Game/CMHUD.h"
+#include "Game/CMPlayerController.h"
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
@@ -96,6 +97,21 @@ namespace
 		TEXT("...RRRRR...."),
 		TEXT("............"),
 	};
+	// A hand reaching out: the A button's "interact" slot.
+	const TCHAR* const InteractIcon[12] = {
+		TEXT("............"),
+		TEXT("....K.K.K..."),
+		TEXT("...KbKbKbK.."),
+		TEXT("...KbKbKbK.K"),
+		TEXT("...KbKbKbKKb"),
+		TEXT(".K.KbbbbbKbK"),
+		TEXT("KbKKbbbbbbbK"),
+		TEXT("KbbKbbbbbbK."),
+		TEXT(".KbbbbbbbbK."),
+		TEXT("..KbbbbbbK.."),
+		TEXT("...KbbbbK..."),
+		TEXT("....KKKK...."),
+	};
 	const TCHAR* const PotionIcon[12] = {
 		TEXT("....KKKK...."),
 		TEXT("....BBBB...."),
@@ -137,6 +153,7 @@ namespace
 		if (Icon == TEXT("Bow")) return BowIcon;
 		if (Icon == TEXT("Fire")) return FireIcon;
 		if (Icon == TEXT("Potion")) return PotionIcon;
+		if (Icon == TEXT("Interact")) return InteractIcon;
 		return nullptr;
 	}
 }
@@ -157,7 +174,7 @@ ACMHUD::ACMHUD()
 	ActionSlots.Add(Slot(TEXT("Sword"), TEXT("Y"), FLinearColor(1.f, 0.82f, 0.15f), true));
 	ActionSlots.Add(Slot(TEXT("Bow"), TEXT("X"), FLinearColor(0.25f, 0.5f, 1.f)));
 	ActionSlots.Add(Slot(TEXT("Fire"), TEXT("B"), FLinearColor(0.95f, 0.22f, 0.2f)));
-	ActionSlots.Add(Slot(TEXT("Potion"), TEXT("A"), FLinearColor(0.25f, 0.8f, 0.3f)));
+	ActionSlots.Add(Slot(TEXT("Interact"), TEXT("A"), FLinearColor(0.25f, 0.8f, 0.3f)));
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -399,6 +416,15 @@ void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 
 	// Level (small, above the coin).
 	DrawTextBold(FString::Printf(TEXT("LV %d"), Hero->Level), X, Bottom - 118.f * UI, TextColor, Font, UI * 1.15f);
+
+	// Potions (D-pad up / Q): a little bottle and the count, above the level.
+	{
+		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(2.6f * UI));
+		const float PY = Bottom - 170.f * UI;
+		DrawPixelIcon(TEXT("Potion"), X - Pixel, PY, Pixel, Hero->Potions <= 0);
+		const FString N = FString::Printf(TEXT("x%d"), Hero->Potions);
+		DrawTextBold(N, X + 12.f * Pixel + 4.f * UI, PY + 3.f * Pixel, Hero->Potions > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.3f);
+	}
 
 	// Gold: a coin and a 4-digit count.
 	const FVector2D Coin(X + 16.f * UI, Bottom - 62.f * UI);
@@ -690,20 +716,62 @@ void ACMHUD::DrawHUD()
 		return;
 	}
 	if (Menu) { Menu->Draw(Canvas); } // keeps the menu's per-frame state (title check, blur fade) running
-	if (Hero && Kit)
-	{
-		const FText Prompt = Hero->GetInteractPrompt();
-		if (!Prompt.IsEmpty())
-		{
-			const FString P = Prompt.ToString();
-			const float Px = Kit->FontPx(2.f);
-			const float TW = Kit->TextWidth(P, Px);
-			const float X = (Canvas->ClipX - TW) * 0.5f, Y = Canvas->ClipY * 0.68f;
-			Kit->Glass(X - 22.f * UI, Y - 13.f * UI, TW + 44.f * UI, 8.f * Px + 26.f * UI, 1.f, 0.2f, 10.f * UI);
-			Kit->Text(P, X, Y, Px, UCMUIKit::TextColor);
-		}
-	}
+	if (Hero && Kit) { DrawInteractPrompt(Hero, Kit, UI); }
 	// (The controls list lives in Options > Controls; nothing is printed over the game.)
+}
+
+void ACMHUD::DrawInteractPrompt(const ACMHero* Hero, UCMUIKit* Kit, float UI)
+{
+	// A small button with the action beside it, floating above whatever A / E would use. It pops
+	// in with a little overshoot and fades out when you walk away.
+	const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
+	const FText Prompt = Hero->GetInteractPrompt();
+	const AActor* Target = Prompt.IsEmpty() ? nullptr : Hero->GetInteractTarget();
+	if (Target != PromptActor.Get())
+	{
+		if (Target) { PromptActor = Target; PromptPop = 0.f; PromptText = Prompt.ToString(); }
+	}
+	if (Target)
+	{
+		PromptWorld = Hero->GetInteractPromptLocation();
+		PromptText = Prompt.ToString();
+		PromptPop = FMath::Min(1.f, PromptPop + Dt / 0.22f);
+		PromptAlpha = FMath::Min(1.f, PromptAlpha + Dt / 0.12f);
+	}
+	else
+	{
+		PromptAlpha = FMath::Max(0.f, PromptAlpha - Dt / 0.18f);
+		if (PromptAlpha <= 0.f) { PromptActor = nullptr; }
+	}
+	if (PromptAlpha <= 0.f || PromptText.IsEmpty()) return;
+	FVector2D SP;
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC || !PC->ProjectWorldLocationToScreen(PromptWorld, SP, true)) return;
+	// Back-out ease: grows past full size, then settles.
+	const float T = PromptPop, C1 = 1.70158f, C3 = C1 + 1.f;
+	const float Pop = 1.f + C3 * FMath::Pow(T - 1.f, 3.f) + C1 * FMath::Pow(T - 1.f, 2.f);
+	const float A = PromptAlpha;
+	const float Px = Kit->FontPx(2.6f);
+	const float TW = Kit->TextWidth(PromptText, Px);
+	const float BR = 19.f * UI * Pop;
+	const float Gap = 8.f * UI;
+	const float Total = BR * 2.f + Gap + TW;
+	const FVector2D BC(SP.X - Total * 0.5f + BR, SP.Y - 8.f * UI * (1.f - T));
+	const ACMPlayerController* CMPC = Cast<ACMPlayerController>(PC);
+	const bool bPad = CMPC && CMPC->IsUsingGamepad();
+	// Shadow, rim and face.
+	DrawDisc(BC + FVector2D(2.f, 2.f) * UI, BR + 2.f * UI, FLinearColor(0.f, 0.f, 0.f, 0.45f * A), 24);
+	DrawDisc(BC, BR + 2.f * UI, FLinearColor(0.02f, 0.03f, 0.05f, 0.95f * A), 24);
+	const FLinearColor Face = bPad ? FLinearColor(0.25f, 0.8f, 0.3f, A) : FLinearColor(0.9f, 0.92f, 0.95f, A);
+	if (bPad) { DrawDisc(BC, BR, Face, 24); }
+	else { DrawRect(Face, BC.X - BR, BC.Y - BR, BR * 2.f, BR * 2.f); } // a keycap for the keyboard
+	DrawDisc(BC + FVector2D(-BR * 0.35f, -BR * 0.4f), BR * 0.25f, FLinearColor(1.f, 1.f, 1.f, 0.35f * A), 12);
+	const FString Key = bPad ? TEXT("A") : TEXT("E");
+	const float KPx = FMath::Max(1.f, FMath::RoundToFloat(Px * Pop));
+	const float KW = Kit->TextWidth(Key, KPx);
+	Kit->Text(Key, BC.X - KW * 0.5f, BC.Y - 4.f * KPx, KPx, FLinearColor(0.04f, 0.06f, 0.08f, A), false);
+	// The action, in the pixel font with a drop shadow so it reads on any background.
+	Kit->Text(PromptText, BC.X + BR + Gap, BC.Y - 4.f * Px, Px, FLinearColor(1.f, 1.f, 1.f, A), true);
 }
 
 TArray<FString> ACMHUD::WrapText(const FString& Text, UFont* Font, float Scale, float MaxWidth)

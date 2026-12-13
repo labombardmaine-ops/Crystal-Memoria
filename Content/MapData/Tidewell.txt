@@ -105,6 +105,7 @@ Lamp 29 24
 Lamp 41 17
 Lamp 41 22
 Lamp 8 19
+Sign 40 18
 [margin]
 N R 6
 E R 6

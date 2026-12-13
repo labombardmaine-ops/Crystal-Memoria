@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/CollisionProfile.h"
+#include "Game/CMGameMode.h"
 
 using namespace CMWorld;
 
@@ -181,4 +182,138 @@ void ACMShopSign::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	Time += DeltaSeconds;
 	SwingPivot->SetRelativeRotation(FRotator(0, 0, 4.f * FMath::Sin(Time * 1.3f)));
+}
+
+// =============================================================================================
+// Signpost
+// =============================================================================================
+
+ACMSignpost::ACMSignpost()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.03f;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Mesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Board = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Board"));
+	Board->SetupAttachment(Root);
+	Board->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lantern = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Lantern"));
+	Lantern->SetupAttachment(Board);
+	Lantern->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lantern->SetCastShadow(false);
+	Blocker = CreateDefaultSubobject<UBoxComponent>(TEXT("Blocker"));
+	Blocker->SetupAttachment(Root);
+	Blocker->SetBoxExtent(FVector(12.f, 12.f, 90.f));
+	Blocker->SetRelativeLocation(FVector(0, 0, 90.f));
+	Blocker->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Board);
+	Light->SetLightColor(FLinearColor(1.f, 0.66f, 0.3f));
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(5.f);
+	Light->SetAttenuationRadius(280.f);
+	Light->SetCastShadows(false);
+}
+
+void ACMSignpost::BeginPlay()
+{
+	Super::BeginPlay();
+	UMaterialInterface* Mat = VoxelMat();
+	const int32 C = 6; // post at C..C+1 in a 14 x 14 footprint
+
+	// Post with a carved, stepped cap; vines climbing it; a ring of grass and flowers at its foot.
+	const int32 H = 30;
+	FCMVoxelGrid G(14, 14, H + 3);
+	G.Box(C - 1, C - 1, 0, C + 2, C + 2, 0, CMPal::Stone1);
+	G.Box(C, C, 1, C + 1, C + 1, H - 1, CMPal::WoodDark);
+	for (int32 Z = 6; Z < H - 2; Z += 7) { G.Box(C - 1, C - 1, Z, C + 2, C + 2, Z, CMPal::Wood0); } // carved bands
+	G.Box(C - 1, C - 1, H, C + 2, C + 2, H, CMPal::Wood0);
+	G.Box(C, C, H + 1, C + 1, C + 1, H + 1, CMPal::Wood1);
+	G.Set(C, C, H + 2, CMPal::Wood1);
+	// Vine spiralling up two faces.
+	for (int32 Z = 1; Z < 20; ++Z)
+	{
+		const int32 Side = (Z / 4) % 2;
+		const int32 X = Side ? C + 2 : C - 1, Y = C + ((Z / 2) % 2);
+		G.Set(X, Y, Z, Z % 3 == 0 ? CMPal::LeafDark : CMPal::Leaf0);
+		if (Z % 5 == 0) { G.Set(Side ? C + 2 : C - 1, Y + (Side ? -1 : 1), Z, CMPal::Leaf0); }
+	}
+	// Flowers and tufts around the base.
+	static const uint8 Flowers[4] = { CMPal::FlowerPink, CMPal::FlowerYellow, CMPal::FlowerWhite, CMPal::FlowerBlue };
+	for (int32 I = 0; I < 14; ++I)
+	{
+		const float A = I * 2.f * PI / 14.f + 0.3f;
+		const int32 X = C + FMath::RoundToInt(FMath::Cos(A) * (3.f + (I % 3)));
+		const int32 Y = C + FMath::RoundToInt(FMath::Sin(A) * (3.f + (I % 3)));
+		G.Set(X, Y, 0, CMPal::GrassDark1);
+		if (I % 2 == 0) { G.Set(X, Y, 1, CMPal::GrassDark1); G.Set(X, Y, 2, Flowers[(I / 2) % 4]); }
+		else { G.Set(X, Y, 1, CMPal::GrassTip); }
+	}
+	CMVoxelMesher::BuildSection(Mesh, 0, G, PropVoxel, FVector(-C - 1, -C - 1, 0) * PropVoxel, false, Mat);
+
+	// Arrow board (points along +X, rotated to ArrowYaw): framed planks with painted marks.
+	const int32 BL = 18, BH = 7;
+	FCMVoxelGrid B(BL + 4, 2, BH);
+	for (int32 X = 0; X < BL + 4; ++X)
+		for (int32 Z = 0; Z < BH; ++Z)
+		{
+			const int32 Tip = X - (BL - 1); // the pointed end narrows over the last 4 columns
+			if (Tip > 0 && FMath::Abs(Z - BH / 2) > 3 - Tip) continue;
+			const bool bEdge = Z == 0 || Z == BH - 1 || X == 0 || (Tip > 0 && FMath::Abs(Z - BH / 2) == 3 - Tip);
+			B.Set(X, 0, Z, bEdge ? CMPal::WoodDark : ((Z == 3) ? CMPal::Wood0 : CMPal::Wood1));
+			B.Set(X, 1, Z, bEdge ? CMPal::WoodDark : CMPal::Wood0);
+		}
+	// Painted "writing" on both faces.
+	for (int32 X = 3; X < BL - 1; ++X)
+	{
+		if ((X * 7) % 5 < 3) { B.Set(X, 0, 4, CMPal::WoodDark); B.Set(X, 1, 4, CMPal::WoodDark); }
+		if ((X * 3) % 4 < 2 && X < BL - 4) { B.Set(X, 0, 2, CMPal::WoodDark); B.Set(X, 1, 2, CMPal::WoodDark); }
+	}
+	CMVoxelMesher::BuildSection(Board, 0, B, PropVoxel, FVector(-2, -1, 0) * PropVoxel, false, Mat);
+	Board->SetRelativeLocation(FVector(0, 0, (H - 9) * PropVoxel));
+	Board->SetRelativeRotation(FRotator(0, ArrowYaw - GetActorRotation().Yaw, 0));
+
+	// A little lantern hanging under the back end of the board.
+	FCMVoxelGrid L(5, 5, 8);
+	L.Box(2, 2, 6, 2, 2, 7, CMPal::SteelShade);
+	L.Box(0, 0, 5, 4, 4, 5, CMPal::SteelShade);
+	L.Box(0, 0, 0, 4, 4, 0, CMPal::SteelShade);
+	for (int32 Z = 1; Z < 5; ++Z) { L.Set(0, 0, Z, CMPal::SteelShade); L.Set(4, 0, Z, CMPal::SteelShade); L.Set(0, 4, Z, CMPal::SteelShade); L.Set(4, 4, Z, CMPal::SteelShade); }
+	FCMVoxelGrid Fl(5, 5, 8);
+	Fl.Box(1, 1, 1, 3, 3, 2, CMPal::FireOrange);
+	Fl.Set(2, 2, 3, CMPal::FireYellow); Fl.Set(2, 2, 4, CMPal::FireCore);
+	if (Mat)
+	{
+		FlameMID = UMaterialInstanceDynamic::Create(Mat, this);
+		FlameMID->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.55f, 0.15f));
+		FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f);
+	}
+	const FVector LOrigin = FVector(-2.5f, -2.5f, -8.f) * PropVoxel;
+	CMVoxelMesher::BuildSection(Lantern, 0, L, PropVoxel, LOrigin, false, Mat);
+	CMVoxelMesher::BuildSection(Lantern, 1, Fl, PropVoxel, LOrigin, false, FlameMID ? static_cast<UMaterialInterface*>(FlameMID) : Mat);
+	Lantern->SetRelativeLocation(FVector(-1.f, 0.5f, 0.f) * PropVoxel);
+	Light->SetRelativeLocation(FVector(-1.f, 0.5f, -5.f) * PropVoxel);
+	Phase = FMath::FRandRange(0.f, 10.f);
+}
+
+void ACMSignpost::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Phase += DeltaSeconds;
+	// The lantern sways a touch and flickers.
+	Lantern->SetRelativeRotation(FRotator(0, 0, 4.f * FMath::Sin(Phase * 1.7f)));
+	const float Flicker = 0.85f + 0.1f * FMath::Sin(Phase * 8.3f) + 0.05f * FMath::Sin(Phase * 21.f);
+	Light->SetIntensity(5.f * Flicker);
+	if (FlameMID) { FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker); }
+}
+
+void ACMSignpost::Interact(ACMHero* Hero)
+{
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	{
+		GM->StartDialogue(NSLOCTEXT("CM", "Signpost", "Signpost"), Lines, TArray<FText>(), nullptr, this);
+	}
 }

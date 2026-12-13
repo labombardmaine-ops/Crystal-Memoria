@@ -128,7 +128,7 @@ def make_residue_material():
     vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
     fade = scalar(mat, "Fade", 0.0, -900, 200)
     mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    alpha = custom(mat, "return saturate((1.0 - Fade) * 0.55);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+    alpha = custom(mat, "return saturate((1.0 - Fade) * 0.75);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
                    ["Fade"], -600, 200)
     mel.connect_material_expressions(fade, "", alpha, "Fade")
     mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_OPACITY)

@@ -27,6 +27,11 @@ bool ACMPlayerController::IsTitleOpen() const
 
 bool ACMPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (Params.Key.IsGamepadKey())
+	{
+		if (Params.Event == IE_Pressed || (Params.Event == IE_Axis && FMath::Abs(Params.AmountDepressed) > 0.5f)) { bUsingGamepad = true; }
+	}
+	else if (Params.Event == IE_Pressed) { bUsingGamepad = false; }
 	if (UCMMenu* M = GetMenu())
 	{
 		if (M->HandleKey(Params.Key, Params.Event))

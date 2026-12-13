@@ -805,16 +805,6 @@ namespace
 		W.Set(CX - 2, CY + 2, Z0, CMPal::RuinStone1); W.Set(CX + 3, CY - 1, Z0, CMPal::RuinMoss); W.Set(CX - 8, CY - 1, Z0, CMPal::RuinStone0);
 	}
 
-	/** A wooden signpost with two arrow boards. */
-	void BuildSign(const FWorldGrid& W, int32 CX, int32 CY, int32 Z0)
-	{
-		for (int32 Z = 0; Z < 10; ++Z) { W.Set(CX, CY, Z0 + Z, CMPal::WoodDark); }
-		for (int32 X = -3; X <= 4; ++X) { W.Set(CX + X, CY + 1, Z0 + 8, X == 4 ? CMPal::Wood1 : CMPal::Wood0); W.Set(CX + X, CY + 1, Z0 + 7, CMPal::Wood0); }
-		for (int32 Y = -3; Y <= 3; ++Y) { W.Set(CX - 1, CY + Y, Z0 + 5, Y == -3 ? CMPal::Wood1 : CMPal::Wood0); W.Set(CX - 1, CY + Y, Z0 + 4, CMPal::Wood0); }
-		// Painted letters (dark marks) on the front board.
-		W.Set(CX - 1, CY + 2, Z0 + 7, CMPal::WoodDark); W.Set(CX + 1, CY + 2, Z0 + 8, CMPal::WoodDark); W.Set(CX + 2, CY + 2, Z0 + 7, CMPal::WoodDark);
-	}
-
 	/** Voxel extent of a house with room for the roof overhang and the door step. */
 	constexpr int32 HousePad = 2;
 
@@ -1282,12 +1272,11 @@ namespace
 		for (const FCMSpawnEntry& E : Map.Spawns)
 		{
 			const FString Type = E.Type.ToString();
-			if (Type == TEXT("Ruin") || Type == TEXT("Sign"))
+			if (Type == TEXT("Ruin"))
 			{
 				if (!ChunkRect.Contains(E.Tile)) continue;
 				const int32 Z0 = BaseZ + Map.HeightAt(E.Tile.X, E.Tile.Y) * LevelVoxels;
-				if (Type == TEXT("Ruin")) { BuildRuin(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Z0, CMHash(E.Tile.X, E.Tile.Y, 0, 151)); }
-				else { BuildSign(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + 2, Z0); }
+				BuildRuin(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Z0, CMHash(E.Tile.X, E.Tile.Y, 0, 151));
 				continue;
 			}
 			if (!Type.StartsWith(TEXT("Boat"))) continue;
@@ -1918,6 +1907,32 @@ void ACMArea::SpawnTownFolk()
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
+		if (Type == TEXT("Sign"))
+		{
+			// Signposts: what they say depends on where they stand.
+			struct FSignText { const TCHAR* Map; int32 X, Y; float Yaw; const TCHAR* Text; };
+			static const FSignText Signs[] = {
+				{ TEXT("Meadow"), 12, 38, 180.f, TEXT("West: Tidewell, the harbor town.\nEast: Brackenfold Meadow. Mind the slimes by the river.") },
+				{ TEXT("Meadow"), 31, 41, 0.f, TEXT("Brackenfold Bridge.\nEast: the meadow hills and the old ruins.\nBeware the old cave in the north-east!") },
+				{ TEXT("Tidewell"), 40, 18, 0.f, TEXT("East: Brackenfold Meadow.\nWest: Tidewell harbor and the docks.") },
+			};
+			FString Text = TEXT("The writing has worn away.");
+			float Yaw = 0.f;
+			for (const FSignText& S : Signs)
+			{
+				if (MapName == S.Map && E.Tile == FIntPoint(S.X, S.Y)) { Text = S.Text; Yaw = S.Yaw; }
+			}
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile) + FVector(0, -30.f, 0));
+			if (ACMSignpost* Sign = World->SpawnActorDeferred<ACMSignpost>(ACMSignpost::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				TArray<FString> Pages;
+				Text.ParseIntoArray(Pages, TEXT("\n"));
+				for (const FString& P : Pages) { Sign->Lines.Add(FText::FromString(P)); }
+				Sign->ArrowYaw = Yaw;
+				Sign->FinishSpawning(T);
+			}
+			continue;
+		}
 		if (Type == TEXT("Lamp"))
 		{
 			World->SpawnActor<ACMLampPost>(ACMLampPost::StaticClass(), TileToWorld(E.Tile), FRotator(0, 90.f, 0), Params);

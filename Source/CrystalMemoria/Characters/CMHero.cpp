@@ -12,6 +12,9 @@
 #include "World/CMMemoryCrystal.h"
 #include "World/CMChest.h"
 #include "World/CMArea.h"
+#include "World/CMProps.h"
+#include "World/CMInteractable.h"
+#include "Characters/CMSlime.h"
 #include "EngineUtils.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
@@ -163,6 +166,12 @@ bool ACMHero::AddItem(FName ItemId, bool bEquip)
 
 void ACMHero::CMSpawn(FName Type, float Distance)
 {
+	if (Type == TEXT("Residue"))
+	{
+		const FTransform T(FRotator::ZeroRotator, FeetLocation() + FacingVector() * Distance + FVector(0, 0, 1.5f));
+		if (ACMSlimeResidue* R = GetWorld()->SpawnActorDeferred<ACMSlimeResidue>(ACMSlimeResidue::StaticClass(), T)) { R->Life = 30.f; R->FinishSpawning(T); }
+		return;
+	}
 	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It)
 	{
 		if (const TSubclassOf<ACMEnemy>* Cls = It->EnemyClasses.Find(Type))
@@ -473,12 +482,12 @@ void ACMHero::CreateInput()
 	Map(MoveRightAction, EKeys::D); Map(MoveRightAction, EKeys::Right);
 	Map(MoveRightAction, EKeys::A, true); Map(MoveRightAction, EKeys::Left, true);
 	Map(MoveRightAction, EKeys::Gamepad_LeftX, false, true);
-	// Matches the HUD's action wheel: Y sword (top), X bow (left), B fire (right), A potion/talk (bottom).
+	// Matches the HUD's action wheel: Y sword (top), X bow (left), B fire (right), A interact (bottom).
 	Map(AttackAction, EKeys::J); Map(AttackAction, EKeys::LeftMouseButton);
 	Map(AttackAction, EKeys::Gamepad_FaceButton_Top); Map(AttackAction, EKeys::Gamepad_RightTrigger);
 	Map(BowAction, EKeys::K); Map(BowAction, EKeys::RightMouseButton); Map(BowAction, EKeys::Gamepad_FaceButton_Left);
 	Map(FireAction, EKeys::L); Map(FireAction, EKeys::Gamepad_FaceButton_Right);
-	Map(PotionAction, EKeys::Q);
+	Map(PotionAction, EKeys::Q); Map(PotionAction, EKeys::Gamepad_DPad_Up);
 	Map(ContextAction, EKeys::Gamepad_FaceButton_Bottom);
 	Map(DodgeAction, EKeys::LeftShift); Map(DodgeAction, EKeys::Gamepad_RightShoulder);
 	Map(JumpAction, EKeys::SpaceBar); Map(JumpAction, EKeys::Gamepad_LeftShoulder);
@@ -554,35 +563,52 @@ bool ACMHero::IsInDialogue() const
 
 AActor* ACMHero::FindInteractTarget() const
 {
+	// The nearest thing in reach that the hero is roughly facing (things behind count as farther).
 	AActor* Best = nullptr;
-	float BestDist = TNumericLimits<float>::Max();
+	float BestScore = TNumericLimits<float>::Max();
 	const FVector Me = GetActorLocation();
-	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It)
+	const FVector Facing = FacingVector();
+	auto Consider = [&](AActor* A, const FVector& Point, float Range)
 	{
-		const float D = FVector::Dist2D(It->GetActorLocation(), Me);
-		if (D < 200.f && D < BestDist) { Best = *It; BestDist = D; }
-	}
-	for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It)
+		const FVector To = (Point - Me) * FVector(1, 1, 0);
+		const float D = To.Size();
+		if (D > Range) return;
+		const float Dot = D > 1.f ? FVector::DotProduct(To / D, Facing) : 1.f;
+		if (Dot < -0.35f && D > 60.f) return; // well behind you
+		const float Score = D * (1.6f - 0.6f * Dot);
+		if (Score < BestScore) { BestScore = Score; Best = A; }
+	};
+	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { Consider(*It, It->GetActorLocation(), 200.f); }
+	for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { Consider(*It, It->GetActorLocation(), 300.f); }
+	for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (!It->IsOpened()) { Consider(*It, It->GetActorLocation(), 200.f); } }
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
-		const float D = FVector::Dist2D(It->GetActorLocation(), Me) - 100.f; // pedestal radius
-		if (D < 200.f && D < BestDist) { Best = *It; BestDist = D; }
-	}
-	for (TActorIterator<ACMChest> It(GetWorld()); It; ++It)
-	{
-		if (It->IsOpened()) continue;
-		const float D = FVector::Dist2D(It->GetActorLocation(), Me) - 40.f;
-		if (D < 160.f && D < BestDist) { Best = *It; BestDist = D; }
+		if (const ICMInteractable* I = Cast<ICMInteractable>(*It))
+		{
+			if (I->CanInteract(this)) { Consider(*It, I->GetInteractPoint(), I->GetInteractRange()); }
+		}
 	}
 	return Best;
 }
 
 FText ACMHero::GetInteractPrompt() const
 {
-	if (IsInDialogue()) return FText::GetEmpty();
-	if (Cast<ACMNPC>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptTalk", "Talk");
-	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "Touch the crystal");
+	if (IsInDialogue() || bDead || DrownTime >= 0.f) return FText::GetEmpty();
+	if (const ACMNPC* NPC = Cast<ACMNPC>(InteractTarget.Get())) { return NPC->GetShopKind().IsNone() ? NSLOCTEXT("CM", "PromptTalk", "Talk") : NSLOCTEXT("CM", "PromptBuy", "Buy"); }
+	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "Touch");
 	if (Cast<ACMChest>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptChest", "Open");
+	if (const ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get())) return I->GetInteractVerb();
 	return FText::GetEmpty();
+}
+
+FVector ACMHero::GetInteractPromptLocation() const
+{
+	const AActor* T = InteractTarget.Get();
+	if (!T) return FVector::ZeroVector;
+	if (Cast<ACMSignpost>(T)) { return T->GetActorLocation() + FVector(0, 0, ACMSignpost::TopHeight + 30.f); }
+	FVector Origin, Extent;
+	T->GetActorBounds(true, Origin, Extent);
+	return FVector(T->GetActorLocation().X, T->GetActorLocation().Y, Origin.Z + Extent.Z + 30.f);
 }
 
 void ACMHero::OnInteract(const FInputActionValue& V)
@@ -631,6 +657,12 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 		BodyYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
 		Chest->Open(this);
+	}
+	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
+	{
+		BodyYaw = (I->GetInteractPoint() - GetActorLocation()).Rotation().Yaw;
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		I->Interact(this);
 	}
 }
 
@@ -947,8 +979,8 @@ void ACMHero::OnPotion(const FInputActionValue& V)
 
 void ACMHero::OnContext(const FInputActionValue& V)
 {
-	if (IsInDialogue() || InteractTarget.IsValid()) { OnInteract(V); }
-	else { OnPotion(V); }
+	// A is the interact button only (potions moved to D-pad up / Q).
+	OnInteract(V);
 }
 
 void ACMHero::OnZoom(const FInputActionValue& V)
@@ -1076,13 +1108,17 @@ ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 			}
 			BlockFlash = 1.f;
 			AddCameraShake(0.25f, 0.12f);
+			const float Before = Health;
 			const ECMHitResult R = Super::ReceiveHit(Blocked);
+			UE_LOG(LogTemp, Log, TEXT("Block: %s hit for %.1f, blocked to %.1f, HP %.1f -> %.1f"), *Shield->Id.ToString(), Hit.Damage, Blocked.Damage, Before, Health);
 			Flash(0.6f, FLinearColor(1.f, 0.85f, 0.5f));
 			return R;
 		}
 	}
 	bLastHitBlocked = false;
+	const float HPBefore = Health;
 	const ECMHitResult R = Super::ReceiveHit(Hit);
+	if (R == ECMHitResult::Damaged) { UE_LOG(LogTemp, Log, TEXT("Hurt: hit for %.1f, HP %.1f -> %.1f"), Hit.Damage, HPBefore, Health); }
 	if (R == ECMHitResult::Damaged)
 	{
 		bAttackHeld = false;
@@ -1124,6 +1160,11 @@ ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
 		S.bKnown = true;
 		S.bUsable = bFree && DodgeTime < 0.f;
 		S.Cooldown = FMath::Clamp(DodgeCooldown / 0.25f, 0.f, 1.f);
+	}
+	else if (Ability == TEXT("Interact"))
+	{
+		S.bKnown = true;
+		S.bUsable = !bDead && (IsInDialogue() || InteractTarget.IsValid());
 	}
 	else if (Ability == TEXT("Potion"))
 	{

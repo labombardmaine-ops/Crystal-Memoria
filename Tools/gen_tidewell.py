@@ -217,6 +217,7 @@ spawns = [
     ("Lamp", 41, 17),
     ("Lamp", 41, 22),
     ("Lamp", 8, 19),
+    ("Sign", 40, 18),
 ]
 
 for name, x, y in spawns:

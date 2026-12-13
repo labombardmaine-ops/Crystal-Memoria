@@ -45,6 +45,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
 	TArray<FCMActionSlot> ActionSlots;
 
+	/** The A / E prompt above the thing you can use. */
+	void DrawInteractPrompt(const class ACMHero* Hero, class UCMUIKit* Kit, float UI);
+	TWeakObjectPtr<const AActor> PromptActor;
+	FVector PromptWorld = FVector::ZeroVector;
+	FString PromptText;
+	float PromptPop = 0.f, PromptAlpha = 0.f;
+
 	/** World width shown by the minimap, in cm. */
 	UPROPERTY(EditAnywhere, Category = "HUD")
 	float MinimapWorldWidth = 3000.f;

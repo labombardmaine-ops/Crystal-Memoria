@@ -21,6 +21,8 @@ public:
 
 	UCMMenu* GetMenu() const;
 	bool IsTitleOpen() const;
+	/** True when the last button pressed was on a gamepad (prompts then show A instead of E). */
+	bool IsUsingGamepad() const { return bUsingGamepad; }
 
 	// --- Developer console commands for test runs (also usable via -ExecCmds="...") ---
 	/** Opens the pause menu on a tab: 0 Equipment, 1 Map, 2 Files, 3 Options. */
@@ -38,6 +40,11 @@ public:
 	UFUNCTION(Exec) void CMCloseMenu();
 	/** Opens the "save at the crystal" file picker. */
 	UFUNCTION(Exec) void CMSavePicker();
+	/** Dev: pretend the last input was a gamepad (1) or keyboard (0). */
+	UFUNCTION(Exec) void CMGamepad(int32 bOn) { bUsingGamepad = bOn != 0; }
+private:
+	bool bUsingGamepad = false;
+public:
 	/** Runs a console command after a delay in real seconds (works while paused), for scripted test runs. */
 	UFUNCTION(Exec) void CMAfter(float Seconds, const FString& Command);
 };
