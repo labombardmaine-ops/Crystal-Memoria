@@ -83,3 +83,8 @@ mode and resolution) apply right away and are kept between sessions.
 | `Source/CrystalMemoria/Combat` | Slash wave, arrows and fireballs, pickups |
 | `Source/CrystalMemoria/Effects` | Pooled voxel debris and dust |
 | `Source/CrystalMemoria/Game` | Game mode, game instance and saves, HUD, menus (`CMMenu`, drawn with `CMUIKit` and an original 5x8 pixel font made by `Tools/gen_pixel_font.py`), items |
+
+## Credits
+- Music: "Town A 02" and "Open Field 03", provided by Matt.
+- Sound effects: synthesized for this project by `Tools/gen_sfx.py` (no third-party samples).
+  See `Content/Audio/SFX/CREDITS.txt`.

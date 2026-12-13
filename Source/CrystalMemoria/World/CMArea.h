@@ -150,6 +150,11 @@ private:
 	TArray<TObjectPtr<UProceduralMeshComponent>> HouseRoofs;
 
 	FTimerHandle RoofTimer;
+	int32 HeroHouse = -1;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> WaterSound;
+	FTimerHandle WaterSoundTimer;
+	float WaterVolume = 0.f;
+	void UpdateWaterSound();
 	/** Per house and piece: current fade (0 solid .. 1 gone) and target. */
 	TArray<float> PieceFade, PieceTarget;
 	UPROPERTY(Transient)

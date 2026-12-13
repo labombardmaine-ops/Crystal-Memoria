@@ -1,4 +1,5 @@
 #include "Characters/CMCombatCharacter.h"
+#include "Game/CMSfx.h"
 #include "Effects/CMVoxelFX.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
@@ -214,6 +215,7 @@ ECMHitResult ACMCombatCharacter::ReceiveHit(const FCMHit& Hit)
 	Health = FMath::Max(0.f, Health - Damage);
 	LastHitTime = GetWorld()->GetTimeSeconds();
 	Flash(1.f);
+	if (const FName S = GetHurtSound(); !S.IsNone()) { CMSfx::PlayAt(this, S, GetActorLocation(), 0.75f); }
 
 	FVector Dir = Hit.Direction.GetSafeNormal2D();
 	if (Dir.IsNearlyZero() && Hit.Source) { Dir = (GetActorLocation() - Hit.Source->GetActorLocation()).GetSafeNormal2D(); }
@@ -230,6 +232,7 @@ ECMHitResult ACMCombatCharacter::ReceiveHit(const FCMHit& Hit)
 
 void ACMCombatCharacter::OnBlocked(const FCMHit& Hit)
 {
+	CMSfx::PlayAt(this, TEXT("Block"), GetActorLocation(), 0.6f, 1.15f);
 	Flash(0.6f, FLinearColor(0.6f, 0.8f, 1.f));
 }
 

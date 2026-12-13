@@ -1,4 +1,7 @@
-#include "World/CMArea.h"
+﻿#include "World/CMArea.h"
+#include "Game/CMSfx.h"
+#include "Game/CMMusic.h"
+#include "Game/CMGameInstance.h"
 #include "Game/CMGameInstance.h"
 #include "CrystalMemoria.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -20,6 +23,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Async/ParallelFor.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "TimerManager.h"
@@ -1762,6 +1766,30 @@ void ACMArea::UpdateHouseFades(float Dt)
 	}
 }
 
+void ACMArea::UpdateWaterSound()
+{
+	if (!WaterSound) return;
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Hero) return;
+	const FIntPoint C = WorldToTile(Hero->GetActorLocation());
+	int32 Best = MAX_int32;
+	FIntPoint BestT;
+	for (int32 DY = -8; DY <= 8; ++DY)
+		for (int32 DX = -8; DX <= 8; ++DX)
+		{
+			const int32 X = C.X + DX, Y = C.Y + DY;
+			if (!Map.InBounds(X, Y)) continue;
+			const TCHAR T = Map.TerrainAt(X, Y);
+			if (T != 'W' && T != 'w') continue;
+			const int32 D = DX * DX + DY * DY;
+			if (D < Best) { Best = D; BestT = FIntPoint(X, Y); }
+		}
+	const float Target = Best == MAX_int32 ? 0.f : 0.45f;
+	if (Best != MAX_int32) { WaterSound->SetWorldLocation(TileToWorld(BestT)); }
+	WaterVolume = FMath::FInterpConstantTo(WaterVolume, Target, 0.25f, 0.8f);
+	WaterSound->SetVolumeMultiplier(FMath::Max(0.001f, WaterVolume));
+}
+
 void ACMArea::UpdateRoofCutaway()
 {
 	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
@@ -1771,6 +1799,14 @@ void ACMArea::UpdateRoofCutaway()
 	const FVector HeroLoc = Hero->GetActorLocation();
 	const FVector ToCam2D = FVector(Cam.X - HeroLoc.X, Cam.Y - HeroLoc.Y, 0.f).GetSafeNormal();
 	const FVector A = GetActorLocation();
+	// Stepping through a door: a creak and a soft swoosh as the roof lifts away.
+	const int32 InHouse = HouseAt(HeroLoc);
+	if (InHouse != HeroHouse)
+	{
+		if (InHouse >= 0) { CMSfx::Play(this, TEXT("DoorOpen"), 0.4f); }
+		CMSfx::Play(this, TEXT("RoofFade"), 0.5f);
+		HeroHouse = InHouse;
+	}
 	for (int32 I = 0; I < Houses.Num() && I < HouseRoofs.Num(); ++I)
 	{
 		const FHouse& Hs = Houses[I];
@@ -1891,6 +1927,14 @@ void ACMArea::BeginPlay()
 	Super::BeginPlay();
 	EnsureBuilt();
 	SpawnAll();
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+	{
+		if (GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(MapName), 1.5f); }
+	}
+	// Water ambience: one looping sound that follows the water nearest the hero.
+	WaterSound = CMSfx::Loop(RootComponent, TEXT("AmbWater"), 0.0f, 900.f);
+	if (WaterSound) { WaterSound->SetUsingAbsoluteLocation(true); }
+	GetWorldTimerManager().SetTimer(WaterSoundTimer, this, &ACMArea::UpdateWaterSound, 0.25f, true);
 	if (Houses.Num() > 0)
 	{
 		GetWorldTimerManager().SetTimer(RoofTimer, this, &ACMArea::UpdateRoofCutaway, 0.0166f, true);

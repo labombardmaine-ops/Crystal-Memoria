@@ -162,6 +162,12 @@ private:
 	bool bBlockWidgets = false;
 	TMap<FName, float> FocusAnims;
 	FVector2D Mouse = FVector2D::ZeroVector, LastMouse = FVector2D(-1, -1);
+	/** Hover only moves the focus once the mouse has moved since the menu opened. */
+	bool bHoverArmed = false;
+	FVector2D HoverAnchor = FVector2D(-1, -1);
+	FName SoundFocus;
+	int32 BlipChars = 0;
+	void PlayUI(FName Id) const;
 	bool bMouseDown = false;
 
 	FCMSlotInfo Slots[UCMGameInstance::NumSlots];

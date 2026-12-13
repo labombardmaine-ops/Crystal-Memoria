@@ -1,4 +1,5 @@
 #include "Game/CMGameInstance.h"
+#include "Game/CMMusic.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
 #include "Kismet/GameplayStatics.h"
@@ -15,6 +16,14 @@ void UCMGameInstance::Init()
 	Super::Init();
 	LoadSettings();
 	ResetJourney();
+	Music = NewObject<UCMMusic>(this);
+	Music->Start(this);
+}
+
+void UCMGameInstance::Shutdown()
+{
+	if (Music) { Music->Shutdown(); }
+	Super::Shutdown();
 }
 
 void UCMGameInstance::ResetJourney()
@@ -134,10 +143,10 @@ void UCMGameInstance::SaveSettings()
 void UCMGameInstance::ApplyAudio(UObject* Context)
 {
 	USoundMix* Mix = LoadObject<USoundMix>(nullptr, TEXT("/Game/Audio/SM_CMVolume.SM_CMVolume"));
-	USoundClass* Music = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music"));
+	USoundClass* MusicClass = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music"));
 	USoundClass* Sfx = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_SFX.SC_SFX"));
 	if (!Mix || !Context) return;
-	if (Music) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Music, MusicVolume, 1.f, 0.1f, true); }
+	if (MusicClass) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, MusicClass, MusicVolume, 1.f, 0.1f, true); }
 	if (Sfx) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Sfx, SoundVolume, 1.f, 0.1f, true); }
 	UGameplayStatics::PushSoundMixModifier(Context, Mix);
 }

@@ -133,6 +133,9 @@ public:
 	AActor* GetInteractTarget() const { return InteractTarget.Get(); }
 	/** World point the interact prompt floats at (above the target). */
 	FVector GetInteractPromptLocation() const;
+	/** Footstep sound id for the ground under the hero. */
+	FName StepSound() const;
+	virtual FName GetHurtSound() const override { return NAME_None; }
 	FText GetInteractPrompt() const;
 
 	// --- Developer console commands (also usable via -ExecCmds="...") ---
@@ -300,6 +303,7 @@ private:
 	/** Where to put the hero back after drowning: the last solid ground stood on. */
 	FVector LastSafeLocation = FVector::ZeroVector;
 	bool bHasSafeLocation = false;
+	float NextHeartbeat = 0.f;
 	bool bWasInShallows = false;
 	float NextSplash = 0.f;
 	/** Splashes, ripples and slower wading in shallow water; sinking in deep water. Returns true while drowning. */

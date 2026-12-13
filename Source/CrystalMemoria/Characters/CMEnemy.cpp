@@ -1,4 +1,5 @@
 #include "Characters/CMEnemy.h"
+#include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Combat/CMPickup.h"
 #include "AIController.h"
@@ -124,6 +125,7 @@ void ACMEnemy::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	DeathBurst(Hit);
+	CMSfx::PlayAt(this, TEXT("EnemyDeath"), GetActorLocation(), 0.8f);
 	if (Hero) { Hero->AddXP(XPReward); }
 
 	const FVector Loc = GetActorLocation();

@@ -1,0 +1,12 @@
+Crystal Memoria - sound credits
+===============================
+
+Music (Content/Audio/Music)
+  MUS_Town   "Town A 02"      - provided by Matt for Crystal Memoria. Plays in Tidewell and on the title screen.
+  MUS_Field  "Open Field 03"  - provided by Matt for Crystal Memoria. Plays in Brackenfold Meadow.
+
+Sound effects (Content/Audio/SFX)
+  All 80 sound effects were synthesized from scratch for this project by Tools/gen_sfx.py
+  (noise, oscillators, filters and envelopes; no recordings or third-party samples). They are
+  part of the project and need no outside attribution. Re-run the script to regenerate them:
+      python Tools/gen_sfx.py <out_dir>

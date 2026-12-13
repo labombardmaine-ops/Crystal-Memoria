@@ -1,4 +1,5 @@
 #include "World/CMMemoryCrystal.h"
+#include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "Characters/CMHero.h"
@@ -117,6 +118,7 @@ void ACMMemoryCrystal::Activate(ACMHero* Hero)
 	Hero->Heal(Hero->MaxHealth);
 	Hero->RestoreMP(Hero->MaxMP);
 	Burst = 1.f;
+	CMSfx::Play(this, TEXT("CrystalSave"), 0.65f, 1.f, 0.f);
 
 	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())

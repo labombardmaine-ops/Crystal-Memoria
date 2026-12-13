@@ -1,4 +1,6 @@
-﻿#include "Game/CMMenu.h"
+#include "Game/CMMenu.h"
+#include "Game/CMSfx.h"
+#include "Game/CMMusic.h"
 #include "Game/CMUpdateCheck.h"
 #include "HAL/PlatformProcess.h"
 #include "Game/CMUIKit.h"
@@ -128,6 +130,10 @@ void UCMMenu::Open(ECMScreen NewScreen)
 	bShowControls = false;
 	OpenTime = HUD.IsValid() ? HUD->GetWorld()->GetRealTimeSeconds() : 0.f;
 	Focus = NAME_None;
+	SoundFocus = NAME_None;
+	// A cursor resting where it was must not pick a button: hover counts only after it moves.
+	bHoverArmed = false;
+	HoverAnchor = FVector2D(-1, -1);
 	DefaultFocus = NAME_None;
 	Confirm = FConfirm();
 	if (IsTitle()) { StartTitleVideo(); }
@@ -156,6 +162,7 @@ void UCMMenu::OpenPause(int32 InTab)
 		if (Hero && Hero->IsDead()) return;
 	}
 	Tab = FMath::Clamp(InTab, 0, TabCount - 1);
+	PlayUI(TEXT("UIOpen"));
 	Open(ECMScreen::Pause);
 }
 
@@ -172,6 +179,7 @@ void UCMMenu::OpenShop(FName InKind, const FText& InName)
 void UCMMenu::Close()
 {
 	if (!IsOpen()) return;
+	if (!IsTitle()) { PlayUI(TEXT("UIClose")); }
 	Screen = ECMScreen::None;
 	Confirm = FConfirm();
 	SetPaused(false);
@@ -209,6 +217,15 @@ void UCMMenu::Ask(const FString& Text, TFunction<void(bool)> OnResult)
 	Confirm.OnResult = MoveTemp(OnResult);
 	Confirm.ReturnFocus = Focus;
 	Focus = TEXT("ConfirmNo");
+	SoundFocus = Focus;
+	bHoverArmed = false;
+	HoverAnchor = FVector2D(-1, -1);
+	PlayUI(TEXT("UIOpen"));
+}
+
+void UCMMenu::PlayUI(FName Id) const
+{
+	if (HUD.IsValid()) { CMSfx::Play(HUD.Get(), Id, 0.6f, 1.f, 0.02f); }
 }
 
 // =================================================================================================
@@ -244,8 +261,11 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		bMouseDown = true;
 		if (!Hovered.IsNone())
 		{
+			bHoverArmed = true;
 			Focus = Hovered;
+			SoundFocus = Focus;
 			Activated = Hovered;
+			PlayUI(TEXT("UIConfirm"));
 			const FItem* It = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Hovered; });
 			if (It && It->bAdjust) { Dragging = Hovered; }
 		}
@@ -306,8 +326,9 @@ void UCMMenu::OnAction(EAction A)
 	case EAction::Down: if (UpdateView == EUpdateView::Notes && Screen == ECMScreen::Title) { NotesScroll += 60.f * Kit->Scale(); } else { Navigate(0, 1); } break;
 	case EAction::Left: if (bAdjustable) { Adjust = -1; } else { Navigate(-1, 0); } break;
 	case EAction::Right: if (bAdjustable) { Adjust = 1; } else { Navigate(1, 0); } break;
-	case EAction::Confirm: Activated = Focus; break;
+	case EAction::Confirm: Activated = Focus; if (!Focus.IsNone()) { PlayUI(TEXT("UIConfirm")); } break;
 	case EAction::Back:
+		PlayUI(TEXT("UIBack"));
 		if (Confirm.bOpen)
 		{
 			TFunction<void(bool)> Cb = MoveTemp(Confirm.OnResult);
@@ -514,10 +535,19 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	Items.Reset();
 	Hovered = NAME_None;
 	for (const FItem& It : LastItems) { if (It.Box.IsInside(Mouse)) { Hovered = It.Id; } }
-	if (bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
+	if (HoverAnchor.X < 0.f) { HoverAnchor = Mouse; }
+	if (!bHoverArmed && FVector2D::Distance(Mouse, HoverAnchor) > 4.f) { bHoverArmed = true; }
+	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
 	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
 	{
 		Focus = LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DefaultFocus; }) ? DefaultFocus : LastItems[0].Id;
+	}
+
+	// A soft tick when the highlighted button changes.
+	if (Focus != SoundFocus)
+	{
+		if (!SoundFocus.IsNone() && !Focus.IsNone() && (IsOpen() || (GM && GM->IsDialogueChoosing()))) { PlayUI(TEXT("UIMove")); }
+		SoundFocus = Focus;
 	}
 
 	// Area transition: start covered on arrival, then reveal.
@@ -606,7 +636,12 @@ void UCMMenu::ReturnToTitle()
 {
 	Ask(TEXT("Return to the title screen? Unsaved progress since your last crystal save will be lost."), [this](bool bYes)
 	{
-		if (bYes && ReturnFade < 0.f) { ReturnFade = 0.f; }
+		if (bYes && ReturnFade < 0.f)
+		{
+			ReturnFade = 0.f;
+			// The music fades with the screen and starts afresh on the title.
+			if (UCMGameInstance* G = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr) { if (G->Music) { G->Music->Stop(0.6f); } }
+		}
 	});
 }
 
@@ -1508,12 +1543,14 @@ void UCMMenu::DrawShop()
 		if (!bBlockWidgets && Activated == Id)
 		{
 			Activated = NAME_None;
+			if (bOwned || bFull || !bAfford) { PlayUI(TEXT("UIError")); }
 			if (bOwned) { ShopNote = TEXT("You already have that."); }
 			else if (bFull) { ShopNote = TEXT("You can't carry more potions."); }
 			else if (!bAfford) { ShopNote = FString::Printf(TEXT("You need %d more gold."), Price - Hero->Gold); }
 			else
 			{
 				Hero->AddGold(-Price);
+				PlayUI(TEXT("Buy"));
 				if (bPotion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + 1); ShopNote = TEXT("Bought a potion."); }
 				else
 				{
@@ -1821,6 +1858,13 @@ void UCMMenu::DrawDialogue()
 	// Speaker name, then the typewriter text.
 	if (!Speaker.IsEmpty()) { Kit->Text(Speaker, BX + PadX, BY + PadY - 4.f * S, Kit->FontPx(2.f), UCMUIKit::GoldText); }
 	const int32 Shown = FMath::Clamp(FMath::FloorToInt(GM->GetDialoguePageAge() * ACMGameMode::TypeSpeed), 0, Page.Len());
+	// A soft blip as the letters type out (every third letter, skipping spaces).
+	if (Shown < BlipChars) { BlipChars = 0; }
+	if (Shown >= BlipChars + 3)
+	{
+		BlipChars = Shown;
+		if (Shown > 0 && Shown <= Page.Len() && !FChar::IsWhitespace(Page[Shown - 1])) { CMSfx::Play(HUD.Get(), TEXT("TextBlip"), 0.35f, 1.f, 0.08f); }
+	}
 	int32 Remaining = Shown;
 	float LY = BY + PadY + NameH;
 	for (const FString& L : Lines)
@@ -1866,6 +1910,7 @@ void UCMMenu::StartTransitionOut(FVector2D ScreenDir, TFunction<void()> OnCovere
 	if (IsTransitioning()) return;
 	TransDir = ScreenDir;
 	TransOut = 0.f;
+	PlayUI(TEXT("Wipe"));
 	TransOnCovered = MoveTemp(OnCovered);
 	if (UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr)
 	{

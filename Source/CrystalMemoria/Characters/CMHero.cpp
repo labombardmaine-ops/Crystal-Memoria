@@ -1,4 +1,5 @@
 #include "Characters/CMHero.h"
+#include "Game/CMSfx.h"
 #include "Game/CMMenu.h"
 #include "Game/CMPlayerController.h"
 #include "Characters/CMEnemy.h"
@@ -189,6 +190,27 @@ void ACMHero::CMGiveItem(FName ItemId)
 {
 	AddItem(ItemId, true);
 	Equip(ItemId);
+}
+
+FName ACMHero::StepSound() const
+{
+	// Footsteps by what is underfoot: wood indoors and on bridges and docks, stone on the plaza,
+	// dirt on paths and sand, grass elsewhere.
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It)
+	{
+		const FVector Feet = FeetLocation();
+		if (It->HouseAt(Feet) >= 0) return TEXT("StepWood");
+		const FIntPoint T = It->WorldToTile(Feet);
+		switch (It->GetMap().TerrainAt(T.X, T.Y))
+		{
+		case 'w': case 'W': return TEXT("StepWater");
+		case 'B': case 'K': return TEXT("StepWood");
+		case 'P': case 'Y': case 'C': return TEXT("StepStone");
+		case 'D': case 'S': case 'X': return TEXT("StepDirt");
+		default: return TEXT("StepGrass");
+		}
+	}
+	return TEXT("StepGrass");
 }
 
 float ACMHero::GetAttackPower() const
@@ -778,6 +800,7 @@ void ACMHero::OnDodge(const FInputActionValue& V)
 	DodgeTime = 0.f;
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
+	CMSfx::Play(this, TEXT("Dodge"), 0.6f);
 	LastHitTime = GetWorld()->GetTimeSeconds() - HitInvulnerability + DodgeDuration + 0.05f; // i-frames
 }
 
@@ -790,6 +813,7 @@ FVector ACMHero::CameraRelative(float Right, float Up) const
 void ACMHero::OnJumpPressed(const FInputActionValue& V)
 {
 	if (bDead || IsInDialogue() || DodgeTime >= 0.f) return;
+	if (GetCharacterMovement()->IsMovingOnGround()) { CMSfx::Play(this, TEXT("Jump"), 0.45f); }
 	Jump();
 }
 
@@ -797,6 +821,7 @@ void ACMHero::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 	LandSquash = FMath::Clamp(FallSpeed / 500.f, 0.4f, 1.f);
+	if (FallSpeed > 150.f) { CMSfx::Play(this, TEXT("Land"), FMath::Clamp(FallSpeed / 700.f, 0.25f, 0.7f)); }
 	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
 	{
 		const int32 Count = FMath::Clamp(FMath::RoundToInt(FallSpeed / 45.f), 5, 18);
@@ -893,7 +918,7 @@ bool ACMHero::UpdateWater(float DeltaSeconds)
 	if (T == 'W' && !bHasSwim && Feet.Z < SurfaceZ + 5.f)
 	{
 		// Fell or walked into deep water.
-		UE_LOG(LogTemp, Log, TEXT("Water: drowning at tile %d,%d"), Tile.X, Tile.Y);
+		UE_LOG(LogCrystal, Log, TEXT("Water: drowning at tile %d,%d"), Tile.X, Tile.Y);
 		DrownTime = 0.f;
 		bAttackHeld = false; ChargeProgress = 0.f; SwingTime = -1.f; DodgeTime = -1.f;
 		Move->DisableMovement();
@@ -901,12 +926,14 @@ bool ACMHero::UpdateWater(float DeltaSeconds)
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 26, 260.f);
 		AddCameraShake(0.25f, 0.2f);
+		CMSfx::Play(this, TEXT("Splash"), 0.8f);
+		CMSfx::Play(this, TEXT("Drown"), 0.6f, 1.f, 0.f);
 		return true;
 	}
 
 	// Shallows: wade slower, splash with each step, ripple out.
 	const bool bShallow = T == 'w' && Feet.Z < SurfaceZ + 8.f;
-	if (bShallow && !bWasInShallows) { WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 14, 200.f); }
+	if (bShallow && !bWasInShallows) { WaterSplash(FVector(Feet.X, Feet.Y, SurfaceZ), 14, 200.f); CMSfx::Play(this, TEXT("Splash"), 0.45f); }
 	bWasInShallows = bShallow;
 	if (bShallow && bOnGround && Move->Velocity.Size2D() > 60.f && GetWorld()->GetTimeSeconds() >= NextSplash)
 	{
@@ -950,6 +977,7 @@ void ACMHero::OnBow(const FInputActionValue& V)
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
 	SpawnProjectile(ECMProjectileKind::Arrow);
+	CMSfx::Play(this, TEXT("BowRelease"), 0.7f);
 }
 
 void ACMHero::OnFireSpell(const FInputActionValue& V)
@@ -958,6 +986,7 @@ void ACMHero::OnFireSpell(const FInputActionValue& V)
 	if (MP < FireCost)
 	{
 		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "NoMP", "Not enough MP")); }
+		CMSfx::Play(this, TEXT("UIError"), 0.5f, 1.f, 0.f);
 		return;
 	}
 	MP -= FireCost;
@@ -966,6 +995,7 @@ void ACMHero::OnFireSpell(const FInputActionValue& V)
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
 	SpawnProjectile(ECMProjectileKind::Fireball);
+	CMSfx::Play(this, TEXT("FireCast"), 0.7f);
 	Flash(0.4f, FLinearColor(1.f, 0.6f, 0.2f));
 }
 
@@ -974,6 +1004,7 @@ void ACMHero::OnPotion(const FInputActionValue& V)
 	if (bDead || IsInDialogue() || Potions <= 0 || Health >= MaxHealth) return;
 	--Potions;
 	Heal(MaxHealth * 0.5f);
+	CMSfx::Play(this, TEXT("Potion"), 0.7f, 1.f, 0.02f);
 	Flash(0.5f, FLinearColor(1.f, 0.4f, 0.5f));
 }
 
@@ -1003,13 +1034,15 @@ void ACMHero::StartSwing()
 	bSwingHitApplied = false;
 	SwingSide = -SwingSide;
 	SwingVictims.Reset();
+	// The dagger whistles lighter and higher than a sword.
+	CMSfx::Play(this, Equipped[(int32)ECMEquipSlot::Weapon] == TEXT("Dagger") ? FName(TEXT("SwingLight")) : FName(TEXT("Swing")), 0.7f);
 }
 
 void ACMHero::ApplySwingHits()
 {
 	const FVector Facing = FacingVector();
 	const FVector Center = GetActorLocation() + Facing * SwingReach * 0.5f;
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { It->CutGrass(Center, SwingReach * 0.55f); }
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { if (It->CutGrass(Center, SwingReach * 0.55f) > 0) { CMSfx::PlayAt(this, TEXT("GrassCut"), Center, 0.6f); } }
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HeroSwing), false, this);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
@@ -1046,6 +1079,7 @@ void ACMHero::ReleaseCharge(int32 Stage)
 		UGameplayStatics::FinishSpawningActor(Wave, FTransform(Facing.Rotation(), Loc));
 	}
 	Flash(0.6f, FLinearColor(0.5f, 0.9f, 1.f));
+	CMSfx::Play(this, TEXT("ChargeRelease"), 0.8f, 0.9f + 0.1f * Stage);
 }
 
 void ACMHero::HitStop(float RealSeconds)
@@ -1108,9 +1142,10 @@ ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 			}
 			BlockFlash = 1.f;
 			AddCameraShake(0.25f, 0.12f);
+			CMSfx::Play(this, TEXT("Block"), 0.75f);
 			const float Before = Health;
 			const ECMHitResult R = Super::ReceiveHit(Blocked);
-			UE_LOG(LogTemp, Log, TEXT("Block: %s hit for %.1f, blocked to %.1f, HP %.1f -> %.1f"), *Shield->Id.ToString(), Hit.Damage, Blocked.Damage, Before, Health);
+			UE_LOG(LogCrystal, Verbose, TEXT("Block: %s hit for %.1f, blocked to %.1f, HP %.1f -> %.1f"), *Shield->Id.ToString(), Hit.Damage, Blocked.Damage, Before, Health);
 			Flash(0.6f, FLinearColor(1.f, 0.85f, 0.5f));
 			return R;
 		}
@@ -1118,7 +1153,13 @@ ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 	bLastHitBlocked = false;
 	const float HPBefore = Health;
 	const ECMHitResult R = Super::ReceiveHit(Hit);
-	if (R == ECMHitResult::Damaged) { UE_LOG(LogTemp, Log, TEXT("Hurt: hit for %.1f, HP %.1f -> %.1f"), Hit.Damage, HPBefore, Health); }
+	if (R == ECMHitResult::Damaged || R == ECMHitResult::Killed)
+	{
+		UE_LOG(LogCrystal, Verbose, TEXT("Hurt: hit for %.1f, HP %.1f -> %.1f"), Hit.Damage, HPBefore, Health);
+		CMSfx::Play(this, TEXT("Hit"), 0.6f);
+		if (R == ECMHitResult::Damaged) { CMSfx::Play(this, TEXT("HeroHurt"), 0.55f); }
+		if (Hit.Damage >= 8.f) { CMSfx::DuckMusic(this, 0.55f, 0.5f); }
+	}
 	if (R == ECMHitResult::Damaged)
 	{
 		bAttackHeld = false;
@@ -1190,6 +1231,7 @@ void ACMHero::AddXP(int32 Amount)
 		Health = MaxHealth;
 		MP = MaxMP;
 		Flash(1.f, FLinearColor(1.f, 0.9f, 0.4f));
+		CMSfx::Play(this, TEXT("LevelUp"), 0.7f, 1.f, 0.f);
 		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 		{
 			GM->ShowMessage(FText::Format(NSLOCTEXT("CM", "LevelUp", "Level up! Now level {0}"), Level));
@@ -1201,6 +1243,8 @@ void ACMHero::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	bAttackHeld = false;
+	CMSfx::Play(this, TEXT("HeroDeath"), 0.8f, 1.f, 0.f);
+	CMSfx::DuckMusic(this, 0.3f, 2.5f);
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->OnHeroDied(this); }
 }
 
@@ -1232,6 +1276,18 @@ void ACMHero::Tick(float DeltaSeconds)
 	const float TitleSpin = (PC && PC->IsTitleOpen()) ? 5.f : 0.f;
 	CameraYaw = FMath::UnwindDegrees(CameraYaw + LookYawInput * 120.f * DeltaSeconds + MouseOrbitDelta * 0.4f + TitleSpin * DeltaSeconds);
 	MouseOrbitDelta = 0.f;
+	// Hear the world from the hero (the camera is far above), turned the way the camera looks so
+	// sounds pan with the screen.
+	if (APlayerController* LPC = Cast<APlayerController>(GetController()))
+	{
+		LPC->SetAudioListenerOverride(nullptr, GetActorLocation() + FVector(0, 0, 150.f), FRotator(0, CameraYaw, 0));
+	}
+	// Low health: a soft heartbeat.
+	if (!bDead && Health > 0.f && Health <= MaxHealth * 0.25f && GetWorld()->GetTimeSeconds() >= NextHeartbeat && !(PC && PC->IsTitleOpen()))
+	{
+		NextHeartbeat = GetWorld()->GetTimeSeconds() + 1.1f;
+		CMSfx::Play(this, TEXT("Heartbeat"), 0.5f, 1.f, 0.f);
+	}
 	if (LookPitchInput != 0.f) { CameraPitch = FMath::Clamp(CameraPitch + LookPitchInput * 50.f * DeltaSeconds, -65.f, -40.f); }
 	const float TargetDistance = CameraDistance * (bZoomedOut ? 1.35f : 1.f);
 	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetDistance, DeltaSeconds, 6.f);
@@ -1271,7 +1327,9 @@ void ACMHero::Tick(float DeltaSeconds)
 	{
 		ChargeHeldTime += DeltaSeconds;
 		const float Prev = ChargeProgress;
+		const int32 OldStage = FMath::FloorToInt(ChargeProgress);
 		ChargeProgress = FMath::Clamp((ChargeHeldTime - 0.2f) * ChargeSpeed / ChargeStageTime, 0.f, 3.f);
+		if (FMath::FloorToInt(ChargeProgress) > OldStage) { CMSfx::Play(this, TEXT("ChargeStage"), 0.45f, 0.85f + 0.2f * FMath::FloorToInt(ChargeProgress), 0.f); }
 		if (FMath::FloorToInt(ChargeProgress) > FMath::FloorToInt(Prev)) { Flash(0.5f, FLinearColor(0.5f, 0.9f, 1.f)); }
 	}
 	if (SwordMaterial)
@@ -1351,6 +1409,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 			const FVector Side = FRotator(0, BodyYaw, 0).RotateVector(FVector(0, StepSign * 12.f, 0));
 			FX->Dust(FeetLocation() + Side, 3, 45.f, 5.f, 0.5f, -GetVelocity() * 0.12f);
 		}
+		CMSfx::Play(this, StepSound(), 0.32f, 1.f, 0.1f);
 	}
 	LastStepSign = StepSign;
 

@@ -1,4 +1,5 @@
 #include "Combat/CMProjectile.h"
+#include "Game/CMSfx.h"
 #include "CrystalMemoria.h"
 #include "Characters/CMEnemy.h"
 #include "World/CMArea.h"
@@ -202,6 +203,7 @@ void ACMProjectile::HitEnemy(ACMEnemy* Enemy)
 	Hit.Knockback = 250.f;
 	Hit.ChargeLevel = 0; // a guarding Shoalcrab blocks arrows from the front
 	Enemy->ReceiveHit(Hit);
+	CMSfx::PlayAt(this, TEXT("ArrowHit"), GetActorLocation(), 0.6f);
 	UE_LOG(LogCrystal, Log, TEXT("Arrow hit %s for %.1f"), *Enemy->GetName(), Hit.Damage);
 	Destroy();
 }
@@ -210,6 +212,7 @@ void ACMProjectile::Explode(const FVector& At)
 {
 	SetActorLocation(At);
 	BurstTime = 0.f;
+	CMSfx::PlayAt(this, TEXT("FireBurst"), At, 0.75f);
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CMFireball), false, this);
 	Params.AddIgnoredActor(GetOwner());

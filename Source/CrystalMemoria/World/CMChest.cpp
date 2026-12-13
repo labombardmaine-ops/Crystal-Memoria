@@ -1,4 +1,5 @@
 #include "World/CMChest.h"
+#include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "Characters/CMHero.h"
@@ -103,6 +104,7 @@ void ACMChest::Open(ACMHero* Hero)
 	if (bOpened || !Hero) return;
 	bOpened = true;
 	OpenTime = 0.f;
+	CMSfx::PlayAt(this, TEXT("ChestOpen"), GetActorLocation(), 0.8f, 1.f, 0.f);
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->OpenedChests.Add(ChestId); }
 	Hero->AddGold(GoldReward);
 	Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + PotionReward);

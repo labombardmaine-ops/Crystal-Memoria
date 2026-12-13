@@ -1,4 +1,5 @@
 #include "Characters/CMEnemyTypes.h"
+#include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Characters/CMHero.h"
 #include "Game/CMGameMode.h"
@@ -88,6 +89,7 @@ void ACMCapling::UpdateAI(float DeltaSeconds)
 
 void ACMCapling::Spit()
 {
+	CMSfx::PlayAt(this, TEXT("SporePuff"), GetActorLocation(), 0.7f);
 	const FVector Facing = FRotator(0, BodyYaw, 0).Vector();
 	const FVector From = GetActorLocation() + Facing * 30.f + FVector(0, 0, -8.f);
 	FActorSpawnParameters P;
@@ -171,6 +173,7 @@ void ACMReedskitter::UpdateAI(float DeltaSeconds)
 		if (DistToHero() < AggroRadius && !Hero->IsDead())
 		{
 			State = EState::Lunge; StateTime = 0.f;
+			CMSfx::PlayAt(this, TEXT("Skitter"), GetActorLocation(), 0.6f);
 			LungeDir = DirToHero();
 			FaceYaw(LungeDir.Rotation().Yaw, 1.f, 9999.f, false);
 			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(FeetLocation(), 12, 150.f, 6.f, 0.65f, -LungeDir * 140.f); }
@@ -354,6 +357,7 @@ void ACMLilytoad::UpdateAI(float DeltaSeconds)
 		if (bAggro && DistToHero() < ToadTongueRange * 0.9f && ToadState == EToad::Sit && !Move->IsFalling())
 		{
 			SetToad(EToad::Puff);
+			CMSfx::PlayAt(this, TEXT("ToadCroak"), GetActorLocation(), 0.6f);
 			break;
 		}
 		NextHop -= DeltaSeconds;
@@ -386,6 +390,7 @@ void ACMLilytoad::UpdateAI(float DeltaSeconds)
 			bTongueHit = false;
 			TonguePart->SetVisibility(true);
 			SetToad(EToad::Tongue);
+			CMSfx::PlayAt(this, TEXT("ToadTongue"), GetActorLocation(), 0.6f);
 		}
 		break;
 	case EToad::Tongue:
@@ -565,6 +570,12 @@ float ACMTuskboar::ModifyDamage(const FCMHit& Hit, float Damage) const
 
 void ACMTuskboar::SetState(EState S)
 {
+	if (S != State)
+	{
+		if (S == EState::Paw) { CMSfx::PlayAt(this, TEXT("BoarSnort"), GetActorLocation(), 0.75f); }
+		else if (S == EState::Crash) { CMSfx::PlayAt(this, TEXT("BoarCrash"), GetActorLocation(), 0.9f); CMSfx::DuckMusic(this, 0.6f, 0.4f); }
+		else if (S == EState::Dazed) { CMSfx::PlayAt(this, TEXT("Dizzy"), GetActorLocation(), 0.5f); }
+	}
 	State = S; StateTime = 0.f;
 	GetCharacterMovement()->MaxWalkSpeed = S == EState::Charge ? BoarChargeSpeed : MoveSpeed;
 	const bool bDazed = S == EState::Dazed;
@@ -1228,6 +1239,7 @@ void ACMCrystalSnapper::SetState(EState S)
 		bBiteHit = false;
 		break;
 	case EState::Rear:
+		CMSfx::PlayAt(this, TEXT("SnapperRoar"), GetActorLocation(), 0.9f);
 		LungeTarget = Hero ? Hero->GetActorLocation() : GetActorLocation() + Forward() * 600.f;
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 14, 220.f, 10.f, 0.8f); }
 		break;
@@ -1260,6 +1272,9 @@ void ACMCrystalSnapper::StartImpact()
 {
 	LightFlash = 1.f;
 	SetState(EState::Impact);
+	CMSfx::PlayAt(this, TEXT("SnapperSlam"), GetActorLocation(), 1.f, 1.f, 0.03f);
+	CMSfx::PlayAt(this, TEXT("Shockwave"), GetActorLocation(), 0.6f);
+	CMSfx::DuckMusic(this, 0.45f, 0.8f);
 	GetCharacterMovement()->Velocity = FVector::ZeroVector;
 	const FVector Feet = FeetLocation();
 	const FVector Front = Feet + LungeDir * 230.f;
@@ -1596,6 +1611,8 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 void ACMCrystalSnapper::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
+	CMSfx::PlayAt(this, TEXT("CrystalShatter"), GetActorLocation(), 1.f, 1.f, 0.f);
+	CMSfx::DuckMusic(this, 0.4f, 1.5f);
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 	{
 		GM->ShowMessage(NSLOCTEXT("CM", "BossDown", "The Giant Crystal Snapper is defeated. The old cave lies open."));

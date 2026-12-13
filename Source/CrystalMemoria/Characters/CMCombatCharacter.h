@@ -72,6 +72,8 @@ protected:
 	virtual bool CanBeHurtBy(const FCMHit& Hit) const { return true; }
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const { return Damage; }
 	virtual void OnHurt(const FCMHit& Hit) {}
+	/** Sound played where this character is hurt (none: it plays its own). */
+	virtual FName GetHurtSound() const { return TEXT("Hit"); }
 	virtual void OnBlocked(const FCMHit& Hit);
 	virtual void Die(const FCMHit& Hit);
 

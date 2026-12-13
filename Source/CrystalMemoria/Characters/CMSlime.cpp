@@ -1,4 +1,5 @@
 #include "Characters/CMSlime.h"
+#include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "Effects/CMVoxelFX.h"
@@ -110,6 +111,7 @@ void ACMSlime::UpdateAI(float DeltaSeconds)
 			// Little hops: toward the hero when it has seen them, else around home.
 			FVector Dir = bAggro ? DirToHero() : (HomeLocation + FVector(FMath::RandPointInCircle(WanderRadius), 0.f) - GetActorLocation()).GetSafeNormal2D();
 			LaunchCharacter(Dir * MoveSpeed + FVector(0, 0, 380.f), true, true);
+			CMSfx::PlayAt(this, TEXT("SlimeHop"), GetActorLocation(), 0.5f);
 			FaceYaw(Dir.Rotation().Yaw, 1.f, 9999.f, false);
 			NextHop = Now() + FMath::FRandRange(0.8f, 1.3f);
 		}
@@ -121,6 +123,7 @@ void ACMSlime::UpdateAI(float DeltaSeconds)
 		{
 			const float Dist = FMath::Clamp(DistToHero(), 150.f, 420.f);
 			LaunchCharacter(LeapDir * Dist * 1.5f + FVector(0, 0, 560.f), true, true);
+			CMSfx::PlayAt(this, TEXT("SlimeHop"), GetActorLocation(), 0.7f, 0.8f);
 			SetState(EState::Leap);
 		}
 		break;
@@ -144,6 +147,7 @@ void ACMSlime::Landed(const FHitResult& Hit)
 	if (bDead) return;
 	const bool bBig = State == EState::Leap;
 	SpawnResidue(bBig ? 1.25f : 0.7f);
+	CMSfx::PlayAt(this, TEXT("SlimeSplat"), FeetLocation(), bBig ? 0.7f : 0.35f, bBig ? 0.9f : 1.15f);
 	SlimeDroplets(UCMVoxelFX::Get(this), FeetLocation(), bBig ? 22 : 6, bBig ? 320.f : 140.f);
 	if (bBig) { SetState(EState::Splash); }
 }

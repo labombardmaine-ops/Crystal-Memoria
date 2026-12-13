@@ -1,4 +1,5 @@
 #include "Combat/CMPickup.h"
+#include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
@@ -87,9 +88,9 @@ void ACMPickup::Tick(float DeltaSeconds)
 		const FVector To = Hero->GetActorLocation() - Loc;
 		if (To.Size2D() < 60.f && FMath::Abs(To.Z) < 150.f)
 		{
-			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); }
-			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); }
-			else { Hero->Heal(Amount); }
+			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); CMSfx::Play(this, TEXT("Coin"), 0.45f, 1.f, 0.04f); }
+			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 0.85f, 0.f); }
+			else { Hero->Heal(Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 1.f, 0.02f); }
 			Destroy();
 			return;
 		}

@@ -8,11 +8,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [0.5.0] - 2026-12-13
 
-Towns you can walk into, shops, a shield, slimes and spitting mushrooms, water you can wade
-(and drown) in, a new A = Interact button with on-screen prompts, a Star Wars style area wipe,
-and Check for Updates on the title screen.
+Music and sound, towns you can walk into, shops, a shield, slimes and spitting mushrooms, water
+you can wade (and drown) in, a new A = Interact button with on-screen prompts, a Star Wars style
+area wipe, and Check for Updates on the title screen.
 
 ### Added
+- **Music.** Two tracks provided by Matt: "Town A 02" plays in Tidewell and on the title screen, and "Open
+  Field 03" plays in Brackenfold Meadow. They loop smoothly (the last notes ring out over the
+  restart), crossfade over 1.5 s when you change area, keep playing through menus and level loads,
+  dip a little while the pause menu is open, and follow the Music volume slider.
+- **Sound effects** for almost everything:
+  - The hero: footsteps that change on grass, dirt, wood, stone and in water; sword swings (a
+    lighter whoosh for the dagger); hits; the shield clang; charge pings and the slash wave;
+    the bow; the fire spell; potions; jumping, landing and dodging; getting hurt; a heartbeat
+    at low health; level up; and defeat.
+  - Monsters: slime hops and splats, Capling spore puffs, the Reedskitter's skitter, the
+    Tuskboar's snort, crash and dizzy tweets, the Lilytoad's croak and tongue, and the Crystal
+    Snapper's roar, ground slam, shockwave and shattering defeat; a pop when any monster bursts.
+  - The world: chests, gold, hearts, cutting grass, reading signs, buying in shops, the Memory
+    Crystal, splashing and drowning, doors and roofs, the area wipe, rippling water near rivers
+    and ponds, and crackling lamp posts.
+  - Menus: move, confirm, back, open and close, error buzz, and a soft blip as dialogue types out.
+  - Every sound is made from scratch by Tools/gen_sfx.py (no recordings or third-party samples),
+    with a little random pitch and volume on each play so repeats don't sound robotic. They follow
+    the Sound volume slider, and the music ducks for a moment under big hits.
 - **A is the Interact button.** Gamepad A / keyboard E talks to people, opens shops and chests,
   touches Memory Crystals and reads signs. When you are next to something you can use, a small
   button pops up above it (a green A on a gamepad, an E key on the keyboard) with the action beside
@@ -56,6 +75,10 @@ and Check for Updates on the title screen.
 - Dialogue is shown in speech bubbles above whoever is talking, with drop-shadowed text.
 - The on-screen keyboard and gamepad hints were removed; they live in Options > Controls.
 - Fences are taller, and the bridge railings are taller and arch up in the middle.
+
+### Fixed
+- A mouse cursor resting over a menu button (for example Quit on the title screen) no longer
+  takes the keyboard / gamepad focus when a menu opens. Hover only counts once the mouse moves.
 
 ## [0.4.0] - 2026-12-13
 

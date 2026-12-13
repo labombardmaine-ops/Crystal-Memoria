@@ -1,4 +1,5 @@
 #include "World/CMProps.h"
+#include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
@@ -90,6 +91,7 @@ void ACMLampPost::BeginPlay()
 	const FVector FlameOrigin = FVector(LX - PX - 1 + 0.5f, -0.5f, LZ + 1) * PropVoxel;
 	CMVoxelMesher::BuildSection(Flame, 0, F, PropVoxel, FlameOrigin, false, FlameMaterial ? static_cast<UMaterialInterface*>(FlameMaterial) : Mat);
 	Light->SetRelativeLocation(FlameOrigin + FVector(1.5f, 1.5f, 3.f) * PropVoxel);
+	CMSfx::Loop(Flame, TEXT("AmbFire"), 0.35f, 650.f);
 	Time = FMath::FRandRange(0.f, 10.f);
 }
 
@@ -314,6 +316,7 @@ void ACMSignpost::Interact(ACMHero* Hero)
 {
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 	{
+		CMSfx::Play(this, TEXT("SignRead"), 0.6f);
 		GM->StartDialogue(NSLOCTEXT("CM", "Signpost", "Signpost"), Lines, TArray<FText>(), nullptr, this);
 	}
 }

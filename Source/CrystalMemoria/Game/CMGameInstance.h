@@ -85,6 +85,10 @@ public:
 	static constexpr int32 NumSlots = 3;
 
 	virtual void Init() override;
+	virtual void Shutdown() override;
+
+	/** Background music (keeps playing across level loads). */
+	UPROPERTY() TObjectPtr<class UCMMusic> Music;
 
 	/** Map name of the area the hero just left (picks the "Entry_<Area>" spawn on arrival). */
 	UPROPERTY() FName CameFromArea;
