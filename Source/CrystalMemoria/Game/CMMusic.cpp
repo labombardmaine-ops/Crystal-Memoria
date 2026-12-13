@@ -1,4 +1,4 @@
-#include "Game/CMMusic.h"
+﻿#include "Game/CMMusic.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMMenu.h"
 #include "CrystalMemoria.h"
@@ -14,6 +14,8 @@ const UCMMusic::FTrackInfo* UCMMusic::Info(FName InTrack)
 	// fade out over it); Volume evens out the two tracks' loudness.
 	static const FTrackInfo Town = { TEXT("/Game/Audio/Music/MUS_Town.MUS_Town"), 179.92f, 3.5f, 1.f };
 	static const FTrackInfo Field = { TEXT("/Game/Audio/Music/MUS_Field.MUS_Field"), 159.96f, 2.5f, 0.9f };
+	static const FTrackInfo Boss = { TEXT("/Game/Audio/Music/MUS_Boss.MUS_Boss"), 131.84f, 2.f, 0.95f };
+	if (InTrack == TEXT("Boss")) return &Boss;
 	if (InTrack == TEXT("Town")) return &Town;
 	if (InTrack == TEXT("Field")) return &Field;
 	return nullptr;
@@ -103,7 +105,8 @@ bool UCMMusic::Tick(float Dt)
 	}
 	Duck = FMath::FInterpConstantTo(Duck, bMenu ? 0.7f : 1.f, Dt, 1.2f);
 	if (HitDuckTime > 0.f) { HitDuckTime -= Dt; } else { HitDuck = FMath::FInterpConstantTo(HitDuck, 1.f, Dt, 1.5f); }
-	const float Mul = Duck * HitDuck;
+	AreaFade = FMath::FInterpConstantTo(AreaFade, AreaFadeTarget, Dt, 0.8f);
+	const float Mul = Duck * HitDuck * AreaFade;
 
 	for (int32 I = 0; I < Voices.Num(); ++I)
 	{

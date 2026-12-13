@@ -684,7 +684,7 @@ AActor* ACMHero::FindInteractTarget() const
 
 FText ACMHero::GetInteractPrompt() const
 {
-	if (IsInDialogue() || bDead || DrownTime >= 0.f) return FText::GetEmpty();
+	if (IsInDialogue() || bDead || DrownTime >= 0.f || bCutsceneLock) return FText::GetEmpty();
 	if (const ACMNPC* NPC = Cast<ACMNPC>(InteractTarget.Get())) { return NPC->GetShopKind().IsNone() ? NSLOCTEXT("CM", "PromptTalk", "Talk") : NSLOCTEXT("CM", "PromptBuy", "Buy"); }
 	if (Cast<ACMMemoryCrystal>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptCrystal", "Touch");
 	if (Cast<ACMChest>(InteractTarget.Get())) return NSLOCTEXT("CM", "PromptChest", "Open");
@@ -705,6 +705,7 @@ FVector ACMHero::GetInteractPromptLocation() const
 void ACMHero::OnInteract(const FInputActionValue& V)
 {
 	if (bDead) return;
+	if (bCutsceneLock) { bSkipCutscene = true; return; }
 	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
 	if (!GM) return;
 	if (GM->IsDialogueOpen())
@@ -857,6 +858,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
 {
 	if (bDead || IsInDialogue()) return;
+	if (bCutsceneLock) { bSkipCutscene = true; return; }
 	bAttackHeld = true;
 	ChargeHeldTime = 0.f;
 	ChargeProgress = 0.f;
@@ -885,7 +887,7 @@ void ACMHero::OnAttackReleased(const FInputActionValue& V)
 
 void ACMHero::OnDodge(const FInputActionValue& V)
 {
-	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f || SpinTime >= 0.f) return;
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f || SpinTime >= 0.f || bCutsceneLock) return;
 	if (!UseStamina(DodgeStamina)) { CMSfx::Play(this, TEXT("UIError"), 0.3f, 1.2f, 0.f); return; }
 	const FVector Dir = CameraRelative(InputRight, InputUp);
 	DodgeDir = Dir.IsNearlyZero() ? FacingVector() : Dir.GetSafeNormal();
@@ -904,7 +906,7 @@ FVector ACMHero::CameraRelative(float Right, float Up) const
 
 void ACMHero::OnJumpPressed(const FInputActionValue& V)
 {
-	if (bDead || IsInDialogue() || DodgeTime >= 0.f || !bHasBoots) return;
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f || !bHasBoots || bCutsceneLock) return;
 	if (GetCharacterMovement()->IsMovingOnGround())
 	{
 		if (!UseStamina(JumpStamina)) return;
@@ -1119,7 +1121,7 @@ bool ACMHero::UpdateWater(float DeltaSeconds)
 
 bool ACMHero::CanAct() const
 {
-	return !bDead && !IsInDialogue() && DodgeTime < 0.f && DrownTime < 0.f && SpinTime < 0.f;
+	return !bDead && !IsInDialogue() && DodgeTime < 0.f && DrownTime < 0.f && SpinTime < 0.f && !bCutsceneLock;
 }
 
 void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
@@ -1371,7 +1373,7 @@ void ACMHero::HitStop(float RealSeconds)
 
 bool ACMHero::IsBlocking() const
 {
-	return bBlockHeld && !bDead && DodgeTime < 0.f && SwingTime < 0.f && !IsInDialogue()
+	return bBlockHeld && !bDead && DodgeTime < 0.f && SwingTime < 0.f && !IsInDialogue() && !bCutsceneLock
 		&& CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]) != nullptr;
 }
 
@@ -1601,6 +1603,7 @@ void ACMHero::GiveBoots()
 void ACMHero::OnSlot(int32 Slot, bool bPressed)
 {
 	if (Slot < 0 || Slot >= NumBinds) return;
+	if (bCutsceneLock) { if (bPressed) { bSkipCutscene = true; } return; }
 	const FName A = Binds[Slot];
 	const FInputActionValue V(true);
 	if (A == TEXT("Sword")) { if (bPressed) { OnAttackPressed(V); } else { OnAttackReleased(V); } return; }
@@ -1695,11 +1698,11 @@ void ACMHero::Tick(float DeltaSeconds)
 		const FZoom& Z = Zooms[FMath::Clamp(ZoomLevel, 0, 2)];
 		if (LookPitchInput != 0.f) { PitchOffset = FMath::Clamp(PitchOffset + LookPitchInput * 50.f * DeltaSeconds, ZoomLevel == 2 ? -8.f : -13.f, ZoomLevel == 2 ? 5.f : 10.f); }
 		if (ZoomLevel == 2) { PitchOffset = FMath::Clamp(PitchOffset, -8.f, 5.f); }
-		CurPitch = FMath::FInterpTo(CurPitch, Z.Pitch + PitchOffset, DeltaSeconds, 5.f);
+		CurPitch = FMath::FInterpTo(CurPitch, CinePitch != 0.f ? CinePitch : Z.Pitch + PitchOffset, DeltaSeconds, 3.f);
 		CurFOV = FMath::FInterpTo(CurFOV, Z.FOV, DeltaSeconds, 5.f);
 		CameraPitch = CurPitch;
 		Camera->SetFieldOfView(CurFOV);
-		CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, CameraDistance * Z.DistMul, DeltaSeconds, 5.f);
+		CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, CameraDistance * Z.DistMul * CineDistMul, DeltaSeconds, 3.f);
 		Camera->PostProcessSettings.DepthOfFieldFstop = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldFstop, Z.Fstop, DeltaSeconds, 5.f);
 		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
 	}
@@ -1739,7 +1742,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	// Attribute raises waiting: open the choice panel once nothing else is going on.
 	// Waits for a calm moment: no monster close by and nothing hit you for a couple of seconds.
 	LevelUpCalm = (IsInvulnerable() || bAttackHeld) ? 0.f : LevelUpCalm + DeltaSeconds;
-	if (PendingLevelUps > 0 && LevelUpCalm > 1.2f && !IsInDialogue() && DrownTime < 0.f && SpinTime < 0.f && !bCutsceneLock && !EnemyNear(700.f))
+	if (PendingLevelUps > 0 && LevelUpCalm > 1.2f && !IsInDialogue() && DrownTime < 0.f && SpinTime < 0.f && !bCutsceneLock && !EnemyNear(700.f) && GetWorld()->GetTimeSeconds() > LevelUpHoldUntil)
 	{
 		if (ACMPlayerController* LvPC = Cast<ACMPlayerController>(GetController()))
 		{
@@ -1772,7 +1775,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
 	BowCooldown = FMath::Max(0.f, BowCooldown - DeltaSeconds);
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
-	FVector MoveDir = IsInDialogue() ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
+	FVector MoveDir = (IsInDialogue() || bCutsceneLock) ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
 	if (MoveDir.SizeSquared() > 1.f) { MoveDir.Normalize(); }
 
 	if (DodgeTime >= 0.f)

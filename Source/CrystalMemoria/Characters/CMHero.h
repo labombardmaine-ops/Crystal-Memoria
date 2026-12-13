@@ -111,6 +111,12 @@ public:
 	void GiveBoots();
 	/** Set during scripted scenes (boss intro, chest): no input, no menus popping up. */
 	bool bCutsceneLock = false;
+	/** Set when a button is pressed during a scripted scene (the scene may skip ahead). */
+	bool bSkipCutscene = false;
+	/** The level-up panel waits until this game time (a boss's death scene plays first). */
+	float LevelUpHoldUntil = 0.f;
+	/** Scripted scenes pull the hero's own camera in: distance multiplier and pitch (0 = none). */
+	float CineDistMul = 1.f, CinePitch = 0.f;
 
 	/** HUD view of one ability: whether it can be used now, its cooldown and a count (-1 = none). */
 	struct FAbilityStatus

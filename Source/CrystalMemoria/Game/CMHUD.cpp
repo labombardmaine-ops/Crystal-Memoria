@@ -605,6 +605,48 @@ namespace
 
 FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y) { return TileColor(T, Height, X, Y); }
 
+void ACMHUD::DrawTitleCard(const ACMGameMode* GM, UCMUIKit* Kit, float UI)
+{
+	// A boss's name, big: it bursts in letter by letter from wide spacing with a glowing rule
+	// above and below, holds, then fades.
+	const float P = GM->GetTitleCardProgress();
+	if (P < 0.f) return;
+	const FString Text = GM->GetTitleCard().ToString().ToUpper();
+	const float In = FMath::Clamp(P / 0.18f, 0.f, 1.f), Out = FMath::Clamp((1.f - P) / 0.15f, 0.f, 1.f);
+	const float A = FMath::Min(In, Out);
+	const float Px = Kit->FontPx(8.f);
+	const float Spread = (1.f - FMath::SmoothStep(0.f, 1.f, In)) * 40.f * UI;
+	const float CW = Kit->TextWidth(TEXT("M"), Px);
+	const float TotalW = Kit->TextWidth(Text, Px) + Spread * (Text.Len() - 1);
+	const float Y = Canvas->ClipY * 0.38f;
+	// Back glow band.
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * A), 0, Y - 40.f * UI, Canvas->ClipX, 8.f * Px + 80.f * UI);
+	const float LineW = (TotalW + 160.f * UI) * FMath::SmoothStep(0.f, 1.f, In);
+	const FLinearColor Rule(0.45f, 0.9f, 1.f, 0.9f * A);
+	DrawRect(Rule, (Canvas->ClipX - LineW) * 0.5f, Y - 26.f * UI, LineW, 3.f * UI);
+	DrawRect(Rule, (Canvas->ClipX - LineW) * 0.5f, Y + 8.f * Px + 22.f * UI, LineW, 3.f * UI);
+	float X = (Canvas->ClipX - TotalW) * 0.5f;
+	for (int32 I = 0; I < Text.Len(); ++I)
+	{
+		const FString Ch = Text.Mid(I, 1);
+		const float LetterIn = FMath::Clamp(In * 1.6f - I * 0.03f, 0.f, 1.f);
+		const float LA = A * LetterIn;
+		// Thick dark outline, a cyan glow edge, then the gold-white face.
+		// (A thin outline: a thick one would fill the letters' counters.)
+		Kit->Text(Ch, X + Px * 0.7f, Y + Px * 0.9f, Px, FLinearColor(0.f, 0.f, 0.03f, 0.8f * LA), false);
+		for (int32 OY = -1; OY <= 1; ++OY)
+			for (int32 OX = -1; OX <= 1; ++OX)
+			{
+				if (OX == 0 && OY == 0) continue;
+				Kit->Text(Ch, X + OX * Px * 0.28f, Y + OY * Px * 0.28f, Px, FLinearColor(0.02f, 0.05f, 0.14f, LA), false);
+			}
+		Kit->Text(Ch, X, Y - Px * 0.22f, Px, FLinearColor(0.4f, 0.9f, 1.f, LA), false);
+		Kit->Text(Ch, X, Y, Px, FLinearColor(1.f, 0.93f, 0.7f, LA), false);
+		X += Kit->TextWidth(Ch, Px) + Spread;
+	}
+	(void)CW;
+}
+
 void ACMHUD::DrawClock(float UI)
 {
 	// The time of day on a small glass tab above the minimap, with a sun or a moon.
@@ -773,7 +815,12 @@ void ACMHUD::DrawHUD()
 	}
 
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
-	if (Hero)
+	// Scripted scenes: black bars slide in top and bottom and the HUD steps aside.
+	{
+		const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f) / FMath::Max(0.05f, GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation());
+		Letterbox = FMath::FInterpConstantTo(Letterbox, (Hero && Hero->bCutsceneLock) ? 1.f : 0.f, Dt, 2.5f);
+	}
+	if (Hero && Letterbox < 0.5f)
 	{
 		// HP, MP and ST vials, bottom left. Each vial's height follows its maximum, so a hero with
 		// more HP than MP has a taller HP vial.
@@ -794,6 +841,18 @@ void ACMHUD::DrawHUD()
 	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
 	if (Kit) { Kit->Begin(Canvas); }
 	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	if (Letterbox > 0.f)
+	{
+		const float BarH = Canvas->ClipY * 0.11f * FMath::SmoothStep(0.f, 1.f, Letterbox);
+		DrawRect(FLinearColor::Black, 0, 0, Canvas->ClipX, BarH);
+		DrawRect(FLinearColor::Black, 0, Canvas->ClipY - BarH, Canvas->ClipX, BarH);
+	}
+	if (GM && Kit) { DrawTitleCard(GM, Kit, UI); }
+	if (GM)
+	{
+		const FLinearColor F = GM->GetScreenFlash();
+		if (F.A > 0.f) { DrawRect(F, 0, 0, Canvas->ClipX, Canvas->ClipY); }
+	}
 
 	// Centered message on a small glass panel.
 	if (GM && Kit)

@@ -1,4 +1,4 @@
-#include "Characters/CMEnemyTypes.h"
+﻿#include "Characters/CMEnemyTypes.h"
 #include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Characters/CMHero.h"
@@ -15,6 +15,12 @@
 #include "World/CMArea.h"
 #include "Components/PointLightComponent.h"
 #include "Characters/CMSlime.h"
+#include "Game/CMMusic.h"
+#include "CrystalMemoria.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
+#include "World/CMChest.h"
 
 using namespace CMPal;
 
@@ -1337,16 +1343,8 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 	switch (State)
 	{
 	case EState::Sleep:
-		if (DistToHero() < AggroRadius * 0.75f || Health < MaxHealth)
-		{
-			if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
-			{
-				GM->ShowMessage(NSLOCTEXT("CM", "BossWake", "The Giant Crystal Snapper awakens!"));
-			}
-			if (Hero) { Hero->AddCameraShake(0.5f, 0.4f); }
-			SetState(EState::Walk);
-			NextSignature = Now() + 2.f;
-		}
+		// Stepping into the clearing (or hitting it from afar) wakes it, with a scene.
+		if (IntroTime < 0.f && Hero && !Hero->IsDead() && (DistToHero() < 1150.f || Health < MaxHealth)) { StartIntro(); }
 		break;
 	case EState::Walk:
 		if (Hero->IsDead()) { break; }
@@ -1492,11 +1490,131 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 	}
 }
 
+void ACMCrystalSnapper::StartIntro()
+{
+	IntroTime = 0.f;
+	bRoared = false;
+	bBlendBack = false;
+	UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	bQuickIntro = GI && GI->WorldFlags.Contains(TEXT("SnapperIntroSeen"));
+	if (GI) { GI->WorldFlags.Add(TEXT("SnapperIntroSeen")); }
+	IntroCenter = GetActorLocation();
+	if (Hero)
+	{
+		Hero->bCutsceneLock = true;
+		Hero->bSkipCutscene = false;
+		Hero->GetCharacterMovement()->StopMovementImmediately();
+		IntroStartYaw = (Hero->GetActorLocation() - IntroCenter).Rotation().Yaw;
+	}
+	// Facing the clearing (where the hero comes from).
+	if (Hero) { BodyYaw = (Hero->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw; }
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	CineCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, P);
+	if (CineCam)
+	{
+		CineCam->GetCameraComponent()->SetFieldOfView(50.f);
+		CineCam->GetCameraComponent()->bConstrainAspectRatio = false;
+		TickIntro(0.f);
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(CineCam, bQuickIntro ? 0.5f : 1.f, VTBlend_EaseInOut, 2.f); }
+	}
+	if (!bQuickIntro) { SnoreSound = CMSfx::Loop(RootComponent, TEXT("AmbSnore"), 0.9f, 3000.f); }
+	if (UCMGameInstance* G = GetGameInstance<UCMGameInstance>()) { if (G->Music) { G->Music->SetAreaFade(0.f); } }
+	UE_LOG(LogCrystal, Log, TEXT("Snapper intro (%s)"), bQuickIntro ? TEXT("short") : TEXT("full"));
+}
+
+void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
+{
+	IntroTime += DeltaSeconds;
+	const float T = IntroTime;
+	// The full scene: 0-5 s orbit, 5-6.2 s it stirs, 6.2 s roar + name + music, 9 s back to the hero.
+	const float RoarAt = bQuickIntro ? 0.6f : 6.2f;
+	const float BackAt = bQuickIntro ? 2.6f : 9.f;
+	const float EndAt = BackAt + (bQuickIntro ? 0.7f : 1.2f);
+	if (Hero && Hero->bSkipCutscene && T > 0.4f)
+	{
+		Hero->bSkipCutscene = false;
+		if (!bRoared) { IntroTime = RoarAt; }
+		else if (!bBlendBack) { IntroTime = BackAt; }
+	}
+	const FVector Fwd = Forward();
+	const FVector Head = GetActorLocation() + Fwd * 220.f + FVector(0, 0, 60.f);
+	FVector CamLoc;
+	if (!bQuickIntro && T < 5.f)
+	{
+		// A slow circle from behind the hero round to the Snapper's face, drifting lower and closer.
+		const float P = FMath::SmoothStep(0.f, 1.f, T / 5.f);
+		const float FaceYaw = BodyYaw;
+		const float Yaw = FMath::Lerp(IntroStartYaw + 70.f, FaceYaw + 18.f, P);
+		const float Rad = FMath::Lerp(1500.f, 720.f, P);
+		const float H = FMath::Lerp(650.f, 170.f, P);
+		CamLoc = IntroCenter + FRotator(0, Yaw, 0).Vector() * Rad + FVector(0, 0, H);
+	}
+	else
+	{
+		CamLoc = IntroCenter + FRotator(0, BodyYaw + 18.f, 0).Vector() * 720.f + FVector(0, 0, 170.f);
+	}
+	// Roar shake.
+	if (bRoared && T < RoarAt + 1.4f)
+	{
+		const float S = 18.f * (1.f - (T - RoarAt) / 1.4f);
+		CamLoc += FVector(FMath::FRandRange(-S, S), FMath::FRandRange(-S, S), FMath::FRandRange(-S, S));
+	}
+	if (CineCam)
+	{
+		CineCam->SetActorLocation(CamLoc);
+		CineCam->SetActorRotation((Head - CamLoc).Rotation());
+	}
+	if (!bRoared && T >= RoarAt)
+	{
+		bRoared = true;
+		if (SnoreSound) { SnoreSound->FadeOut(0.3f, 0.f); SnoreSound = nullptr; }
+		CMSfx::PlayAt(this, TEXT("SnapperRoar"), GetActorLocation(), 1.f, 0.9f, 0.f);
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FeetLocation(), 24, 420.f, 12.f, 1.f); }
+		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+		{
+			if (GI->Music) { GI->Music->SetAreaFade(1.f); GI->Music->Play(TEXT("Boss"), 0.4f); }
+		}
+		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+		{
+			GM->ShowTitleCard(NSLOCTEXT("CM", "BossTitle", "Giant Crystal Snapper"), bQuickIntro ? 1.9f : 2.7f);
+		}
+	}
+	if (!bBlendBack && T >= BackAt)
+	{
+		bBlendBack = true;
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			if (Hero) { PC->SetViewTargetWithBlend(Hero, EndAt - BackAt, VTBlend_EaseInOut, 2.f); }
+		}
+	}
+	if (T >= EndAt) { EndIntro(); }
+}
+
+void ACMCrystalSnapper::EndIntro()
+{
+	IntroTime = 1000.f; // done
+	if (Hero) { Hero->bCutsceneLock = false; Hero->bSkipCutscene = false; }
+	if (CineCam) { CineCam->Destroy(); CineCam = nullptr; }
+	if (SnoreSound) { SnoreSound->Stop(); SnoreSound = nullptr; }
+	SetState(EState::Walk);
+	NextSignature = Now() + 2.5f;
+}
+
 void ACMCrystalSnapper::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bDead) return;
 	TickEffects(DeltaSeconds);
+	if (IntroTime >= 0.f && IntroTime < 999.f) { TickIntro(DeltaSeconds); }
+	// On the forest path the music fades away as the clearing comes near.
+	if (State == EState::Sleep && IntroTime < 0.f && Hero)
+	{
+		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+		{
+			if (GI->Music) { GI->Music->SetAreaFade(FMath::Clamp((DistToHero() - 1300.f) / 3200.f, 0.f, 1.f)); }
+		}
+	}
 
 	// Pose targets per state.
 	float ShellPitch = 0.f, FrontLegPitch = 0.f, NeckPitch = 0.f, HeadPitch = 0.f, Jaw = 0.f, HeadFwd = 0.f, Glow = 0.25f;
@@ -1506,6 +1624,21 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	{
 	case EState::Sleep:
 		NeckPitch = -18.f; HeadPitch = -6.f; Glow = 0.12f + 0.08f * FMath::Sin(AnimTime * 1.5f);
+		if (IntroTime >= 0.f)
+		{
+			// Stirring, then rearing up to roar at the hero.
+			const float RoarAt = bQuickIntro ? 0.6f : 6.2f;
+			const float Stir = FMath::Clamp((IntroTime - (RoarAt - 1.2f)) / 1.2f, 0.f, 1.f);
+			NeckPitch = FMath::Lerp(-18.f, 6.f, Stir); HeadPitch = FMath::Lerp(-6.f, 4.f, Stir);
+			Glow = FMath::Lerp(Glow, 0.5f, Stir);
+			if (bRoared)
+			{
+				const float R = FMath::Clamp(1.f - (IntroTime - RoarAt - 1.6f) / 0.6f, 0.f, 1.f);
+				ShellPitch = 22.f * R; FrontLegPitch = 50.f * R; NeckPitch = 16.f * R; HeadPitch = -8.f * R;
+				Jaw = 50.f * R + 6.f * FMath::Sin(AnimTime * 40.f) * R; Glow = 0.9f;
+				Interp = 12.f;
+			}
+		}
 		break;
 	case EState::Walk:
 		HeadPitch = FMath::Sin(AnimTime * 2.f) * 3.f; Jaw = 4.f + 4.f * FMath::Max(0.f, FMath::Sin(AnimTime * 1.3f));
@@ -1563,7 +1696,9 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	}
 	TailPart->SetRelativeRotation(FRotator(TailPitch, TailYaw + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
 	// Panting while it recovers, slow breathing while asleep.
-	const float Breath = State == EState::Recover ? 0.035f * FMath::Sin(AnimTime * 9.f) : State == EState::Sleep ? 0.02f * FMath::Sin(AnimTime * 1.5f) : 0.f;
+	// Asleep, the shell rises and falls with deep, slow breaths (bigger while the camera looks).
+	const float SleepBreath = (IntroTime >= 0.f && !bRoared) ? 0.05f : 0.025f;
+	const float Breath = State == EState::Recover ? 0.035f * FMath::Sin(AnimTime * 9.f) : State == EState::Sleep && !bRoared ? SleepBreath * FMath::Sin(AnimTime * 1.3f) : 0.f;
 	BodyRoot->SetRelativeScale3D(FVector(1.f, 1.f, 1.f + Breath));
 
 	CrystalGlow = FMath::FInterpTo(CrystalGlow, Glow, DeltaSeconds, 6.f);
@@ -1587,8 +1722,7 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->DefeatedBosses.Add(BossFlag); }
 	// Slow motion and a shake, the body flashes, then it explodes and the crystals shatter into glowing shards.
 	UWorld* World = GetWorld();
-	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f);
-	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); }
+	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); Hero->LevelUpHoldUntil = World->GetTimeSeconds() + 7.f; }
 	Flash(1.f, FLinearColor::White);
 	WaveAge = -1.f;
 	Shards.Reset();
@@ -1601,18 +1735,42 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 		Self->BurstIntoVoxels(Self->GetActorLocation() - FVector(0, 0, 100.f), 3500, true, 1.1f, 2.f, SnapCrystal);
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(Self.Get())) { FX->DustRing(Self->FeetLocation(), 36, 480.f, 15.f, 1.4f); }
 	}), 0.06f, false);
-	// 0.6 s of real time at 0.3 dilation.
-	World->GetTimerManager().SetTimer(Restore, FTimerDelegate::CreateWeakLambda(World, [World]()
+	// A few seconds of slow motion while it bursts apart, then the magic ring gathers in the
+	// middle of the clearing and leaves the boss chest.
+	UGameplayStatics::SetGlobalTimeDilation(this, 0.25f);
+	CMSfx::Play(this, TEXT("TimeSlow"), 0.8f, 1.f, 0.f);
+	FVector ChestAt = GetActorLocation() + FVector(0, 500.f, 0);
+	if (const ACMGameMode* GM = World->GetAuthGameMode<ACMGameMode>())
+	{
+		if (const ACMArea* Area = GM->GetArea())
+		{
+			if (const FCMSpawnEntry* E = Area->GetMap().FindSpawn(TEXT("BossChest"))) { ChestAt = Area->TileToWorld(E->Tile); }
+		}
+	}
+	World->GetTimerManager().SetTimer(Restore, FTimerDelegate::CreateWeakLambda(World, [World, ChestAt]()
 	{
 		UGameplayStatics::SetGlobalTimeDilation(World, 1.f);
-	}), 0.18f, false);
+		FTimerHandle RingT;
+		World->GetTimerManager().SetTimer(RingT, FTimerDelegate::CreateWeakLambda(World, [World, ChestAt]()
+		{
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			const FTransform T(FRotator::ZeroRotator, ChestAt);
+			if (ACMMagicRing* Ring = World->SpawnActorDeferred<ACMMagicRing>(ACMMagicRing::StaticClass(), T, nullptr, nullptr, P.SpawnCollisionHandlingOverride))
+			{
+				Ring->ChestId = TEXT("BossChest_Snapper");
+				Ring->FinishSpawning(T);
+			}
+		}), 0.9f, false);
+	}), 0.65f, false); // 0.65 s of game time = 2.6 s of real time at quarter speed
 }
 
 void ACMCrystalSnapper::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	CMSfx::PlayAt(this, TEXT("CrystalShatter"), GetActorLocation(), 1.f, 1.f, 0.f);
-	CMSfx::DuckMusic(this, 0.4f, 1.5f);
+	// The boss music ends with it; the meadow's music returns once the chest is opened.
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { if (GI->Music) { GI->Music->Stop(2.f); } }
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 	{
 		GM->ShowMessage(NSLOCTEXT("CM", "BossDown", "The Giant Crystal Snapper is defeated. The old cave lies open."));

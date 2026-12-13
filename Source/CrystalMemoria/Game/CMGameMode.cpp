@@ -151,6 +151,36 @@ void ACMGameMode::ShowMessage(const FText& Text, float Seconds)
 
 FText ACMGameMode::GetMessage() const { return Message; }
 
+void ACMGameMode::ShowTitleCard(const FText& Text, float Seconds)
+{
+	TitleCard = Text;
+	TitleStart = GetWorld()->GetRealTimeSeconds();
+	TitleEnd = TitleStart + Seconds;
+}
+
+float ACMGameMode::GetTitleCardProgress() const
+{
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (T < TitleStart || T > TitleEnd || TitleEnd <= TitleStart) return -1.f;
+	return (T - TitleStart) / (TitleEnd - TitleStart);
+}
+
+void ACMGameMode::ScreenFlash(const FLinearColor& Color, float Seconds)
+{
+	FlashColor = Color;
+	FlashStart = GetWorld()->GetRealTimeSeconds();
+	FlashEnd = FlashStart + Seconds;
+}
+
+FLinearColor ACMGameMode::GetScreenFlash() const
+{
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (T > FlashEnd || FlashEnd <= FlashStart) return FLinearColor::Transparent;
+	FLinearColor C = FlashColor;
+	C.A *= FMath::Square(1.f - (T - FlashStart) / (FlashEnd - FlashStart));
+	return C;
+}
+
 float ACMGameMode::GetMessageAlpha() const
 {
 	const float T = GetWorld()->GetRealTimeSeconds();

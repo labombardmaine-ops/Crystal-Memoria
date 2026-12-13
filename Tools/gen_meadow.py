@@ -14,7 +14,7 @@ from shallows import mark_shallows
 import os
 import random
 
-W, H = 96, 80
+W, H = 140, 80
 rng = random.Random(1987)
 
 terrain = [["R"] * W for _ in range(H)]
@@ -77,9 +77,49 @@ for x, y in blob(52, 50, 15, 22, seed=5):
 for x, y in blob(76, 20, 17, 13, seed=6):
     setc(x, y, "G", 2)
 
-# Crystal Snapper clearing in front of the cave.
+# A quiet glade at the end of the plateau path (the Snapper used to sleep here).
 for x, y in blob(84, 12, 5, 4, wobble=0.1, seed=7):
-    setc(x, y, "S", 2)
+    setc(x, y, "G", 2)
+
+# --- Zone 4: the Snapper's Hollow (far east) ---
+# A long, winding forest path from the glade: dense evergreens on both sides, then a clearing
+# (the arena) with the Giant Crystal Snapper asleep across the mouth of a big rocky cave.
+corridor = [(86, 12), (90, 18), (95, 23), (101, 21), (104, 15), (108, 10), (113, 10), (116, 15), (118, 21), (121, 22)]
+def along(points, step=0.25):
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        n = int(max(abs(x1 - x0), abs(y1 - y0)) / step)
+        for i in range(n + 1):
+            t = i / max(n, 1)
+            yield x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+for fx, fy in along(corridor):
+    for dy in range(-5, 6):
+        for dx in range(-5, 6):
+            x, y = int(round(fx + dx)), int(round(fy + dy))
+            if not (0 <= x < W and 0 <= y < H):
+                continue
+            d = math.hypot(dx, dy)
+            if d <= 1.6:
+                setc(x, y, "G", 2)
+            elif d <= 5.2 and terrain[y][x] == "R":
+                setc(x, y, "E", 2)   # the thick tree walls
+# A worn dirt trail down the middle of the forest path.
+for fx, fy in along(corridor):
+    x, y = int(round(fx)), int(round(fy))
+    if terrain[y][x] == "G":
+        setc(x, y, "D", 2)
+ARENA = (128, 21)
+for x, y in blob(ARENA[0], ARENA[1], 8.5, 7, wobble=0.12, seed=17):
+    setc(x, y, "G", 2)
+for x, y in blob(ARENA[0], ARENA[1], 10.5, 9, wobble=0.15, seed=18):
+    if terrain[y][x] == "R":
+        setc(x, y, "E", 2)
+# The cave: a wide dark mouth in a tall rock face on the north side of the clearing.
+for x in range(125, 132):
+    setc(x, 13, "C", 2)
+for y in range(8, 13):
+    for x in range(121, 136):
+        if terrain[y][x] in "RE":
+            setc(x, y, "R", 9)
 
 # --- River: enters from the north cliffs, meanders south ---
 def river_x(y):
@@ -185,8 +225,6 @@ for x in range(57, 64):
 for y in (39, 40, 41):
     setc(0, y, "X", 0)
     setc(1, y, "S", 0)
-for x in range(84, 87):
-    setc(x, 7, "C", 2)
 
 for y in range(H):
     for x in range(W):
@@ -212,10 +250,13 @@ spawns = [
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
-    ("CrystalSnapper", 84, 13),
+    ("CrystalSnapper", 128, 16),
+    ("BossChest", 128, 21),   # appears once the Snapper is beaten
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
+    if name in ("CrystalSnapper", "BossChest"):
+        return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):
             for dx in range(-r, r + 1):

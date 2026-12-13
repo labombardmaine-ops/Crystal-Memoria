@@ -89,4 +89,6 @@ private:
 	/** The D-pad under the action wheel, with the items put on its four directions. */
 	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
 	void DrawClock(float UI);
+	void DrawTitleCard(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
+	float Letterbox = 0.f;
 };

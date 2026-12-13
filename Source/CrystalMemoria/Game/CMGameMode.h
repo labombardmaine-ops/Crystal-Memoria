@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
@@ -29,6 +29,14 @@ public:
 
 	FText GetMessage() const;
 	float GetMessageAlpha() const;
+	/** A big stylized title across the screen (a boss's name), for Seconds of real time. */
+	void ShowTitleCard(const FText& Text, float Seconds);
+	FText GetTitleCard() const { return TitleCard; }
+	/** 0..1 progress through the title card, or -1 when none is showing. */
+	float GetTitleCardProgress() const;
+	/** A full-screen flash that fades out. */
+	void ScreenFlash(const FLinearColor& Color, float Seconds);
+	FLinearColor GetScreenFlash() const;
 
 	// --- Dialogue (one or two lines per page; interact again to advance) ---
 	/** Choices (e.g. Yes / No) appear on the last page; OnChoice gets the picked index after the box closes. */
@@ -66,6 +74,10 @@ private:
 	FText Message;
 	float MessageEnd = 0.f;
 	float MessageStart = 0.f;
+	FText TitleCard;
+	float TitleStart = 0.f, TitleEnd = 0.f;
+	FLinearColor FlashColor = FLinearColor::White;
+	float FlashStart = 0.f, FlashEnd = 0.f;
 	float LastTravelAttempt = -100.f;
 
 	FText DialogueSpeaker;

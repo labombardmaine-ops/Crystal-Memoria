@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -33,6 +33,8 @@ public:
 	FName GetTrack() const { return Track; }
 	/** Dips the music to Amount for a moment (big hits). */
 	void DuckFor(float Amount, float Seconds) { HitDuck = FMath::Min(HitDuck, Amount); HitDuckTime = FMath::Max(HitDuckTime, Seconds); }
+	/** A volume the area sets for where the hero stands (the music fades on the path to the boss). */
+	void SetAreaFade(float F) { AreaFadeTarget = FMath::Clamp(F, 0.f, 1.f); }
 
 private:
 	struct FVoice
@@ -60,4 +62,5 @@ private:
 	FName Track;
 	float Duck = 1.f;
 	float HitDuck = 1.f, HitDuckTime = 0.f;
+	float AreaFade = 1.f, AreaFadeTarget = 1.f;
 };

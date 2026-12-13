@@ -2173,6 +2173,26 @@ void ACMArea::SpawnTownFolk()
 			World->SpawnActor<ACMLampPost>(ACMLampPost::StaticClass(), TileToWorld(E.Tile), FRotator(0, 90.f, 0), Params);
 			continue;
 		}
+		if (Type == TEXT("BossChest"))
+		{
+			// Appears after the Snapper falls (the fight spawns it); a journey that beat the boss
+			// before chests existed finds it waiting, unopened.
+			const UCMGameInstance* BGI = GetGameInstance<UCMGameInstance>();
+			if (BGI && BGI->DefeatedBosses.Contains(TEXT("CrystalSnapper")))
+			{
+				const FTransform T(FRotator(0, 90.f, 0), TileToWorld(E.Tile));
+				if (ACMChest* Chest = World->SpawnActorDeferred<ACMChest>(ACMChest::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
+				{
+					Chest->ChestId = TEXT("BossChest_Snapper");
+					Chest->bBossChest = true;
+					Chest->ItemReward = TEXT("Boots");
+					Chest->GoldReward = 0;
+					Chest->PotionReward = 0;
+					Chest->FinishSpawning(T);
+				}
+			}
+			continue;
+		}
 		if (Type.StartsWith(TEXT("Chest")))
 		{
 			// "Chest" faces south (toward the camera); ChestE / ChestW / ChestN turn it.

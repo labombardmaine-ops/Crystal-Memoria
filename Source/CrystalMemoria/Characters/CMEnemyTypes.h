@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Characters/CMEnemy.h"
@@ -171,6 +171,18 @@ protected:
 	void StartImpact();
 	void TickEffects(float DeltaSeconds);
 	void HurtHero(float Damage, const FVector& From, float Knockback);
+	/** The wake-up scene: the camera circles the sleeping Snapper, it wakes and roars, its name
+	 *  fills the screen and the boss music starts. Shorter (and skippable) after the first time. */
+	void StartIntro();
+	void TickIntro(float DeltaSeconds);
+	void EndIntro();
+	float IntroTime = -1.f;
+	bool bQuickIntro = false;
+	bool bRoared = false, bBlendBack = false;
+	FVector IntroCenter = FVector::ZeroVector;
+	float IntroStartYaw = 0.f;
+	UPROPERTY(Transient) TObjectPtr<class ACameraActor> CineCam;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SnoreSound;
 
 	EState State = EState::Sleep;
 	FVector LungeDir = FVector::ForwardVector;
