@@ -221,6 +221,25 @@ for x in range(57, 64):
         setc(x, y, "U", 1)
     setc(x, 37, "D", 0)
 
+# --- Secrets (Jumping Boots only) ---
+# Two little grass shelves two height levels up, each reached by one 1-level grass step: one jump
+# onto the step, one more onto the shelf. Without the boots they can't be reached, and the minimap
+# shows them as rock until you've stood on them.
+# North of the Gate Fields' northern pocket: a chest with 50 coins.
+for y in range(7, 10):
+    for x in range(29, 34):
+        setc(x, y, "G", 2)
+setc(31, 10, "G", 1)
+for y in range(11, 14):          # keep the foot of the step clear of trees
+    for x in range(30, 33):
+        setc(x, y, "G", 0)
+# West of the southern pocket: the crystal guardian statue.
+for y in range(65, 70):
+    for x in range(7, 12):
+        setc(x, y, "G", 2)
+setc(12, 67, "G", 1)
+setc(13, 67, "G", 0)
+
 # Exit tiles at the west edge and the cave mouth.
 for y in (39, 40, 41):
     setc(0, y, "X", 0)
@@ -252,10 +271,13 @@ spawns = [
     # Mini-boss
     ("CrystalSnapper", 128, 16),
     ("BossChest", 128, 21),   # appears once the Snapper is beaten
+    # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
+    ("Chest50", 31, 8), ("Secret", 31, 8),
+    ("GuardianStatue", 9, 67), ("Secret", 9, 67),
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest"):
+    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

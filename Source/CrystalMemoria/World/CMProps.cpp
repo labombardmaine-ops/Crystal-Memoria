@@ -10,6 +10,9 @@
 #include "Engine/CollisionProfile.h"
 #include "Game/CMGameMode.h"
 #include "World/CMDayNight.h"
+#include "Game/CMGameInstance.h"
+#include "Characters/CMHero.h"
+#include "Effects/CMVoxelFX.h"
 
 using namespace CMWorld;
 
@@ -325,5 +328,165 @@ void ACMSignpost::Interact(ACMHero* Hero)
 	{
 		CMSfx::Play(this, TEXT("SignRead"), 0.6f);
 		GM->StartDialogue(NSLOCTEXT("CM", "Signpost", "Signpost"), Lines, TArray<FText>(), nullptr, this);
+	}
+}
+
+// =================================================================================================
+// Guardian statue
+// =================================================================================================
+
+ACMGuardianStatue::ACMGuardianStatue()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Stone = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Stone"));
+	Stone->SetupAttachment(Root);
+	Stone->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Crystals = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Crystals"));
+	Crystals->SetupAttachment(Root);
+	Crystals->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Root);
+	Light->SetRelativeLocation(FVector(70.f, 0, 230.f));
+	Light->SetLightColor(FLinearColor(0.35f, 0.85f, 1.f));
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(30.f);
+	Light->SetAttenuationRadius(500.f);
+	Light->SetCastShadows(false);
+	Blocker = CreateDefaultSubobject<UBoxComponent>(TEXT("Blocker"));
+	Blocker->SetupAttachment(Root);
+	Blocker->SetBoxExtent(FVector(66.f, 66.f, 130.f));
+	Blocker->SetRelativeLocation(FVector(0, 0, 130.f));
+	Blocker->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+}
+
+void ACMGuardianStatue::BeginPlay()
+{
+	Super::BeginPlay();
+	UMaterialInterface* Mat = VoxelMat();
+	// Built facing +X with small voxels. Plinth: 12x12x5 worn stone with moss creeping over the top
+	// edges and down the sides; on it a kneeling knight leaning on a sword, a crystal crest on the
+	// helm, crystals set in the pauldrons, the chest and the sword's hilt.
+	constexpr float V = 10.f;
+	constexpr int32 SX = 14, SY = 14, SZ = 30;
+	FCMVoxelGrid G(SX, SY, SZ), C(SX, SY, SZ);
+	auto H = [](int32 X, int32 Y, int32 Z) { return (uint32)(X * 73856093) ^ (uint32)(Y * 19349663) ^ (uint32)(Z * 83492791); };
+	for (int32 Z = 0; Z < 5; ++Z)
+		for (int32 Y = 1; Y < SY - 1; ++Y)
+			for (int32 X = 1; X < SX - 1; ++X)
+			{
+				const bool bEdge = X == 1 || X == SX - 2 || Y == 1 || Y == SY - 2;
+				if (Z == 4 && (X == 1 || X == SX - 2) && (Y == 1 || Y == SY - 2)) continue; // worn corners
+				uint8 Col = (H(X, Y, Z) % 3 == 0) ? CMPal::RuinStone1 : CMPal::RuinStone0;
+				if (Z == 2 && bEdge) { Col = CMPal::Stone2; } // carved band
+				const uint32 R = H(X, Y, Z) % 10;
+				if ((Z == 4 && R < 7) || (Z == 3 && bEdge && R < 4) || (Z <= 2 && bEdge && R < 2)) { Col = R < 3 ? CMPal::Moss1 : CMPal::RuinMoss; }
+				G.Set(X, Y, Z, Col);
+			}
+	// Kneeling figure (base z 5).
+	const int32 B = 5;
+	auto StoneCol = [&](int32 X, int32 Y, int32 Z) -> uint8 { const uint32 R = H(X, Y, Z) % 12; return R == 0 ? CMPal::RuinMoss : (R < 5 ? CMPal::Stone2 : CMPal::Stone1); };
+	auto Fill = [&](int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1)
+	{
+		for (int32 Z = Z0; Z <= Z1; ++Z) for (int32 Y = Y0; Y <= Y1; ++Y) for (int32 X = X0; X <= X1; ++X) { G.Set(X, Y, Z, StoneCol(X, Y, Z)); }
+	};
+	Fill(3, 4, B, 7, 6, B + 2);        // left shin on the ground (kneeling)
+	Fill(6, 8, B, 8, 9, B + 5);        // right leg, knee up
+	Fill(3, 4, B + 3, 6, 9, B + 4);    // thighs / hips
+	Fill(3, 4, B + 5, 7, 9, B + 12);   // torso
+	Fill(2, 3, B + 11, 7, 10, B + 13); // pauldrons
+	Fill(4, 5, B + 14, 7, 8, B + 18);  // helm
+	G.Box(7, 5, B + 15, 7, 8, B + 15, CMPal::RockDark); // visor slit
+	Fill(8, 3, B + 6, 9, 4, B + 9);    // left arm forward on the sword
+	Fill(8, 9, B + 6, 9, 10, B + 9);   // right arm forward
+	// The sword, point down in front of the knight.
+	for (int32 Z = B; Z <= B + 8; ++Z) { G.Set(11, 6, Z, CMPal::Steel); G.Set(11, 7, Z, CMPal::SteelShade); }
+	G.Box(11, 4, B + 9, 11, 9, B + 9, CMPal::Stone2); // crossguard
+	G.Box(11, 6, B + 10, 11, 7, B + 11, CMPal::Stone1);
+	// Crystals (separate mesh with the glowing material).
+	C.Box(11, 6, B + 12, 11, 7, B + 12, CMPal::CrystalGlow); // pommel gem
+	C.Box(5, 6, B + 19, 6, 7, B + 21, CMPal::CrystalGlow);   // crest
+	C.Set(5, 6, B + 22, CMPal::CrystalGlow);
+	C.Box(4, 2, B + 13, 5, 2, B + 14, CMPal::CrystalGlow);   // pauldron studs
+	C.Box(4, 11, B + 13, 5, 11, B + 14, CMPal::CrystalGlow);
+	C.Box(8, 6, B + 9, 8, 7, B + 10, CMPal::CrystalGlow);    // chest gem
+	C.Set(13, 2, 5, CMPal::CrystalGlow); C.Set(13, 2, 6, CMPal::CrystalGlow);   // crystals growing from the plinth
+	C.Set(0, 11, 1, CMPal::CrystalGlow); C.Set(0, 11, 2, CMPal::CrystalGlow); C.Set(0, 12, 1, CMPal::Crystal);
+	C.Set(12, 12, 5, CMPal::Crystal);
+	const FVector Off = FVector(-SX * 0.5f, -SY * 0.5f, 0.f) * V;
+	CMVoxelMesher::BuildSection(Stone, 0, G, V, Off, false, Mat);
+	CMVoxelMesher::BuildSection(Crystals, 0, C, V, Off, false, Mat);
+	GlowMID = Crystals->CreateDynamicMaterialInstance(0, Mat);
+	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { bUsed = GI->WorldFlags.Contains(Flag); }
+	Glow = bUsed ? 0.15f : 1.f;
+}
+
+void ACMGuardianStatue::Interact(ACMHero* Hero)
+{
+	if (bUsed || !Hero) return;
+	bUsed = true;
+	BlessTime = 0.f;
+	Blessed = Hero;
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->WorldFlags.Add(Flag); }
+	CMSfx::PlayAt(this, TEXT("StatueChime"), GetActorLocation(), 1.f, 1.f, 0.f);
+	CMSfx::DuckMusic(this, 0.4f, 2.5f);
+	Hero->bCutsceneLock = true;
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
+	{
+		GM->ShowMessage(NSLOCTEXT("CM", "StatuePray", "The guardian's crystals flare... you feel stronger."), 3.f);
+	}
+}
+
+void ACMGuardianStatue::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Phase += DeltaSeconds;
+	float Target = bUsed ? 0.15f : 0.75f + 0.25f * FMath::Sin(Phase * 1.8f);
+	if (BlessTime >= 0.f)
+	{
+		BlessTime += DeltaSeconds;
+		// A bright flare, light pouring down over the hero, then the crystals fade to embers.
+		Target = BlessTime < 1.6f ? 3.f : 0.15f;
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this); FX && BlessTime < 1.8f)
+		{
+			SparkTimer -= DeltaSeconds;
+			if (SparkTimer <= 0.f)
+			{
+				SparkTimer = 0.02f;
+				ACMHero* H = Blessed.Get();
+				const FVector Base = H ? H->GetActorLocation() - FVector(0, 0, 80.f) : GetActorLocation();
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const float A = FMath::FRandRange(0.f, 2.f * PI);
+					FCMVoxelParticle P;
+					P.Location = Base + FVector(FMath::Cos(A) * 45.f, FMath::Sin(A) * 45.f, FMath::FRandRange(0.f, 20.f));
+					P.Velocity = FVector(-FMath::Sin(A) * 60.f, FMath::Cos(A) * 60.f, FMath::FRandRange(160.f, 260.f));
+					P.Color = FMath::RandBool() ? FLinearColor(0.45f, 0.95f, 1.f) : FLinearColor(1.f, 0.95f, 0.7f);
+					P.Size = FMath::FRandRange(3.f, 6.f);
+					P.Life = 0.9f;
+					P.Gravity = 0.f;
+					P.Glow = 4.f; P.GlowDecay = 2.f; P.MinGlow = 0.8f;
+					FX->Add(P);
+				}
+			}
+		}
+		if (BlessTime > 2.f)
+		{
+			BlessTime = -1.f;
+			if (ACMHero* H = Blessed.Get())
+			{
+				H->bCutsceneLock = false;
+				H->GrantAttributeRaise();
+				H->LevelUpHoldUntil = 0.f;
+			}
+		}
+	}
+	Glow = FMath::FInterpTo(Glow, Target, DeltaSeconds, BlessTime >= 0.f ? 8.f : 2.f);
+	Light->SetIntensity(22.f * Glow);
+	if (GlowMID)
+	{
+		GlowMID->SetScalarParameterValue(TEXT("Flash"), FMath::Min(0.7f, 0.12f + 0.3f * Glow));
+		GlowMID->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.1f, 0.7f, 1.f));
 	}
 }

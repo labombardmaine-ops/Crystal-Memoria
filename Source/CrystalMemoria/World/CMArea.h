@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -90,6 +90,9 @@ public:
 	/** World location of the center of a tile, standing on its ground. */
 	FVector TileToWorld(FIntPoint Tile) const;
 	FIntPoint WorldToTile(const FVector& World) const;
+	/** A tile of a secret shelf not yet found (the maps draw it as rock). */
+	bool IsHiddenSecretTile(int32 TX, int32 TY) const;
+	FName SecretFlag(FIntPoint S) const;
 	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
 	FVector GetPlayerStart(FName FromArea = NAME_None) const;
 	const FCMTileMap& GetMap() const { return Map; }
@@ -108,6 +111,7 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	TArray<FIntPoint> Secrets;
 	struct FSpawnSlot
 	{
 		FCMSpawnEntry Entry;

@@ -2139,6 +2139,7 @@ void ACMArea::SpawnTownFolk()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	int32 VillagerIndex = 0;
+	Secrets.Reset();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		const FString Type = E.Type.ToString();
@@ -2173,6 +2174,17 @@ void ACMArea::SpawnTownFolk()
 			World->SpawnActor<ACMLampPost>(ACMLampPost::StaticClass(), TileToWorld(E.Tile), FRotator(0, 90.f, 0), Params);
 			continue;
 		}
+		if (Type == TEXT("GuardianStatue"))
+		{
+			const FTransform T(FRotator(0, 0.f, 0), TileToWorld(E.Tile)); // faces east, toward the step up
+			if (ACMGuardianStatue* St = World->SpawnActorDeferred<ACMGuardianStatue>(ACMGuardianStatue::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
+			{
+				St->Flag = FName(*FString::Printf(TEXT("Statue_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
+				St->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("Secret")) { Secrets.Add(E.Tile); continue; }
 		if (Type == TEXT("BossChest"))
 		{
 			// Appears after the Snapper falls (the fight spawns it); a journey that beat the boss
@@ -2202,6 +2214,7 @@ void ACMArea::SpawnTownFolk()
 			{
 				Chest->ChestId = FName(*FString::Printf(TEXT("%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
 				Chest->GoldReward = 30 + (E.Tile.X * 7 + E.Tile.Y * 13) % 4 * 10;
+				if (Type == TEXT("Chest50")) { Chest->GoldReward = 50; Chest->PotionReward = 0; }
 				Chest->FinishSpawning(T);
 			}
 			continue;
@@ -2319,12 +2332,49 @@ ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 	return Enemy;
 }
 
+bool ACMArea::IsHiddenSecretTile(int32 TX, int32 TY) const
+{
+	for (const FIntPoint& S : Secrets)
+	{
+		if (FMath::Abs(TX - S.X) <= 3 && FMath::Abs(TY - S.Y) <= 3)
+		{
+			const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+			return !(GI && GI->WorldFlags.Contains(SecretFlag(S)));
+		}
+	}
+	return false;
+}
+
+FName ACMArea::SecretFlag(FIntPoint S) const { return FName(*FString::Printf(TEXT("Secret_%s_%d_%d"), *MapName, S.X, S.Y)); }
+
 void ACMArea::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const UWorld* World = GetWorld();
 	if (!World) return;
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	// Standing on a secret shelf puts it on the map.
+	if (Player && Secrets.Num() > 0)
+	{
+		const FIntPoint PT = WorldToTile(Player->GetActorLocation());
+		for (const FIntPoint& S : Secrets)
+		{
+			if (FMath::Abs(PT.X - S.X) <= 2 && FMath::Abs(PT.Y - S.Y) <= 2)
+			{
+				if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+				{
+					bool bAlready = true;
+					GI->WorldFlags.Add(SecretFlag(S), &bAlready);
+					if (!bAlready)
+					{
+						UE_LOG(LogCrystal, Log, TEXT("Found secret %s"), *SecretFlag(S).ToString());
+						CMSfx::Play(this, TEXT("LevelChoice"), 0.7f, 1.2f, 0.f);
+						if (ACMGameMode* GM = World->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "SecretFound", "You found a secret place!"), 2.5f); }
+					}
+				}
+			}
+		}
+	}
 	const float Now = World->GetTimeSeconds();
 	for (FSpawnSlot& Slot : Slots)
 	{

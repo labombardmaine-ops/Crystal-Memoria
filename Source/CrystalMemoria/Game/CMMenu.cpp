@@ -1461,10 +1461,17 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	for (const FRegion& R : Regions)
 	{
 		if (!Revealed(R)) continue;
+		// Secret shelves not yet found are drawn as rock.
+		TArray<FIntPoint> Hidden;
+		for (const FCMSpawnEntry& E : R.Tiles.Spawns)
+		{
+			if (E.Type == TEXT("Secret") && !(GI && GI->WorldFlags.Contains(FName(*FString::Printf(TEXT("Secret_%s_%d_%d"), *R.Map.ToString(), E.Tile.X, E.Tile.Y))))) { Hidden.Add(E.Tile); }
+		}
 		for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
 			for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
 			{
-				const TCHAR T = R.Tiles.TerrainAt(TX, TY);
+				TCHAR T = R.Tiles.TerrainAt(TX, TY);
+				for (const FIntPoint& HS : Hidden) { if (FMath::Abs(TX - HS.X) <= 3 && FMath::Abs(TY - HS.Y) <= 3) { T = 'R'; } }
 				FLinearColor Col = T == 'H' ? FLinearColor(0.68f, 0.24f, 0.18f) * (((TX + TY) & 1) ? 0.92f : 1.f) : CMMapTileColor(T, R.Tiles.HeightAt(TX, TY), TX, TY);
 				if (T == 'R') { Col = Col * FLinearColor(0.62f, 0.62f, 0.66f); } // cliffs read as rock, not sand
 				Col.A = Appear;

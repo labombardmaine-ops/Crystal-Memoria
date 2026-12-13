@@ -167,7 +167,7 @@ void ACMChest::Open(ACMHero* Hero)
 		{
 			CineCam->GetCameraComponent()->SetFieldOfView(48.f);
 			CineCam->GetCameraComponent()->bConstrainAspectRatio = false;
-			if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(CineCam, 0.f); // a clean cut }
+			if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(CineCam, 0.f); } // a clean cut
 		}
 		CMSfx::PlayAt(this, TEXT("ChestBig"), GetActorLocation(), 0.9f, 1.f, 0.f);
 		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->OpenedChests.Add(ChestId); }

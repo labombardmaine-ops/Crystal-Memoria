@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -88,3 +88,40 @@ private:
 	float Phase = 0.f;
 };
 
+
+/**
+ * The crystal guardian: a weathered stone knight studded with glowing crystals, kneeling on a
+ * mossy plinth in a hidden corner. Praying at it (once per journey) grants one extra attribute
+ * raise, chosen on the level-up panel; afterwards its crystals dim to a faint glow.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMGuardianStatue : public AActor, public ICMInteractable
+{
+	GENERATED_BODY()
+public:
+	ACMGuardianStatue();
+	/** Save flag ("Statue_Meadow_9_67"); set before BeginPlay. */
+	FName Flag;
+
+	virtual FText GetInteractVerb() const override { return NSLOCTEXT("CM", "VerbPray", "Pray"); }
+	virtual FVector GetInteractPoint() const override { return GetActorLocation() + GetActorForwardVector() * 90.f + FVector(0, 0, 60.f); }
+	virtual float GetInteractRange() const override { return 200.f; }
+	virtual bool CanInteract(const ACMHero* Hero) const override { return !bUsed; }
+	virtual void Interact(ACMHero* Hero) override;
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UProceduralMeshComponent> Stone;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UProceduralMeshComponent> Crystals;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> Light;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UBoxComponent> Blocker;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> GlowMID;
+	bool bUsed = false;
+	float Glow = 1.f;
+	float BlessTime = -1.f;
+	float Phase = 0.f;
+	float SparkTimer = 0.f;
+	TWeakObjectPtr<ACMHero> Blessed;
+};

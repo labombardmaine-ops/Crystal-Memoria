@@ -720,7 +720,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 				const FVector2D Center = ToScreen(WX, WY);
 				if (FVector2D::Distance(Center, C) > Inner) continue;
 				const TCHAR T = Map.TerrainAt(TX, TY);
-				FLinearColor Col = TileColor(T, Map.HeightAt(TX, TY), TX, TY);
+				FLinearColor Col = A->IsHiddenSecretTile(TX, TY) ? TileColor('R', 6, TX, TY) : TileColor(T, Map.HeightAt(TX, TY), TX, TY);
 				if (T == 'H')
 				{
 					for (const CMWorld::FHouse& Hs : Houses)
