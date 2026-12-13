@@ -189,12 +189,16 @@ for y in (20, 21):
         if terrain[y][x] == "W" and x <= west_coast(y):
             setc(x, y, "K", 0)
 # v0.7: one long L-shaped pier: south from the beach, then a long arm east over deep water.
+# v0.7.1: twice as wide (four tiles), with a raised cargo deck on its east side near the beach.
 for y in range(H):
-    for x in (14, 15):
-        if terrain[y][x] in "Ww" and y <= 46:
+    for x in (13, 14, 15, 16):
+        if terrain[y][x] in "Ww" and y <= 47:
             setc(x, y, "K", 0)
-for y in (45, 46):
-    for x in range(14, 29):
+for y in (44, 45, 46, 47):
+    for x in range(13, 29):
+        setc(x, y, "K", 0)
+for y in range(36, 41):              # under the cargo deck (built by the CargoDeck spawn)
+    for x in range(17, 21):
         setc(x, y, "K", 0)
 
 # --- Evergreens and a patch of tall grass on the quieter edges ---
@@ -217,7 +221,8 @@ spawns = [
     ("NPC_Villager", 37, 13),
     ("NPC_Villager", 12, 33),
     ("BoatEW", 3, 18),
-    ("BoatNS", 17, 37),
+    ("BoatNS", 11, 40),
+    ("CargoDeck", 17, 36),     # v0.7.1: north-west corner of the raised cargo deck (4 x 5 tiles)
     ("ChestHidden", 34, 24),  # the old beach chest, now tucked inside a home (keeps id Tidewell_36_34)
     ("Lamp", 19, 17),               # plaza corners, clear of the shop and house doors
     ("Lamp", 27, 17),
@@ -229,22 +234,23 @@ spawns = [
     ("Sign", 40, 18),
     # Docks: the fishing boy at the end of the south pier, crates, barrels and mooring cleats.
     # v0.7: the fishing boy at the far end of the long pier's arm, his sister halfway along.
-    ("NPC_Fisher", 27, 46),
-    ("NPC_Fisher", 20, 46),
+    ("NPC_Fisher", 27, 47),
+    ("NPC_Fisher", 20, 47),
     ("DockCleatN", 3, 20), ("DockBarrels", 5, 21), ("DockCrates", 1, 21),
-    ("DockCleatE", 15, 36), ("DockBarrels", 15, 38), ("DockCrates", 14, 35),
-    ("DockCleatE", 15, 42), ("DockCrates", 23, 45), ("DockBarrels", 28, 45), ("DockCleatN", 17, 45),
+    # v0.7.1: the walkway stays clear; the cargo sits on the raised deck, the rest at the edges.
+    ("DockCleatW", 13, 40), ("DockCleatE", 16, 42),
+    ("DockCrates", 23, 44), ("DockBarrels", 26, 44), ("DockCleatN", 18, 44),
     # Animals and birds.
     ("Cat", 18, 19), ("Cat", 40, 25), ("Chicken", 12, 30), ("Chicken", 14, 31), ("Dog", 36, 20),
     ("Birds", 25, 18), ("Gulls", 4, 21), ("Gulls", 11, 33),
-    ("Fish", 10, 36), ("Fish", 3, 24), ("Fish", 20, 37),
+    ("Fish", 10, 36), ("Fish", 3, 24), ("Fish", 24, 38),
 ]
 
 for name, x, y in spawns:
     t = terrain[y][x]
     if name.startswith("Boat"):
         ok = t == "W"
-    elif name.startswith("Dock") or name == "NPC_Fisher":
+    elif name.startswith("Dock") or name == "NPC_Fisher" or name == "CargoDeck":
         ok = t == "K"
     elif name == "Fish":
         ok = t in "Ww"

@@ -14,7 +14,7 @@
 
 namespace
 {
-	constexpr float VS = CMWorld::VoxelSize;
+	constexpr float FVS = CMWorld::VoxelSize;
 }
 
 ACMForge::ACMForge()
@@ -91,7 +91,7 @@ void ACMForge::BeginPlay()
 	Box(-4, In + 4, 5, -4, In + 4, 7, Iron); Box(-3, In + 4, 4, -3, In + 4, 7, Iron);
 	Box(3, In + 4, 5, 3, In + 4, 7, WoodDark); Box(3, In + 4, 4, 4, In + 4, 4, SteelShade);
 	Box(-5, In + 4, 8, 5, In + 4, 8, Iron);
-	CMVoxelMesher::BuildSection(Mesh, 0, G, VS, FVector(-OXv * VS, -OYv * VS, 0.f), false, Mat);
+	CMVoxelMesher::BuildSection(Mesh, 0, G, FVS, FVector(-OXv * FVS, -OYv * FVS, 0.f), false, Mat);
 
 	// The coal bed and low flames, on their own glowing material.
 	FCMVoxelGrid C(5, 3, 3);
@@ -108,10 +108,10 @@ void ACMForge::BeginPlay()
 		CoalMID->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.45f, 0.1f));
 		CoalMID->SetScalarParameterValue(TEXT("Flash"), 1.f);
 	}
-	CMVoxelMesher::BuildSection(Coals, 0, C, VS, FVector(-2.5f * VS, In * VS, 2.f * VS), false, CoalMID ? (UMaterialInterface*)CoalMID : Mat);
-	CoalPoint = FVector(0.f, (In + 1.5f) * VS, 3.f * VS);
-	Light->SetRelativeLocation(FVector(0.f, (In + 5.f) * VS, 4.f * VS));
-	ChimneyTop = FVector(0.f, -3.5f * VS, Top * VS);
+	CMVoxelMesher::BuildSection(Coals, 0, C, FVS, FVector(-2.5f * FVS, In * FVS, 2.f * FVS), false, CoalMID ? (UMaterialInterface*)CoalMID : Mat);
+	CoalPoint = FVector(0.f, (In + 1.5f) * FVS, 3.f * FVS);
+	Light->SetRelativeLocation(FVector(0.f, (In + 5.f) * FVS, 4.f * FVS));
+	ChimneyTop = FVector(0.f, -3.5f * FVS, Top * FVS);
 
 	// Collision: the outside block and chimney, the hearth, bellows and barrel inside.
 	auto AddBox = [this](const FVector& Min, const FVector& Max)
@@ -123,8 +123,8 @@ void ACMForge::BeginPlay()
 		Bx->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		Bx->RegisterComponent();
 	};
-	AddBox(FVector(-5.5f, -6.5f, 0) * VS, FVector(5.5f, 0.f, 13.f) * VS);
-	AddBox(FVector(-8.5f, In, 0) * VS, FVector(8.5f, In + 3.f, 8.f) * VS);
+	AddBox(FVector(-5.5f, -6.5f, 0) * FVS, FVector(5.5f, 0.f, 13.f) * FVS);
+	AddBox(FVector(-8.5f, In, 0) * FVS, FVector(8.5f, In + 3.f, 8.f) * FVS);
 
 	FireLoop = CMSfx::Loop(Coals, TEXT("AmbFire"), 0.5f, 900.f);
 	Time = FMath::FRandRange(0.f, 10.f);
@@ -185,7 +185,7 @@ void ACMForge::Tick(float DeltaSeconds)
 		ClinkTimer = FMath::FRandRange(4.f, 9.f);
 		if (Heat > 0.7f)
 		{
-			const FVector At = T.TransformPosition(FVector(0.f, 8.f * VS, 6.f * VS));
+			const FVector At = T.TransformPosition(FVector(0.f, 8.f * FVS, 6.f * FVS));
 			CMSfx::PlayAt(this, TEXT("Block"), At, 0.22f, 1.9f, 0.08f);
 			FTimerHandle H;
 			GetWorldTimerManager().SetTimer(H, [this, At]() { CMSfx::PlayAt(this, TEXT("Block"), At, 0.18f, 2.f, 0.08f); }, 0.42f, false);

@@ -832,6 +832,107 @@ namespace
 		}
 	}
 
+	/**
+	 * v0.7.1: a raised cargo deck beside the long pier: a plank platform half a meter up (two
+	 * steps from the walkway on its west side), loaded with barrels, crates and open crates of
+	 * goods, with a clear lane from the steps across the middle. (X0, Y0) is its north-west corner
+	 * in world voxels; it is DX x DY voxels.
+	 */
+	void BuildCargoDeck(const FWorldGrid& W, int32 X0, int32 Y0, int32 Z0, int32 DX, int32 DY)
+	{
+		using namespace CMPal;
+		const int32 Top = Z0 + 4;            // first empty voxel above the deck
+		const int32 SY0 = DY / 2 - 8, SY1 = DY / 2 + 7; // the steps (and the clear lane) span these rows
+		for (int32 Y = 0; Y < DY; ++Y)
+			for (int32 X = 0; X < DX; ++X)
+			{
+				const bool bStep = Y >= SY0 && Y <= SY1 && X < 6;
+				const int32 H = bStep ? (X < 3 ? 2 : 4) : 4;
+				const bool bEdge = X == 0 || Y == 0 || Y == DY - 1 || X == DX - 1;
+				for (int32 Z = 0; Z < H; ++Z)
+				{
+					const bool bTop = Z == H - 1;
+					uint8 C = bTop ? ((Y % 4 == 3) ? WoodDark : ((Y / 4) % 2 ? Wood0 : Wood1)) : (bEdge ? WoodDark : Wood1);
+					if (bStep && bTop) { C = (X == 0 || X == 3) ? WoodDark : Wood0; } // a dark nosing on each step
+					W.Set(X0 + X, Y0 + Y, Z0 + Z, C);
+				}
+				// Posts at the corners and along the water sides, a rope strung between them.
+				const bool bWaterSide = (Y == 0 || Y == DY - 1 || X == DX - 1);
+				if (bWaterSide && (X % 8 == 0 || X == DX - 1) && (Y % 8 == 0 || Y == DY - 1)) { W.Set(X0 + X, Y0 + Y, Top, WoodDark); W.Set(X0 + X, Y0 + Y, Top + 1, WoodDark); W.Set(X0 + X, Y0 + Y, Top + 2, Wood0); }
+				else if (bWaterSide) { W.Set(X0 + X, Y0 + Y, Top + 1, Rope); }
+			}
+		auto Barrel = [&](int32 X, int32 Y, int32 Z, bool bOpen, uint8 Fill)
+		{
+			for (int32 K = 0; K <= 6; ++K)
+				for (int32 J = 0; J < 4; ++J) for (int32 I = 0; I < 4; ++I)
+				{
+					if ((I == 0 || I == 3) && (J == 0 || J == 3)) continue;
+					const bool bBand = K == 1 || K == 5;
+					uint8 C = bBand ? Iron : (K == 6 ? WoodDark : (((I + J) & 1) ? Wood0 : Wood1));
+					if (K == 6 && bOpen && I > 0 && I < 3 && J > 0 && J < 3) { C = Fill; }
+					W.Set(X0 + X + I, Y0 + Y + J, Z + K, C);
+				}
+		};
+		// A crate; open ones have no lid and show their goods heaped inside (Goods 0 fish, 1 apples,
+		// 2 cloth bolts, 3 ore, 4 bottles, 5 grain).
+		auto Crate = [&](int32 X, int32 Y, int32 Z, int32 N, int32 Goods)
+		{
+			for (int32 K = 0; K < N; ++K) for (int32 J = 0; J < N; ++J) for (int32 I = 0; I < N; ++I)
+			{
+				const bool bInner = I > 0 && I < N - 1 && J > 0 && J < N - 1;
+				if (Goods >= 0 && bInner && K >= N - 2) continue; // hollow top
+				const int32 Edges = (I == 0 || I == N - 1) + (J == 0 || J == N - 1) + (K == 0 || K == N - 1);
+				const bool bDiag = (I == K || I == N - 1 - K) && (J == 0 || J == N - 1);
+				W.Set(X0 + X + I, Y0 + Y + J, Z + K, (Edges >= 2 || bDiag) ? ChestWoodDark : ChestWood);
+			}
+			if (Goods < 0) return;
+			for (int32 J = 1; J < N - 1; ++J) for (int32 I = 1; I < N - 1; ++I)
+			{
+				const float R = CMHash01(X + I, Y + J, Goods, 701);
+				uint8 C = Wood1;
+				switch (Goods)
+				{
+				case 0: C = R < 0.6f ? Fish0 : (R < 0.85f ? Steel : SteelShade); break;
+				case 1: C = R < 0.55f ? Apple : (R < 0.8f ? FireOrange : Leaf1); break;
+				case 2: C = (J % 3 == 0) ? ClothRed : (J % 3 == 1) ? ClothBlue : ClothYellow; break;
+				case 3: C = R < 0.45f ? Stone1 : (R < 0.75f ? Iron : (R < 0.9f ? RockDark : Gold)); break;
+				case 4: C = ((I + J) & 1) ? PotionGreen : PotionGlass; break;
+				default: C = R < 0.7f ? Bread : Sand2; break;
+				}
+				W.Set(X0 + X + I, Y0 + Y + J, Z + N - 2, C);
+				if (R > 0.55f || Goods == 2) { W.Set(X0 + X + I, Y0 + Y + J, Z + N - 1, C); } // heaped
+				if (Goods == 4 && ((I + J) & 1)) { W.Set(X0 + X + I, Y0 + Y + J, Z + N - 1, PotionGlass); W.Set(X0 + X + I, Y0 + Y + J, Z + N, Cork); }
+			}
+		};
+		auto Sack = [&](int32 X, int32 Y, int32 Z)
+		{
+			W.Set(X0 + X, Y0 + Y, Z, Linen); W.Set(X0 + X + 1, Y0 + Y, Z, Linen); W.Set(X0 + X, Y0 + Y + 1, Z, Linen); W.Set(X0 + X + 1, Y0 + Y + 1, Z, Linen);
+			W.Set(X0 + X, Y0 + Y, Z + 1, Bread); W.Set(X0 + X + 1, Y0 + Y + 1, Z + 1, Linen); W.Set(X0 + X + 1, Y0 + Y, Z + 1, Linen); W.Set(X0 + X, Y0 + Y + 1, Z + 1, Linen);
+			W.Set(X0 + X, Y0 + Y, Z + 2, Rope);
+		};
+		auto RopeCoil = [&](int32 X, int32 Y, int32 Z)
+		{
+			static const int32 Ring[12][2] = { {1,0},{2,0},{3,1},{3,2},{2,3},{1,3},{0,2},{0,1},{1,1},{2,1},{2,2},{1,2} };
+			for (int32 K = 0; K < 2; ++K) for (int32 R = 0; R < 8; ++R) { W.Set(X0 + X + Ring[R][0], Y0 + Y + Ring[R][1], Z + K, Rope); }
+		};
+		// North end (y 1 .. SY0-2).
+		Barrel(2, 1, Top, false, 0); Barrel(6, 1, Top, true, Fish0); Barrel(2, 5, Top, false, 0);
+		Crate(11, 1, Top, 6, -1); Crate(12, 2, Top + 6, 4, -1);
+		Crate(18, 1, Top, 6, 0);                                  // fish
+		Crate(25, 1, Top, 5, 1);                                  // apples
+		Sack(8, 7, Top); Sack(11, 8, Top); Sack(9, 9, Top + 3);
+		// South end (y SY1+2 .. DY-2).
+		const int32 S = SY1 + 2;
+		Crate(2, S, Top, 6, 2);                                   // cloth bolts
+		Crate(9, S, Top, 5, 3);                                   // ore
+		Crate(15, S, Top, 6, -1); Crate(16, S + 1, Top + 6, 4, 4); // bottles on top
+		Barrel(23, S, Top, false, 0); Barrel(27, S, Top, false, 0); Barrel(25, S + 4, Top, true, Bread);
+		RopeCoil(3, S + 8 < DY - 4 ? S + 8 : DY - 5, Top);
+		Crate(21, S + 6 < DY - 6 ? S + 6 : DY - 7, Top, 5, 5);   // grain
+		// The east end of the lane: a stack against the far rope.
+		Crate(DX - 7, SY0 + 1, Top, 6, -1); Crate(DX - 6, SY0 + 2, Top + 6, 4, -1); Crate(DX - 7, SY0 + 8, Top, 6, 1);
+	}
+
 	uint8 PickGrass(int32 VX, int32 VY)
 	{
 		const float N = CMHash01(VX >> 1, VY >> 1, 0, 11);
@@ -1823,6 +1924,13 @@ namespace
 				if (!ChunkRect.Contains(E.Tile)) continue;
 				const int32 Z0 = BaseZ + Map.HeightAt(E.Tile.X, E.Tile.Y) * LevelVoxels;
 				BuildRuin(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Z0, CMHash(E.Tile.X, E.Tile.Y, 0, 151));
+				continue;
+			}
+			if (Type == TEXT("CargoDeck"))
+			{
+				// Four tiles across, five along; it may straddle a chunk border (voxels outside are dropped).
+				if (!FIntRect(ChunkRect.Min - FIntPoint(5, 6), ChunkRect.Max + FIntPoint(1, 1)).Contains(E.Tile)) continue;
+				BuildCargoDeck(WG, E.Tile.X * TileVoxels, E.Tile.Y * TileVoxels, BaseZ, 4 * TileVoxels, 5 * TileVoxels);
 				continue;
 			}
 			if (Type.StartsWith(TEXT("Dock")))
