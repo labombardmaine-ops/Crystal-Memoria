@@ -443,8 +443,8 @@ ACMGuardianStatue::ACMGuardianStatue()
 	Light->SetRelativeLocation(FVector(70.f, 0, 230.f));
 	Light->SetLightColor(FLinearColor(0.35f, 0.85f, 1.f));
 	Light->SetIntensityUnits(ELightUnits::Candelas);
-	Light->SetIntensity(30.f);
-	Light->SetAttenuationRadius(500.f);
+	Light->SetIntensity(10.f);
+	Light->SetAttenuationRadius(320.f);
 	Light->SetCastShadows(false);
 	Blocker = CreateDefaultSubobject<UBoxComponent>(TEXT("Blocker"));
 	Blocker->SetupAttachment(Root);
@@ -576,10 +576,12 @@ void ACMGuardianStatue::Tick(float DeltaSeconds)
 		}
 	}
 	Glow = FMath::FInterpTo(Glow, Target, DeltaSeconds, BlessTime >= 0.f ? 8.f : 2.f);
-	Light->SetIntensity(22.f * Glow);
+	// v0.7.1: a dim glow while it waits (it shouldn't give itself away from afar); bright when it blesses.
+	const bool bBless = BlessTime >= 0.f;
+	Light->SetIntensity((bBless ? 22.f : 7.f) * Glow);
 	if (GlowMID)
 	{
-		GlowMID->SetScalarParameterValue(TEXT("Flash"), FMath::Min(0.7f, 0.12f + 0.3f * Glow));
+		GlowMID->SetScalarParameterValue(TEXT("Flash"), bBless ? FMath::Min(0.7f, 0.12f + 0.3f * Glow) : FMath::Min(0.3f, 0.05f + 0.15f * Glow));
 		GlowMID->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(0.1f, 0.7f, 1.f));
 	}
 }

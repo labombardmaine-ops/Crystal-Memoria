@@ -19,6 +19,7 @@
 #include "World/CMArena.h"
 #include "World/CMTunnel.h"
 #include "World/CMForge.h"
+#include "World/CMThicket.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -2652,6 +2653,20 @@ void ACMArea::SpawnTownFolk()
 			continue;
 		}
 		if (Type == TEXT("Tunnel")) { TunnelCorners.Add(E.Tile); continue; }
+		if (Type == TEXT("HideTree") || Type == TEXT("HideBush"))
+		{
+			// v0.7.1: foliage that hides a secret (it fades while the hero is right by it).
+			const uint32 Seed = CMHash(E.Tile.X, E.Tile.Y, 0, 733);
+			const FVector Jit((int32)(Seed % 3) - 1, (int32)((Seed >> 3) % 3) - 1, 0.f);
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile) + Jit * VoxelSize);
+			if (ACMThicket* Th = World->SpawnActorDeferred<ACMThicket>(ACMThicket::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Th->Kind = Type == TEXT("HideTree") ? 0 : 1;
+				Th->Seed = Seed;
+				Th->FinishSpawning(T);
+			}
+			continue;
+		}
 		if (Type == TEXT("ArenaRock"))
 		{
 			const FTransform T(FRotator(0, 37.f * E.Tile.X + 61.f * E.Tile.Y, 0), TileToWorld(E.Tile));
