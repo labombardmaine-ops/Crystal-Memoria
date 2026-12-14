@@ -64,6 +64,9 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 .ver{font:400 11px Silkscreen,monospace;color:var(--accent)}
 .msg button{min-height:30px;padding:2px 8px;font-size:12px}
 .msg .status{color:var(--accent);font-size:13px}
+#hlChip{margin:0 12px 6px;padding:5px 10px;border-radius:8px;background:rgba(255,64,200,.14);border:1px solid rgba(255,64,200,.5);color:#ffc4ee;font-size:13px;align-self:flex-start}
+.hlhint{font-size:12px;color:var(--muted,#aab);align-self:center;padding:0 4px}
+.msg .hlnote{margin-top:4px;font-size:12px;color:#ffc4ee}
 #pics{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px}#pics:empty{display:none}
 .pic{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .pic img,.msg img{width:100%;height:100%;object-fit:cover;display:block}
@@ -119,6 +122,13 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
      <select id="speed" aria-label="Speed" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
      <button id="spinBtn">Turntable</button>
      <button id="partsBtn">Show parts</button>
+     <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
+    </div>
+    <div class="bar" id="hlBar" hidden>
+     <span class="hlhint">Drag on the model to mark it. Right-drag turns the view.</span>
+     <select id="hlSize" aria-label="Brush size" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px"><option value="0.5">Fine brush</option><option value="1.8" selected>Medium brush</option><option value="3.5">Big brush</option></select>
+     <button id="hlErase">Erase</button>
+     <button id="hlClear">Clear all</button>
     </div>
     <div class="bar" id="views">
      <button data-v="front">Front</button><button data-v="side">Side</button><button data-v="back">Back</button><button data-v="top">Top</button><button data-v="three">¾</button>
@@ -128,6 +138,7 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
   <section id="talk">
    <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
    <div id="pics" aria-label="Pictures to send"></div>
+   <div id="hlChip" hidden></div>
    <form id="ask">
     <textarea id="prompt" placeholder="What should change about this model? You can paste or drop a picture here too." aria-label="Prompt for Claude" disabled></textarea>
     <div class="side">
@@ -155,7 +166,7 @@ const $ = id => document.getElementById(id);
 const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
 const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses' };
-const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map() };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set() };
 
 // ---------------------------------------------------------------------------------------
 // 3D view
@@ -195,14 +206,22 @@ function placeCamera(cam, o) {
 {
   let drag = null;
   const el = renderer.domElement;
-  el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on'); });
+  let painting = false;
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on');
+    if (S.hlMode && e.button === 0) { painting = true; paintAt(e); return; }
+    drag = { x: e.clientX, y: e.clientY };
+  });
   el.addEventListener('pointermove', e => {
+    if (painting) { paintAt(e); return; }
     if (!drag) return;
     orbit.yaw += (e.clientX - drag.x) * 0.01;
     orbit.pitch = Math.max(-0.2, Math.min(1.45, orbit.pitch + (e.clientY - drag.y) * 0.01));
     drag = { x: e.clientX, y: e.clientY };
   });
-  el.addEventListener('pointerup', () => { drag = null; });
+  el.addEventListener('pointerup', () => { drag = null; painting = false; });
+  el.addEventListener('pointercancel', () => { drag = null; painting = false; });
   el.addEventListener('wheel', e => { e.preventDefault(); orbit.dist = Math.max(30, Math.min(6000, orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
   el.addEventListener('dblclick', () => frame());
 }
@@ -233,6 +252,7 @@ function buildRig(m) {
   const pos = [], nrm = [], col = [], pcol = [], si = [], sw = [], idx = [[], []];
   const joints = m.joints || [];
   const vis = new THREE.Box3();
+  const vox = [], quadVox = [[], []]; // surface voxels, and which voxel owns each quad (per material group)
   const weights = (pc, bone) => {
     const w = { [bone]: 1 };
     for (const j of joints) {
@@ -252,9 +272,12 @@ function buildRig(m) {
     for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
       const v = g.d[g.i(x, y, z)]; if (!v) continue;
       const c = pal[v] || pal[1];
+      let ve = null;
       for (const [d, quad] of DIRS) {
         if (g.get(x + d[0], y + d[1], z + d[2])) continue;
         const base = pos.length / 3, P = [];
+        if (!ve) { ve = { key: p.name + ',' + x + ',' + y + ',' + z, part: p.name, x, y, z, hidden: !!p.hidden, c: [A[0] + x + 0.5 - p.pivot[0], A[1] + y + 0.5 - p.pivot[1], A[2] + z + 0.5 - p.pivot[2]], bases: [] }; vox.push(ve); }
+        ve.bases.push(base); quadVox[glow].push(vox.length - 1);
         for (const q of quad) {
           const pc = [(A[0] + x + q[0] - p.pivot[0]) * vs, (A[1] + y + q[1] - p.pivot[1]) * vs, (A[2] + z + q[2] - p.pivot[2]) * vs];
           const t3 = T3(...pc); P.push(t3); if (!p.hidden) vis.expandByPoint(new THREE.Vector3(...t3)); pos.push(...t3); nrm.push(...T3(...d)); col.push(c.r, c.g, c.b); pcol.push(hue.r, hue.g, hue.b);
@@ -284,7 +307,8 @@ function buildRig(m) {
   mesh.frustumCulled = false;
   geo.computeBoundingBox();
   const bb = vis.isEmpty() ? geo.boundingBox : vis, center = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
-  return { mesh, bones, byName, center, size };
+  const byKey = new Map(vox.map(e => [e.key, e]));
+  return { mesh, bones, byName, center, size, vox, byKey, quadVox: quadVox[0].concat(quadVox[1]) };
 }
 
 const D2R = Math.PI / 180, M4 = new THREE.Matrix4();
@@ -338,6 +362,7 @@ function setPartsMode(on) {
   if (!rig) { lg.style.display = 'none'; return; }
   const a = rig.mesh.geometry.attributes.color;
   a.array.set(on ? rig.mesh.geometry.userData.pcol : rig.mesh.geometry.userData.col); a.needsUpdate = true;
+  hlRepaint();
   lg.replaceChildren();
   if (on) S.model.parts.forEach((p, i) => {
     const c = partHue(i).convertLinearToSRGB(), row = document.createElement('div'), sw = document.createElement('span');
@@ -352,12 +377,78 @@ function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (S.playing) S.t += dt * S.speed;
   if (S.spin) orbit.yaw += dt * 0.6;
-  applyPose(S.t);
+  if (S.hlMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
   placeCamera(camera, orbit);
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+
+// Highlighting: Matt paints voxels in the rest pose; they show pink and go to Claude with his next message.
+const HL = new THREE.Color(0xff3cc8).convertSRGBToLinear();
+function hlColor(e, on) {
+  const a = rig.mesh.geometry.attributes.color, src = S.partsMode ? rig.mesh.geometry.userData.pcol : rig.mesh.geometry.userData.col;
+  for (const b of e.bases) for (let k = 0; k < 4; k++) {
+    const i = (b + k) * 3;
+    if (on) { a.array[i] = src[i] * 0.25 + HL.r * 0.75; a.array[i + 1] = src[i + 1] * 0.25 + HL.g * 0.75; a.array[i + 2] = src[i + 2] * 0.25 + HL.b * 0.75; }
+    else { a.array[i] = src[i]; a.array[i + 1] = src[i + 1]; a.array[i + 2] = src[i + 2]; }
+  }
+  a.needsUpdate = true;
+}
+function hlRepaint() {
+  if (!rig) return;
+  for (const k of [...S.hl]) { const e = rig.byKey.get(k); if (e) hlColor(e, true); else S.hl.delete(k); }
+  hlChip();
+}
+function hlChip() {
+  const n = S.hl.size, el = $('hlChip');
+  el.hidden = !n;
+  el.textContent = n ? 'Highlighted area (' + n + ' voxel' + (n > 1 ? 's' : '') + ') goes to Claude with your next message.' : '';
+}
+function hlClear() {
+  if (rig) for (const k of S.hl) { const e = rig.byKey.get(k); if (e) hlColor(e, false); }
+  S.hl.clear(); hlChip();
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function paintAt(ev) {
+  if (!rig) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(rig.mesh, false)[0];
+  if (!hit || hit.faceIndex == null) return;
+  const e0 = rig.vox[rig.quadVox[hit.faceIndex >> 1]]; if (!e0) return;
+  const rad = +$('hlSize').value, r2 = rad * rad;
+  for (const e of rig.vox) {
+    if (e.hidden) continue;
+    const dx = e.c[0] - e0.c[0], dy = e.c[1] - e0.c[1], dz = e.c[2] - e0.c[2];
+    if (dx * dx + dy * dy + dz * dz > r2) continue;
+    if (S.hlErase) { if (S.hl.delete(e.key)) hlColor(e, false); }
+    else if (!S.hl.has(e.key)) { S.hl.add(e.key); hlColor(e, true); }
+  }
+  hlChip();
+}
+function hlSummary() {
+  if (!S.hl.size) return '';
+  const by = new Map();
+  for (const k of S.hl) { const [p, x, y, z] = k.split(','); (by.get(p) || by.set(p, []).get(p)).push([+x, +y, +z]); }
+  let budget = 160;
+  const lines = [...by].map(([p, list]) => {
+    const lo = [0, 1, 2].map(i => Math.min(...list.map(v => v[i]))), hi = [0, 1, 2].map(i => Math.max(...list.map(v => v[i])));
+    let s = '- ' + p + ': ' + list.length + ' voxel' + (list.length > 1 ? 's' : '') + ', x ' + lo[0] + '-' + hi[0] + ', y ' + lo[1] + '-' + hi[1] + ', z ' + lo[2] + '-' + hi[2];
+    if (list.length <= budget) { s += '; voxels ' + list.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]).map(v => '[' + v.join(',') + ']').join(' '); budget -= list.length; }
+    else s += ' (too many to list; the bounds above enclose them)';
+    return s;
+  });
+  return '\n\n(Matt highlighted an area on the model to show exactly where he means. It is drawn bright pink in the four-view image; the pink is only a marker, not a colour in the model. Highlighted surface voxels, by part, in that part\'s own grid coordinates [x,y,z], the same ones view_part and apply_edits use:\n' + lines.join('\n') + ')';
+}
+$('hlBtn').onclick = () => {
+  S.hlMode = !S.hlMode;
+  $('hlBtn').classList.toggle('on', S.hlMode); $('hlBar').hidden = !S.hlMode;
+  if (S.hlMode) { S.spin = false; $('spinBtn').classList.remove('on'); toast('The model holds still while you highlight. Turn Highlight off to see the animation again.'); }
+};
+$('hlErase').onclick = () => { S.hlErase = !S.hlErase; $('hlErase').classList.toggle('on', S.hlErase); };
+$('hlClear').onclick = hlClear;
 
 // Four labelled views in one picture, for Claude to look at.
 async function snapshot() {
@@ -444,6 +535,7 @@ async function openModel(id, n) {
 }
 function setModel(m, n, keepCamera) {
   const sameModel = S.model && S.model.id === m.id;
+  if (!sameModel) { S.hl.clear(); hlChip(); }
   S.model = m; S.viewN = n;
   if (!S.clip || !m.animations[S.clip]) S.clip = Object.keys(m.animations)[0] || null;
   showModel(m, keepCamera || sameModel);
@@ -696,7 +788,9 @@ $('ask').addEventListener('submit', async e => {
   if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Go back to this” first, or show the latest version.'); return; }
   $('prompt').value = '';
   const myPics = pics.splice(0); renderPics();
+  const hlText = hlSummary(), hlN = S.hl.size;
   const mine = addMsg('me', text);
+  if (hlN) { const hn = document.createElement('div'); hn.className = 'hlnote'; hn.textContent = 'With a highlighted area (' + hlN + ' voxel' + (hlN > 1 ? 's' : '') + ')'; mine.append(hn); }
   if (myPics.length) { const th = document.createElement('div'); th.className = 'thumbs'; for (const f of myPics) { const im = document.createElement('img'); im.src = URL.createObjectURL(f); im.alt = 'Picture Matt sent'; th.append(im); } mine.append(th); }
   const bubble = addMsg('claude', '');
   const st = document.createElement('div'); st.className = 'status'; st.textContent = 'Claude is looking at the model…'; bubble.prepend(st);
@@ -706,7 +800,7 @@ $('ask').addEventListener('submit', async e => {
   $('sendPrompt').disabled = true; $('stopBtn').hidden = false;
   const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(S.model)) + (S.clip ? '\n\nMatt is watching the "' + S.clip + '" animation.' : '\n\nMatt is looking at the still model.') }];
   for (const v of S.versions.slice(-6)) if (v.prompt && v.reply) { turns.push({ role: 'user', content: v.prompt }); turns.push({ role: 'assistant', content: v.reply }); }
-  turns.push({ role: 'user', content: 'Matt: ' + text });
+  turns.push({ role: 'user', content: 'Matt: ' + text + hlText });
   let reply = '', failed = null;
   try {
     const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default', onText: ({ text: t }) => { reply = t; bubble.querySelector('.body').textContent = t; } };
@@ -722,6 +816,7 @@ $('ask').addEventListener('submit', async e => {
     failed = err; reply = err.text || '';
   }
   st.remove();
+  if (hlN && !failed) hlClear();
   // Claude's final words are the last round of text.
   const finalText = reply.trim() ? reply.trim() : '';
   bubble.querySelector('.body').textContent = finalText || (S.done.length ? 'Done.' : '');
