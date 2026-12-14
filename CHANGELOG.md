@@ -6,6 +6,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as pieces land).
+
+### Added
+- **A real bow.** The hero draws a curved wooden bow from his left hand, the string pulls back
+  with the arrow nocked, and the arrow leaves the bow instead of his chest.
+- **Wooden arrows** with a metal tip and fletching, in place of the white ones. They stay where
+  they land for 15 to 30 seconds (three times as long), and you can walk over one to pick it up.
+- **Projectile auto lock-on:** arrows and fire magic aim at the closest target, which gets a gold
+  reticle. Turn it off with Options > Projectile auto lock-on.
+- **Real waterfalls:** falling water that you can see the rock wall through, with foam where it
+  lands. Tidewell's falls are separate falls now instead of one wide sheet.
+- **Hero Animation Stage** (development test build only, `Hero Animation Stage.bat`): the hero on
+  a plain floor with keys to play, pause, step and slow down every clip. Clips sent from the
+  Animation Studio show up within a second, with a contact sheet of each.
+
+### Changed
+- **The hero is smaller:** 85% of his old size, about as tall as the villagers.
+- **The hero's body is solid:** every part is a closed piece with ball joints, so nothing comes
+  apart or shows through as he moves. His moves now come from clips that can be refined in the
+  Animation Studio (idle, walk, run, sword cut, charge-up and bow shot).
+
+### Removed
+- **The little enemies hiding in the tall grass** are gone.
+
+### Fixed
+- **No more shimmering in the tunnel to town.** The lamp lights there flickered and made the
+  walls, ground and shadows pulse; the lights are steady now (the flames still flicker).
+
 ## [0.7.5] - 2026-12-14
 
 A new hero, new moves, and R2 is now the dodge.
