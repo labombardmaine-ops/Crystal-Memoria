@@ -21,6 +21,7 @@
 #include "Misc/Paths.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
+#include "World/CMSlippery.h"
 #include "UnrealClient.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
@@ -662,6 +663,9 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T, Shown, Start, FaceChanged, FaceDiff](float) {
 			const bool bF = FaceChanged();
 			T->Check(bF && !Shown(TEXT("MouthNeutral")), FString::Printf(TEXT("the pain face shows (%s)"), **FaceDiff));
+			return true; });
+		T->Steps.Add(Wait(0.3f)); // the hurt act (0.34 s) is over before he rolls
+		T->Steps.Add([this, Start](float) {
 			*Start = GetActorLocation(); Stamina = MaxStamina;
 			OnDodge(FInputActionValue());
 			return true; });
@@ -743,6 +747,9 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.f));
 		T->Steps.Add([this, T, SlipFrom](float) {
 			if (!HasClip(TEXT("Slip"))) return true;
+			// Face the way walking "up" goes (the camera's forward), so the puddle is on his path.
+			const FVector Up = CameraRelative(0.f, 1.f);
+			if (!Up.IsNearlyZero()) { BodyYaw = Up.Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); }
 			CMSpawn(TEXT("Residue"), 220.f);
 			*SlipFrom = GetActorLocation();
 			InputUp = 1.f;
@@ -750,7 +757,21 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T, SlipFrom](float In) -> bool {
 			if (!HasClip(TEXT("Slip"))) return true;
 			if (IsSlipping()) { InputUp = 0.f; T->Check(AnimBase.Current == TEXT("Slip") || OnceBase == TEXT("Slip"), FString::Printf(TEXT("walking into the slime puddle: he slips (%s, after %.0f cm)"), *OnceBase.ToString(), FVector::Dist2D(*SlipFrom, GetActorLocation()))); *SlipFrom = GetActorLocation(); return true; }
-			if (In > 3.f) { InputUp = 0.f; T->Check(false, TEXT("walking into the slime puddle: he slips")); return true; }
+			if (In > 3.f)
+			{
+				InputUp = 0.f;
+				FString Why;
+				for (const TWeakObjectPtr<UCMSlipperyComponent>& W : UCMSlipperyComponent::All())
+				{
+					if (!W.IsValid()) continue;
+					const FVector P = W->GetComponentLocation();
+					Why += FString::Printf(TEXT("[patch r%.0f on%d at %.0f cm, dz %.0f] "), W->Radius * W->GetComponentScale().X, W->bSlippery ? 1 : 0,
+						FVector::Dist2D(P, *SlipFrom), P.Z - FeetLocation().Z);
+				}
+				T->Check(false, FString::Printf(TEXT("walking into the slime puddle: he slips (patches: %s; walked %.0f cm, facing %.0f)"), Why.IsEmpty() ? TEXT("none") : *Why,
+					FVector::Dist2D(*SlipFrom, GetActorLocation()), BodyYaw));
+				return true;
+			}
 			return false; });
 		T->Steps.Add([this, T](float In) -> bool {
 			if (!HasClip(TEXT("Slip"))) return true;
