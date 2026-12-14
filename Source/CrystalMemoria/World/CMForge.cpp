@@ -188,7 +188,7 @@ void ACMForge::Tick(float DeltaSeconds)
 			const FVector At = T.TransformPosition(FVector(0.f, 8.f * FVS, 6.f * FVS));
 			CMSfx::PlayAt(this, TEXT("Block"), At, 0.22f, 1.9f, 0.08f);
 			FTimerHandle H;
-			GetWorldTimerManager().SetTimer(H, [this, At]() { CMSfx::PlayAt(this, TEXT("Block"), At, 0.18f, 2.f, 0.08f); }, 0.42f, false);
+			GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, At]() { CMSfx::PlayAt(this, TEXT("Block"), At, 0.18f, 2.f, 0.08f); }), 0.42f, false);
 		}
 	}
 }
