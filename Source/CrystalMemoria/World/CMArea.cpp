@@ -1828,6 +1828,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						if (CliffStyle(TX, TY, bFreshwater) == 0)
 						{
 							Col = Depth == 0 ? (CMHash01(WX, WY, Z, 7) < 0.75f ? CMPal::Rock1 : CMPal::Sand2) : StrataColor(WX, WY, Z, TX, TY, bOnFace);
+							// v0.8 pass 2: Tidewell's cliffs are grass to the edge on top (as on Matt's map).
+							if (!bFreshwater && Map.InBounds(TX, TY) && Depth <= 1) { Col = Depth == 0 ? PickGrass(WX, WY) : CMPal::GrassDark1; }
 						}
 						else
 						{
@@ -3229,6 +3231,7 @@ void ACMArea::SpawnTownFolk()
 			Tn->WidthTiles = B.Y - A.Y + 1;
 			Tn->MouthSide = A.X == 0 ? 1 : -1; // the map edge end runs on into the dark
 			Tn->BoardText = FString(); // v0.7.1: no name boards
+			Tn->SideOpenTiles = Map.Props.Num() > 0 ? 3 : 0; // v0.8 pass 2: Tidewell v2's gate tunnel shows its inside to the camera
 			Tn->VoxelMat = VoxelMaterial;
 			Tn->FadeMat = FadeMaterial;
 			Tn->FinishSpawning(T);

@@ -26,6 +26,8 @@ public:
 	int32 LenTiles = 5, WidthTiles = 3;
 	/** +1: the mouth is at the far +X end (the map edge is at -X); -1: the mouth is at -X. */
 	int32 MouthSide = -1;
+	/** v0.8 pass 2: tiles of arched opening in the south wall just inside the mouth (0: none, the Meadow's). */
+	int32 SideOpenTiles = 0;
 	/** Carved on the board over the mouth. */
 	FString BoardText = TEXT("MEADOW");
 	UPROPERTY() TObjectPtr<UMaterialInterface> VoxelMat;

@@ -469,13 +469,19 @@ rect(48, 63, 55, 66, "P", h=0)
 # Gatehouse: two towers either side of the road (props on M), the road through it. v0.8 pass 2:
 # the south tower is a low bastion so the tunnel mouth shows from the game camera.
 rect(74, 57, 76, 59, "M")
-rect(74, 63, 76, 65, "M")
 rect(74, 60, 74, 62, "P")           # the gate's arch, in front of the tunnel mouth
 # The tunnel runs east into a rocky knoll, so its far end is never seen from the trail.
 for y in range(55, 68):
     for x in range(77, 83):
+        if x <= 78 and y >= 63:
+            continue                 # open ground along the tunnel's south side (see below)
         if x <= 81 + edge(y, 2, 34, 1.0) and 56 + edge(x, 2, 35, 1.0) <= y <= 66 + edge(x, 2, 36, 1.0) or 59 <= y <= 63 and x <= 81:
             setc(x, y, "R", 6 + (1 if hash_noise(x, y, 37) < 0.3 else 0))
+# v0.8 pass 2: the gatehouse is open on its south side (no south tower): the town wall ends at
+# the tunnel's corner and a strip of open ground (blocked, 'M') runs along the tunnel's flank,
+# where arches in its south wall let the game camera (looking north) see inside.
+rect(74, 63, 74, 65, "Q", 0)
+rect(75, 63, 78, 64, "M", 0)
 rect(TUNNEL_X0, 60, TUNNEL_X0 + 3, 62, "N", 0)   # tunnel floor
 rect(TUNNEL_X0 + 4, 60, TUNNEL_X0 + 4, 62, "X", 0)  # exit to Brackenfold Meadow
 
@@ -612,6 +618,8 @@ for cx, cy, n in [(37, 30, 3), (49, 24, 4), (64, 29, 3), (15, 31, 4), (21, 30, 5
         y = cy + int((hash_noise(cx, cy * 7 + k, 47) - 0.5) * 3.4)
         if inb(x, y) and terrain[y][x] in "Gg" and not near(x, y, "DPHBZMVQ", 1) and hash_noise(x, y, 48) < 0.6:
             setc(x, y, "E")
+# Nothing tall in front of the gate tunnel's open side.
+rect(74, 63, 82, 69, "G", only="ET")
 # Keep the falls' pools clear of trees, so the falls show from the game camera.
 for fx, fy in FALL_A + [FALL_B]:
     for dy in range(1, 5):
@@ -674,10 +682,9 @@ props = [
     ("Watchtower", 66, 3, 70, 7, 'name="North Watchtower" kind=scenery locked=1 round=1'),
     ("Stable", 67, 45, 72, 48, 'name="Horse Stable" kind=scenery'),
     ("GatehouseTower", 74, 57, 76, 59, 'gate="East Gate"'),
-    ("GatehouseTower", 74, 63, 76, 65, 'gate="East Gate"'),
     ("GateArch", 74, 60, 74, 62, 'note="the gate arch, in front of the tunnel mouth"'),
     ("SideGate", 74, 42, 74, 43, 'note="small arch in the town wall, out to the Eastern Meadow Trail"'),
-    ("Wall", 74, 34, 74, 56, 'tile=Q'), ("Wall", 74, 66, 74, 76, 'tile=Q'),
+    ("Wall", 74, 34, 74, 56, 'tile=Q'), ("Wall", 74, 63, 74, 76, 'tile=Q'),
     ("Stairs", 27, 13, 29, 17, 'style=stone'), ("Stairs", 60, 14, 62, 18, 'style=stone'), ("Stairs", 29, 42, 31, 44, 'style=stone'),
     ("Well", 46, 54, 46, 54, 'name="Town Well"'),
     ("Trough", 48, 38, 49, 38, ''),

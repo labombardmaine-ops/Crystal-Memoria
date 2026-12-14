@@ -119,7 +119,7 @@ void ACMPlayerController::CMAfter(float Seconds, const FString& Command)
 	}), FMath::Max(0.f, Seconds));
 }
 
-void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float ExposureBias)
+void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float ExposureBias, float PitchDeg)
 {
 	ACMArea* Area = nullptr;
 	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
@@ -137,7 +137,11 @@ void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float Expo
 	const float X0 = O.X - MarginTiles * TS, X1 = O.X + (M.Width + MarginTiles) * TS;
 	const float Y0 = O.Y - MarginTiles * TS, Y1 = O.Y + (M.Height + MarginTiles) * TS;
 	// The picture: x tiles to the right, y tiles down (north up).
-	const float WX = X1 - X0, WY = Y1 - Y0;
+	// v0.8 pass 2: a pitch above -90 tilts the view to look north (still orthographic), so cliff
+	// and house faces that face south show, as on a hand-drawn town map; the picture's height
+	// shrinks to the ground's apparent depth.
+	const float Pitch = FMath::Clamp(PitchDeg, -90.f, -30.f);
+	const float WX = X1 - X0, WY = (Y1 - Y0) * FMath::Sin(FMath::DegreesToRadians(-Pitch));
 	const int32 PxW = WX >= WY ? LongPx : FMath::RoundToInt(LongPx * WX / WY);
 	const int32 PxH = WX >= WY ? FMath::RoundToInt(LongPx * WY / WX) : LongPx;
 
@@ -172,12 +176,14 @@ void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float Expo
 	if (APawn* P = GetPawn()) { C->HiddenActors.Add(P); }
 	C->RegisterComponentWithWorld(GetWorld());
 	// Straight down; image up = world -Y (north), image right = world +X.
-	C->SetWorldLocationAndRotation(FVector((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f, O.Z + 40000.f), FRotator(-90.f, -90.f, 0.f));
+	const FRotator Rot(Pitch, -90.f, 0.f);
+	C->SetWorldLocationAndRotation(FVector((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f, O.Z) - Rot.Vector() * 40000.f, Rot);
 
 	ACMDayNight* Sky = nullptr;
 	for (TActorIterator<ACMDayNight> It(GetWorld()); It; ++It) { Sky = *It; Sky->SetCloudsHidden(true); break; }
 	TWeakObjectPtr<ACMDayNight> SkyW(Sky);
-	const FString Path = FPaths::ProjectSavedDir() / TEXT("Overhead") / (Area->MapName + (ExposureBias > -50.f ? FString::Printf(TEXT("_overhead_ev%+.1f.png"), ExposureBias) : FString(TEXT("_overhead.png"))));
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("Overhead") / (Area->MapName + (ExposureBias > -50.f ? FString::Printf(TEXT("_overhead_ev%+.1f"), ExposureBias) : FString(TEXT("_overhead")))
+		+ (Pitch > -89.f ? FString::Printf(TEXT("_p%.0f"), -Pitch) : FString()) + TEXT(".png"));
 	TWeakObjectPtr<ACMPlayerController> Self(this);
 	TSharedRef<int32> Count = MakeShared<int32>(0);
 	// Capture over several frames so shadows and lighting settle, then save the last one.

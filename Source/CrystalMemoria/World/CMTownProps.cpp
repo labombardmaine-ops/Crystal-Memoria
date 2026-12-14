@@ -273,9 +273,7 @@ namespace CMTownProps { namespace
 
 	void BuildGateTower(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0, bool bNorth)
 	{
-		// v0.8 pass 2: the south tower is a low bastion (no roof), so from the game camera, which
-		// looks north, it no longer hides the gate arch and the tunnel mouth behind it.
-		const int32 H = bNorth ? 38 : 13;
+		const int32 H = 38;
 		S.Box(X0 + 1, Y0 + 1, Z0, X1 - 1, Y1 - 1, Z0 + 1, CMPal::Stone2);
 		for (int32 Z = 0; Z < H; ++Z)
 			for (int32 Y = Y0 + 1; Y <= Y1 - 1; ++Y)
@@ -298,12 +296,6 @@ namespace CMTownProps { namespace
 				const bool bEdge = X == X0 || X == X1 || Y == Y0 || Y == Y1;
 				if (bEdge && ((X + Y) / 3) % 2 == 0) { S.Box(X, Y, Z0 + H + 2, X, Y, Z0 + H + 4, CMPal::Stone1); }
 			}
-		if (!bNorth)
-		{
-			// Flagstones on the bastion's top, and a lantern post at its corner by the road.
-			S.Box(X0 + 1, Y0 + 1, Z0 + H + 1, X1 - 1, Y1 - 1, Z0 + H + 1, CMPal::Stone0);
-			return;
-		}
 		// A pyramid roof of slate on the inner part.
 		HipRoof(S, X0 + 3, Y0 + 3, X1 - 3, Y1 - 3, Z0 + H + 2, CMPal::RoofSlate0, CMPal::RoofSlate1);
 		// A town banner hanging on the west face (blue with a gold crystal).
