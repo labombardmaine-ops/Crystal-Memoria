@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crystal Memoria Model Workshop</title>
-<meta name="claude:search" content="A model workshop for a voxel action game: pick a character or enemy from a side list, turn it around in 3D and play its animations. A prompt box under the viewer asks Claude to change the model, and every change is kept as a version that can be sent back to the game. Looks like a dark game-editor window with a crystal-cyan accent.">
+<title>Crystal Memoria Model Refinement Lab</title>
+<meta name="claude:search" content="A model refinement lab for a voxel action game: pick a character or enemy from a side list, turn it around in 3D and play its animations, and ask Claude to change it in words. Every change is a version with an automatic quality score (floating specks, cracks between parts, stray colours, floor contact, symmetry), an AI art review of rendered views, notes pinned to spots on the model, and side-by-side compare. Dark game-editor look with a crystal-cyan accent.">
 <script type="application/json" id="claude-artifacts-manifest">{"capabilities":{"db":{},"sample":{"images":true},"files":{"project":"chan_01Ybk7PqzGRTPp178K1qsq5Y"}}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#13111f;--panel:#1c1930;--panel2:#252140;--line:#34305a;--ink:#ece9ff;--dim:#a29dc4;--accent:#45e0e8;--pink:#ff5fa8;--gold:#ffc94a;--ok:#7be38a}
+:root{color-scheme:dark;--bg:#13111f;--panel:#1c1930;--panel2:#252140;--line:#34305a;--ink:#ece9ff;--dim:#a29dc4;--accent:#45e0e8;--pink:#ff5fa8;--gold:#ffc94a;--ok:#7be38a;--bad:#ff6b6b}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -20,7 +20,7 @@ button:hover{border-color:var(--accent)}
 button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.primary{background:var(--accent);color:#08202a;border-color:var(--accent);font-weight:600}
 button.primary:disabled{opacity:.45;cursor:default}
-#app{display:grid;grid-template-columns:270px minmax(0,1fr);height:100vh}
+#app{display:grid;grid-template-columns:250px minmax(0,1fr) 380px;height:100vh}
 aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
 .brand{padding:16px 16px 10px;border-bottom:1px solid var(--line)}
 .brand h1{font:400 20px/1.1 Silkscreen,monospace;margin:0;color:var(--accent);letter-spacing:.5px}
@@ -37,7 +37,7 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 .chip.ex{background:#4a3a14;color:var(--gold)}
 .chip.ig{background:#173b24;color:var(--ok)}
 .empty{color:var(--dim);font-size:13px;padding:12px 10px}
-main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hidden}
+main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
 #stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#2b2f5e 0%,#191732 55%,#100e1b 100%)}
 #view{position:absolute;inset:0}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -55,7 +55,45 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 #legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
-#talk{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:minmax(0,1fr) auto auto;height:min(40vh,360px)}
+#right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+.tabs button{flex:1;border:0;border-radius:0;background:none;border-bottom:2px solid transparent;min-height:42px;font-size:13px;padding:6px 4px}
+.tabs button.on{border-bottom-color:var(--accent);color:var(--accent)}
+.tabs .cnt{font-size:11px;margin-left:4px;padding:0 6px;border-radius:99px;background:#2c2850;color:var(--dim)}
+.pane{flex:1;overflow:auto;display:flex;flex-direction:column;min-height:0}
+#talk{display:flex;flex-direction:column;overflow:hidden}
+#talk #log{flex:1;min-height:0}
+.sect{padding:10px 12px;border-bottom:1px solid var(--line)}
+.sect h4{margin:0 0 6px;font-size:13px;color:var(--dim);font-weight:600}
+.help{font-size:12px;color:var(--dim)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row .grow{flex:1}
+.bigScore{font:400 34px Silkscreen,monospace;line-height:1}
+.score{font:400 11px Silkscreen,monospace;padding:2px 6px;border-radius:6px;background:#2c2850;color:var(--dim);white-space:nowrap}
+.score.g,.bigScore.g{color:var(--ok)}.score.m,.bigScore.m{color:var(--gold)}.score.b,.bigScore.b{color:var(--bad)}
+.score.g{background:#173b24}.score.m{background:#4a3a14}.score.b{background:#4a1818}
+.iss{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:8px;border:1px solid transparent;width:100%;text-align:left;background:none;min-height:0;font-size:13px}
+.iss:hover{background:var(--panel2);border-color:var(--line)}
+.iss.sel{border-color:#ff3cc8;background:rgba(255,60,200,.08)}
+.iss b{font-weight:600;display:block}
+.iss .d{color:var(--dim);font-size:12px}
+.dot{width:10px;height:10px;border-radius:99px;margin-top:5px;flex:none}
+.dot.fail,.dot.high{background:var(--bad)}.dot.warn,.dot.medium{background:var(--gold)}.dot.info,.dot.low{background:var(--accent)}.dot.ok{background:var(--ok)}
+.metrics{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:3px 12px;font-size:12px;color:var(--dim)}
+.metrics b{color:var(--ink);font-weight:500}
+.rev p{margin:4px 0 8px;font-size:13px}
+.rev .good{color:var(--ok);font-size:13px;margin:2px 0}
+.note{display:flex;gap:8px;align-items:flex-start;padding:8px 4px;border-bottom:1px solid #2a2648;font-size:13px}
+.note .pin{font:400 11px Silkscreen,monospace;flex:none;width:24px;height:24px;border-radius:99px;display:grid;place-items:center;background:var(--gold);color:#2a1d00;cursor:pointer}
+.note .pin.none{background:#2c2850;color:var(--dim);cursor:default}
+.note .tx{flex:1}
+.note .tx small{display:block;color:var(--dim);font-size:11px}
+.note.done{opacity:.5}.note.done .tx span{text-decoration:line-through}
+.note button{min-height:26px;padding:1px 7px;font-size:11px}
+input[type=text]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;color:inherit}
+.npin{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:99px;display:grid;place-items:center;font:400 11px Silkscreen,monospace;background:var(--gold);color:#2a1d00;border:2px solid #2a1d00;cursor:pointer;z-index:2;padding:0;min-height:0}
+.npin.done{background:#6b6488;color:#ddd}
+.npin.new{background:#ff3cc8;color:#fff}
 #log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:#2f2a58}
@@ -84,9 +122,10 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 .pic img,.msg img{width:100%;height:100%;object-fit:cover;display:block}
 .pic button{position:absolute;top:2px;right:2px;min-height:0;width:22px;height:22px;padding:0;border-radius:99px;font-size:12px;line-height:1;background:rgba(0,0,0,.7)}
 .msg .thumbs{display:flex;gap:6px;margin-top:6px}.msg .thumbs img{width:72px;height:72px;border-radius:6px}
-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
-textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:16px}
-.side{display:flex;flex-direction:column;gap:6px}
+form{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:15px;width:100%}
+.side{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.side #sendPrompt{order:9;margin-left:auto}
 .side label{font-size:12px;color:var(--dim);display:flex;gap:6px;align-items:center}
 #panel{position:fixed;inset:0;background:rgba(8,7,14,.7);display:none;place-items:center;z-index:5}
 #panel>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(560px,94vw);max-height:84vh;display:flex;flex-direction:column}
@@ -97,15 +136,16 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
 #lib .row .nm{flex:1}
 #lib .row small{color:var(--dim)}
 .toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--accent);border-radius:10px;padding:8px 14px;font-size:14px;display:none;max-width:90%}
+@media(max-width:1150px){#app{grid-template-columns:210px minmax(0,1fr) 330px}}
 @media(max-width:820px){
  body{overflow:auto}
  #app{grid-template-columns:1fr;height:auto}
+ #right{height:auto;min-height:70vh;border-left:0}
  aside{max-height:none;border-right:0}
  #list{max-height:220px}
  main{height:auto}
  #stage{height:62vh}
- #talk{height:auto}
- #log{max-height:40vh}
+  #log{max-height:40vh}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -113,13 +153,14 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
 <body>
 <div id="app">
  <aside>
-  <div class="brand"><h1>Model Workshop</h1><p>Crystal Memoria characters and enemies</p></div>
+  <div class="brand"><h1>Model Refinement Lab</h1><p>Crystal Memoria characters and enemies</p></div>
   <button id="pullBtn" class="primary">Pull in a model from the game</button>
   <div id="list"><div class="empty">Loading your models…</div></div>
  </aside>
  <main>
   <section id="stage">
    <div id="view"></div>
+   <div id="pins"></div>
    <div id="hello"><div><h3>Pick a model</h3><p>Pull one in from the game, or choose one from the list.<br>Drag to turn it, scroll to zoom.</p></div></div>
    <div class="top">
     <div id="title"></div>
@@ -153,6 +194,7 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
      <button id="partsBtn">Show parts</button>
      <button id="cmpBtn" title="Show a second model beside this one, to compare. It can be turned and highlighted but not changed.">Compare with…</button>
      <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
+     <button id="pinBtn2" title="Click a spot on the model to pin a note there">Pin a note</button>
     </div>
     <div class="bar" id="hlBar" hidden>
      <span class="hlhint">Drag on the model to mark it. Right-drag turns the view.</span>
@@ -165,7 +207,13 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
     </div>
    </div>
   </section>
-  <section id="talk">
+  </section>
+ </main>
+ <section id="right">
+  <div class="tabs" role="tablist">
+   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button>
+  </div>
+  <div class="pane" id="talk">
    <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
    <div id="pics" aria-label="Pictures to send"></div>
    <div id="hlChip" hidden></div>
@@ -179,8 +227,22 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
      <label><input type="checkbox" id="careful"> Think harder</label>
     </div>
    </form>
-  </section>
- </main>
+  </div>
+  <div class="pane" id="checks" hidden>
+   <div class="sect"><div class="row"><div><div class="help">Quality score</div><div class="bigScore" id="bigScore">–</div></div><span class="grow"></span><button id="fixAllBtn" disabled title="Put the problems below into the Claude box, ready to send">Ask Claude to fix these</button></div>
+    <div class="help" style="margin-top:6px">Checked automatically for every version: floating specks, pieces not joined to the body, cracks between a part and the part it hangs from, standing on the floor, stray single-colour voxels, one-voxel tips, left and right symmetry, and the colour palette. Click a problem to highlight it on the model.</div></div>
+   <div class="sect"><h4>Problems found</h4><div id="issues"><div class="help">No model open.</div></div></div>
+   <div class="sect"><h4>AI art review</h4><div class="help">Claude looks at the model from four angles and critiques it like an art director: shape, proportions, colours and how it reads from the game camera. With a comparison model showing, it also checks against that.</div>
+    <div class="row" style="margin-top:8px"><button id="reviewBtn" class="primary" disabled>Review this version</button><button id="reviewFix" hidden>Ask Claude to fix these</button></div><div id="review" class="rev" style="margin-top:8px"></div></div>
+   <div class="sect"><h4>Measurements</h4><div class="metrics" id="metrics"></div></div>
+  </div>
+  <div class="pane" id="notes" hidden>
+   <div class="sect"><div class="help">Notes stay with the model until you tick them off. Pin one to a spot: press “Pin a note”, then click the model. Open notes go to Claude with every message.</div>
+    <div class="row" style="margin-top:8px"><button id="pinBtn">Pin a note</button><span class="help grow" id="pinAt">Not pinned to a spot</span></div>
+    <div class="row" style="margin-top:6px"><input type="text" id="noteIn" class="grow" placeholder="e.g. the shoulder pads look too flat" aria-label="Note"><button id="noteAdd" class="primary">Add</button></div></div>
+   <div class="sect" id="notesList"><div class="help">No notes yet.</div></div>
+  </div>
+ </section>
 </div>
 <div id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
  <div>
@@ -190,13 +252,14 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="model-core.js"></script>
+<script src="lab-checks.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
 const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses' };
-const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false };
 
 // ---------------------------------------------------------------------------------------
 // 3D view
@@ -242,6 +305,7 @@ function placeCamera(cam, o) {
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on');
+    if (S.pinMode && e.button === 0) { pinAt(e); return; }
     if (S.hlMode && e.button === 0) { painting = true; paintAt(e); return; }
     drag = { x: e.clientX, y: e.clientY };
   });
@@ -446,7 +510,7 @@ function loop(now) {
   ground.visible = ring.visible = S.floor && camera.position.y > ground.position.y + 1;
   under.intensity = camera.position.y < ground.position.y + 1 ? 0.6 : 0;
   renderer.render(scene, camera);
-  placeLabels();
+  placeLabels(); placePins();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -635,7 +699,9 @@ function renderList() {
       const b = document.createElement('button'); b.className = 'item' + (m.id === S.cur ? ' on' : '');
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
       const [txt, cls] = status(m), ch = document.createElement('span'); ch.className = 'chip ' + cls; ch.textContent = txt;
-      b.append(nm, ch); b.onclick = () => openModel(m.id); list.append(b);
+      b.append(nm);
+      if (m.score != null) { const sc = document.createElement('span'); sc.className = 'score ' + scoreCls(m.score); sc.textContent = m.score; sc.title = 'Quality score of the latest version'; b.append(sc); }
+      b.append(ch); b.onclick = () => openModel(m.id); list.append(b);
     }
   }
 }
@@ -649,8 +715,9 @@ async function openModel(id, n) {
   S.versions = await loadVersions(id);
   if (!S.versions.length) { toast('This model has no saved versions yet.'); return; }
   const v = n != null ? S.versions.find(x => x.n === n) : S.versions[S.versions.length - 1];
+  S.review = null; S.notes = []; S.pendingPin = null; renderNotes();
   setModel(C.decode(v.model), v.n);
-  renderLog();
+  renderLog(); loadNotes(id);
   $('prompt').disabled = false; $('sendPrompt').disabled = !S.sample;
   if (!S.sample) $('prompt').placeholder = 'Claude is not available in this view.';
 }
@@ -662,6 +729,7 @@ function setModel(m, n, keepCamera) {
   showModel(m, keepCamera || sameModel);
   renderTitle(); renderAnims();
   $('controls').hidden = false; $('sendBtn').hidden = false; $('panPad').hidden = false;
+  scheduleChecks();
 }
 function renderTitle() {
   const meta = S.metas.get(S.cur) || {}, m = S.model, el = $('title');
@@ -671,14 +739,14 @@ function renderTitle() {
   const head = meta.head || 0;
   d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${m.voxelSize} cm voxels`;
   el.append(h, d);
-  renderVersions(head);
+  renderVersions(head); showSavedReview();
   const [txt] = status(meta); $('sendBtn').textContent = txt === 'Sent to game' ? 'Sent to game ✓' : txt === 'In the game' ? 'In the game ✓' : 'Send to game';
 }
 // Version picker and the "older version" banner: step back, look, then revert.
 const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
 function verLabel(v) {
   const what = v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
-  return 'v' + v.n + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
+  return 'v' + v.n + (v.score != null ? ' [' + v.score + ']' : '') + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
 }
 function renderVersions(head) {
   const list = verList(), sel = $('verSel');
@@ -783,6 +851,19 @@ async function openPanel(mode) {
         b.onclick = async () => { b.disabled = true; b.textContent = 'Loading…'; try { await compareFromMine(m.id); $('panel').style.display = 'none'; } catch (e) { b.disabled = false; b.textContent = 'Try again'; toast('Could not load that model: ' + (e.message || e.code)); } };
         row.append(nm, b); lib.append(row);
       }
+    }
+  }
+  if (cmp && S.cur) {
+    const vers = verList().filter(v => v.n !== S.viewN).reverse();
+    if (vers.length) {
+      const h = document.createElement('div'); h.className = 'group'; h.textContent = 'Another version of this model'; lib.append(h);
+      const row = document.createElement('div'); row.className = 'row';
+      const sel = document.createElement('select'); sel.className = 'nm'; sel.setAttribute('aria-label', 'Version to compare');
+      sel.style.cssText = 'background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;color:inherit';
+      for (const v of vers) { const o = document.createElement('option'); o.value = v.n; o.textContent = verLabel(v); sel.append(o); }
+      const b = document.createElement('button'); b.textContent = 'Compare';
+      b.onclick = () => { const v = S.versions.find(x => x.n === +sel.value); setComparison(C.decode(v.model), (S.model.name) + ' · version ' + v.n); $('panel').style.display = 'none'; };
+      row.append(sel, b); lib.append(row);
     }
   }
   const box = lib; 
@@ -970,7 +1051,7 @@ $('ask').addEventListener('submit', async e => {
   $('sendPrompt').disabled = true; $('stopBtn').hidden = false;
   const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(S.model)) + (S.clip ? '\n\nMatt is watching the "' + S.clip + '" animation.' : '\n\nMatt is looking at the still model.') }];
   for (const v of S.versions.slice(-6)) if (v.prompt && v.reply) { turns.push({ role: 'user', content: v.prompt }); turns.push({ role: 'assistant', content: v.reply }); }
-  turns.push({ role: 'user', content: 'Matt: ' + text + hlText });
+  turns.push({ role: 'user', content: 'Matt: ' + text + hlText + notesForClaude() });
   let reply = '', failed = null;
   try {
     const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default', onText: ({ text: t }) => { reply = t; bubble.querySelector('.body').textContent = t; } };
@@ -997,10 +1078,11 @@ $('ask').addEventListener('submit', async e => {
   }
   if (S.done.length) {
     const now = new Date().toISOString();
-    const v = { n: nextN(), by: 'claude', prompt: text, reply: finalText || 'Done.', edits: S.done, model: JSON.stringify(C.encode(S.work)), createdAt: now };
+    let score = null; try { score = window.CMChecks.check(S.work, C).score; } catch (e) {}
+    const v = { n: nextN(), by: 'claude', prompt: text, reply: finalText || 'Done.', edits: S.done, model: JSON.stringify(C.encode(S.work)), createdAt: now, score };
     try {
       await saveVersion(S.cur, v); S.versions.push(v);
-      await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now });
+      await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score });
       setModel(S.work, v.n, true);
     } catch (err) { toast('The change could not be saved: ' + (err.message || err.code)); }
   } else if (!failed) {
@@ -1047,6 +1129,241 @@ $('views').querySelectorAll('button').forEach(b => { b.onclick = () => { S.spin 
 let toastT;
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 5000); }
 
+
+// ---------------------------------------------------------------------------------------
+// Refinement Lab: tabs, quality checks, AI art review, pinned notes
+// ---------------------------------------------------------------------------------------
+document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+function showTab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  for (const id of ['talk', 'checks', 'notes']) $(id).hidden = id !== t;
+}
+const scoreCls = s => s >= 85 ? 'g' : s >= 65 ? 'm' : 'b';
+let chkT = null;
+function scheduleChecks() {
+  clearTimeout(chkT);
+  const key = S.cur + ':' + S.viewN + ':' + (S.busy ? 'live' : 'saved');
+  if (S.qcFor === key) return;
+  $('bigScore').textContent = '…';
+  chkT = setTimeout(() => runChecks(key), S.busy ? 900 : 60);
+}
+function runChecks(key) {
+  if (!S.model) return;
+  try { S.qc = window.CMChecks.check(S.model, C); } catch (e) { S.qc = null; $('issues').textContent = 'The checks could not run: ' + e.message; return; }
+  S.qcFor = key; S.selIssue = null;
+  renderChecks();
+  const meta = S.metas.get(S.cur);
+  if (!S.busy && meta && S.viewN === meta.head && meta.score !== S.qc.score) saveMeta(S.cur, { score: S.qc.score }).catch(() => {});
+}
+function renderChecks() {
+  const q = S.qc, box = $('issues'); box.replaceChildren();
+  const big = $('bigScore'); big.textContent = q ? q.score : '–'; big.className = 'bigScore ' + (q ? scoreCls(q.score) : '');
+  const real = q ? q.issues.filter(i => i.sev !== 'info') : [];
+  $('chkCnt').hidden = !real.length; $('chkCnt').textContent = real.length;
+  $('fixAllBtn').disabled = !q || !q.issues.some(i => i.fix);
+  if (!q) return;
+  if (!q.issues.length) { const d = document.createElement('div'); d.className = 'iss'; d.innerHTML = '<span class="dot ok"></span><span>No problems found.</span>'; box.append(d); }
+  q.issues.forEach((i, k) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'iss' + (S.selIssue === k ? ' sel' : '');
+    const dot = document.createElement('span'); dot.className = 'dot ' + i.sev;
+    const tx = document.createElement('span'), t = document.createElement('b'), d = document.createElement('span');
+    t.textContent = i.title; d.className = 'd'; d.textContent = i.detail + (i.keys.length ? ' Click to highlight.' : '');
+    tx.append(t, d); b.append(dot, tx);
+    b.title = { fail: 'Problem', warn: 'Worth fixing', info: 'For your information' }[i.sev];
+    b.onclick = () => showIssue(k);
+    box.append(b);
+  });
+  const mt = q.metrics, rows = [
+    ['Voxels', mt.voxels.toLocaleString() + ' (' + mt.surface.toLocaleString() + ' on the surface)'],
+    ['Size', mt.sizeCm ? mt.sizeCm[0] + ' deep × ' + mt.sizeCm[1] + ' wide × ' + mt.sizeCm[2] + ' tall (cm)' : '–'],
+    ['Parts', mt.parts], ['Pieces', mt.pieces === 1 ? 'one connected body' : mt.pieces],
+    ['Colours used', mt.colours + (mt.unusedColours ? ' (' + mt.unusedColours + ' unused in the palette)' : '')],
+    ['Left/right match', mt.symmetryShape + '% shape, ' + mt.symmetryColour + '% colour'],
+    ['Lowest voxel', mt.floor === 0 ? 'on the floor' : mt.floor.toFixed(1) + ' voxels from the floor'],
+  ];
+  $('metrics').replaceChildren(...rows.flatMap(([a, b]) => { const x = document.createElement('span'), y = document.createElement('b'); x.textContent = a; y.textContent = b; return [x, y]; }));
+}
+function showIssue(k) {
+  const i = S.qc && S.qc.issues[k]; if (!i) return;
+  hlClear();
+  if (S.selIssue === k) { S.selIssue = null; renderChecks(); return; }
+  S.selIssue = k;
+  for (const key of i.keys) { const e = rig && rig.byKey.get(key); if (e) { S.hl.add(key); hlColor(e, true); } }
+  hlChip(); renderChecks();
+  if (i.keys.length) { if (S.clip) { S.clip = null; renderAnims(); } toast('Shown in pink. The highlight goes to Claude with your next message; click the problem again to clear it.'); }
+}
+$('fixAllBtn').onclick = () => {
+  const list = S.qc.issues.filter(i => i.fix);
+  fillPrompt('Please fix these problems the checks found:\n' + list.map(i => '- ' + i.fix + ' (' + i.title.toLowerCase() + ')').join('\n'));
+};
+function fillPrompt(t) {
+  showTab('talk');
+  const p = $('prompt'); p.value = (p.value.trim() ? p.value.trim() + '\n\n' : '') + t; p.focus();
+  toast('Check the message, change anything you like, then press Send.');
+}
+
+// AI art review of the rendered views.
+const REVIEW_RULES = `You are an experienced art director for Crystal Memoria, a voxel action RPG with a sunlit-diorama look inspired by 8-bit and 16-bit action adventures, seen mostly from a 3/4 top-down camera. Review the voxel model in the image (four labelled views) the way you would in a studio art review. Judge silhouette and readability from the game camera, proportions, shape language, colour and material separation (two or three shades per material, lighter on top), noise and stray voxels, symmetry where it is expected, and anything that looks broken. Be specific about where on the model each problem is (which part, which side, front or back). Matt, the art director, is not technical: write in plain words, no coordinates.
+Reply with JSON only, no other text: {"summary": one or two sentences, "strengths": [up to 3 short strings], "issues": [up to 6 of {"severity": "high"|"medium"|"low", "where": short place on the model, "problem": one sentence, "fix": one sentence saying what to change}]}`;
+$('reviewBtn').onclick = async () => {
+  if (!S.model || !S.sample || S.reviewing) return;
+  S.reviewing = true; $('reviewBtn').disabled = true; $('reviewBtn').textContent = 'Reviewing…';
+  const out = $('review'); out.replaceChildren(); const st = document.createElement('div'); st.className = 'help'; st.textContent = 'Claude is looking at the model from four angles…'; out.append(st);
+  try {
+    const lim = await S.sample.limits().catch(() => null);
+    if (!lim || !lim.images) throw Object.assign(new Error('Pictures can\'t be sent to Claude from this view.'), { code: 'noimg' });
+    const keep = S.clip; S.clip = null; const img = await snapshot(); S.clip = keep;
+    const cimg = S.cmp ? await snapshot('cmp') : null;
+    let ask = 'Model: ' + S.model.name + ' (' + (KIND[S.model.kind] || S.model.kind) + '), version ' + S.viewN + ', ' + S.model.voxelSize + ' cm voxels, ' + S.model.parts.length + ' parts.';
+    if (S.qc && S.qc.issues.length) ask += '\nThe automatic checks already found: ' + S.qc.issues.map(i => i.title).join('; ') + '. Do not repeat these unless they are the most visible problem; look for what the checks cannot see.';
+    if (cimg) ask += '\nThe second image is the comparison model "' + S.cmp.name + '", which Matt uses as the reference. Say where the working model falls short of it.';
+    const open = S.notes.filter(n => !n.done);
+    if (open.length) ask += '\nMatt\'s open notes on this model: ' + open.map(n => '"' + n.text + '"').join('; ') + '.';
+    const r = await S.sample([{ role: 'user', content: REVIEW_RULES + '\n\n' + ask }], { images: [img, cimg].filter(Boolean), modelTier: 'complex' });
+    const m = (r.text || '').match(/\{[\s\S]*\}/);
+    const rev = JSON.parse(m ? m[0] : r.text);
+    rev.n = S.viewN; rev.at = new Date().toISOString(); rev.cmp = S.cmp ? S.cmp.name : null;
+    S.review = rev; renderReview();
+    const v = S.versions.find(x => x.n === S.viewN && x.by !== 'chat');
+    if (v && S.db) { v.review = rev; const copy = Object.assign({}, v); delete copy.local; await S.db.doc('models/' + S.cur + '/versions/' + vid(v.n)).set(copy).catch(() => {}); }
+  } catch (err) {
+    out.replaceChildren(); const d = document.createElement('div'); d.className = 'help';
+    d.textContent = err.code === 'noimg' ? err.message : err.code === 'rate_limited' ? 'Claude is busy or your usage limit was reached. Try again in a little while.' : err.code === 'not_granted' ? 'Claude was not allowed for this page.' : err instanceof SyntaxError ? 'The review came back in a form the page could not read. Try again.' : 'Something went wrong. Try again.';
+    out.append(d);
+  }
+  S.reviewing = false; $('reviewBtn').disabled = !S.sample; $('reviewBtn').textContent = 'Review this version';
+};
+function renderReview() {
+  const out = $('review'); out.replaceChildren();
+  const r = S.review; $('reviewFix').hidden = !(r && r.issues && r.issues.length);
+  if (!r) return;
+  const head = document.createElement('div'); head.className = 'help'; head.textContent = 'Review of version ' + r.n + (r.cmp ? ', against ' + r.cmp : '') + (r.n !== S.viewN ? ' (you are looking at version ' + S.viewN + ')' : '');
+  const sum = document.createElement('p'); sum.textContent = r.summary || '';
+  out.append(head, sum);
+  for (const g of r.strengths || []) { const d = document.createElement('div'); d.className = 'good'; d.textContent = '✓ ' + g; out.append(d); }
+  for (const i of r.issues || []) {
+    const d = document.createElement('div'); d.className = 'iss';
+    const dot = document.createElement('span'); dot.className = 'dot ' + (i.severity || 'low');
+    const tx = document.createElement('span'), t = document.createElement('b'), x = document.createElement('span');
+    t.textContent = (i.where ? i.where + ': ' : '') + (i.problem || ''); x.className = 'd'; x.textContent = i.fix || '';
+    tx.append(t, x); d.append(dot, tx); out.append(d);
+  }
+}
+$('reviewFix').onclick = () => {
+  const r = S.review; if (!r) return;
+  fillPrompt('From the art review, please fix:\n' + r.issues.map(i => '- ' + (i.where ? i.where + ': ' : '') + (i.fix || i.problem)).join('\n'));
+};
+function showSavedReview() {
+  const v = S.versions.find(x => x.n === S.viewN && x.review);
+  S.review = v ? v.review : (S.review && S.review.n === S.viewN ? S.review : null);
+  renderReview();
+  $('reviewBtn').disabled = !S.sample || !S.model;
+}
+
+// Notes, optionally pinned to a voxel of a part. Stored per model.
+async function loadNotes(id) {
+  if (!S.db) { S.notes = (S.localNotes && S.localNotes[id]) || []; renderNotes(); return; }
+  try {
+    const snap = await S.db.collection('models/' + id + '/notes').get();
+    if (S.cur !== id) return;
+    S.notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  } catch (e) { S.notes = []; }
+  renderNotes();
+}
+async function saveNote(n) {
+  if (!S.db) { S.localNotes = S.localNotes || {}; S.localNotes[S.cur] = S.notes; return; }
+  const copy = Object.assign({}, n); delete copy.id;
+  await S.db.doc('models/' + S.cur + '/notes/' + n.id).set(copy);
+}
+async function deleteNote(n) {
+  S.notes = S.notes.filter(x => x !== n); renderNotes();
+  if (S.db) await S.db.doc('models/' + S.cur + '/notes/' + n.id).delete().catch(() => toast('That note could not be deleted.'));
+}
+function renderNotes() {
+  const box = $('notesList'); box.replaceChildren();
+  const open = S.notes.filter(n => !n.done).length;
+  $('noteCnt').hidden = !open; $('noteCnt').textContent = open;
+  if (!S.notes.length) { const d = document.createElement('div'); d.className = 'help'; d.textContent = S.cur ? 'No notes on this model yet.' : 'No model open.'; box.append(d); }
+  S.notes.forEach((n, k) => {
+    const row = document.createElement('div'); row.className = 'note' + (n.done ? ' done' : '');
+    const pin = document.createElement('span'); pin.className = 'pin' + (n.pin ? '' : ' none'); pin.textContent = k + 1;
+    if (n.pin) { pin.title = 'Show where this note is pinned'; pin.onclick = () => flashPin(n); }
+    const tx = document.createElement('div'); tx.className = 'tx';
+    const t = document.createElement('span'); t.textContent = n.text;
+    const sm = document.createElement('small'); sm.textContent = (n.pin ? 'On ' + n.pin.part : 'Whole model') + ' · added at version ' + n.n;
+    tx.append(t, sm);
+    const done = document.createElement('button'); done.textContent = n.done ? 'Reopen' : 'Done';
+    done.onclick = async () => { n.done = !n.done; renderNotes(); await saveNote(n).catch(() => toast('That change could not be saved.')); };
+    const del = document.createElement('button'); del.textContent = 'Delete'; del.setAttribute('aria-label', 'Delete note ' + (k + 1));
+    del.onclick = () => deleteNote(n);
+    row.append(pin, tx, done, del); box.append(row);
+  });
+  $('pinAt').textContent = S.pendingPin ? 'Pinned to ' + S.pendingPin.part + ' (pink dot)' : 'Not pinned to a spot';
+  buildPins();
+}
+function setPinMode(on) {
+  S.pinMode = on;
+  for (const id of ['pinBtn', 'pinBtn2']) { $(id).classList.toggle('on', on); $(id).textContent = on ? 'Click the model…' : 'Pin a note'; }
+  if (on) { if (S.hlMode) $('hlBtn').click(); S.spin = false; $('spinBtn').classList.remove('on'); toast('Click the spot on the model the note is about. Right-drag still turns the view.'); }
+}
+$('pinBtn').onclick = $('pinBtn2').onclick = () => { if (!rig) return; setPinMode(!S.pinMode); };
+function pinAt(ev) {
+  if (!rig) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(rig.mesh, false)[0];
+  if (!hit || hit.faceIndex == null) { toast('That missed the model. Click on the model itself.'); return; }
+  const e = rig.vox[rig.quadVox[hit.faceIndex >> 1]]; if (!e) return;
+  S.pendingPin = { part: e.part, at: [e.x, e.y, e.z], c: e.c.slice() };
+  setPinMode(false); showTab('notes'); renderNotes(); $('noteIn').focus();
+}
+async function addNote() {
+  const text = $('noteIn').value.trim(); if (!text || !S.cur) return;
+  const n = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, n: S.viewN, pin: S.pendingPin, done: false, createdAt: new Date().toISOString() };
+  S.notes.push(n); S.pendingPin = null; $('noteIn').value = ''; renderNotes();
+  try { await saveNote(n); } catch (e) { toast('The note could not be saved: ' + (e.message || e.code)); }
+}
+$('noteAdd').onclick = addNote;
+$('noteIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNote(); } });
+function notesForClaude() {
+  const open = S.notes.filter(n => !n.done); if (!open.length) return '';
+  return '\n\n(Matt\'s open notes on this model. They are standing reminders: act on one only when this message asks for it or it clearly goes with it, and say so if you do.\n' + open.map(n => '- "' + n.text + '"' + (n.pin ? ' (pinned to part ' + n.pin.part + ' at voxel [' + n.pin.at.join(',') + '], as it was at version ' + n.n + ')' : '')).join('\n') + ')';
+}
+// Note markers follow the part they are pinned to, also while it animates.
+let pinEls = [];
+function buildPins() {
+  const box = $('pins'); box.replaceChildren(); pinEls = [];
+  const list = S.notes.map((n, k) => ({ n, k })).filter(o => o.n.pin);
+  if (S.pendingPin) list.push({ n: { pin: S.pendingPin, pending: true }, k: -1 });
+  for (const { n, k } of list) {
+    const b = document.createElement('button'); b.className = 'npin' + (n.done ? ' done' : '') + (n.pending ? ' new' : '');
+    b.textContent = n.pending ? '+' : k + 1; b.title = n.pending ? 'New note' : n.text;
+    b.onclick = () => { showTab('notes'); };
+    box.append(b); pinEls.push({ el: b, n });
+  }
+}
+const _pv = new THREE.Vector3(), _pm = new THREE.Matrix4();
+function placePins() {
+  for (const { el, n } of pinEls) {
+    if (!rig || !S.model) { el.style.display = 'none'; continue; }
+    const p = n.pin, part = S.model.parts.find(q => q.name === p.part), bi = rig.bones.findIndex(b => b.name === p.part);
+    if (!part || bi < 0 || (n.done && !n.flash)) { el.style.display = 'none'; continue; }
+    const vs = S.model.voxelSize;
+    _pv.set(...T3(p.c[0] * vs, p.c[1] * vs, p.c[2] * vs));
+    _pm.multiplyMatrices(rig.bones[bi].matrixWorld, rig.mesh.skeleton.boneInverses[bi]);
+    _pv.applyMatrix4(_pm).project(camera);
+    const vis = _pv.z < 1 && Math.abs(_pv.x) < 1.05 && Math.abs(_pv.y) < 1.05;
+    el.style.display = vis ? 'grid' : 'none';
+    el.style.left = ((_pv.x + 1) / 2 * view.clientWidth) + 'px';
+    el.style.top = ((1 - _pv.y) / 2 * view.clientHeight) + 'px';
+  }
+}
+function flashPin(n) {
+  n.flash = true; const o = pinEls.find(x => x.n === n);
+  if (o) { o.el.animate([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.8)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 700, iterations: 2 }); }
+  setTimeout(() => { n.flash = false; }, 1500);
+}
 // ---------------------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------------------
