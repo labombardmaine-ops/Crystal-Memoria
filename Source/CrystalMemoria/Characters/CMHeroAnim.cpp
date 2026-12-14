@@ -1,0 +1,346 @@
+// v0.8.0: the hero's cm-anim clip player (see Characters/CMAnimClip.h and Docs/HeroRig.md).
+#include "Characters/CMHero.h"
+#include "Characters/CMSkelBody.h"
+#include "CrystalMemoria.h"
+#include "Game/CMSfx.h"
+#include "Effects/CMVoxelFX.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "ImageUtils.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+
+using namespace CMAnim;
+
+namespace
+{
+	const FName RootTrack(TEXT("_root"));
+	const TArray<FName>& LowerBody()
+	{
+		static const TArray<FName> L = { FName(TEXT("_root")), FName(TEXT("LegL")), FName(TEXT("ShinL")), FName(TEXT("FootL")),
+			FName(TEXT("LegR")), FName(TEXT("ShinR")), FName(TEXT("FootR")) };
+		return L;
+	}
+	float Blend(float P, float V, float W) { return W >= 0.999f ? V : FMath::Lerp(P, V, W); }
+	float BlendAngle(float P, float V, float W)
+	{
+		if (W >= 0.999f) return V;
+		// Take the short way round from the procedural angle to the clip's.
+		const float PNear = V + FMath::FindDeltaAngleDegrees(V, P);
+		return FMath::Lerp(PNear, V, W);
+	}
+}
+
+void ACMHero::BindAnimBones()
+{
+	AnimBones.Reset(); AnimRestLoc.Reset(); AnimRestRot.Reset(); AnimRestScale.Reset();
+	auto Add = [this](const TCHAR* Name, USceneComponent* C)
+	{
+		if (!C) return;
+		AnimBones.Add(Name, C);
+		AnimRestLoc.Add(Name, C->GetRelativeLocation());
+		AnimRestRot.Add(Name, C->GetRelativeRotation());
+		AnimRestScale.Add(Name, C->GetRelativeScale3D());
+	};
+	Add(TEXT("Torso"), Torso); Add(TEXT("Head"), Head);
+	Add(TEXT("ArmL"), ArmL); Add(TEXT("ForearmL"), ForearmL); Add(TEXT("HandL"), HandL);
+	Add(TEXT("ArmR"), ArmR); Add(TEXT("ForearmR"), ForearmR); Add(TEXT("HandR"), HandR);
+	Add(TEXT("LegL"), LegL); Add(TEXT("ShinL"), ShinL); Add(TEXT("FootL"), FootL);
+	Add(TEXT("LegR"), LegR); Add(TEXT("ShinR"), ShinR); Add(TEXT("FootR"), FootR);
+	Add(TEXT("Shield"), ShieldPart); Add(TEXT("Scabbard"), Scabbard);
+	Add(TEXT("Bow"), BowPart); Add(TEXT("Arrow"), NockArrow);
+	Add(TEXT("Lantern"), LanternPivot);
+	// The sword's rest is in the right hand (it is also parked on the back when sheathed).
+	if (Sword)
+	{
+		AnimBones.Add(TEXT("Sword"), Sword.Get());
+		AnimRestLoc.Add(TEXT("Sword"), SwordInHandLoc());
+		AnimRestRot.Add(TEXT("Sword"), FRotator(-10.f, 0, 0));
+		AnimRestScale.Add(TEXT("Sword"), Sword->GetRelativeScale3D());
+	}
+	AnimBase.Rig = AnimOver.Rig = AnimPreviewLayer.Rig = TEXT("Hero");
+}
+
+void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
+{
+	FLibrary& Lib = FLibrary::Get();
+	Lib.Poll();
+	if (AnimBones.Num() == 0 || !AnimBones.Contains(TEXT("Lantern")) && LanternPivot) { BindAnimBones(); }
+
+	TMap<FName, FBonePose> Pose;
+	if (bAnimPreview)
+	{
+		// CMAnimPlay / CMAnimPreview: one clip, nothing else.
+		AnimPreviewLayer.Weight = AnimPreviewLayer.TargetWeight = 1.f;
+		if (!PreviewJob.IsSet()) { AnimPreviewLayer.Advance(DeltaSeconds, [this](FName E) { OnClipEvent(E); }); }
+		AnimPreviewLayer.Evaluate(Pose);
+		ApplyClipPose(Pose);
+		return;
+	}
+
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	const bool bAir = Move && Move->IsFalling();
+	const bool bCharging = bAttackHeld && ChargeHeldTime > 0.2f && SwingTime < 0.f;
+	const bool bBusy = !bClipsEnabled || bDead || DodgeTime >= 0.f || SwingTime >= 0.f || SpinTime >= 0.f || bAir || LandSquash > 0.f;
+
+	// Locomotion: idle, walk or run by speed; play rate keeps the feet on the ground.
+	FName Loco = Speed < 30.f ? FName(TEXT("Idle")) : Speed < 330.f ? FName(TEXT("Walk")) : FName(TEXT("Run"));
+	const FClip* LocoClip = Lib.Find(AnimBase.Rig, Loco);
+	if (!LocoClip && Loco == TEXT("Run")) { Loco = TEXT("Walk"); LocoClip = Lib.Find(AnimBase.Rig, Loco); }
+	if (bBusy || !LocoClip) { AnimBase.Stop(0.1f); }
+	else
+	{
+		AnimBase.Play(Loco);
+		AnimBase.Rate = LocoClip->MoveSpeed > 0.f ? FMath::Clamp(Speed / (LocoClip->MoveSpeed * HeroScale), 0.4f, 2.5f) : 1.f;
+	}
+	const FClip* ChargeClip = Lib.Find(AnimOver.Rig, TEXT("Charge"));
+	if (!bBusy && bCharging && ChargeClip) { AnimOver.Play(TEXT("Charge")); }
+	else { AnimOver.Stop(0.12f); }
+
+	bClipFootsteps = false;
+	auto OnEv = [this](FName E) { OnClipEvent(E); };
+	AnimBase.Advance(DeltaSeconds, OnEv);
+	AnimOver.Advance(DeltaSeconds, OnEv);
+	if (const FClip* C = AnimBase.CurrentClip())
+	{
+		for (const FAnimEvent& E : C->Events) { if (E.Name.ToString().StartsWith(TEXT("Foot"))) { bClipFootsteps = AnimBase.Weight > 0.5f; break; } }
+	}
+
+	// The arms and torso belong to the procedural poses while blocking, acting, or charging
+	// without a Charge clip, and while the sword is being put away.
+	const bool bUpperBusy = BlockPose > 0.05f || ActWeight() > 0.f || (bCharging && !ChargeClip) || SheatheAnim >= 0.f;
+	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
+	AnimOver.Evaluate(Pose);
+	if (Pose.Num() > 0) { ApplyClipPose(Pose); }
+}
+
+void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
+{
+	for (const auto& It : Pose)
+	{
+		const FName Bone = It.Key;
+		const FBonePose& P = It.Value;
+		if (Bone == RootTrack)
+		{
+			if (DodgeTime >= 0.f || bDead) continue;
+			FVector L = BodyRoot->GetRelativeLocation();
+			const FVector Base(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			const FVector Off = (L - Base) / FMath::Max(0.01f, HeroScale);
+			L = Base + FVector(Blend(Off.X, P.V[X], P.W[X]), Blend(Off.Y, P.V[Y], P.W[Y]), Blend(Off.Z, P.V[Z], P.W[Z])) * HeroScale;
+			BodyRoot->SetRelativeLocation(L);
+			const FRotator R = BodyRoot->GetRelativeRotation();
+			BodyRoot->SetRelativeRotation(FRotator(BlendAngle(R.Pitch, P.V[Pitch], P.W[Pitch]),
+				BodyYaw + BlendAngle(FMath::FindDeltaAngleDegrees(BodyYaw, R.Yaw), P.V[Yaw], P.W[Yaw]), BlendAngle(R.Roll, P.V[Roll], P.W[Roll])));
+			continue;
+		}
+		if (Bone == TEXT("Hem") || Bone == TEXT("Hair"))
+		{
+			// Spring bones: the clip's angle, with the spring's sway added on top.
+			if (SkelBody) { SkelBody->SetSpringOffset(Bone, FRotator(P.V[Pitch] * P.W[Pitch], P.V[Yaw] * P.W[Yaw], P.V[Roll] * P.W[Roll])); }
+			continue;
+		}
+		const TWeakObjectPtr<USceneComponent>* CP = AnimBones.Find(Bone);
+		USceneComponent* C = CP ? CP->Get() : nullptr;
+		if (!C) continue;
+		if (Bone == TEXT("Sword") && bSwordSheathed)
+		{
+			if (P.W[Show] > 0.f) { C->SetVisibility(P.V[Show] > 0.5f, true); }
+			continue;
+		}
+		const FRotator RR = AnimRestRot.FindRef(Bone);
+		const FVector RL = AnimRestLoc.FindRef(Bone);
+		const FVector RS = AnimRestScale.FindRef(Bone);
+		if (P.W[Pitch] > 0.f || P.W[Yaw] > 0.f || P.W[Roll] > 0.f)
+		{
+			const FRotator Cur = C->GetRelativeRotation() - RR;
+			C->SetRelativeRotation(RR + FRotator(BlendAngle(Cur.Pitch, P.V[Pitch], P.W[Pitch]), BlendAngle(Cur.Yaw, P.V[Yaw], P.W[Yaw]), BlendAngle(Cur.Roll, P.V[Roll], P.W[Roll])));
+		}
+		if (P.W[X] > 0.f || P.W[Y] > 0.f || P.W[Z] > 0.f)
+		{
+			// Offsets are cm on the 100% rig; the parts live under the scaled BodyRoot, so the
+			// body scale applies by itself.
+			const FVector Cur = C->GetRelativeLocation() - RL;
+			C->SetRelativeLocation(RL + FVector(Blend(Cur.X, P.V[X], P.W[X]), Blend(Cur.Y, P.V[Y], P.W[Y]), Blend(Cur.Z, P.V[Z], P.W[Z])));
+		}
+		if (P.W[SX] > 0.f || P.W[SY] > 0.f || P.W[SZ] > 0.f)
+		{
+			const FVector Cur = C->GetRelativeScale3D();
+			C->SetRelativeScale3D(FVector(Blend(Cur.X, P.V[SX] * RS.X, P.W[SX]), Blend(Cur.Y, P.V[SY] * RS.Y, P.W[SY]), Blend(Cur.Z, P.V[SZ] * RS.Z, P.W[SZ])));
+		}
+		if (P.W[Show] > 0.f) { C->SetVisibility(P.V[Show] > 0.5f, true); }
+	}
+}
+
+void ACMHero::OnClipEvent(FName Event)
+{
+	const FString E = Event.ToString();
+	if (E.StartsWith(TEXT("Foot")))
+	{
+		if (bAnimPreview || !GetCharacterMovement() || !GetCharacterMovement()->IsMovingOnGround()) return;
+		const bool bLeft = E.EndsWith(TEXT("L"));
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+		{
+			const FVector Side = FRotator(0, BodyYaw, 0).RotateVector(FVector(0, (bLeft ? -12.f : 12.f) * HeroScale, 0));
+			if (GetVelocity().Size2D() > 330.f) { FX->Dust(FeetLocation() + Side, 3, 45.f, 5.f, 0.5f, -GetVelocity() * 0.12f); }
+		}
+		CMSfx::Play(this, StepSound(), 0.32f, 1.f, 0.1f);
+	}
+	else if (Event == TEXT("Release"))
+	{
+		ReleaseArrow();
+	}
+	UE_LOG(LogCrystal, Verbose, TEXT("Clip event %s"), *E);
+}
+
+void ACMHero::CMAnimPlay(const FString& Clip)
+{
+	if (Clip.IsEmpty() || Clip == TEXT("None"))
+	{
+		bAnimPreview = false;
+		AnimPreviewLayer.Weight = AnimPreviewLayer.TargetWeight = 0.f;
+		return;
+	}
+	FLibrary::Get().Poll(true);
+	if (!FLibrary::Get().Find(TEXT("Hero"), FName(*Clip)))
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("CMAnimPlay: no clip Hero/%s in %s"), *Clip, *FLibrary::Get().Folder());
+		return;
+	}
+	bAnimPreview = true;
+	AnimPreviewLayer.Rig = TEXT("Hero");
+	AnimPreviewLayer.Current = FName(*Clip); AnimPreviewLayer.Previous = NAME_None;
+	AnimPreviewLayer.Time = 0.f; AnimPreviewLayer.Fade = 1.f; AnimPreviewLayer.Rate = 1.f;
+}
+
+void ACMHero::CMAnimTest()
+{
+	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/anim/clip_test_vectors.json"));
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	{
+		UE_LOG(LogCrystal, Error, TEXT("CMAnimTest: can't read %s"), *Path);
+		return;
+	}
+	static const TMap<FString, int32> Chan = { {TEXT("pitch"), Pitch}, {TEXT("yaw"), Yaw}, {TEXT("roll"), Roll}, {TEXT("x"), X}, {TEXT("y"), Y},
+		{TEXT("z"), Z}, {TEXT("sx"), SX}, {TEXT("sy"), SY}, {TEXT("sz"), SZ}, {TEXT("show"), Show} };
+	int32 Pass = 0, Total = 0, Shown = 0;
+	float Worst = 0.f;
+	for (const TSharedPtr<FJsonValue>& CV : J->GetArrayField(TEXT("clips")))
+	{
+		const TSharedPtr<FJsonObject> CO = CV->AsObject();
+		FClip Clip;
+		FString Err;
+		if (!ParseClip(CO->GetObjectField(TEXT("clip")), Clip, &Err)) { UE_LOG(LogCrystal, Error, TEXT("CMAnimTest: parse failed: %s"), *Err); continue; }
+		for (const auto& Ex : CO->GetObjectField(TEXT("expected"))->Values)
+		{
+			FString Track, Ch;
+			const FString Key(*Ex.Key);
+			Key.Split(TEXT("."), &Track, &Ch, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+			const int32* CI = Chan.Find(Ch);
+			for (const TSharedPtr<FJsonValue>& PV : Ex.Value->AsArray())
+			{
+				const TArray<TSharedPtr<FJsonValue>>& Pair = PV->AsArray();
+				const float T = (float)Pair[0]->AsNumber(), Want = (float)Pair[1]->AsNumber();
+				float Got = NAN;
+				const bool bHas = CI && Clip.Eval(FName(*Track), *CI, T, Got);
+				const float D = bHas ? FMath::Abs(Got - Want) : 1e9f;
+				++Total;
+				if (D <= 0.01f) { ++Pass; Worst = FMath::Max(Worst, D); }
+				else if (Shown++ < 12) { UE_LOG(LogCrystal, Warning, TEXT("CMAnimTest: %s %s t=%.3f want %.4f got %.4f"), *Clip.Name.ToString(), *Key, T, Want, Got); }
+			}
+		}
+	}
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimTest: %d/%d passed (worst passing error %.5f)"), Pass, Total, Worst);
+}
+
+void ACMHero::CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frames, float Fps, const FString& View)
+{
+	FLibrary::Get().Poll(true);
+	const FClip* C = FLibrary::Get().Find(Rig, FName(*Clip));
+	if (!C) { UE_LOG(LogCrystal, Warning, TEXT("CMAnimPreview: no clip %s/%s in %s"), *Rig, *Clip, *FLibrary::Get().Folder()); return; }
+	CMAnimPlay(Clip);
+	AnimPreviewLayer.Rig = Rig;
+	FAnimPreviewJob Job;
+	Job.Clip = FName(*Clip);
+	Job.Frames = FMath::Clamp(Frames, 1, 600);
+	Job.Fps = FMath::Clamp(Fps, 1.f, 120.f);
+	Job.View = View.ToLower();
+	Job.Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("AnimPreview") / Rig / Clip);
+	IFileManager::Get().DeleteDirectory(*Job.Dir, false, true);
+	IFileManager::Get().MakeDirectory(*Job.Dir, true);
+	PreviewJob = Job;
+	if (!PreviewTarget)
+	{
+		PreviewTarget = NewObject<UTextureRenderTarget2D>(this);
+		PreviewTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+		PreviewTarget->ClearColor = FLinearColor::Black;
+		PreviewTarget->InitAutoFormat(720, 720);
+		PreviewTarget->UpdateResourceImmediate(true);
+	}
+	if (!PreviewCapture)
+	{
+		PreviewCapture = NewObject<USceneCaptureComponent2D>(this);
+		PreviewCapture->TextureTarget = PreviewTarget;
+		PreviewCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		PreviewCapture->bCaptureEveryFrame = false;
+		PreviewCapture->bCaptureOnMovement = false;
+		PreviewCapture->bAlwaysPersistRenderingState = true;
+		PreviewCapture->FOVAngle = 35.f;
+		PreviewCapture->ShowFlags.SetDepthOfField(false);
+		PreviewCapture->ShowFlags.SetMotionBlur(false);
+		PreviewCapture->ShowFlags.SetFog(false);
+		PreviewCapture->PostProcessSettings.bOverride_VignetteIntensity = true; PreviewCapture->PostProcessSettings.VignetteIntensity = 0.f;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureMethod = true; PreviewCapture->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true; PreviewCapture->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureBias = true; PreviewCapture->PostProcessSettings.AutoExposureBias = 0.5f;
+		// Only the hero, on a plain background, so walls and grass never get in the way.
+		PreviewCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		PreviewCapture->ShowOnlyActors.Add(this);
+		PreviewCapture->RegisterComponentWithWorld(GetWorld());
+	}
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: %s/%s, %d frames at %.0f fps, view %s -> %s"), *Rig, *Clip, Job.Frames, Job.Fps, *Job.View, *Job.Dir);
+}
+
+void ACMHero::TickAnimPreview()
+{
+	if (!PreviewJob.IsSet() || !PreviewCapture) return;
+	FAnimPreviewJob& J = PreviewJob.GetValue();
+	// The camera looks at the hero's middle from the chosen side, in his own facing frame.
+	const float Yaw = J.View == TEXT("front") ? 0.f : J.View == TEXT("side") ? 90.f : J.View == TEXT("back") ? 180.f : J.View == TEXT("left") ? -90.f : 35.f;
+	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FVector Target = Feet + FVector(0, 0, 112.f * HeroScale);
+	const FVector Dir = FRotator(10.f, BodyYaw + Yaw, 0).Vector(); // the camera sits a little above, looking down
+	PreviewCapture->SetWorldLocationAndRotation(Target + Dir * 620.f * HeroScale, (-Dir).Rotation());
+	if (J.Phase == 0)
+	{
+		// Pose this frame now; it is drawn on the next tick.
+		AnimPreviewLayer.Time = J.Frame / J.Fps;
+		J.Phase = 1;
+		return;
+	}
+	PreviewCapture->CaptureScene();
+	FlushRenderingCommands();
+	TArray<FColor> Pixels;
+	if (FTextureRenderTargetResource* R = PreviewTarget->GameThread_GetRenderTargetResource()) { R->ReadPixels(Pixels); }
+	if (Pixels.Num() == 720 * 720)
+	{
+		for (FColor& P : Pixels) { P.A = 255; }
+		const FString Path = J.Dir / FString::Printf(TEXT("frame_%03d.png"), J.Frame);
+		FImageUtils::SaveImageByExtension(*Path, FImageView(Pixels.GetData(), 720, 720));
+	}
+	J.Phase = 0;
+	if (++J.Frame >= J.Frames)
+	{
+		UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: wrote %d frames to %s"), J.Frames, *J.Dir);
+		PreviewJob.Reset();
+		CMAnimPlay(TEXT("None"));
+	}
+}

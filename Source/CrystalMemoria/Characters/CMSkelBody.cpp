@@ -54,9 +54,14 @@ void UCMSkelBody::AddSpring(FName Bone, USceneComponent* Parent, float Reach, fl
 	const int32 I = GetBoneIndex(Bone);
 	if (!Parent || I == INDEX_NONE || !GetSkinnedAsset()) { return; }
 	FSpring S;
-	S.Index = I; S.Parent = Parent; S.Ref = GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose()[I];
+	S.Index = I; S.Bone = Bone; S.Parent = Parent; S.Ref = GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose()[I];
 	S.Reach = Reach; S.Freq = Freq; S.Damp = Damp; S.MaxDeg = MaxDeg;
 	Springs.Add(S);
+}
+
+void UCMSkelBody::SetSpringOffset(FName Bone, const FRotator& Offset)
+{
+	for (FSpring& S : Springs) { if (S.Bone == Bone) { S.Extra = Offset.Quaternion(); } }
 }
 
 void UCMSkelBody::StepSprings(float Dt)
@@ -86,7 +91,7 @@ void UCMSkelBody::StepSprings(float Dt)
 			const FVector Axis = FVector::CrossProduct(FVector::UpVector * FMath::Sign(S.Reach), D / Len);
 			Tilt = FQuat(Axis.GetSafeNormal(), Ang);
 		}
-		BoneSpaceTransforms[S.Index] = FTransform(Tilt * S.Ref.GetRotation(), S.Ref.GetTranslation(), S.Ref.GetScale3D());
+		BoneSpaceTransforms[S.Index] = FTransform(Tilt * S.Ref.GetRotation() * S.Extra, S.Ref.GetTranslation(), S.Ref.GetScale3D());
 	}
 	MarkRefreshTransformDirty();
 }

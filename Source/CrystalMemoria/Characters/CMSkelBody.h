@@ -30,6 +30,8 @@ public:
 	 * Reach is how far from the pivot the tracked tip sits (cm, negative for something that hangs).
 	 */
 	void AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq = 4.f, float Damp = 0.35f, float MaxDeg = 22.f);
+	/** An extra turn for a spring bone (from an animation clip); the spring sways on top of it. */
+	void SetSpringOffset(FName Bone, const FRotator& Offset);
 
 	/** Swaps in another skinned mesh built on the same bones (an armor variant). */
 	bool SwapMesh(const TCHAR* MeshPath);
@@ -51,6 +53,7 @@ private:
 		int32 Index = INDEX_NONE; TWeakObjectPtr<USceneComponent> Parent; FTransform Ref;
 		float Reach = 20.f, Freq = 4.f, Damp = 0.35f, MaxDeg = 22.f;
 		FVector P = FVector::ZeroVector, V = FVector::ZeroVector; bool bInit = false;
+		FName Bone; FQuat Extra = FQuat::Identity;
 	};
 	TArray<FSpring> Springs;
 	void StepSprings(float Dt);

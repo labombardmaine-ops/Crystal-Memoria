@@ -903,6 +903,38 @@ void ACMHUD::DrawHUD()
 	}
 
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
+	// v0.8.0 lock-on: four corner ticks round the enemy that arrows and fire will aim at.
+	if (Hero && !Hero->bCutsceneLock)
+	{
+		if (const AActor* T = Hero->GetLockTarget())
+		{
+			FVector Origin, Extent;
+			T->GetActorBounds(true, Origin, Extent);
+			const FVector C = Project(Origin, true);
+			if (C.Z > 0.f)
+			{
+				const float Now = GetWorld()->GetRealTimeSeconds();
+				const float R = FMath::Clamp(Extent.Size() * 0.6f, 60.f, 170.f) * Canvas->ClipY / 1080.f * (1.f + 0.08f * FMath::Sin(Now * 6.f));
+				const float L = R * 0.45f, Th = FMath::Max(3.f, 5.f * Canvas->ClipY / 1080.f);
+				const FLinearColor Col(1.f, 0.72f, 0.12f, 0.95f);
+				// A dark outline first so the gold reads on grass and sand alike.
+				for (int32 SX = -1; SX <= 1; SX += 2)
+					for (int32 SY = -1; SY <= 1; SY += 2)
+					{
+						const FVector2D P(C.X + SX * R, C.Y + SY * R);
+						DrawLine(P.X + SX, P.Y + SY, P.X - SX * L, P.Y + SY, FLinearColor(0.f, 0.f, 0.f, 0.6f), Th + 3.f);
+						DrawLine(P.X + SX, P.Y + SY, P.X + SX, P.Y - SY * L, FLinearColor(0.f, 0.f, 0.f, 0.6f), Th + 3.f);
+					}
+				for (int32 SX = -1; SX <= 1; SX += 2)
+					for (int32 SY = -1; SY <= 1; SY += 2)
+					{
+						const FVector2D P(C.X + SX * R, C.Y + SY * R);
+						DrawLine(P.X, P.Y, P.X - SX * L, P.Y, Col, Th);
+						DrawLine(P.X, P.Y, P.X, P.Y - SY * L, Col, Th);
+					}
+			}
+		}
+	}
 	// Scripted scenes: black bars slide in top and bottom and the HUD steps aside.
 	{
 		const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f) / FMath::Max(0.05f, GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation());

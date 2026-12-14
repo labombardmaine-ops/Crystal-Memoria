@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Characters/CMCombatCharacter.h"
 #include "InputActionValue.h"
+#include "Characters/CMAnimClip.h"
 #include "CMHero.generated.h"
 
 class USpringArmComponent;
@@ -73,6 +74,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 TotalXP = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Potions = 3;
 	static constexpr int32 MaxPotions = 5;
+	/** v0.8.0: arrows in the quiver; stuck arrows can be picked up again. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Arrows = 20;
+	static constexpr int32 MaxArrows = 30;
+	/** Adds up to N arrows (to the quiver's limit); returns how many were taken. */
+	int32 AddArrows(int32 N);
+	/** The enemy projectiles would lock on to now (null when lock-on is off or nothing is in range). */
+	AActor* GetLockTarget() const { return LockTarget.Get(); }
 	/** Blue Herbs restore 40% of MP. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Herbs = 0;
 	static constexpr int32 MaxHerbs = 5;
@@ -244,6 +252,18 @@ public:
 	UFUNCTION(Exec) void CMAct(int32 Kind, float Seconds = 0.6f) { StartAct((uint8)Kind, Seconds); }
 	/** Dev: scales the whole hero and his capsule, e.g. CMHeroScale 0.85. */
 	UFUNCTION(Exec) void CMHeroScale(float S) { ApplyHeroScale(S); }
+	/** Dev: runs the cm-anim test vectors (Tools/anim/clip_test_vectors.json) through the real loader and evaluator. */
+	UFUNCTION(Exec) void CMAnimTest();
+	/** Dev: renders Frames frames of a clip at Fps to Saved/AnimPreview/<Rig>/<Clip>/ (View: front, side, back, threequarter). */
+	UFUNCTION(Exec) void CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frames = 24, float Fps = 12.f, const FString& View = TEXT("threequarter"));
+	/** Dev: 0 turns the clips off (procedural poses only), 1 back on. */
+	UFUNCTION(Exec) void CMClips(int32 On) { bClipsEnabled = On != 0; }
+	/** Dev: projectile lock-on off (0) or on (1), like the Options toggle (not saved). */
+	UFUNCTION(Exec) void CMLockOn(int32 On);
+	/** Dev: sets the quiver count. */
+	UFUNCTION(Exec) void CMArrows(int32 N) { Arrows = FMath::Clamp(N, 0, MaxArrows); }
+	/** Dev: plays one clip on the hero until CMAnimPlay None. */
+	UFUNCTION(Exec) void CMAnimPlay(const FString& Clip);
 	/** The hero's size (v0.8.0: Matt found Hero Test 3 at 1.0 too big). */
 	float HeroScale = 0.85f;
 	void ApplyHeroScale(float S);
@@ -438,6 +458,50 @@ protected:
 	float ActWeight() const;
 	void AnimateDeath(float DeltaSeconds);
 	void PoseRoll(float DeltaSeconds);
+
+	// v0.8.0: cm-anim clips (Content/Anim/Hero) over the procedural poses.
+	CMAnim::FLayer AnimBase;   // idle / walk / run, whole body
+	CMAnim::FLayer AnimOver;   // charge-up and other upper-body clips, by their mask
+	CMAnim::FLayer AnimPreviewLayer;
+	TMap<FName, TWeakObjectPtr<USceneComponent>> AnimBones;
+	TMap<FName, FVector> AnimRestLoc;
+	TMap<FName, FVector> AnimRestScale;
+	TMap<FName, FRotator> AnimRestRot;
+	bool bAnimPreview = false;
+	bool bClipsEnabled = true;
+	void BindAnimBones();
+	void ApplyClips(float DeltaSeconds, float Speed);
+	void ApplyClipPose(const TMap<FName, CMAnim::FBonePose>& Pose);
+	void OnClipEvent(FName Event);
+	// CMAnimPreview: a frame sequence of one clip rendered to Saved/AnimPreview.
+	struct FAnimPreviewJob { FName Clip; int32 Frames = 24; float Fps = 12.f; FString View; int32 Frame = 0; int32 Phase = 0; FString Dir; };
+	TOptional<FAnimPreviewJob> PreviewJob;
+	UPROPERTY(Transient) TObjectPtr<class USceneCaptureComponent2D> PreviewCapture;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PreviewTarget;
+	void TickAnimPreview();
+	bool bClipFootsteps = false;
+	FVector SwordInHandLoc() const;
+
+	// v0.8.0: the bow, drawn in the left hand only while shooting, with a real string and a
+	// nocked arrow; the shot leaves from the bow on release.
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BowPart;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BowStringA;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BowStringB;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> NockArrow;
+	bool bArrowPending = false;
+	float BowSnapTime = -1.f;
+	float BowShownTime = -1.f;
+	FVector BowStringPull = FVector::ZeroVector;
+	void BuildBow();
+	void TickBow(float DeltaSeconds);
+	void ReleaseArrow();
+	// Lock-on: the nearest enemy in a wide cone ahead.
+	TWeakObjectPtr<AActor> LockTarget;
+	AActor* FindLockTarget() const;
+	FVector AimDirection(const FVector& From, AActor*& OutTarget) const;
+	void FaceLockTarget();
+	float LockTurnTime = -1.f;
+	float LockTurnYaw = 0.f;
 	bool bRollPosed = false;
 	/** The spin attack's blade swoosh: a see-through ribbon of light that follows the blade round. */
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Swoosh;

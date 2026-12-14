@@ -21,6 +21,12 @@ public:
 	ACMProjectile();
 	/** Call between deferred spawn and FinishSpawning. */
 	void Setup(ECMProjectileKind InKind, float InAttack);
+	/** Lock-on: a fireball curves gently toward this actor while it flies. */
+	void SetHoming(AActor* Target) { HomingTarget = Target; }
+	/** v0.8.0: the arrow's voxels along +X, nock at x = 0 (20 x 3 x 3): wooden shaft, steel head, red fletching. */
+	static struct FCMVoxelGrid MakeArrowGrid();
+	/** World size of one arrow voxel (cm). */
+	static constexpr float ArrowVoxel = 3.2f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -30,7 +36,7 @@ private:
 	void HitEnemy(class ACMEnemy* Enemy);
 	void Explode(const FVector& At);
 	void BuildArrow();
-	/** Arrows stay where they land for 5-10 s, then shrink away. */
+	/** Arrows stay where they land for 15-30 s (the hero can pick them up), then shrink away. */
 	void Stick(const FVector& At, AActor* Into);
 	void BuildFireball();
 	/** True if the tile map has something solid at this point: cliffs, ledges, trees, rocks, fences, houses. */
@@ -54,6 +60,10 @@ private:
 	float StuckTime = -1.f;
 	float StuckLife = 7.f;
 	bool bStuckToActor = false;
+	TWeakObjectPtr<AActor> HomingTarget;
+	/** Falls out of an enemy (dead, or after a while) and lies on the ground to be picked up. */
+	void DropToGround();
+	void TryPickup();
 	/** Flames, embers and smoke shed while the fireball flies. */
 	float FlameAcc = 0.f, SmokeAcc = 0.f;
 	void ShedFlames(float DeltaSeconds, const FVector& Fwd);

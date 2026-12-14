@@ -2009,6 +2009,12 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		}
 	}
 	RY += RH + RG;
+	if (OptionRow(TEXT("OptLockOn"), X, RY, W, RH, TEXT("Projectile auto lock-on"), GI->bProjectileLockOn ? TEXT("On") : TEXT("Off")) != 0)
+	{
+		GI->bProjectileLockOn = !GI->bProjectileLockOn;
+		GI->SaveSettings();
+	}
+	RY += RH + RG;
 	const float Music = Slider(TEXT("OptMusic"), X, RY, W, RH, TEXT("Music volume"), GI->MusicVolume);
 	RY += RH + RG;
 	const float Sound = Slider(TEXT("OptSound"), X, RY, W, RH, TEXT("Sound volume"), GI->SoundVolume);

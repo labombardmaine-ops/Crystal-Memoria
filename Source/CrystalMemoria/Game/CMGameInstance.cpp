@@ -133,6 +133,7 @@ void UCMGameInstance::LoadSettings()
 	{
 		bDepthOfField = S->bDepthOfField;
 		bHeroOutline = S->bHeroOutline;
+		bProjectileLockOn = S->bProjectileLockOn;
 		MusicVolume = S->MusicVolume;
 		SoundVolume = S->SoundVolume;
 	}
@@ -143,6 +144,7 @@ void UCMGameInstance::SaveSettings()
 	UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
 	S->bDepthOfField = bDepthOfField;
 	S->bHeroOutline = bHeroOutline;
+	S->bProjectileLockOn = bProjectileLockOn;
 	S->MusicVolume = MusicVolume;
 	S->SoundVolume = SoundVolume;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);

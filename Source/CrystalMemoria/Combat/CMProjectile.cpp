@@ -11,6 +11,8 @@
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
 #include "Effects/CMVoxelFX.h"
+#include "Characters/CMHero.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
@@ -35,7 +37,26 @@ void ACMProjectile::Setup(ECMProjectileKind InKind, float InAttack)
 	Kind = InKind;
 	AttackPower = InAttack;
 	Speed = Kind == ECMProjectileKind::Arrow ? 1800.f : 1100.f;
-	Range = Kind == ECMProjectileKind::Arrow ? 900.f : 1000.f;
+	Range = Kind == ECMProjectileKind::Arrow ? 1100.f : 1000.f;
+	// Arrows can lie where they land for up to 30 s; fireballs burst within a second.
+	InitialLifeSpan = Kind == ECMProjectileKind::Arrow ? 45.f : 5.f;
+}
+
+FCMVoxelGrid ACMProjectile::MakeArrowGrid()
+{
+	using namespace CMPal;
+	const uint8 Wood = AddColor(FColor(150, 98, 54)), WoodGrain = AddColor(FColor(118, 74, 40));
+	const uint8 Tip = AddColor(FColor(150, 156, 164)), TipDark = AddColor(FColor(98, 104, 112)), TipEdge = AddColor(FColor(196, 202, 208));
+	const uint8 Fletch = AddColor(FColor(168, 46, 40)), FletchDark = AddColor(FColor(110, 30, 28));
+	FCMVoxelGrid G(20, 3, 3);
+	for (int32 X = 1; X <= 16; ++X) { G.Set(X, 1, 1, X % 5 == 2 ? WoodGrain : Wood); }
+	G.Set(0, 1, 1, LeatherDark);                                     // nock
+	G.Box(1, 0, 1, 4, 0, 1, Fletch); G.Box(1, 2, 1, 4, 2, 1, Fletch); // fletching vanes
+	G.Box(1, 1, 2, 4, 1, 2, FletchDark); G.Box(1, 1, 0, 3, 1, 0, FletchDark);
+	G.Box(17, 0, 1, 17, 2, 1, TipDark); G.Box(17, 1, 0, 17, 1, 2, TipDark); // broadhead
+	G.Set(18, 1, 1, Tip); G.Set(18, 0, 1, TipEdge); G.Set(18, 2, 1, TipEdge);
+	G.Set(19, 1, 1, TipEdge);
+	return G;
 }
 
 void ACMProjectile::BeginPlay()
@@ -51,22 +72,11 @@ void ACMProjectile::BeginPlay()
 
 void ACMProjectile::BuildArrow()
 {
-	// Along +X: feather fletching with a red band, a brown wooden shaft, an iron head.
-	using namespace CMPal;
-	FCMVoxelGrid G(16, 3, 3);
-	G.Box(2, 1, 1, 12, 1, 1, Trunk);
-	G.Set(3, 1, 1, ClothRed); G.Set(4, 1, 1, ClothRed);
-	G.Box(0, 0, 1, 2, 0, 1, Feather); G.Box(0, 2, 1, 2, 2, 1, Feather);
-	G.Box(0, 1, 0, 2, 1, 0, Feather); G.Box(0, 1, 2, 2, 1, 2, ClothRed);
-	G.Box(13, 0, 1, 13, 2, 1, SteelShade); G.Box(13, 1, 0, 13, 1, 2, SteelShade);
-	G.Set(14, 1, 1, Steel); G.Set(15, 1, 1, Iron);
-	if (Material)
-	{
-		Material->SetScalarParameterValue(TEXT("Flash"), 0.08f);
-		Material->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.95f, 0.8f));
-	}
-	const float VS = 9.f;
-	CMVoxelMesher::BuildSection(Mesh, 0, G, VS, FVector(-8 * VS, -1.5f * VS, -1.5f * VS), false, Material);
+	// v0.8.0: a wooden arrow, 64 cm, with a steel broadhead (the old one was 1.4 m and glowed
+	// white). The actor sits at the arrow's middle.
+	const float VS = ArrowVoxel;
+	CMVoxelMesher::BuildSection(Mesh, 0, MakeArrowGrid(), VS, FVector(-10 * VS, -1.5f * VS, -1.5f * VS), false, Material);
+	Mesh->SetCastShadow(true);
 }
 
 void ACMProjectile::BuildFireball()
@@ -112,8 +122,13 @@ void ACMProjectile::Tick(float DeltaSeconds)
 	{
 		// Stuck in a wall, a tree, the ground or an enemy: wait, then shrink away.
 		StuckTime += DeltaSeconds;
-		if (bStuckToActor && !GetAttachParentActor()) { Destroy(); return; }
-		if (const ACMEnemy* E = Cast<ACMEnemy>(GetAttachParentActor())) { if (E->IsDead()) { StuckLife = FMath::Min(StuckLife, StuckTime + 0.3f); } }
+		if (bStuckToActor)
+		{
+			// In an enemy: it falls out when the enemy dies, or works loose after a while.
+			const ACMEnemy* E = Cast<ACMEnemy>(GetAttachParentActor());
+			if (!E || E->IsDead() || StuckTime > 8.f) { DropToGround(); return; }
+		}
+		else { TryPickup(); if (IsActorBeingDestroyed()) { return; } }
 		const float Left = StuckLife - StuckTime;
 		if (Left < 0.6f) { Mesh->SetRelativeScale3D(FVector(FMath::Max(0.f, Left / 0.6f))); }
 		if (Left <= 0.f) { Destroy(); }
@@ -133,6 +148,22 @@ void ACMProjectile::Tick(float DeltaSeconds)
 		return;
 	}
 
+	if (Kind == ECMProjectileKind::Fireball)
+	{
+		// Lock-on: curve gently toward the target (at most 100 degrees a second).
+		if (const AActor* T = HomingTarget.Get())
+		{
+			const ACMEnemy* E = Cast<ACMEnemy>(T);
+			if (E && !E->IsDead())
+			{
+				const FVector Want = (T->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+				const FQuat Q = FQuat::FindBetweenNormals(GetActorForwardVector(), Want);
+				const float Max = FMath::DegreesToRadians(100.f) * DeltaSeconds;
+				FVector Axis; float Ang; Q.ToAxisAndAngle(Axis, Ang);
+				if (Ang > 1e-3f) { SetActorRotation((FQuat(Axis, FMath::Min(Ang, Max)) * GetActorQuat()).Rotator()); }
+			}
+		}
+	}
 	const FVector Fwd = GetActorForwardVector();
 	const FVector From = GetActorLocation();
 	const float Step = Speed * DeltaSeconds;
@@ -230,7 +261,7 @@ void ACMProjectile::HitEnemy(ACMEnemy* Enemy)
 	Enemy->ReceiveHit(Hit);
 	CMSfx::PlayAt(this, TEXT("ArrowHit"), GetActorLocation(), 0.6f);
 	UE_LOG(LogCrystal, Log, TEXT("Arrow hit %s for %.1f"), *Enemy->GetName(), Hit.Damage);
-	if (Enemy->IsDead()) { Destroy(); return; }
+	if (Enemy->IsDead()) { Stick(GetActorLocation(), nullptr); DropToGround(); return; }
 	// Stick into the enemy, a little way in from the near side.
 	const FVector ToE = (Enemy->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	const float R = Enemy->GetSimpleCollisionRadius();
@@ -241,7 +272,7 @@ void ACMProjectile::Stick(const FVector& At, AActor* Into)
 {
 	SetActorLocation(At);
 	StuckTime = 0.f;
-	StuckLife = FMath::FRandRange(5.f, 10.f);
+	StuckLife = FMath::FRandRange(15.f, 30.f); // v0.8.0: three times as long as before
 	if (Into)
 	{
 		AttachToActor(Into, FAttachmentTransformRules::KeepWorldTransform);
@@ -318,5 +349,39 @@ void ACMProjectile::ShedFlames(float DeltaSeconds, const FVector& Fwd)
 		S.Life = FMath::FRandRange(1.f, 1.6f); S.FadeStart = 0.4f;
 		S.Gravity = -60.f; S.Drag = 1.5f; S.Grow = 14.f; S.SpinSpeed = FMath::FRandRange(-90.f, 90.f);
 		FX->Add(S);
+	}
+}
+
+void ACMProjectile::DropToGround()
+{
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	bStuckToActor = false;
+	// Lie on the ground below, almost flat, pointing any which way.
+	FVector P = GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(CMArrowDrop), false, this);
+	Q.AddIgnoredActor(GetOwner());
+	float Ground = P.Z - 80.f;
+	if (const ACMArea* A = Area.Get()) { Ground = A->TileToWorld(A->WorldToTile(P)).Z; }
+	if (GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 50.f), P - FVector(0, 0, 600.f), ECC_Visibility, Q)
+		&& !Cast<APawn>(Hit.GetActor())) { Ground = Hit.ImpactPoint.Z; }
+	SetActorLocationAndRotation(FVector(P.X, P.Y, Ground + 3.f), FRotator(-8.f, FMath::FRandRange(0.f, 360.f), 0.f));
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	StuckTime = 0.f;
+	StuckLife = FMath::FRandRange(15.f, 30.f);
+}
+
+void ACMProjectile::TryPickup()
+{
+	ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Hero || Hero->IsDead() || Hero->Arrows >= ACMHero::MaxArrows || StuckTime < 0.4f) return;
+	const FVector D = Hero->GetActorLocation() - GetActorLocation();
+	// Walk over it, or up to it where it stands in a wall or a tree.
+	if (D.Size2D() > 75.f || FMath::Abs(D.Z) > 170.f) return;
+	if (Hero->AddArrows(1) > 0)
+	{
+		CMSfx::PlayAt(this, TEXT("Coin"), GetActorLocation(), 0.35f, 1.6f);
+		UE_LOG(LogCrystal, Log, TEXT("Picked up an arrow: %d"), Hero->Arrows);
+		Destroy();
 	}
 }

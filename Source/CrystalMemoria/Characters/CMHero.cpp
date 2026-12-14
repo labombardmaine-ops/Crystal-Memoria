@@ -682,7 +682,9 @@ void ACMHero::BuildBody()
 	FCMVoxelGrid Sh = MakeShieldGrid(0);
 	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(9.f, 4.f, 9.f), ForearmL, ShieldArmOffset);
 	ShieldPart->SetRelativeScale3D(FVector(GearScale));
+	BuildBow();
 	SetupSkelBody();
+	BindAnimBones();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
 		SwordMaterial = UMaterialInstanceDynamic::Create(Base, this);
@@ -1023,6 +1025,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	for (int32 I = 0; I < NumBinds; ++I) { Out.Binds.Add(Binds[I]); }
 	Out.bHasBoots = bHasBoots;
 	Out.Herbs = Herbs; Out.Shards = Shards; Out.LanternStage = LanternStage;
+	Out.Arrows = Arrows;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -1033,6 +1036,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	Attack = In.Attack; ChargeSpeed = In.ChargeSpeed;
 	TotalXP = In.TotalXP; Potions = In.Potions;
 	Herbs = In.Herbs; Shards = In.Shards; LanternStage = In.LanternStage;
+	Arrows = In.Arrows >= 0 ? FMath::Min(In.Arrows, MaxArrows) : 20;
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.
@@ -1317,26 +1321,54 @@ bool ACMHero::CanAct() const
 
 void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
 {
-	const FVector Facing = FacingVector();
-	const FVector Loc = GetActorLocation() + Facing * 70.f + FVector(0, 0, 10.f);
-	const FTransform T(Facing.Rotation(), Loc);
+	// Fire leaves from between the hands, toward the locked target if there is one.
+	FVector Loc = GetActorLocation() + FacingVector() * 70.f * HeroScale + FVector(0, 0, 10.f);
+	if (HandL && HandR) { Loc = (HandL->GetComponentLocation() + HandR->GetComponentLocation()) * 0.5f + FacingVector() * 30.f; }
+	AActor* Target = nullptr;
+	const FVector Dir = AimDirection(Loc, Target);
+	const FTransform T(Dir.Rotation(), Loc);
 	if (ACMProjectile* P = GetWorld()->SpawnActorDeferred<ACMProjectile>(ACMProjectile::StaticClass(), T, this, this,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
 		P->Setup(Kind, GetAttackPower());
+		P->SetHoming(Target);
 		UGameplayStatics::FinishSpawningActor(P, T);
+	}
+}
+
+void ACMHero::FaceLockTarget()
+{
+	// Lock-on: turn to face the nearest enemy ahead before shooting.
+	if (AActor* Target = FindLockTarget())
+	{
+		const FVector D = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (!D.IsNearlyZero())
+		{
+			BodyYaw = D.Rotation().Yaw;
+			LastMoveDir = D;
+			BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		}
 	}
 }
 
 void ACMHero::OnBow(const FInputActionValue& V)
 {
-	if (!CanAct() || BowCooldown > 0.f) return;
+	if (!CanAct() || BowCooldown > 0.f || bArrowPending) return;
+	if (Arrows <= 0)
+	{
+		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(NSLOCTEXT("CM", "NoArrows", "Out of arrows")); }
+		CMSfx::Play(this, TEXT("UIError"), 0.5f, 1.f, 0.f);
+		return;
+	}
 	BowCooldown = BowCooldownTime;
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
-	SpawnProjectile(ECMProjectileKind::Arrow);
-	CMSfx::Play(this, TEXT("BowRelease"), 0.7f);
-	StartAct(ActBow, 0.5f);
+	// v0.8.0: a real bow: he turns to the target, draws, and the arrow leaves from the bow at
+	// the release (TickBow, 0.3 s in).
+	FaceLockTarget();
+	--Arrows;
+	bArrowPending = true;
+	StartAct(ActBow, 0.62f);
 }
 
 void ACMHero::OnFireSpell(const FInputActionValue& V)
@@ -1353,6 +1385,7 @@ void ACMHero::OnFireSpell(const FInputActionValue& V)
 	FireCooldown = FireCooldownTime;
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
+	FaceLockTarget();
 	SpawnProjectile(ECMProjectileKind::Fireball);
 	CMSfx::Play(this, TEXT("FireCast"), 0.7f);
 	StartAct(ActCast, 0.5f);
@@ -1847,7 +1880,8 @@ ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
 	else if (Ability == TEXT("Bow"))
 	{
 		S.bKnown = true;
-		S.bUsable = bFree;
+		S.Count = Arrows;
+		S.bUsable = bFree && Arrows > 0;
 		S.Cooldown = BowCooldown / BowCooldownTime;
 	}
 	else if (Ability == TEXT("Fire"))
@@ -2223,7 +2257,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 
 	// A small puff from each footstep when running.
 	const float StepSign = FMath::Sign(S);
-	if (StepSign != LastStepSign && Moving > 0.6f && GetCharacterMovement()->IsMovingOnGround() && DodgeTime < 0.f)
+	if (StepSign != LastStepSign && Moving > 0.6f && GetCharacterMovement()->IsMovingOnGround() && DodgeTime < 0.f && !bClipFootsteps)
 	{
 		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
 		{
@@ -2444,6 +2478,11 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	PoseRoll(DeltaSeconds);
 
 	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
+	// v0.8.0: clips over the procedural pose, then the bow string follows the hands.
+	TickAnimPreview();
+	ApplyClips(DeltaSeconds, Speed);
+	TickBow(DeltaSeconds);
+	LockTarget = (bDead || bCutsceneLock) ? nullptr : FindLockTarget();
 }
 
 void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase)

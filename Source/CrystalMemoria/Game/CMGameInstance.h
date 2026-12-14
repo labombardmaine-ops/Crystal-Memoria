@@ -39,6 +39,8 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) int32 Herbs = 0;
 	UPROPERTY(SaveGame) int32 Shards = 0;
 	UPROPERTY(SaveGame) int32 LanternStage = 0;
+	/** v0.8.0: arrows in the quiver (-1 in older saves: they start with 20). */
+	UPROPERTY(SaveGame) int32 Arrows = -1;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */
@@ -74,6 +76,8 @@ public:
 	UPROPERTY(SaveGame) bool bDepthOfField = true;
 	/** v0.7.1: the hero's silhouette through walls and trees (off by default). */
 	UPROPERTY(SaveGame) bool bHeroOutline = false;
+	/** v0.8.0: arrows and fireballs aim at the nearest enemy ahead (on by default). */
+	UPROPERTY(SaveGame) bool bProjectileLockOn = true;
 	UPROPERTY(SaveGame) float MusicVolume = 0.8f;
 	UPROPERTY(SaveGame) float SoundVolume = 0.8f;
 };
@@ -150,6 +154,7 @@ public:
 	// --- Options ---
 	bool bDepthOfField = true;
 	bool bHeroOutline = false;
+	bool bProjectileLockOn = true;
 	float MusicVolume = 0.8f;
 	float SoundVolume = 0.8f;
 	void SaveSettings();
