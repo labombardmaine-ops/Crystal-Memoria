@@ -55,7 +55,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 #legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
-#talk{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:minmax(0,1fr) auto;height:min(40vh,360px)}
+#talk{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:minmax(0,1fr) auto auto;height:min(40vh,360px)}
 #log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:#2f2a58}
@@ -64,6 +64,11 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 .ver{font:400 11px Silkscreen,monospace;color:var(--accent)}
 .msg button{min-height:30px;padding:2px 8px;font-size:12px}
 .msg .status{color:var(--accent);font-size:13px}
+#pics{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px}#pics:empty{display:none}
+.pic{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.pic img,.msg img{width:100%;height:100%;object-fit:cover;display:block}
+.pic button{position:absolute;top:2px;right:2px;min-height:0;width:22px;height:22px;padding:0;border-radius:99px;font-size:12px;line-height:1;background:rgba(0,0,0,.7)}
+.msg .thumbs{display:flex;gap:6px;margin-top:6px}.msg .thumbs img{width:72px;height:72px;border-radius:6px}
 form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
 textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:16px}
 .side{display:flex;flex-direction:column;gap:6px}
@@ -122,11 +127,14 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
   </section>
   <section id="talk">
    <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
+   <div id="pics" aria-label="Pictures to send"></div>
    <form id="ask">
-    <textarea id="prompt" placeholder="What should change about this model?" aria-label="Prompt for Claude" disabled></textarea>
+    <textarea id="prompt" placeholder="What should change about this model? You can paste or drop a picture here too." aria-label="Prompt for Claude" disabled></textarea>
     <div class="side">
      <button class="primary" id="sendPrompt" disabled>Send</button>
      <button type="button" id="stopBtn" hidden>Stop</button>
+     <button type="button" id="picBtn" title="Add a picture (you can also paste or drop one into the box)">Add picture</button>
+     <input type="file" id="picInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
      <label><input type="checkbox" id="careful"> Think harder</label>
     </div>
    </form>
@@ -648,6 +656,36 @@ const TOOLS = () => [
   { name: 'describe_model', description: 'Returns the model\'s current parts, palette, joints and animations as JSON (use after edits that change grid sizes or parts).',
     execute: () => JSON.stringify(C.overview(S.work)) },
 ];
+// Pictures Matt adds (pasted, dropped or picked) go to Claude with the four views.
+const pics = [];
+function addPics(list) {
+  for (const f of list) {
+    if (!f || !/^image\/(png|jpeg|webp|gif)$/.test(f.type)) continue;
+    if (pics.length >= 3) { toast('Up to 3 pictures per message.'); break; }
+    pics.push(f);
+  }
+  renderPics();
+}
+function renderPics() {
+  const box = $('pics'); box.replaceChildren();
+  pics.forEach((f, i) => {
+    const d = document.createElement('div'); d.className = 'pic';
+    const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.alt = 'Picture ' + (i + 1);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove picture');
+    x.onclick = () => { pics.splice(i, 1); renderPics(); };
+    d.append(img, x); box.append(d);
+  });
+}
+$('picBtn').onclick = () => $('picInput').click();
+$('picInput').onchange = e => { addPics(e.target.files); e.target.value = ''; };
+$('prompt').addEventListener('paste', e => {
+  const fs = [...(e.clipboardData?.items || [])].filter(it => it.kind === 'file').map(it => it.getAsFile());
+  if (fs.length) { e.preventDefault(); addPics(fs); }
+});
+for (const el of [$('prompt'), $('talk')]) {
+  el.addEventListener('dragover', e => e.preventDefault());
+  el.addEventListener('drop', e => { e.preventDefault(); addPics(e.dataTransfer.files); });
+}
 function progress(t) { if (S.busy && S.busy.status) S.busy.status.textContent = t; }
 
 $('ask').addEventListener('submit', async e => {
@@ -657,7 +695,9 @@ $('ask').addEventListener('submit', async e => {
   const meta = S.metas.get(S.cur);
   if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Go back to this” first, or show the latest version.'); return; }
   $('prompt').value = '';
-  addMsg('me', text);
+  const myPics = pics.splice(0); renderPics();
+  const mine = addMsg('me', text);
+  if (myPics.length) { const th = document.createElement('div'); th.className = 'thumbs'; for (const f of myPics) { const im = document.createElement('img'); im.src = URL.createObjectURL(f); im.alt = 'Picture Matt sent'; th.append(im); } mine.append(th); }
   const bubble = addMsg('claude', '');
   const st = document.createElement('div'); st.className = 'status'; st.textContent = 'Claude is looking at the model…'; bubble.prepend(st);
   const ctl = new AbortController();
@@ -671,7 +711,11 @@ $('ask').addEventListener('submit', async e => {
   try {
     const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default', onText: ({ text: t }) => { reply = t; bubble.querySelector('.body').textContent = t; } };
     const lim = await S.sample.limits().catch(() => null);
-    if (lim && lim.images) { const img = await snapshot(); if (img) opts.images = [img]; }
+    if (lim && lim.images) {
+      const img = await snapshot();
+      opts.images = (img ? [img] : []).concat(myPics).slice(0, lim.images.maxCount || 4);
+      if (myPics.length) turns[turns.length - 1].content += '\n\n(Matt attached ' + myPics.length + ' picture' + (myPics.length > 1 ? 's' : '') + ' of his own, after the four-view image. Marks drawn on them, like arrows or lines, show what he means.)';
+    } else if (myPics.length) toast('Pictures can\'t be sent from this view; sending the text only.');
     const r = await S.sample(turns, opts);
     reply = r.text;
   } catch (err) {
