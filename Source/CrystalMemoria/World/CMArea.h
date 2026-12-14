@@ -184,6 +184,9 @@ private:
 	void BuildFarSea();
 	/** v0.7.1: the swelling sea sheet and the boats riding it (Tidewell). */
 	void BuildSea();
+	/** v0.8: the animated water sheets, spray and foam of the waterfalls. */
+	void BuildWaterfalls();
+	UPROPERTY(Transient) TObjectPtr<class ACMWaterfalls> Waterfalls;
 	/** Gatherable crystal clusters in the grass (they grow back each time the area is entered). */
 	void SpawnShardClusters();
 	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */

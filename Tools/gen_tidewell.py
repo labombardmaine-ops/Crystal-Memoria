@@ -208,6 +208,11 @@ for x, y in [(31, 6), (41, 8), (41, 14), (41, 26), (39, 30), (9, 30), (30, 9), (
 rect(39, 27, 41, 28, "T")
 
 spawns = [
+    # v0.8: the waterfalls, by the rock tile they pour from (a map that lists any gets falls only
+    # there; the rest of the north cliff meets the sea as plain rock). Two falls of different
+    # width and height with rock between them, so they read as separate falls.
+    ("Waterfall", 1, 4), ("Waterfall", 2, 4),
+    ("Waterfall", 5, 4),
     ("Start", 40, 20),
     ("Entry_Meadow", 45, 20),       # inside the tunnel
     ("Tunnel", 43, 19), ("Tunnel", 47, 21),  # the tunnel's floor rectangle (first corner, last corner)
@@ -254,6 +259,8 @@ for name, x, y in spawns:
         ok = t == "K"
     elif name == "Fish":
         ok = t in "Ww"
+    elif name == "Waterfall":
+        ok = t == "R" and terrain[y + 1][x] in "Ww"
     elif name in ("Tunnel", "Entry_Meadow"):
         ok = t in "NX"
     else:
