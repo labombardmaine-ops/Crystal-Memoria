@@ -297,7 +297,9 @@ void ACMTunnel::Tick(float DeltaSeconds)
 	const float H = ACMDayNight::GetHour(this);
 	LampOn = FMath::FInterpConstantTo(LampOn, (H >= 18.f || H < 6.5f) ? 1.f : 0.f, DeltaSeconds, 1.f);
 	const float Flicker = 0.86f + 0.08f * FMath::Sin(Time * 9.3f) + 0.06f * FMath::Sin(Time * 22.7f);
-	for (UPointLightComponent* L : Lamps) { L->SetIntensity(14.f * Flicker * LampOn); L->SetVisibility(LampOn > 0.01f); }
+	// v0.8: the flames flicker but the lights hold steady. The lamps cast no shadows, so their light also falls on
+	// the roof, the rock face and the slopes around the tunnel, and a flickering intensity made all of it shimmer.
+	for (UPointLightComponent* L : Lamps) { L->SetIntensity(14.f * 0.86f * LampOn); L->SetVisibility(LampOn > 0.01f); }
 	for (UProceduralMeshComponent* F : LampFlames) { F->SetVisibility(LampOn > 0.01f); }
 	if (FlameMID) { FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * LampOn); }
 }
