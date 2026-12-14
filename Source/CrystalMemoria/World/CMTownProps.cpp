@@ -273,7 +273,9 @@ namespace CMTownProps { namespace
 
 	void BuildGateTower(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0, bool bNorth)
 	{
-		const int32 H = 38;
+		// v0.8 pass 2: the south tower is a low bastion (no roof), so from the game camera, which
+		// looks north, it no longer hides the gate arch and the tunnel mouth behind it.
+		const int32 H = bNorth ? 38 : 13;
 		S.Box(X0 + 1, Y0 + 1, Z0, X1 - 1, Y1 - 1, Z0 + 1, CMPal::Stone2);
 		for (int32 Z = 0; Z < H; ++Z)
 			for (int32 Y = Y0 + 1; Y <= Y1 - 1; ++Y)
@@ -296,6 +298,12 @@ namespace CMTownProps { namespace
 				const bool bEdge = X == X0 || X == X1 || Y == Y0 || Y == Y1;
 				if (bEdge && ((X + Y) / 3) % 2 == 0) { S.Box(X, Y, Z0 + H + 2, X, Y, Z0 + H + 4, CMPal::Stone1); }
 			}
+		if (!bNorth)
+		{
+			// Flagstones on the bastion's top, and a lantern post at its corner by the road.
+			S.Box(X0 + 1, Y0 + 1, Z0 + H + 1, X1 - 1, Y1 - 1, Z0 + H + 1, CMPal::Stone0);
+			return;
+		}
 		// A pyramid roof of slate on the inner part.
 		HipRoof(S, X0 + 3, Y0 + 3, X1 - 3, Y1 - 3, Z0 + H + 2, CMPal::RoofSlate0, CMPal::RoofSlate1);
 		// A town banner hanging on the west face (blue with a gold crystal).
@@ -517,8 +525,12 @@ namespace CMTownProps { namespace
 
 	void BuildHedge(const FPW& S, const FCMTileMap& Map, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0)
 	{
-		for (int32 Y = Y0 + 2; Y <= Y1 - 2; ++Y)
-			for (int32 X = X0; X <= X1; ++X)
+		// v0.8 pass 2: four voxels thick across a run, whichever way it runs.
+		const bool bAlongX = (X1 - X0) >= (Y1 - Y0);
+		const int32 HX0 = bAlongX ? X0 : X0 + 2, HX1 = bAlongX ? X1 : X1 - 2;
+		const int32 HY0 = bAlongX ? Y0 + 2 : Y0, HY1 = bAlongX ? Y1 - 2 : Y1;
+		for (int32 Y = HY0; Y <= HY1; ++Y)
+			for (int32 X = HX0; X <= HX1; ++X)
 			{
 				const TCHAR T = Map.TerrainAt(X / PropTileVoxels, Y / PropTileVoxels);
 				if (T != 'G' && T != 'g' && T != 'T') continue; // never across a road
@@ -600,6 +612,56 @@ namespace CMTownProps { namespace
 		B.Box(X0, Y0, Z0, X1, Y1, Z0 + 24, 1);
 		(void)CY;
 	}
+
+	/** A few barrels standing together (v0.8 pass 2), one lying on its side now and then. */
+	void BuildBarrels(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0, uint32 Seed)
+	{
+		int32 K = 0;
+		for (int32 Y = Y0 + 1; Y + 4 <= Y1; Y += 5)
+			for (int32 X = X0 + (K & 1); X + 4 <= X1 + 1; X += 4, ++K)
+			{
+				if (CMHash(X, Y, 0, Seed) % 4 == 0) continue;
+				Barrel(S, X, Y, Z0);
+				if (CMHash(X, Y, 1, Seed) % 3 == 0) { Crate(S, X, Y, Z0 + 7, 4); }
+			}
+		if (K == 0) { Barrel(S, X0 + 2, Y0 + 2, Z0); }
+	}
+
+	/**
+	 * A small drop in the stream (v0.8 pass 2): a ledge of mossy stones across the water, with
+	 * white water spilling over and between them. Only on water tiles.
+	 */
+	void BuildRapids(const FPW& S, const FPW& D, const FCMTileMap& Map, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0, bool bAcrossX, uint32 Seed)
+	{
+		auto IsWet = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X / PropTileVoxels, Y / PropTileVoxels); return T == 'W' || T == 'w'; };
+		const int32 L0 = bAcrossX ? X0 : Y0, L1 = bAcrossX ? X1 : Y1;
+		const int32 C = bAcrossX ? (Y0 + Y1) / 2 : (X0 + X1) / 2;
+		for (int32 A = L0; A <= L1; ++A)
+		{
+			// The ledge wanders a little and is two or three voxels deep.
+			const int32 Off = FMath::RoundToInt((CMHash01(A / 3, 0, 0, Seed) - 0.5f) * 3.f);
+			const float R = CMHash01(A / 2, 1, 0, Seed);
+			for (int32 Dd = -1; Dd <= 1 + (R > 0.6f ? 1 : 0); ++Dd)
+			{
+				const int32 X = bAcrossX ? A : C + Off + Dd, Y = bAcrossX ? C + Off + Dd : A;
+				if (!IsWet(X, Y)) continue;
+				const bool bStone = R < 0.55f || Dd == -1;
+				const int32 Top = bStone ? Z0 + (R < 0.18f ? 1 : 0) : Z0 - 2;
+				for (int32 Z = Z0 - 8; Z <= Top; ++Z)
+				{
+					const float N = CMHash01(X, Y, Z, Seed + 1);
+					S.Set(X, Y, Z, Z == Top && N < 0.45f ? CMPal::Moss0 : (N < 0.5f ? CMPal::Stone0 : CMPal::Stone1));
+				}
+				// White water over the low gaps and just below the ledge.
+				if (!bStone) { D.Set(X, Y, Z0 - 1, CMPal::Foam); }
+			}
+			for (int32 Dd = 2; Dd <= 4; ++Dd)
+			{
+				const int32 X = bAcrossX ? A : C + Off + Dd + 1, Y = bAcrossX ? C + Off + Dd + 1 : A;
+				if (IsWet(X, Y) && CMHash01(X, Y, 3, Seed) < 0.7f - Dd * 0.12f) { D.Set(X, Y, Z0 - 1, CMPal::Foam); }
+			}
+		}
+	}
 } } // namespace CMTownProps::(unnamed)
 
 int32 CMTownProps::Height(FName Type)
@@ -609,7 +671,7 @@ int32 CMTownProps::Height(FName Type)
 		{ TEXT("GateArch"), 44 }, { TEXT("SideGate"), 30 }, { TEXT("Well"), 22 }, { TEXT("Trough"), 6 }, { TEXT("MarketStall"), 22 },
 		{ TEXT("Awning"), 24 }, { TEXT("Crane"), 42 }, { TEXT("Crates"), 14 }, { TEXT("OutdoorTables"), 24 },
 		{ TEXT("BarrelsCart"), 14 }, { TEXT("Horse"), 22 }, { TEXT("Hedge"), 8 }, { TEXT("FallenTree"), 24 },
-		{ TEXT("Rockslide"), 26 },
+		{ TEXT("Rockslide"), 26 }, { TEXT("Barrels"), 12 }, { TEXT("Rapids"), 3 },
 	};
 	const int32* H = Heights.Find(Type);
 	return H ? *H : 0;
@@ -640,6 +702,8 @@ void CMTownProps::Build(FCMVoxelGrid& Solid, FCMVoxelGrid& Decor, FCMVoxelGrid& 
 	else if (T == TEXT("Hedge")) { BuildHedge(S, Map, X0, Y0, X1, Y1, Z0); }
 	else if (T == TEXT("FallenTree")) { BuildFallenTree(S, B, X0, Y0, X1, Y1, Z0); }
 	else if (T == TEXT("Rockslide")) { BuildRockslide(S, B, X0, Y0, X1, Y1, Z0, Seed); }
+	else if (T == TEXT("Barrels")) { BuildBarrels(S, X0, Y0, X1, Y1, Z0, Seed); }
+	else if (T == TEXT("Rapids")) { BuildRapids(S, D, Map, X0, Y0, X1, Y1, Z0, P.Get(TEXT("across")) == TEXT("x"), Seed); }
 }
 
 void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
@@ -667,13 +731,14 @@ void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
 				const bool bSide = AW > HW - 1.6f || I == 0;
 				if (Z > Deck + Sheer)
 				{
-					// Bulwarks with a gold-capped rail.
-					if (bSide) { W.Set(X, Y, Z, Z == Deck + Sheer + 3 ? CMPal::Gold : CMPal::WoodDark); }
+					// v0.8 pass 2: bulwarks in dark planking with a lighter wooden cap rail.
+					if (bSide) { W.Set(X, Y, Z, Z == Deck + Sheer + 3 ? CMPal::Wood0 : CMPal::ChestWoodDark); }
 					continue;
 				}
 				if (Z == Deck + Sheer) { W.Set(X, Y, Z, bSide ? CMPal::WoodDark : ((Y % 3 == 0) ? CMPal::WoodDark : CMPal::Wood0)); continue; }
 				if (!bSide) { if (Z == Deck + Sheer - 1) W.Set(X, Y, Z, CMPal::Wood1); continue; }
-				uint8 V = Z <= Z0 + 1 ? CMPal::HullRed : (Z == Z0 + 4 ? CMPal::Gold : ((Z / 2) % 2 ? CMPal::WoodDark : CMPal::Wood1));
+				// Dark planked hull: strakes two voxels high, a tarred waterline, a light wale (trim) along it.
+				uint8 V = Z <= Z0 ? CMPal::Black : (Z == Z0 + 1 ? CMPal::WoodDark : (Z == Z0 + 4 || Z == Deck + Sheer - 1 ? CMPal::Wood0 : ((Z / 2) % 2 ? CMPal::WoodDark : CMPal::ChestWoodDark)));
 				if (Z == Z0 + 5 && I % 10 == 5 && I > 15 && I < L - 30) V = CMPal::Black; // gun-port-like cargo hatches
 				W.Set(X, Y, Z, V);
 			}
@@ -692,7 +757,7 @@ void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
 				W.Set(XS + I, Y, Z, V);
 			}
 		}
-	for (int32 Y = CYv - 12; Y <= CYv + 11; ++Y) { W.Set(XS + 2, Y, Deck + 15, CMPal::Gold); W.Set(XS + 25, Y, Deck + 15, CMPal::WoodDark); }
+	for (int32 Y = CYv - 12; Y <= CYv + 11; ++Y) { W.Set(XS + 2, Y, Deck + 15, CMPal::Wood0); W.Set(XS + 25, Y, Deck + 15, CMPal::WoodDark); }
 	// Bowsprit.
 	for (int32 K = 0; K < 22; ++K) { W.Set(XS + L - 4 + K, CYv, Deck + 4 + K / 3, CMPal::WoodDark); }
 	// Masts with yards and square sails, rigging down to the rails, and a pennant.
@@ -708,8 +773,18 @@ void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
 			const int32 Half = YardZ == Deck + H - 6 ? 9 : 15;
 			W.Box(MX + 2, CYv - Half, YardZ, MX + 2, CYv + Half - 1, YardZ, CMPal::Wood0);
 		}
+		// The mizzen (aft) mast's sails are furled: a cream roll on each yard. The others are set.
+		if (M == 0 && N == 3)
+		{
+			for (const int32 YardZ : { Deck + H / 3, Deck + H * 2 / 3, Deck + H - 6 })
+			{
+				const int32 Half = YardZ == Deck + H - 6 ? 8 : 13;
+				W.Box(MX + 2, CYv - Half, YardZ + 1, MX + 3, CYv + Half - 1, YardZ + 2, CMPal::RugCream);
+				for (int32 Y = CYv - Half + 2; Y < CYv + Half; Y += 5) { W.Box(MX + 2, Y, YardZ + 1, MX + 3, Y, YardZ + 2, CMPal::Rope); }
+			}
+		}
 		// Sails between the yards, billowing forward (east).
-		for (int32 Z = Deck + H / 3 + 1; Z < Deck + H - 6; ++Z)
+		for (int32 Z = Deck + H / 3 + 1; Z < Deck + H - 6 && !(M == 0 && N == 3); ++Z)
 		{
 			const bool bUpper = Z > Deck + H * 2 / 3;
 			const int32 Half = bUpper ? 12 : 14;
@@ -718,7 +793,7 @@ void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
 			{
 				const float YT = (Y + 0.5f - CYv) / Half;
 				const int32 Belly = FMath::RoundToInt(3.f * FMath::Sin(PI * FMath::Clamp(ZT, 0.f, 1.f)) * (1.f - YT * YT));
-				W.Set(MX + 3 + Belly, Y, Z, (Z % 7 == 0) ? CMPal::CloudShade : CMPal::Sail);
+				W.Set(MX + 3 + Belly, Y, Z, (Z % 7 == 0 || Y == CYv - Half || Y == CYv + Half - 1) ? CMPal::RugCream : CMPal::Sail);
 			}
 		}
 		for (int32 K = 0; K < 8; ++K) for (int32 J = 0; J < 3 - K / 3; ++J) { W.Set(MX - K, CYv, Deck + H + 1 + J, CMPal::ClothRed); }
@@ -729,6 +804,26 @@ void CMTownProps::BuildShip(FCMVoxelGrid& G, int32 Z0, int32 Masts)
 			const int32 Z = Deck + H - 6 - FMath::RoundToInt(T * (H - 9));
 			W.Set(MX - 4 + FMath::RoundToInt(T * -6.f), CYv - 1 - FMath::RoundToInt(T * 15.f), Z, CMPal::Rope);
 			W.Set(MX - 4 + FMath::RoundToInt(T * -6.f), CYv + FMath::RoundToInt(T * 15.f), Z, CMPal::Rope);
+		}
+	}
+	// Stays: from each mast top forward to the next mast's foot, and from the foremast to the bowsprit.
+	for (int32 M = 3 - N; M < 3; ++M)
+	{
+		const FVector A(MastX[M], CYv, Deck + MastH[M] - 2);
+		const FVector Bp = M < 2 ? FVector(MastX[M + 1] - 1, CYv, Deck + 4) : FVector(XS + L + 14, CYv, Deck + 10);
+		const int32 Steps = FMath::CeilToInt(FVector::Dist(A, Bp));
+		for (int32 K = 0; K <= Steps; ++K)
+		{
+			const FVector P = FMath::Lerp(A, Bp, K / float(Steps));
+			W.Set(FMath::RoundToInt(P.X), FMath::RoundToInt(P.Y), FMath::RoundToInt(P.Z), CMPal::Rope);
+		}
+		// Ratlines across the shrouds every few voxels.
+		for (int32 Z = Deck + 6; Z < Deck + MastH[M] - 10; Z += 4)
+		{
+			const float T = 1.f - (Z - Deck - 3) / float(MastH[M] - 9);
+			const int32 Off = FMath::RoundToInt(T * 15.f);
+			W.Set(MastX[M] - 4 - FMath::RoundToInt(T * 6.f), CYv - 1 - Off, Z, CMPal::Rope);
+			W.Set(MastX[M] - 4 - FMath::RoundToInt(T * 6.f), CYv + Off, Z, CMPal::Rope);
 		}
 	}
 	// Cargo lashed on deck.

@@ -348,6 +348,9 @@ FText ACMNPC::GetSpeakerName() const
 	if (NPCRole == TEXT("Smith")) return NSLOCTEXT("CM", "NPC_Smith", "Smith");
 	if (NPCRole == TEXT("Innkeeper")) return NSLOCTEXT("CM", "NPC_Inn", "Innkeeper");
 	if (NPCRole == TEXT("Fisher")) return Variant == 1 ? NSLOCTEXT("CM", "NPC_Fisher2", "Fishing Girl") : NSLOCTEXT("CM", "NPC_Fisher", "Fishing Boy");
+	if (NPCRole == TEXT("Stablehand")) return NSLOCTEXT("CM", "NPC_Stablehand", "Pell, Stablehand");
+	if (NPCRole == TEXT("Dockmaster")) return NSLOCTEXT("CM", "NPC_Dockmaster", "Dockmaster Ondine");
+	if (NPCRole == TEXT("Trader")) return NSLOCTEXT("CM", "NPC_Trader", "Corwick the Trader");
 	return NSLOCTEXT("CM", "NPC_Villager", "Villager");
 }
 
@@ -402,6 +405,29 @@ TArray<FText> ACMNPC::GetLines() const
 		return {
 			NSLOCTEXT("CM", "Fish1", "Shhh! You'll scare them off. I've had three nibbles already today."),
 			NSLOCTEXT("CM", "Fish2", "Grandpa says the big ones only bite after dark, so I'm staying out late. Don't tell my mom."),
+		};
+	}
+	if (NPCRole == TEXT("Stablehand"))
+	{
+		return {
+			NSLOCTEXT("CM", "Stable1", "Easy there, Bramble. Don't mind her, she bites strangers. And friends. And me."),
+			NSLOCTEXT("CM", "Stable2", "The horses have been skittish since the monsters came into the meadow. They can smell it, I reckon."),
+			NSLOCTEXT("CM", "Stable3", "If you see Clover's lost horseshoe out past the side gate, bring it back, would you?"),
+		};
+	}
+	if (NPCRole == TEXT("Dockmaster"))
+	{
+		return {
+			NSLOCTEXT("CM", "Dock1", "Mind the crates! That lot's bound for the inn, and that lot's bound for nowhere till the tariff's paid."),
+			NSLOCTEXT("CM", "Dock2", "The big ship came in on the morning tide. First trader in weeks brave enough to round the point."),
+			NSLOCTEXT("CM", "Dock3", "Every rope, every barrel, every gull on this pier, I've counted. Well. Not the gulls. They won't hold still."),
+		};
+	}
+	if (NPCRole == TEXT("Trader"))
+	{
+		return {
+			NSLOCTEXT("CM", "Trade1", "Corwick's Trading Company, at your service. Salt, cloth and lamp oil, all the way from over the sea."),
+			NSLOCTEXT("CM", "Trade2", "Business is slow with the road to the meadow so dangerous. Clear it, and I'll stock finer things."),
 		};
 	}
 	switch (Variant % 4)

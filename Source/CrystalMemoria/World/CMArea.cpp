@@ -19,6 +19,7 @@
 #include "World/CMArena.h"
 #include "World/CMTunnel.h"
 #include "World/CMForge.h"
+#include "World/CMChimneySmoke.h"
 #include "World/CMTownProps.h"
 #include "World/CMThicket.h"
 #include "World/CMSea.h"
@@ -283,6 +284,75 @@ namespace
 		else { UE_LOG(LogCrystal, Warning, TEXT("House at (%d, %d) door %d: NO clear path from the door to the %s"), Hs.Min.X, Hs.Min.Y, Hs.Door, Hs.Shop != 0 ? TEXT("counter") : TEXT("middle of the room")); }
 	}
 
+	/**
+	 * v0.8 pass 2: how high the roof stands over a column of a house (voxels above the wall top),
+	 * for every roof shape. Out: which way the shingle courses run there (bRidgeX: the ridge runs
+	 * along X), whether the column is on a gable end, and the half-span of the roof face.
+	 */
+	int32 RoofRise(const FHouse& Hs, int32 X, int32 Y, bool& bRidgeX, bool& bGableEnd, int32& MaxD)
+	{
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const bool bAlongX = (X1 - X0) >= (Y1 - Y0);
+		const int32 DY = FMath::Min(Y - (Y0 - 1), (Y1 + 1) - Y), DX = FMath::Min(X - (X0 - 1), (X1 + 1) - X);
+		const int32 MaxY = ((Y1 + 1) - (Y0 - 1)) / 2, MaxX = ((X1 + 1) - (X0 - 1)) / 2;
+		bRidgeX = bAlongX;
+		int32 D = bAlongX ? DY : DX;
+		MaxD = bAlongX ? MaxY : MaxX;
+		bGableEnd = bAlongX ? (X == X0 - 1 || X == X1 + 1) : (Y == Y0 - 1 || Y == Y1 + 1);
+		if (Hs.RoofShape == 1)
+		{
+			// Hip: every side slopes in.
+			const int32 DE = bAlongX ? DX : DY;
+			if (DE < D) { D = DE; bRidgeX = !bAlongX; }
+			bGableEnd = false;
+		}
+		else if (Hs.RoofShape == 2 && bAlongX && (Hs.Door == 0 || Hs.Door == 1))
+		{
+			// A front gable over the door: a cross roof with its ridge running out to the door side.
+			const int32 Mid = (X0 + X1) / 2;
+			const int32 HW = FMath::Clamp((X1 - X0) / 5, 6, MaxY - 4);
+			const bool bFront = Hs.Door == 0 ? Y >= (Y0 + Y1) / 2 : Y <= (Y0 + Y1) / 2;
+			if (bFront && X >= Mid - HW - 1 && X <= Mid + HW + 1)
+			{
+				const int32 DC = FMath::Min(X - (Mid - HW - 1), (Mid + HW + 1) - X);
+				if (DC > D) { D = DC; bRidgeX = false; MaxD = HW + 1; bGableEnd = Hs.Door == 0 ? Y == Y1 + 1 : Y == Y0 - 1; }
+			}
+		}
+		else if (Hs.RoofShape == 3 && bAlongX)
+		{
+			// Wings: lower cross-gabled wings at both ends of a tall hall.
+			const int32 WW = FMath::Max(16, (X1 - X0 + 3) / 4);
+			const int32 WA = X <= X0 - 1 + WW ? X0 - 1 : (X >= X1 + 1 - WW ? X1 + 1 - WW : INT32_MIN);
+			if (WA != INT32_MIN)
+			{
+				D = FMath::Min(X - WA, WA + WW - X);
+				bRidgeX = false; MaxD = WW / 2;
+				bGableEnd = Y == Y0 - 1 || Y == Y1 + 1;
+			}
+		}
+		return D;
+	}
+
+	/** v0.8 pass 2: the chimney's footprint corner (world voxels) and its top, for a house with smoke. */
+	FIntVector ChimneyAt(const FHouse& Hs)
+	{
+		const int32 X0 = Hs.Min.X * TileVoxels, Y0 = Hs.Min.Y * TileVoxels;
+		const int32 X1 = (Hs.Max.X + 1) * TileVoxels - 1, Y1 = (Hs.Max.Y + 1) * TileVoxels - 1;
+		const bool bAlongX = (X1 - X0) >= (Y1 - Y0);
+		// Part way down the back slope, toward one end, so it stands clear of the ridge line.
+		const int32 CX = bAlongX ? X0 + (X1 - X0) * 3 / 4 - 2 : (X0 + X1) / 2 - 6;
+		const int32 CY = bAlongX ? (Y0 + Y1) / 2 - 7 : Y0 + (Y1 - Y0) / 4;
+		int32 Top = 0;
+		for (int32 Y = CY; Y < CY + 4; ++Y)
+			for (int32 X = CX; X < CX + 4; ++X)
+			{
+				bool bR, bG; int32 M;
+				Top = FMath::Max(Top, Hs.GroundZ + HouseWallH + RoofRise(Hs, X, Y, bR, bG, M));
+			}
+		return FIntVector(CX, CY, FMath::Min(Top + 5, Hs.TopZ + 2));
+	}
+
 	/** A plaster-and-timber house with a pitched roof, a recessed door and windows. */
 	void BuildHouse(const FWorldGrid& W, const FHouse& Hs)
 	{
@@ -302,8 +372,18 @@ namespace
 			{
 				if (X - W.OX < -1 || Y - W.OY < -1 || X - W.OX > W.G.SX || Y - W.OY > W.G.SY) continue;
 				const bool bInside = X >= X0 && X <= X1 && Y >= Y0 && Y <= Y1;
-				const int32 D = bAlongX ? FMath::Min(Y - (Y0 - 1), (Y1 + 1) - Y) : FMath::Min(X - (X0 - 1), (X1 + 1) - X);
+				bool bRidgeX = bAlongX, bGable = false; int32 MaxD = 0;
+				const int32 D = RoofRise(Hs, X, Y, bRidgeX, bGable, MaxD);
 				const int32 RoofZ = WallTop + D;
+				// Half-timbering: posts every 12 voxels, rails at sill and mid height, braces in the upper panels.
+				auto TimberAt = [&](int32 U, int32 Z) -> bool
+				{
+					if (!Hs.bTimber) return false;
+					const int32 Hh = Z - Z0, Uu = ((U % 12) + 12) % 12;
+					if (Uu == 0 || Hh == 1 || Hh == 11) return true;
+					if (Hh > 11 && Hh < HouseWallH - 1) { return Uu == Hh - 11 || Uu == 23 - Hh; }
+					return Z >= WallTop && (Uu == 6 || Z == WallTop);
+				};
 				if (bInside)
 				{
 					// Hollow: walls two voxels thick around a plank floor.
@@ -318,12 +398,23 @@ namespace
 							uint8 Col = CMHash01(X >> 1, Y >> 1, Z >> 1, 73) < 0.18f ? CMPal::Plaster1 : CMPal::Plaster0;
 							if (bCorner && bOuter && Z < WallTop) Col = CMPal::WoodDark;
 							else if (Z == WallTop - 1) Col = CMPal::WoodDark;
+							else if (bOuter && TimberAt((X == X0 || X == X1) ? Y : X, Z)) Col = CMPal::WoodDark;
 							W.Set(X, Y, Z, Col);
 						}
 					}
 					else
 					{
 						W.Set(X, Y, Z0, ((bAlongX ? X : Y) / 3) & 1 ? CMPal::Wood0 : CMPal::Wood1); // floorboards
+						// Wings: close the hall's gable ends over the wing roofs (above the ceiling only).
+						if (Hs.RoofShape == 3 && bAlongX)
+						{
+							const int32 WW = FMath::Max(16, (X1 - X0 + 3) / 4);
+							if (X == X0 + WW || X == X1 - WW)
+							{
+								const int32 HallZ = WallTop + FMath::Min(Y - (Y0 - 1), (Y1 + 1) - Y);
+								for (int32 Z = WallTop; Z <= HallZ - 2; ++Z) { W.Set(X, Y, Z, TimberAt(Y, Z) ? CMPal::WoodDark : CMPal::Plaster0); }
+							}
+						}
 					}
 				}
 				W.Set(X, Y, RoofZ - 1, Roof[1]);
@@ -331,12 +422,10 @@ namespace
 				// voxels wide, staggered half a tile course to course. The seams between tiles are
 				// left open down to the darker underlayer, so they read as real gaps.
 				{
-					const int32 MaxD = bAlongX ? ((Y1 + 1) - (Y0 - 1)) / 2 : ((X1 + 1) - (X0 - 1)) / 2;
-					const int32 A = bAlongX ? X : Y;
+					const int32 A = bRidgeX ? X : Y;
 					const int32 Course = D / 2;
 					const int32 Shift = (Course & 1) * 2;
 					const int32 Tile = (A + Shift + 64) / 4, Pos = (A + Shift + 64) % 4;
-					const bool bGable = bAlongX ? (X == X0 - 1 || X == X1 + 1) : (Y == Y0 - 1 || Y == Y1 + 1);
 					const bool bSeam = Pos == 0 && !bGable && D < MaxD - 1 && D > 0;
 					if (!bSeam)
 					{
@@ -399,6 +488,27 @@ namespace
 			const int32 LS = SideLen(0);
 			Window(0, LS / 3);
 			Window(0, LS - 1 - LS / 3);
+		}
+		// v0.8 pass 2: a stone stoop with a step and two short newel posts at the door.
+		if (Hs.bSteps)
+		{
+			for (int32 Dp = -1; Dp >= -4; --Dp)
+				for (int32 U = C - 8; U <= C + 7; ++U) { FaceSet(Door, U, Z0, Dp, (U + Dp) & 1 ? CMPal::Stone2 : CMPal::Stone1); }
+			for (const int32 U : { C - 8, C + 7 })
+				for (int32 Z = Z0 + 1; Z <= Z0 + 4; ++Z) { FaceSet(Door, U, Z, -4, Z == Z0 + 4 ? CMPal::Stone2 : CMPal::Stone0); }
+		}
+		// v0.8 pass 2: a stone chimney stack where the map shows smoke.
+		if (Hs.bSmoke)
+		{
+			const FIntVector Ch = ChimneyAt(Hs);
+			for (int32 Z = WallTop - 2; Z <= Ch.Z; ++Z)
+				for (int32 Y = Ch.Y; Y < Ch.Y + 4; ++Y)
+					for (int32 X = Ch.X; X < Ch.X + 4; ++X)
+					{
+						const bool bRim = X == Ch.X || X == Ch.X + 3 || Y == Ch.Y || Y == Ch.Y + 3;
+						if (Z == Ch.Z && !bRim) { W.Set(X, Y, Z, CMPal::Black); continue; }
+						W.Set(X, Y, Z, Z >= Ch.Z - 1 ? CMPal::Stone2 : (CMHash01(X, Y, Z / 2, 79) < 0.5f ? CMPal::Stone0 : CMPal::Stone1));
+					}
 		}
 	}
 
@@ -1060,7 +1170,9 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 	 */
 	int32 CliffStyle(int32 TX, int32 TY, bool bFreshwater)
 	{
-		if (!bFreshwater) return 1;
+		// v0.8 pass 2: Tidewell's cliffs take the Meadow's rock-wall look too (strata with the odd
+		// boulder outcrop).
+		if (!bFreshwater) return CMHash01(TX / 11, TY / 9, 0, 211) < 0.22f ? 1 : 0;
 		if (TX >= 86) return 1;
 		return CMHash01(TX / 11, TY / 9, 0, 211) < 0.28f ? 1 : 0;
 	}
@@ -1467,7 +1579,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					const uint8 V = G.Get(X, Y, Z);
 					if (!V) continue;
 					const bool bInside = WX >= X0 && WX <= X1 && WY >= Y0 && WY <= Y1;
-					if (IsRoofColor(V) || (!bInside && Z >= WallTop - 1)) { PieceGrids[0].Set(X, Y, Z, V); continue; }
+					// v0.8 pass 2: everything above the wall top (gable ends, chimneys) lifts away with the roof.
+					if (IsRoofColor(V) || (!bInside && Z >= WallTop - 1) || Z >= WallTop) { PieceGrids[0].Set(X, Y, Z, V); continue; }
 					if (Z < CutZ || !bInside) { WallGrid.Set(X, Y, Z, V); continue; }
 					// Upper wall: the nearest side (1 north, 2 south, 3 east, 4 west).
 					const int32 DN = WY - Y0, DS = Y1 - WY, DE = X1 - WX, DW = WX - X0;
@@ -2289,6 +2402,11 @@ void ACMArea::FindHouses()
 				if (const TPair<uint8, uint8>* RC = RoofColors.Find(Roof)) { Hs.Roof0 = RC->Key; Hs.Roof1 = RC->Value; }
 				const FString Kind = B->Get(TEXT("kind"));
 				Hs.Interior = Kind == TEXT("inn") ? InteriorInn : Kind == TEXT("tavern") ? InteriorTavern : B->Has(TEXT("start")) ? InteriorHero : InteriorHome;
+				const FString Shape = B->Get(TEXT("shape"));
+				Hs.RoofShape = Shape == TEXT("hip") ? 1 : Shape == TEXT("cross") ? 2 : Shape == TEXT("wings") ? 3 : 0;
+				Hs.bTimber = B->Get(TEXT("timber")) == TEXT("1");
+				Hs.bSmoke = B->Get(TEXT("smoke")) == TEXT("1");
+				Hs.bSteps = B->Get(TEXT("steps")) == TEXT("1");
 				if (B->Has(TEXT("forge_x"))) { Hs.ForgeVX = FCString::Atoi(*B->Get(TEXT("forge_x"))) * TileVoxels + TileVoxels / 2; }
 			}
 			// A shopkeeper (items) or smith (weapons and armor) placed inside makes it a shop.
@@ -2722,6 +2840,9 @@ void ACMArea::UpdateRoofCutaway()
 		// Inside this house: the roof, tall furniture stays, and the walls facing the camera fade.
 		const bool bInside = HeroLoc.X >= A.X + Hs.Min.X * TileSize && HeroLoc.X <= A.X + (Hs.Max.X + 1) * TileSize
 			&& HeroLoc.Y >= A.Y + Hs.Min.Y * TileSize && HeroLoc.Y <= A.Y + (Hs.Max.Y + 1) * TileSize;
+		const bool bBehind = Map.Props.Num() > 0 // the v0.8 maps (with [props]) only
+			&& HeroLoc.Y < A.Y + Hs.Min.Y * TileSize && HeroLoc.Y > A.Y + (Hs.Min.Y - 4) * TileSize
+			&& HeroLoc.X > A.X + (Hs.Min.X - 0.5f) * TileSize && HeroLoc.X < A.X + (Hs.Max.X + 1.5f) * TileSize;
 		static const FVector2D Normals[HousePieces] = { FVector2D::ZeroVector, FVector2D(0, -1), FVector2D(0, 1), FVector2D(1, 0), FVector2D(-1, 0), FVector2D::ZeroVector };
 		for (int32 P = 0; P < HousePieces; ++P)
 		{
@@ -2731,6 +2852,10 @@ void ACMArea::UpdateRoofCutaway()
 			if (bInside)
 			{
 				T = (P == 0) ? 1.f : (P == 5 ? 0.f : (FVector2D::DotProduct(Normals[P], FVector2D(ToCam2D)) > 0.3f ? 1.f : 0.f));
+			}
+			else if (P == 0 && bBehind)
+			{
+				T = 1.f; // v0.8 pass 2: the hero just behind (north of) the house: its roof lifts so they stay in view
 			}
 			PieceTarget[K] = T;
 		}
@@ -3070,11 +3195,25 @@ void ACMArea::SpawnTownFolk()
 			NPCLoc = GetActorLocation() + FVector((Hs.KeeperVoxel.X + 0.5f) * VoxelSize, (Hs.KeeperVoxel.Y + 0.5f) * VoxelSize,
 				(Hs.GroundZ + 1 - BaseZ) * VoxelSize + 92.f);
 		}
+		// v0.8 pass 2: the innkeeper behind the inn's bar, the trader behind the Trading Company's desk.
+		else if (Houses.IsValidIndex(HouseIdx) && ((RoleName == TEXT("Innkeeper") && Houses[HouseIdx].Interior == InteriorInn) ||
+			(RoleName == TEXT("Trader") && Houses[HouseIdx].Interior == InteriorTavern)))
+		{
+			const FHouse& Hs = Houses[HouseIdx];
+			const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3, IY0 = Hs.Min.Y * TileVoxels + 2;
+			const int32 MidX = (IX0 + IX1) / 2;
+			const FVector2D V = RoleName == TEXT("Innkeeper") ? FVector2D(MidX + 14.5f, IY0 + 12.5f) : FVector2D(MidX + 20.5f, IY0 + 4.5f);
+			NPCLoc = GetActorLocation() + FVector(V.X * VoxelSize, V.Y * VoxelSize, (Hs.GroundZ + 1 - BaseZ) * VoxelSize + 92.f);
+		}
 		const FTransform T(FRotator::ZeroRotator, NPCLoc);
 		if (ACMNPC* NPC = World->SpawnActorDeferred<ACMNPC>(ACMNPC::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
 		{
 			NPC->NPCRole = RoleName;
 			NPC->Variant = RoleName == TEXT("Villager") ? VillagerIndex++ : (RoleName == TEXT("Fisher") ? FisherIndex++ : 0);
+			// v0.8 pass 2: the new townsfolk wear villager bodies the four strollers don't use.
+			if (RoleName == TEXT("Stablehand")) { NPC->Variant = 5; }
+			else if (RoleName == TEXT("Dockmaster")) { NPC->Variant = 6; }
+			else if (RoleName == TEXT("Trader")) { NPC->Variant = 11; }
 			NPC->FinishSpawning(T);
 		}
 	}
@@ -3121,6 +3260,25 @@ void ACMArea::SpawnTownFolk()
 			Door->Width = 8.f * VoxelSize;
 			Door->Height = 20.f * VoxelSize;
 			Door->FinishSpawning(T);
+		}
+	}
+	// v0.8 pass 2: smoke from the chimneys of the houses that have one.
+	{
+		TArray<FVector> Tops;
+		for (const FHouse& Hs : Houses)
+		{
+			if (!Hs.bSmoke) continue;
+			const FIntVector Ch = ChimneyAt(Hs);
+			Tops.Add(GetActorLocation() + FVector((Ch.X + 2.f) * VoxelSize, (Ch.Y + 2.f) * VoxelSize, (Ch.Z + 1 - BaseZ) * VoxelSize));
+		}
+		if (Tops.Num() > 0)
+		{
+			const FTransform T(GetActorLocation());
+			if (ACMChimneySmoke* Sm = World->SpawnActorDeferred<ACMChimneySmoke>(ACMChimneySmoke::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Sm->Tops = Tops;
+				Sm->FinishSpawning(T);
+			}
 		}
 	}
 	// v0.7.1: the smith's forge on the weapon shop's north wall.
