@@ -125,5 +125,7 @@ protected:
 	float LastHitTime = -100.f;
 	float FlashAmount = 0.f;
 	float DeathTime = 0.f;
+	/** The subclass poses its own death (the hero falls over) instead of the shrink-and-vanish. */
+	bool bOwnDeathAnim = false;
 	float BodyYaw = 0.f;
 };

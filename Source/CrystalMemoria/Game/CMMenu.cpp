@@ -2073,14 +2073,14 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 	// Gamepad buttons in braces draw as pixel buttons.
 	static const FRow Rows[] = {
 		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("{LS}") },
-		{ TEXT("Sword (hold to charge a spin)"), TEXT("J / Left mouse"), TEXT("{Y} / {RT}") },
+		{ TEXT("Sword (hold to charge a spin)"), TEXT("J / Left mouse"), TEXT("{Y}") },
 		{ TEXT("Block with the shield"), TEXT("Left Ctrl / mouse thumb"), TEXT("{LT}") },
 		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("{X}") },
 		{ TEXT("Fire spell"), TEXT("L"), TEXT("{B}") },
 		{ TEXT("Potion (and other D-pad items)"), TEXT("1-4 (Q = 1)"), TEXT("{DPad}") },
 		{ TEXT("Jump (once you have the Jumping Boots)"), TEXT("Space, or its button"), TEXT("the button you put them on") },
 		{ TEXT("Interact: talk, open, read, buy"), TEXT("E"), TEXT("{A}") },
-		{ TEXT("Dodge"), TEXT("Shift"), TEXT("{RB}") },
+		{ TEXT("Dodge"), TEXT("Shift"), TEXT("{RT}") },
 		{ TEXT("Turn the camera"), TEXT("Z / C, middle-mouse drag"), TEXT("{RS}") },
 		{ TEXT("Zoom (3 levels)"), TEXT("V / mouse wheel"), TEXT("{R3}") },
 		{ TEXT("Menu"), TEXT("Esc / Tab"), TEXT("{Start}") },

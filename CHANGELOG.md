@@ -6,7 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-14
+
+A new hero, new moves, and R2 is now the dodge.
+
+### Added
+- **The new hero** from the Model Workshop (Hero Test 3): a 3 cm voxel model, rigged on a new
+  skeleton with wrists and ankles, and smooth skin at the neck, shoulders, elbows, wrists, hips,
+  knees and ankles. His hair and tunic hem sway with springs. The Leather Armor shows as a laced
+  vest over the tunic. Built by `Tools/gen_hero3_skel.py` from `Tools/hero/HeroTest3.cmmodel.json`.
+- **New moves:** a forward **roll** when you dodge (you roll the way you move); a **fall** when
+  you're beaten, instead of shrinking away; **bow** draw, two-handed **spell cast**, drinking a
+  **potion** or herb, reaching out to **open, read or look**, and a **flinch** away from each hit.
+  Sword cuts step into a lunge, the wrist snaps through the cut, and the feet stay flat through
+  each stride.
+- **Leather Armor has its own icon**, a laced vest; the tunic icon matches the new tunic.
+
 ### Changed
+- **R2 / RT dodges** (Shift on the keyboard). It used to swing the sword, which Y / J / left
+  mouse still do. **RB no longer dodges**: in play it does nothing now, and in the menu it still
+  switches tabs. The Controls page and the README show the new buttons. The dodge still costs
+  stamina.
+- **The pause menu has tabs**: Equipment, Items, Map, Files and Options. The Items tab holds your
+  usable items and ten Key Item boxes; Equipment lists tools on their own line.
+- **Sword, scabbard and shield redesign** at 3 cm detail: dagger, short sword and crystal blade;
+  the iron-rimmed wooden shield, the steel heater with a crystal emblem and the driftwood buckler.
+  The sheathed sword crosses the back with the hilt over the left shoulder. All of it, and the
+  lantern, now sits on the new hero; a raised kite shield stands upright instead of lying across
+  the chest.
+- **The Crystal Snapper's legs** no longer come apart from its shell: they are solid, tucked under
+  the shell, and the feet tip as it walks.
 - **Lilytoads are harmless pond animals now**, not enemies. They hop about the Meadow's ponds and
   river banks, puff their throats and croak, and flick their tongues at passing flies. Come too
   close and they hop away or plop into the water, then surface again a little later. Nothing can
@@ -507,7 +536,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...v0.7.5
 [0.7.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.0...v0.6.1

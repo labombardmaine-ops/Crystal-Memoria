@@ -36,10 +36,17 @@ namespace
 		TEXT("...KSSSSK..."), TEXT("..KSPPPPSK.."), TEXT(".KSPPPPPPSK."), TEXT(".KPPWPPPPPK."),
 		TEXT(".KPWPPPPPPK."), TEXT(".KPPPPPPPPK."), TEXT("..KPPPPPPK.."), TEXT("...KKKKKK..."),
 	};
+	// v0.7.5: the Hero Test 3 tunic: rose with a leather strap across it and a buckled belt.
 	const TCHAR* const KitTunicIcon[12] = {
-		TEXT("..KKK..KKK.."), TEXT(".KMMKrrKMMK."), TEXT("KMMCKrrKCMMK"), TEXT("KMCCCrrCCCMK"),
-		TEXT("KKKCCCCCCKKK"), TEXT("..KCCCCCCK.."), TEXT("..KBBGGBBK.."), TEXT("..KCCCCCCK.."),
+		TEXT("..KKK..KKK.."), TEXT(".KCCKccKBBK."), TEXT("KCCCKccKBCCK"), TEXT("KCCCCCBBCCCK"),
+		TEXT("KKKCCBBCCKKK"), TEXT("..KCBBCCCK.."), TEXT("..KBBSSBBK.."), TEXT("..KCCCCCCK.."),
 		TEXT("..KCCCCCCK.."), TEXT("..KcCCCCcK.."), TEXT("..KccccccK.."), TEXT("..KKKKKKKK.."),
+	};
+	// Leather Armor: a laced boiled-leather vest over the rose sleeves.
+	const TCHAR* const KitVestIcon[12] = {
+		TEXT("..KKK..KKK.."), TEXT(".KCCKKKKCCK."), TEXT("KCCKbBGBbKCK"), TEXT("KCCKbBGBbKCK"),
+		TEXT("KKKKbBGBbKKK"), TEXT("...KbBGBbK.."), TEXT("...KBBSBBK.."), TEXT("...KbBGBbK.."),
+		TEXT("...KbBGBbK.."), TEXT("...KBBBBBK.."), TEXT("...KcCCCcK.."), TEXT("...KKKKKKK.."),
 	};
 	const TCHAR* const KitShieldIcon[12] = {
 		TEXT("...KKKKKK..."), TEXT(".KKbbbbbbKK."), TEXT(".KbBbbbbBbK."), TEXT("KbbBbbbbBbbK"),
@@ -158,6 +165,7 @@ namespace
 		if (Icon == TEXT("Fire")) return KitFireIcon;
 		if (Icon == TEXT("Potion")) return KitPotionIcon;
 		if (Icon == TEXT("Tunic")) return KitTunicIcon;
+		if (Icon == TEXT("Vest")) return KitVestIcon;
 		if (Icon == TEXT("Shield")) return KitShieldIcon;
 		if (Icon == TEXT("Coin")) return KitCoinIcon;
 		if (Icon == TEXT("Crystal")) return KitCrystalIcon;

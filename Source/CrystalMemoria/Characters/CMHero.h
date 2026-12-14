@@ -240,6 +240,8 @@ public:
 	/** Test run for v0.7.1: 1 the lantern flow, 2 the bag rows, 3 walking the big pier. Logs "T071" PASS/FAIL lines. */
 	UFUNCTION(Exec) void CMTest071(int32 Which);
 	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
+	/** Dev: play an action pose (1 bow, 2 cast, 3 potion, 4 interact, 5 hurt). */
+	UFUNCTION(Exec) void CMAct(int32 Kind, float Seconds = 0.6f) { StartAct((uint8)Kind, Seconds); }
 	/** Tuning helper: sets the tilt-shift f-stop and sensor width (mm). */
 	UFUNCTION(Exec) void CMTiltShift(float Fstop, float SensorWidth);
 	/** Dev: orbit the camera to a yaw (degrees, default view is -90). */
@@ -374,9 +376,17 @@ private:
 		float X = 0.f, V = 0.f;
 		float Step(float Target, float Dt, float Freq, float Damp)
 		{
+			// Small substeps keep the stiff springs stable on slow frames (v0.7.5: a boss fight at
+			// low frame rate could blow up the torso spring), and a bad value never sticks.
 			const float W = 2.f * PI * Freq;
-			V += (W * W * (Target - X) - 2.f * Damp * W * V) * Dt;
-			X += V * Dt;
+			const int32 N = FMath::Clamp(FMath::CeilToInt(Dt * 240.f), 1, 16);
+			const float H = Dt / N;
+			for (int32 I = 0; I < N; ++I)
+			{
+				V += (W * W * (Target - X) - 2.f * Damp * W * V) * H;
+				X += V * H;
+			}
+			if (!FMath::IsFinite(X) || !FMath::IsFinite(V) || FMath::Abs(X) > 720.f) { X = FMath::IsFinite(Target) ? Target : 0.f; V = 0.f; }
 			return X;
 		}
 	};
@@ -405,6 +415,25 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ForearmR;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Sword;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> ShieldPart;
+	/** v0.7.5 (Hero Test 3): wrists and ankles. They drive the HandL/R and FootL/R bones. */
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> HandL;
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> HandR;
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> FootL;
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> FootR;
+	USceneComponent* AddJoint(FName Name, USceneComponent* Parent, const FVector& OffsetCm);
+	/** Where the torso pivot (the hips) rests, in BodyRoot space (cm). */
+	FVector TorsoRest = FVector::ZeroVector;
+	/** One-shot actions blended over the arms and body: 1 bow, 2 cast, 3 potion, 4 interact, 5 hurt. */
+	enum : uint8 { ActBow = 1, ActCast = 2, ActPotion = 3, ActInteract = 4, ActHurt = 5 };
+	uint8 ActKind = 0;
+	float ActTime = -1.f, ActDuration = 0.f;
+	FVector HurtFrom = FVector::ForwardVector;
+	void StartAct(uint8 Kind, float Duration);
+	/** 0..1 weight of the current action: quick in, held, eased out. */
+	float ActWeight() const;
+	void AnimateDeath(float DeltaSeconds);
+	void PoseRoll(float DeltaSeconds);
+	bool bRollPosed = false;
 	/** The spin attack's blade swoosh: a see-through ribbon of light that follows the blade round. */
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Swoosh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> SwooshBase;

@@ -31,9 +31,9 @@ namespace CMItems
 			}
 			// --- Armor ---
 			Add(TEXT("TravelersTunic"), NSLOCTEXT("CM", "ItemTunic", "Traveler's Tunic"), ECMEquipSlot::Armor, 0, 1,
-				NSLOCTEXT("CM", "ItemTunicD", "Rose linen trimmed in lavender. Light and warm."), TEXT("Tunic"), 0);
+				NSLOCTEXT("CM", "ItemTunicD", "Rose linen with a leather strap across the chest. Light and warm."), TEXT("Tunic"), 0);
 			Add(TEXT("LeatherArmor"), NSLOCTEXT("CM", "ItemLeather", "Leather Armor"), ECMEquipSlot::Armor, 0, 3,
-				NSLOCTEXT("CM", "ItemLeatherD", "A boiled-leather vest worn over the tunic. Turns aside teeth and thorns."), TEXT("Tunic"), 90).Look = 1;
+				NSLOCTEXT("CM", "ItemLeatherD", "A boiled-leather vest worn over the tunic. Turns aside teeth and thorns."), TEXT("Vest"), 90).Look = 1;
 			// --- Shields ---
 			{
 				FCMItemDef& D = Add(TEXT("WoodenShield"), NSLOCTEXT("CM", "ItemWoodShield", "Wooden Shield"), ECMEquipSlot::Shield, 0, 1,

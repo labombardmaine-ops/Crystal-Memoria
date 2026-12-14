@@ -279,7 +279,7 @@ void ACMCombatCharacter::Tick(float DeltaSeconds)
 		if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("Flash"), FlashAmount); }
 	}
 
-	if (bDead)
+	if (bDead && !bOwnDeathAnim)
 	{
 		// Shrink, spin and vanish.
 		const float T = (GetWorld()->GetTimeSeconds() - DeathTime) / 0.5f;

@@ -54,6 +54,7 @@ ACMHero::ACMHero()
 	HitInvulnerability = 0.9f;
 	SetDefaultBinds();
 	BodyVoxelSize = 6.f;
+	bOwnDeathAnim = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SwooshFinder(TEXT("/Game/Voxel/M_Swoosh.M_Swoosh"));
@@ -339,10 +340,13 @@ static constexpr float GearScale = 0.5f;
 // Where the sheathed sword and scabbard sit on the torso (body voxels) and how they lie: the
 // grip rises beside the head over the LEFT shoulder, the blade runs down the back to the right
 // hip, lying flat against it (thickness along the body's X).
-static const FVector SheathOffset(-5.67f, -7.67f, 17.33f);
+static const FVector SheathOffset(-5.0f, -7.67f, 18.33f);
 static const FRotator SheathRot(-52.7f, 91.6f, 90.f);
 // The grip sits in the new, wider-set fist.
-static const FVector SwordHandOffset(0.5f, 0.75f, -4.4f);
+// v0.7.5: relative to the right wrist (HandR); the grip sits in Hero Test 3's fist.
+static const FVector SwordHandOffset(0.7f, 0.f, -1.5f);
+// The shield strapped to the outside of the left forearm (body voxels from the elbow).
+static const FVector ShieldArmOffset(0.4f, -3.4f, -2.2f);
 
 namespace
 {
@@ -609,13 +613,19 @@ void ACMHero::BuildBody()
 	Shin.Box(0, 0, 5, 3, 3, 6, HeroPants);
 	Shin.Box(0, 0, 5, 0, 3, 6, HeroPantsDark);
 	Shin.Box(3, 0, 6, 3, 3, 6, HeroPantsDark);  // knee
-	LegL = AddPart(TEXT("LegL"), Thigh, FVector(2, 2, 7), nullptr, FVector(0, -2.1f, 14));
-	LegR = AddPart(TEXT("LegR"), Thigh, FVector(2, 2, 7), nullptr, FVector(0, 2.1f, 14));
-	ShinL = AddPart(TEXT("ShinL"), Shin, FVector(2, 2, 7), LegL, FVector(0, 0, -7));
-	ShinR = AddPart(TEXT("ShinR"), Shin, FVector(2, 2, 7), LegR, FVector(0, 0, -7));
+	// v0.7.5: the joints sit where Hero Test 3's are (Tools/gen_hero3_skel.py, BONES), given in cm
+	// and turned into body voxels here. The skinned body copies each part's pose onto its bone.
+	const float U = 1.f / BodyVoxelSize;
+	LegL = AddPart(TEXT("LegL"), Thigh, FVector(2, 2, 7), nullptr, FVector(-1, -18.5f, 76) * U);
+	LegR = AddPart(TEXT("LegR"), Thigh, FVector(2, 2, 7), nullptr, FVector(-2, 22.5f, 76) * U);
+	ShinL = AddPart(TEXT("ShinL"), Shin, FVector(2, 2, 7), LegL, FVector(-1, -7, -31) * U);
+	ShinR = AddPart(TEXT("ShinR"), Shin, FVector(2, 2, 7), LegR, FVector(1, 6, -31) * U);
+	FootL = AddJoint(TEXT("FootL"), ShinL, FVector(-2, -4.5f, -30));
+	FootR = AddJoint(TEXT("FootR"), ShinR, FVector(-2, 4.5f, -30));
 
 	FCMVoxelGrid Body = MakeTorsoGrid(0);
-	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 4.5f, 0), nullptr, FVector(0, 0, 14));
+	TorsoRest = FVector(-1, 2, 78);
+	Torso = AddPart(TEXT("Torso"), Body, FVector(3, 4.5f, 0), nullptr, TorsoRest * U);
 
 	// Arms: short rose sleeve with a lavender cuff, bare forearm, leather bracer with gold.
 	FCMVoxelGrid Upper(3, 3, 6);
@@ -628,10 +638,12 @@ void ACMHero::BuildBody()
 	Fore.Box(0, 0, 3, 2, 2, 3, LeatherDark);
 	Fore.Set(2, 1, 2, Gold);
 	Fore.Box(0, 0, 0, 2, 2, 0, Skin);
-	ArmL = AddPart(TEXT("ArmL"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(0, -6.f, 11.5f));
-	ArmR = AddPart(TEXT("ArmR"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(0, 6.f, 11.5f));
-	ForearmL = AddPart(TEXT("ForearmL"), Fore, FVector(1.5f, 1.5f, 6), ArmL, FVector(0, 0, -6));
-	ForearmR = AddPart(TEXT("ForearmR"), Fore, FVector(1.5f, 1.5f, 6), ArmR, FVector(0, 0, -6));
+	ArmL = AddPart(TEXT("ArmL"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(-3, -42, 69) * U);
+	ArmR = AddPart(TEXT("ArmR"), Upper, FVector(1.5f, 1.5f, 6), Torso, FVector(-3, 41, 69) * U);
+	ForearmL = AddPart(TEXT("ForearmL"), Fore, FVector(1.5f, 1.5f, 6), ArmL, FVector(1, -7, -29) * U);
+	ForearmR = AddPart(TEXT("ForearmR"), Fore, FVector(1.5f, 1.5f, 6), ArmR, FVector(2, 7, -29) * U);
+	HandL = AddJoint(TEXT("HandL"), ForearmL, FVector(7, -6, -22));
+	HandR = AddJoint(TEXT("HandR"), ForearmR, FVector(7, 6, -22));
 
 	// Head: chestnut hair with a full fringe,
 	// large violet eyes.
@@ -653,11 +665,11 @@ void ACMHero::BuildBody()
 	for (int32 Y : { 1, 2, 3, 4, 6, 7, 8, 9 }) { H.Set(10, Y, 6, HeroHair); } // fringe
 	for (int32 Y : { 1, 3, 4, 7, 8, 9 }) { H.Set(10, Y, 5, HeroHair); }
 	H.Set(10, 1, 4, HeroHairDark); H.Set(10, 9, 4, HeroHairDark);
-	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
+	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(-1, -0.5f, 84) * U);
 
 	// Weapon, scabbard and shield meshes are rebuilt from the worn gear (RefreshEquipmentLook).
 	// Gear grids are fine (3 cm): pivots are in fine voxels and the parts are scaled by GearScale.
-	Sword = AddPart(TEXT("Sword"), MakeWeaponGrid(nullptr), FVector(3.f, 7.f, 2.f), ForearmR, SwordHandOffset);
+	Sword = AddPart(TEXT("Sword"), MakeWeaponGrid(nullptr), FVector(3.f, 7.f, 2.f), HandR, SwordHandOffset);
 	Sword->SetRelativeScale3D(FVector(GearScale));
 	// The scabbard crosses the back with the hilt over the LEFT shoulder (the right hand draws
 	// across the body).
@@ -667,7 +679,7 @@ void ACMHero::BuildBody()
 	SetSwordSheathed(true);
 
 	FCMVoxelGrid Sh = MakeShieldGrid(0);
-	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(9.f, 4.f, 9.f), ForearmL, FVector(0.3f, -2.0f, -2.2f));
+	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(9.f, 4.f, 9.f), ForearmL, ShieldArmOffset);
 	ShieldPart->SetRelativeScale3D(FVector(GearScale));
 	SetupSkelBody();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
@@ -724,9 +736,9 @@ void ACMHero::CreateInput()
 	Map(MoveRightAction, EKeys::A, true); Map(MoveRightAction, EKeys::Left, true);
 	Map(MoveRightAction, EKeys::Gamepad_LeftX, false, true);
 	// Matches the HUD's action wheel: Y sword (top), X bow (left), B fire (right), A interact (bottom).
-	// The left mouse button and the right trigger always swing the sword; Y, X, B and the D-pad
+	// The left mouse button always swings the sword (RT / R2 dodges); Y, X, B and the D-pad
 	// (J, K, L and 1-4 / Q on the keyboard) use whatever the player put on them (Equipment tab).
-	Map(AttackAction, EKeys::LeftMouseButton); Map(AttackAction, EKeys::Gamepad_RightTrigger);
+	Map(AttackAction, EKeys::LeftMouseButton);
 	{
 		static const TCHAR* Names[NumBinds] = { TEXT("IA_SlotY"), TEXT("IA_SlotX"), TEXT("IA_SlotB"), TEXT("IA_SlotUp"), TEXT("IA_SlotRight"), TEXT("IA_SlotDown"), TEXT("IA_SlotLeft") };
 		for (int32 I = 0; I < NumBinds; ++I) { SlotActions[I] = MakeAction(Names[I], EInputActionValueType::Boolean); }
@@ -739,7 +751,7 @@ void ACMHero::CreateInput()
 		Map(SlotActions[BindDLeft], EKeys::Gamepad_DPad_Left); Map(SlotActions[BindDLeft], EKeys::Four);
 	}
 	Map(ContextAction, EKeys::Gamepad_FaceButton_Bottom);
-	Map(DodgeAction, EKeys::LeftShift); Map(DodgeAction, EKeys::Gamepad_RightShoulder);
+	Map(DodgeAction, EKeys::LeftShift); Map(DodgeAction, EKeys::Gamepad_RightTrigger); // RT / R2 (RB is free: menu tabs only)
 	// Space jumps too, once the Jumping Boots are found.
 	Map(JumpAction, EKeys::SpaceBar);
 	// Camera: right stick orbits (X) and tilts (Y); Z / C or middle-mouse drag orbit; R3 / V zoom out.
@@ -920,12 +932,14 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 	{
 		BodyYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		StartAct(ActInteract, 0.45f);
 		Chest->Open(this);
 	}
 	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
 	{
 		BodyYaw = (I->GetInteractPoint() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		StartAct(ActInteract, 0.45f);
 		I->Interact(this);
 	}
 }
@@ -1066,6 +1080,7 @@ void ACMHero::OnDodge(const FInputActionValue& V)
 	if (!UseStamina(DodgeStamina)) { CMSfx::Play(this, TEXT("UIError"), 0.3f, 1.2f, 0.f); return; }
 	const FVector Dir = CameraRelative(InputRight, InputUp);
 	DodgeDir = Dir.IsNearlyZero() ? FacingVector() : Dir.GetSafeNormal();
+	BodyYaw = DodgeDir.Rotation().Yaw; // roll the way he goes
 	DodgeTime = 0.f;
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
@@ -1320,6 +1335,7 @@ void ACMHero::OnBow(const FInputActionValue& V)
 	ChargeProgress = 0.f;
 	SpawnProjectile(ECMProjectileKind::Arrow);
 	CMSfx::Play(this, TEXT("BowRelease"), 0.7f);
+	StartAct(ActBow, 0.5f);
 }
 
 void ACMHero::OnFireSpell(const FInputActionValue& V)
@@ -1338,6 +1354,7 @@ void ACMHero::OnFireSpell(const FInputActionValue& V)
 	ChargeProgress = 0.f;
 	SpawnProjectile(ECMProjectileKind::Fireball);
 	CMSfx::Play(this, TEXT("FireCast"), 0.7f);
+	StartAct(ActCast, 0.5f);
 	Flash(0.4f, FLinearColor(1.f, 0.6f, 0.2f));
 }
 
@@ -1347,6 +1364,7 @@ void ACMHero::OnPotion(const FInputActionValue& V)
 	--Potions;
 	Heal(MaxHealth * 0.5f);
 	CMSfx::Play(this, TEXT("Potion"), 0.7f, 1.f, 0.02f);
+	StartAct(ActPotion, 0.8f);
 	Flash(0.5f, FLinearColor(1.f, 0.4f, 0.5f));
 }
 
@@ -1356,6 +1374,7 @@ void ACMHero::OnHerb(const FInputActionValue& V)
 	--Herbs;
 	RestoreMP(MaxMP * 0.4f);
 	CMSfx::Play(this, TEXT("Potion"), 0.7f, 1.35f, 0.02f);
+	StartAct(ActPotion, 0.8f);
 	Flash(0.5f, FLinearColor(0.35f, 0.6f, 1.f));
 }
 
@@ -1403,7 +1422,7 @@ void ACMHero::SetupLantern()
 	// Hangs from the belt on the right hip (the pouch is on the left).
 	LanternPivot = NewObject<USceneComponent>(this, TEXT("LanternPivot"));
 	LanternPivot->SetupAttachment(Torso);
-	LanternPivot->SetRelativeLocation(FVector(4.f, 27.f, 17.f));
+	LanternPivot->SetRelativeLocation(FVector(2.f, 31.f, 22.f)); // on the belt at the right hip
 	LanternPivot->RegisterComponent();
 	FCMVoxelGrid G(5, 5, 9);
 	G.Box(2, 2, 8, 2, 2, 8, CMPal::LeatherDark);            // strap
@@ -1803,6 +1822,8 @@ ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 		bAttackHeld = false;
 		ChargeProgress = 0.f;
 		Flash(1.f, FLinearColor(1.f, 0.3f, 0.3f));
+		HurtFrom = (-Hit.Direction).GetSafeNormal2D();
+		StartAct(ActHurt, 0.34f);
 	}
 	return R;
 }
@@ -2007,6 +2028,8 @@ void ACMHero::Revive(const FVector& Location)
 	MP = MaxMP;
 	BodyRoot->SetRelativeScale3D(FVector::OneVector);
 	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+	BodyRoot->SetRelativeLocation(FVector(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	ActKind = 0; ActTime = -1.f;
 	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("Flash"), 0.f); }
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
@@ -2066,7 +2089,8 @@ void ACMHero::Tick(float DeltaSeconds)
 	if (AActor* W = WatchActor.Get())
 	{
 		CameraArm->SetWorldLocation(W->GetActorLocation() + FVector(0, 0, 60.f));
-		CameraArm->SetWorldRotation(FRotator(WatchPitch, W->GetActorRotation().Yaw + 180.f - WatchYaw, 0));
+		const float WYaw = W == this ? BodyYaw : W->GetActorRotation().Yaw;
+		CameraArm->SetWorldRotation(FRotator(WatchPitch, WYaw + 180.f - WatchYaw, 0));
 		CameraArm->TargetArmLength = WatchDistance;
 		Camera->PostProcessSettings.DepthOfFieldFstop = 32.f;
 	}
@@ -2094,7 +2118,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	ApplyDepthOfField();
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->PlayTime += DeltaSeconds; }
 
-	if (bDead) return;
+	if (bDead) { AnimateDeath(DeltaSeconds); return; }
 	if (UpdateWater(DeltaSeconds)) return;
 
 	// MP regen.
@@ -2241,14 +2265,22 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	}
 	if (DodgeTime >= 0.f) { KneeL += 90.f; KneeR += 90.f; HipBend += 50.f; }
 	if (bAttackHeld && ChargeHeldTime > 0.2f && SwingTime < 0.f) { KneeL += 22.f; KneeR += 22.f; HipBend += 12.f; } // a ready crouch while charging
-	const FRotator ThighLT(Leg + HipBend, 0, 0), ThighRT(-Leg + HipBend, 0, 0);
+	// Sword cuts step into a lunge (the attack sheet's frame 2): left foot forward, right back.
+	float LungeL = 0.f, LungeR = 0.f;
+	if (SwingTime >= 0.f && Equipped[(int32)ECMEquipSlot::Weapon] != TEXT("Dagger"))
+	{
+		const float L = FMath::Sin(FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f) * PI);
+		LungeL = 28.f * L; LungeR = -18.f * L;
+		KneeL += 25.f * L; KneeR += 12.f * L;
+	}
+	const FRotator ThighLT(Leg + HipBend + LungeL, 0, 0), ThighRT(-Leg + HipBend + LungeR, 0, 0);
 	LegL->SetRelativeRotation(FMath::RInterpTo(LegL->GetRelativeRotation(), ThighLT, DeltaSeconds, 30.f));
 	LegR->SetRelativeRotation(FMath::RInterpTo(LegR->GetRelativeRotation(), ThighRT, DeltaSeconds, 30.f));
 	ShinL->SetRelativeRotation(FMath::RInterpTo(ShinL->GetRelativeRotation(), FRotator(-KneeL, 0, 0), DeltaSeconds, 30.f));
 	ShinR->SetRelativeRotation(FMath::RInterpTo(ShinR->GetRelativeRotation(), FRotator(-KneeR, 0, 0), DeltaSeconds, 30.f));
 
 	const float Bob = (Moving > 0.05f ? FMath::Abs(FMath::Cos(WalkPhase)) * 0.8f : FMath::Sin(WalkPhase * 0.5f) * 0.15f) * BodyVoxelSize;
-	Torso->SetRelativeLocation(FVector(0, 0, 14 * BodyVoxelSize + Bob));
+	Torso->SetRelativeLocation(TorsoRest + FVector(0, 0, Bob));
 
 	// Sheathing: attacking or charging draws the sword at once; ~3 s idle puts it away
 	// with a quick reach over the right shoulder.
@@ -2336,7 +2368,65 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		LeftArm = FMath::Lerp(LeftArm, FRotator(62.f + 8.f * BlockFlash, 30.f, 0.f), BlockPose);
 		ElbowL = FMath::Lerp(ElbowL, 95.f, BlockPose);
 	}
-	if (ShieldPart) { ShieldPart->SetRelativeRotation(FRotator(0.f, -75.f * BlockPose, 0.f)); }
+	// Raised, the shield turns its face forward and spins upright in its own plane (a kite
+	// shield's point hangs down instead of poking across the chest).
+	if (ShieldPart) { ShieldPart->SetRelativeRotation(FRotator(-80.f * BlockPose, -75.f * BlockPose, 0.f)); }
+
+	// Wrists: cocked back as the blade winds up and snapped through the cut.
+	float WristR = 0.f, WristL = 0.f;
+	if (SwingTime >= 0.f)
+	{
+		const float T = FMath::Clamp(SwingTime / SwingDuration, 0.f, 1.f);
+		WristR = FMath::Lerp(30.f, -25.f, 1.f - FMath::Square(1.f - T));
+	}
+	else if (bAttackHeld && ChargeHeldTime > 0.2f) { WristR = 18.f; }
+
+	// One-shot actions over the arms: bow, spell, potion, reaching out, a flinch when hurt.
+	const float AW = ActWeight();
+	if (AW > 0.f && SwingTime < 0.f && SpinTime < 0.f && DodgeTime < 0.f)
+	{
+		switch (ActKind)
+		{
+		case ActBow: // bow arm out at the target, the string hand drawn back past the cheek
+			LeftArm = FMath::Lerp(LeftArm, FRotator(95.f, 14.f, 0.f), AW); ElbowL = FMath::Lerp(ElbowL, 0.f, AW);
+			RightArm = FMath::Lerp(RightArm, FRotator(95.f, -45.f, 0.f), AW); ElbowR = FMath::Lerp(ElbowR, 140.f, AW);
+			break;
+		case ActCast: // both palms thrust forward
+			LeftArm = FMath::Lerp(LeftArm, FRotator(98.f, -4.f, 0.f), AW); ElbowL = FMath::Lerp(ElbowL, 8.f, AW);
+			RightArm = FMath::Lerp(RightArm, FRotator(98.f, 4.f, 0.f), AW); ElbowR = FMath::Lerp(ElbowR, 8.f, AW);
+			WristL = WristR = 40.f * AW;
+			break;
+		case ActPotion: // the bottle tipped up to the mouth
+			RightArm = FMath::Lerp(RightArm, FRotator(70.f, -40.f, 0.f), AW); ElbowR = FMath::Lerp(ElbowR, 140.f, AW);
+			WristR = 25.f * AW;
+			break;
+		case ActInteract: // a hand out to the thing in front
+			RightArm = FMath::Lerp(RightArm, FRotator(60.f, -12.f, 0.f), AW); ElbowR = FMath::Lerp(ElbowR, 22.f, AW);
+			WristR = 20.f * AW;
+			break;
+		case ActHurt: // arms flung back by the blow
+			LeftArm = FMath::Lerp(LeftArm, FRotator(-28.f, 0.f, 0.f), AW); RightArm = FMath::Lerp(RightArm, FRotator(-28.f, 0.f, 0.f), AW);
+			ElbowL = FMath::Lerp(ElbowL, 40.f, AW); ElbowR = FMath::Lerp(ElbowR, 40.f, AW);
+			break;
+		default: break;
+		}
+	}
+	if (HandL) { HandL->SetRelativeRotation(FMath::RInterpTo(HandL->GetRelativeRotation(), FRotator(WristL, 0, 0), DeltaSeconds, 25.f)); }
+	if (HandR) { HandR->SetRelativeRotation(FMath::RInterpTo(HandR->GetRelativeRotation(), FRotator(WristR, 0, 0), DeltaSeconds, 35.f)); }
+
+	// Feet: kept near flat to the ground through the stride, toes pointed in the air and tucked
+	// in the roll.
+	{
+		const bool bAir = MoveComp && MoveComp->IsFalling();
+		auto FootPitch = [&](float Thigh, float Knee)
+		{
+			float P = 0.8f * (Knee - Thigh);
+			if (bAir) { P -= 18.f; }
+			return FMath::Clamp(P, -50.f, 50.f);
+		};
+		if (FootL) { FootL->SetRelativeRotation(FMath::RInterpTo(FootL->GetRelativeRotation(), FRotator(FootPitch(ThighLT.Pitch, KneeL), 0, 0), DeltaSeconds, 25.f)); }
+		if (FootR) { FootR->SetRelativeRotation(FMath::RInterpTo(FootR->GetRelativeRotation(), FRotator(FootPitch(ThighRT.Pitch, KneeR), 0, 0), DeltaSeconds, 25.f)); }
+	}
 	ArmL->SetRelativeRotation(LeftArm);
 	ArmR->SetRelativeRotation(FMath::RInterpTo(ArmR->GetRelativeRotation(), RightArm, DeltaSeconds, 40.f));
 	ForearmL->SetRelativeRotation(FMath::RInterpTo(ForearmL->GetRelativeRotation(), FRotator(ElbowL, 0, 0), DeltaSeconds, 30.f));
@@ -2344,9 +2434,13 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	if (bSwordSheathed) { Sword->SetRelativeRotation(SwordRot); }
 	else { Sword->SetRelativeRotation(FMath::RInterpTo(Sword->GetRelativeRotation(), SwordRot, DeltaSeconds, 40.f)); }
 
-	// Dodge squash.
-	const float Squash = DodgeTime >= 0.f ? 0.75f : 1.f;
-	BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(1.f, 1.f, Squash), DeltaSeconds, 25.f));
+	if (ActTime >= 0.f)
+	{
+		ActTime += DeltaSeconds;
+		if (ActTime >= ActDuration) { ActTime = -1.f; ActKind = 0; }
+	}
+	if (LandSquash <= 0.f) { BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector::OneVector, DeltaSeconds, 25.f)); }
+	PoseRoll(DeltaSeconds);
 
 	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
 }
@@ -2364,13 +2458,13 @@ void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase
 	const float AccFwd = FVector::DotProduct(Acc, Facing.Vector());
 	const float YawRate = FMath::FindDeltaAngleDegrees(PrevBodyYaw, BodyYaw) / DeltaSeconds;
 	PrevBodyYaw = BodyYaw;
-	const float Turn = FMath::Clamp(YawRate / 500.f, -1.f, 1.f);
+	const float Turn = FMath::IsFinite(YawRate) ? FMath::Clamp(YawRate / 500.f, -1.f, 1.f) : 0.f;
 	const float S = FMath::Sin(Phase);
 	const bool bGround = GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround();
 
 	// Torso: lean into speed and acceleration, bank into turns, shift weight over the standing
 	// leg, and twist the shoulders against the hips.
-	float TP = -6.f * Moving - 7.f * FMath::Clamp(AccFwd / 2500.f, -1.f, 1.f);
+	float TP = -6.f * Moving - 7.f * (FMath::IsFinite(AccFwd) ? FMath::Clamp(AccFwd / 2500.f, -1.f, 1.f) : 0.f);
 	float TR = 7.f * Turn * Moving + 2.5f * S * Moving;
 	float TY = -7.f * S * Moving;
 	// Breathing and a slow weight shift at rest.
@@ -2393,6 +2487,23 @@ void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase
 		TP += -5.f;
 	}
 	if (BlockPose > 0.01f) { TP += -6.f * BlockPose; TY += -10.f * BlockPose; }
+	const float AW = ActWeight();
+	float ActHeadPitch = 0.f;
+	if (AW > 0.f)
+	{
+		if (ActKind == ActBow) { TY += 28.f * AW; }                       // side-on to the target
+		else if (ActKind == ActCast) { TP += -8.f * AW; }                 // leaning into the spell
+		else if (ActKind == ActPotion) { TP += 6.f * AW; ActHeadPitch = 22.f * AW; } // head tipped back to drink
+		else if (ActKind == ActInteract) { TP += -10.f * AW; ActHeadPitch = -10.f * AW; }
+		else if (ActKind == ActHurt)
+		{
+			// Rocked away from the blow.
+			const FVector Away = FRotator(0, -BodyYaw, 0).RotateVector(-HurtFrom);
+			TP += 16.f * AW * FMath::Clamp(-Away.X, -1.f, 1.f) + 8.f * AW;
+			TR += 12.f * AW * FMath::Clamp(Away.Y, -1.f, 1.f);
+			ActHeadPitch = 12.f * AW;
+		}
+	}
 	if (DodgeTime >= 0.f || !bGround) { TY *= 0.3f; TR *= 0.3f; }
 
 	const float TPx = SpTorsoPitch.Step(TP, Dt, 6.f, 0.55f);
@@ -2413,11 +2524,90 @@ void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase
 		}
 	}
 	else { IdleLookTime = 0.f; IdleLookYaw = 0.f; }
-	const float HP = -0.7f * TPx + (SwingTime >= 0.f ? 4.f : 0.f);
+	const float HP = -0.7f * TPx + (SwingTime >= 0.f ? 4.f : 0.f) + ActHeadPitch;
 	const float HY = 14.f * Turn - 0.6f * TYx + IdleLookYaw;
 	const float HR = -0.6f * TRx;
 	Head->SetRelativeRotation(FRotator(SpHeadPitch.Step(HP, Dt, 4.5f, 0.45f), SpHeadYaw.Step(HY, Dt, 3.5f, 0.55f),
 		SpHeadRoll.Step(HR, Dt, 4.f, 0.4f)));
+}
+
+USceneComponent* ACMHero::AddJoint(FName Name, USceneComponent* Parent, const FVector& OffsetCm)
+{
+	USceneComponent* J = NewObject<USceneComponent>(this, Name);
+	J->SetupAttachment(Parent);
+	J->SetRelativeLocation(OffsetCm);
+	J->RegisterComponent();
+	return J;
+}
+
+void ACMHero::StartAct(uint8 Kind, float Duration)
+{
+	ActKind = Kind;
+	ActTime = 0.f;
+	ActDuration = FMath::Max(0.05f, Duration);
+	UE_LOG(LogCrystal, Verbose, TEXT("Hero act %d for %.2fs (swing %.2f spin %.2f dodge %.2f)"), Kind, ActDuration, SwingTime, SpinTime, DodgeTime);
+}
+
+float ACMHero::ActWeight() const
+{
+	if (ActKind == 0 || ActTime < 0.f) { return 0.f; }
+	const float K = FMath::Clamp(ActTime / ActDuration, 0.f, 1.f);
+	const float In = FMath::SmoothStep(0.f, 0.22f, K);
+	const float Out = 1.f - FMath::SmoothStep(0.62f, 1.f, K);
+	return In * Out;
+}
+
+void ACMHero::PoseRoll(float DeltaSeconds)
+{
+	const float Base = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (DodgeTime >= 0.f)
+	{
+		// A forward roll round the tucked body's middle: one full turn over the dodge.
+		const float K = FMath::Clamp(DodgeTime / DodgeDuration, 0.f, 1.f);
+		const float E = K * K * (3.f - 2.f * K);
+		const FQuat Q = FQuat(FVector::UpVector, FMath::DegreesToRadians(BodyYaw)) * FQuat(FVector::RightVector, FMath::DegreesToRadians(360.f * E));
+		const FVector C(0, 0, 72.f);
+		BodyRoot->SetRelativeRotation(Q);
+		BodyRoot->SetRelativeLocation(FVector(0, 0, Base) + C - Q.RotateVector(C));
+		bRollPosed = true;
+	}
+	else if (bRollPosed)
+	{
+		bRollPosed = false;
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		BodyRoot->SetRelativeLocation(FVector(0, 0, Base));
+	}
+}
+
+void ACMHero::AnimateDeath(float DeltaSeconds)
+{
+	if (!Torso || !LegL) { return; }
+	// Knees buckle, then he pitches forward onto the ground, arms out ahead.
+	const float T = GetWorld()->GetTimeSeconds() - DeathTime;
+	const float Buckle = FMath::SmoothStep(0.f, 0.35f, T);
+	const float Fall = FMath::SmoothStep(0.3f, 0.9f, T);
+	const float Knee = 80.f * Buckle * (1.f - 0.85f * Fall);
+	const float Hip = 40.f * Buckle * (1.f - Fall);
+	LegL->SetRelativeRotation(FRotator(Hip, 0, 0));
+	LegR->SetRelativeRotation(FRotator(Hip * 0.8f, 0, 0));
+	ShinL->SetRelativeRotation(FRotator(-Knee, 0, 0));
+	ShinR->SetRelativeRotation(FRotator(-Knee * 0.9f, 0, 0));
+	if (FootL) { FootL->SetRelativeRotation(FRotator(0.6f * (Knee - Hip) - 30.f * Fall, 0, 0)); }
+	if (FootR) { FootR->SetRelativeRotation(FRotator(0.6f * (Knee - Hip) - 30.f * Fall, 0, 0)); }
+	Torso->SetRelativeLocation(TorsoRest);
+	Torso->SetRelativeRotation(FRotator(-28.f * Buckle * (1.f - Fall), 0, 0));
+	Head->SetRelativeRotation(FRotator(-25.f * Buckle + 30.f * Fall, 0, 8.f * Fall));
+	const FRotator Arm = FMath::Lerp(FRotator(15.f, 0, 0), FRotator(150.f, 0, 0), Fall);
+	ArmL->SetRelativeRotation(FRotator(Arm.Pitch, 12.f * Fall, 0));
+	ArmR->SetRelativeRotation(FRotator(Arm.Pitch * 0.9f, -12.f * Fall, 0));
+	ForearmL->SetRelativeRotation(FRotator(25.f, 0, 0));
+	ForearmR->SetRelativeRotation(FRotator(25.f, 0, 0));
+	const float Base = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	BodyRoot->SetRelativeScale3D(FVector::OneVector);
+	BodyRoot->SetRelativeRotation(FRotator(-84.f * Fall, BodyYaw, 0));
+	BodyRoot->SetRelativeLocation(FVector(0, 0, Base - 22.f * Buckle * (1.f - Fall) + 20.f * Fall));
+	// Then he fades to crystal light before the Memory Crystal brings him back.
+	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("Flash"), 0.85f * FMath::SmoothStep(1.3f, 2.4f, T)); }
 }
 
 void ACMHero::SetSwordSheathed(bool bSheathed)
@@ -2432,7 +2622,7 @@ void ACMHero::SetSwordSheathed(bool bSheathed)
 	}
 	else
 	{
-		Sword->AttachToComponent(ForearmR, FAttachmentTransformRules::KeepRelativeTransform);
+		Sword->AttachToComponent(HandR ? HandR.Get() : ForearmR.Get(), FAttachmentTransformRules::KeepRelativeTransform);
 		Sword->SetRelativeLocationAndRotation(SwordHandOffset * BodyVoxelSize, FRotator(-10.f, 0, 0));
 	}
 }
@@ -2476,6 +2666,8 @@ void ACMHero::SetupSkelBody()
 	SkelBody->Bind(TEXT("ArmR"), ArmR); SkelBody->Bind(TEXT("ForearmR"), ForearmR);
 	SkelBody->Bind(TEXT("LegL"), LegL); SkelBody->Bind(TEXT("ShinL"), ShinL);
 	SkelBody->Bind(TEXT("LegR"), LegR); SkelBody->Bind(TEXT("ShinR"), ShinR);
+	SkelBody->Bind(TEXT("HandL"), HandL); SkelBody->Bind(TEXT("HandR"), HandR);
+	SkelBody->Bind(TEXT("FootL"), FootL); SkelBody->Bind(TEXT("FootR"), FootR);
 	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, 3.2f, 0.3f, 18.f);
 	SkelBody->AddSpring(TEXT("Hem"), Torso, -30.f, 3.6f, 0.35f, 16.f);
 	SkelBody->Sync();
@@ -2485,6 +2677,7 @@ void ACMHero::CMWatch(FName Type, float Yaw, float Pitch, float Distance)
 {
 	WatchActor = nullptr;
 	if (Type == NAME_None || Type == TEXT("None")) { return; }
+	if (Type == TEXT("Self")) { WatchActor = this; WatchYaw = Yaw; WatchPitch = Pitch; WatchDistance = Distance; return; }
 	float Best = TNumericLimits<float>::Max();
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{

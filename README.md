@@ -28,7 +28,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
 
-*Status: early prototype (v0.7.1). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with houses to walk into, an item shop, a weapon shop, villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. A stone tunnel through the east gate leads to Brackenfold Meadow, the first combat area, where the Giant Crystal Snapper waits in its arena.*
+*Status: early prototype (v0.7.5). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with houses to walk into, an item shop, a weapon shop, villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. A stone tunnel through the east gate leads to Brackenfold Meadow, the first combat area, where the Giant Crystal Snapper waits in its arena.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
@@ -44,14 +44,14 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 | Action | Keyboard / mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD / arrows | Left stick |
-| Sword (tap to swing, hold to charge) | J / Left mouse | Y / RT |
+| Sword (tap to swing, hold to charge) | J / Left mouse | Y |
 | Bow | K / Right mouse | X |
 | Fire spell (8 MP) | L | B |
 | Interact: talk, buy, open, read, next line | E | A |
 | Block with the shield (hold) | Left Ctrl / mouse thumb button | LT (L2) |
 | Potion (restores half your HP) | Q | D-pad up |
 | Jump | Space | LB |
-| Dodge | Shift | RB |
+| Dodge | Shift | RT (R2) |
 | Turn the camera | Z / C, or hold the middle mouse button and drag | Right stick (left/right turns, up/down tilts) |
 | Zoom out a little (toggle) | V | R3 (click the right stick) |
 | Zoom | Mouse wheel | |
