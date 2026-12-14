@@ -181,9 +181,10 @@ void ACMAnimStage::PlacePuppy()
 	ACMPuppy* P = Puppy.Get();
 	if (!P) return;
 	if (!P->IsStaged()) { P->SetStaged(true); }
-	// Beside him on his right, facing the same way.
+	// Beside him, facing the same way he does.
 	const FVector Spot = GetActorLocation() + FVector(0.f, 170.f, 0.f);
-	if (FVector::Dist(P->GetActorLocation(), Spot) > 1.f || !P->GetActorRotation().IsNearlyZero(0.5f)) { P->StagePlace(Spot, 0.f); }
+	const float Yaw = Hero.IsValid() && Hero->BodyRoot ? Hero->BodyRoot->GetComponentRotation().Yaw : 0.f;
+	if (FVector::Dist(P->GetActorLocation(), Spot) > 1.f || FMath::Abs(FMath::FindDeltaAngleDegrees(P->GetActorRotation().Yaw, Yaw)) > 0.5f) { P->StagePlace(Spot, Yaw); }
 }
 
 float ACMAnimStage::SubjectTime() const
