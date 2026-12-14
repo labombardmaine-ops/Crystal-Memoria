@@ -1,4 +1,5 @@
-﻿#include "World/CMChest.h"
+#include "World/CMChest.h"
+#include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
 #include "World/CMArea.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -145,11 +146,13 @@ void ACMChest::BeginPlay()
 	}
 }
 
-void ACMChest::Open(ACMHero* Hero)
+void ACMChest::Open(ACMHero* Hero, float WaitLid)
 {
 	if (bOpened || !Hero) return;
 	bOpened = true;
 	OpenTime = 0.f;
+	Opener = Hero;
+	if (WaitLid >= 0.f) { LidWait = FMath::Max(0.05f, WaitLid); SetActorTickEnabled(true); }
 	if (bBossChest)
 	{
 		// A little ceremony: the hero holds still, the camera leans in, the chest rattles...
@@ -174,8 +177,31 @@ void ACMChest::Open(ACMHero* Hero)
 		SetActorTickEnabled(true);
 		return;
 	}
-	CMSfx::PlayAt(this, TEXT("ChestOpen"), GetActorLocation(), 0.8f, 1.f, 0.f);
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->OpenedChests.Add(ChestId); }
+	if (LidWait >= 0.f) { OpenTime = -1.f; return; } // the lid and the loot come with the clip's LidOpen
+	GiveLoot(Hero);
+}
+
+void ACMChest::LidOpen()
+{
+	if (LidWait < 0.f) return;
+	LidWait = -1.f;
+	if (bBossChest) return; // the ceremony goes on from its hold (TickBossOpen)
+	OpenTime = 0.f;
+	if (ACMHero* H = Opener.Get()) { GiveLoot(H); }
+}
+
+void ACMChest::Spin(float Seconds)
+{
+	SpinDur = FMath::Max(0.05f, Seconds);
+	SpinLeft = SpinDur;
+	SpinFromYaw = GetActorRotation().Yaw;
+	SetActorTickEnabled(true);
+}
+
+void ACMChest::GiveLoot(ACMHero* Hero)
+{
+	CMSfx::PlayAt(this, TEXT("ChestOpen"), GetActorLocation(), 0.8f, 1.f, 0.f);
 	Hero->AddGold(GoldReward);
 	Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + PotionReward);
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
@@ -198,6 +224,24 @@ void ACMChest::Tick(float DeltaSeconds)
 		const float S = 1.f + C3 * FMath::Pow(T - 1.f, 3.f) + C1 * FMath::Pow(T - 1.f, 2.f);
 		SetActorScale3D(FVector(FMath::Max(0.01f, S) * (bBossChest ? 1.7f : 1.f)));
 		if (T >= 1.f) { PopTime = -1.f; }
+	}
+	if (SpinLeft >= 0.f)
+	{
+		SpinLeft = FMath::Max(0.f, SpinLeft - DeltaSeconds);
+		const float U = 1.f - SpinLeft / SpinDur;
+		const float E = U * U * (3.f - 2.f * U);
+		SetActorRotation(FRotator(0.f, SpinFromYaw + 180.f * E, 0.f));
+		if (SpinLeft <= 0.f) { SpinLeft = -1.f; }
+	}
+	if (LidWait >= 0.f)
+	{
+		LidWait -= DeltaSeconds;
+		if (LidWait <= 0.f)
+		{
+			UE_LOG(LogCrystal, Log, TEXT("Chest %s: no LidOpen from the clip, opening anyway"), *ChestId.ToString());
+			LidWait = 0.f; // LidOpen() needs it >= 0
+			LidOpen();
+		}
 	}
 	if (bBossChest && OpenTime >= 0.f) { TickBossOpen(DeltaSeconds); return; }
 	if (OpenTime < 0.f) return;
@@ -237,6 +281,9 @@ void ACMChest::Tick(float DeltaSeconds)
 void ACMChest::TickBossOpen(float DeltaSeconds)
 {
 	OpenTime += DeltaSeconds;
+	RattleTime += DeltaSeconds;
+	// While the hero's clip hasn't reached its LidOpen yet, the lid keeps rattling just before it bursts.
+	if (LidWait >= 0.f) { OpenTime = FMath::Min(OpenTime, 0.85f); }
 	const float T = OpenTime;
 	ACMHero* Hero = Opener.Get();
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
@@ -244,7 +291,7 @@ void ACMChest::TickBossOpen(float DeltaSeconds)
 	// 0 - 0.9 s: the lid rattles and light leaks out of the seam.
 	if (T < 0.9f)
 	{
-		LidPivot->SetRelativeRotation(FRotator(-4.f * FMath::Abs(FMath::Sin(T * 38.f)) * (T / 0.9f), 0, 0));
+		LidPivot->SetRelativeRotation(FRotator(-4.f * FMath::Abs(FMath::Sin(RattleTime * 38.f)) * (T / 0.9f), 0, 0));
 		Light->SetIntensity(30.f + 60.f * T);
 	}
 	else

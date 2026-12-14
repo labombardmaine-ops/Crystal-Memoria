@@ -83,6 +83,8 @@ namespace CMAnim
 		int32 NumStudio() const { return Studio.Num(); }
 		/** "<Rig>/<Clip>" of every clip, overrides included once. */
 		TArray<FString> Keys() const;
+		/** Tests only: puts a made-up clip in the library (until the next full reload of that file). */
+		void AddForTest(const FString& Rig, const FClip& Clip);
 		/** Bumped whenever any clip changes, so players can drop stale pointers. */
 		uint32 Generation = 0;
 	private:

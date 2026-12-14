@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -33,7 +33,14 @@ public:
 	bool bPopIn = false;
 
 	bool IsOpened() const { return bOpened; }
-	void Open(ACMHero* Hero);
+	/** WaitLid >= 0 (v0.8.0, a hero clip opens it): the chest counts as opened now, but the lid, the
+	 *  sound and the loot wait for LidOpen() (the clip's LidOpen event), or WaitLid seconds at most. */
+	void Open(ACMHero* Hero, float WaitLid = -1.f);
+	void LidOpen();
+	/** Turns the chest round 180 degrees over Seconds (the ChestSpin event: opened from behind). */
+	void Spin(float Seconds = 0.45f);
+	bool IsLidWaiting() const { return LidWait >= 0.f; }
+	bool IsLidOpen() const { return bOpened && LidWait < 0.f; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -51,6 +58,10 @@ private:
 	float SparkleTimer = 0.f;
 	float PopTime = -1.f;
 	bool bGaveItem = false, bFinished = false;
+	float LidWait = -1.f;          // waiting for the hero's LidOpen event (fallback countdown)
+	float RattleTime = 0.f;
+	float SpinLeft = -1.f, SpinDur = 0.45f, SpinFromYaw = 0.f;
+	void GiveLoot(ACMHero* Hero);
 	TWeakObjectPtr<ACMHero> Opener;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> ItemMesh;
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> CineCam;

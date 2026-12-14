@@ -1,5 +1,6 @@
 // v0.8.0: the hero's puppy (see CMPuppy.h).
 #include "Characters/CMPuppy.h"
+#include "Combat/CMProjectile.h"
 #include "World/CMChest.h"
 #include "Combat/CMPickup.h"
 #include "Characters/CMHero.h"
@@ -1031,6 +1032,7 @@ void ACMPuppy::Animate(float Dt)
 		if (!bStagePaused) { StageLayer.Advance(Dt * StageRate, NoEvent); }
 		StageLayer.Evaluate(Pose);
 		ApplyPose(Pose);
+		UpdateFetchArrow();
 		return;
 	}
 
@@ -1066,6 +1068,7 @@ void ACMPuppy::Animate(float Dt)
 	AnimBase.Evaluate(Pose);
 	AnimOver.Evaluate(Pose);
 	ApplyPose(Pose);
+	UpdateFetchArrow();
 
 	// --- Procedural life on top of the clips ---
 	const ACMHero* H = Hero.Get();
@@ -1088,7 +1091,8 @@ void ACMPuppy::Animate(float Dt)
 	WagPhase = FMath::Fmod(WagPhase + 2.f * PI * WagFreq * Dt, 2.f * PI);
 	if (UProceduralMeshComponent* Tail = Parts.FindRef(PTail))
 	{
-		const float Wag = FMath::Sin(WagPhase) * WagAmp + TailSpring.Step(0.f, Dt, 3.f, 0.3f);
+		// A reaction clip that moves the tail itself (Growl, TailChase) wins over the wag.
+		const float Wag = (FMath::Sin(WagPhase) * WagAmp + TailSpring.Step(0.f, Dt, 3.f, 0.3f)) * (1.f - ClipOwns(PTail, CMAnim::Roll));
 		Tail->AddLocalRotation(FRotator(0, 0, Wag));
 	}
 	// Ears: springs that flop with the bounce of the head and the turns.
@@ -1115,7 +1119,7 @@ void ACMPuppy::Animate(float Dt)
 		WantLook = FMath::Clamp(FMath::FindDeltaAngleDegrees(Yaw, (HeroFeet(H) - GetActorLocation()).Rotation().Yaw), -40.f, 40.f);
 	}
 	HeadLook = FMath::FInterpTo(HeadLook, WantLook, Dt, 4.f);
-	if (UProceduralMeshComponent* Hd = Parts.FindRef(PHead)) { Hd->AddRelativeRotation(FRotator(0, HeadLook, 0)); }
+	if (UProceduralMeshComponent* Hd = Parts.FindRef(PHead)) { Hd->AddRelativeRotation(FRotator(0, HeadLook * (1.f - ClipOwns(PHead, CMAnim::Yaw)), 0)); }
 	// A happy wiggle when petted, a hop of joy.
 	FVector RootOff = BodyRoot->GetRelativeLocation();
 	FRotator RootRot = BodyRoot->GetRelativeRotation();
@@ -1131,10 +1135,49 @@ void ACMPuppy::Animate(float Dt)
 	BodyRoot->SetRelativeLocationAndRotation(RootOff, RootRot);
 }
 
+float ACMPuppy::ClipOwns(FName Bone, int32 Channel) const
+{
+	if (AnimOver.Weight <= 0.f) return 0.f;
+	const CMAnim::FClip* C = AnimOver.CurrentClip();
+	const CMAnim::FTrack* T = C ? C->Tracks.Find(Bone) : nullptr;
+	return (T && T->Has(Channel) && C->Affects(Bone)) ? FMath::Clamp(AnimOver.Weight, 0.f, 1.f) : 0.f;
+}
+
+void ACMPuppy::UpdateFetchArrow()
+{
+	const FName Fetch(TEXT("Fetch"));
+	const bool bShow = bStaged ? StageLayer.Current == Fetch : (AnimOver.Current == Fetch && AnimOver.TargetWeight > 0.f);
+	if (!bShow) { if (FetchArrow) { FetchArrow->SetVisibility(false); } return; }
+	UProceduralMeshComponent* Hd = Parts.FindRef(PHead);
+	if (!Hd) return;
+	if (!FetchArrow)
+	{
+		// The game's own arrow (64 cm), held crosswise in the mouth: just past the front of the snout
+		// (the head is 27 cm from its pivot to its nose), low, where the jaw is.
+		FetchArrow = NewObject<UProceduralMeshComponent>(this, TEXT("FetchArrow"));
+		FetchArrow->SetupAttachment(Hd);
+		FetchArrow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FetchArrow->SetCastShadow(true);
+		FetchArrow->RegisterComponent();
+		const float VS = 64.f / 20.f;
+		CMVoxelMesher::BuildSection(FetchArrow, 0, ACMProjectile::MakeArrowGrid(), VS, FVector(-10 * VS, -1.5f * VS, -1.5f * VS), false, Material);
+		FetchArrow->SetRelativeLocationAndRotation(FVector(28.f, 0.f, 3.f), FRotator(0.f, 90.f, 0.f));
+	}
+	FetchArrow->SetVisibility(true);
+}
+
 void ACMPuppy::ApplyPose(const TMap<FName, CMAnim::FBonePose>& Pose)
 {
 	using CMAnim::FBonePose;
-	auto Val = [](const FBonePose* P, int32 C, float Default) { return (P && P->W[C] > 0.f) ? FMath::Lerp(Default, P->V[C], FMath::Min(1.f, P->W[C])) : Default; };
+	auto Val = [](const FBonePose* P, int32 C, float Default)
+	{
+		if (!P || P->W[C] <= 0.f) return Default;
+		const float W = FMath::Min(1.f, P->W[C]);
+		if (W >= 0.999f) return P->V[C];
+		// Angles fade in and out the short way (a clip ending a full turn at 360 doesn't unwind).
+		if (C <= CMAnim::Roll) { return Default + FMath::FindDeltaAngleDegrees(Default, P->V[C]) * W; }
+		return FMath::Lerp(Default, P->V[C], W);
+	};
 	// Every part starts from its rest each frame; the clips say how far from it.
 	for (const auto& It : Parts)
 	{

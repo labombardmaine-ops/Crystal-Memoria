@@ -1,4 +1,5 @@
 #include "Characters/CMSlime.h"
+#include "World/CMSlippery.h"
 #include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -224,6 +225,10 @@ ACMSlimeResidue::ACMSlimeResidue()
 	RootComponent = Mesh;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetCastShadow(false);
+	Slippery = CreateDefaultSubobject<UCMSlipperyComponent>(TEXT("Slippery"));
+	Slippery->SetupAttachment(Mesh);
+	Slippery->SlipChance = 0.25f;
+	Slippery->Cooldown = 6.f;
 }
 
 void ACMSlimeResidue::BeginPlay()
@@ -259,6 +264,12 @@ void ACMSlimeResidue::Tick(float DeltaSeconds)
 	// Shrinks a little as it dries.
 	const float S = 1.f - 0.25f * Fade;
 	Mesh->SetRelativeScale3D(FVector(S, S, Mesh->GetRelativeScale3D().Z));
+	if (Slippery)
+	{
+		// The wet blob's size (about 4.6 of its 8 cm voxels across the middle), slippery until nearly dry.
+		Slippery->Radius = 34.f * Size; // and it shrinks with the mesh as it dries
+		Slippery->bSlippery = Fade < 0.85f;
+	}
 	if (Age >= Life) { Destroy(); }
 }
 

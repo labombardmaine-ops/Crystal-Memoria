@@ -284,6 +284,14 @@ int32 FLibrary::PollFolder(const FString& Dir, TMap<FString, TSharedPtr<FClip>>&
 	return Changed;
 }
 
+void FLibrary::AddForTest(const FString& Rig, const FClip& Clip)
+{
+	TSharedPtr<FClip> C = MakeShared<FClip>(Clip);
+	C->Rig = Rig;
+	Clips.Add(Rig + TEXT("/") + Clip.Name.ToString(), C);
+	++Generation;
+}
+
 int32 FLibrary::Poll(bool bForce)
 {
 #if UE_BUILD_SHIPPING
@@ -451,7 +459,11 @@ void FLayer::Evaluate(TMap<FName, FBonePose>& Pose, const TArray<FName>* ExtraMa
 			const bool HP = bPrev && Prev->Eval(Bone, Ch, PrevTime, VP);
 			if (!HC && !HP) continue;
 			float V, W;
-			if (HC && HP) { V = FMath::Lerp(VP, VC, F); W = 1.f; }
+			// Angles blend the short way round between two clips (a clip that ends a full turn at
+			// +-360 must not unwind backwards into the next one); inside one clip the keys play as
+			// authored, so a 0 -> 360 key is still a real spin.
+			const bool bAngle = Ch <= Roll;
+			if (HC && HP) { if (bAngle) { VP = VC + FMath::FindDeltaAngleDegrees(VC, VP); } V = FMath::Lerp(VP, VC, F); W = 1.f; }
 			else if (HC) { V = VC; W = F; }
 			else { V = VP; W = 1.f - F; }
 			W *= Weight;
@@ -460,7 +472,8 @@ void FLayer::Evaluate(TMap<FName, FBonePose>& Pose, const TArray<FName>* ExtraMa
 			FBonePose& P = Pose.FindOrAdd(Bone);
 			const float W0 = P.W[Ch];
 			const float W1 = 1.f - (1.f - W0) * (1.f - W);
-			P.V[Ch] = W1 > 0.f ? (P.V[Ch] * W0 * (1.f - W) + V * W) / W1 : V;
+			const float Below = (bAngle && W0 > 0.f) ? V + FMath::FindDeltaAngleDegrees(V, P.V[Ch]) : P.V[Ch];
+			P.V[Ch] = W1 > 0.f ? (Below * W0 * (1.f - W) + V * W) / W1 : V;
 			P.W[Ch] = W1;
 		}
 	}

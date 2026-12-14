@@ -1,4 +1,4 @@
-// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Characters/CMHero.h"
 #include "Characters/CMNPC.h"
@@ -21,6 +21,7 @@
 #include "Misc/Paths.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
+#include "UnrealClient.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
 #include "Kismet/GameplayStatics.h"
@@ -531,7 +532,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T](float In) -> bool {
 			ACMGameMode* G = GetWorld()->GetAuthGameMode<ACMGameMode>();
 			if (G && G->IsDialogueOpen()) { G->AdvanceDialogue(); }
-			if (In < 3.f) return false;
+			if (In < 3.f || (!HasBoots() && In < 12.f)) return false; // a chest clip opens the lid on its own beat
 			ACMChest* C = nullptr;
 			for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (It->bBossChest) { C = *It; } }
 			T->Check(C && C->IsOpened(), TEXT("the boss chest opens"));
@@ -539,15 +540,26 @@ void ACMHero::CMTest071(int32 Which)
 			return true; });
 	}
 
-	else if (Which == 8)
+	else if (Which == 8 || Which == 9)
 	{
+		// 8: the stand-in clips (Saved/TestClips); 9: the Studio's real clips (the exchange folder).
 		// --- v0.8.0 clip triggers and the face: each moment behaves as before without its clip, and
 		// plays the clip when there is one (stand-in clips from Tools/anim/make_trigger_test_clips.py
 		// in Saved/TestClips; cm.Anim.ExchangeDir is pointed there and put back at the end). ---
 		IConsoleVariable* Ex = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Anim.ExchangeDir"));
 		if (!Ex) { UE_LOG(LogCrystal, Warning, TEXT("T071: no cm.Anim.ExchangeDir")); return; }
 		const FString OldEx = Ex->GetString();
-		const FString Full = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClips"));
+		const FString Full = Which == 9 ? OldEx : FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClips"));
+		auto Dur = [this](const TCHAR* C) { const CMAnim::FClip* K = CMAnim::FLibrary::Get().Find(TEXT("Hero"), C); return K ? K->Duration : 1.f; };
+		// The face parts shown now, against the rest face (EyeL, EyeR, BrowL, BrowR, MouthNeutral).
+		TSharedRef<FString> FaceDiff = MakeShared<FString>();
+		auto FaceChanged = [this, FaceDiff]()
+		{
+			static const TSet<FName> Rest = { TEXT("EyeL"), TEXT("EyeR"), TEXT("BrowL"), TEXT("BrowR"), TEXT("MouthNeutral") };
+			FaceDiff->Reset();
+			for (const FName& N : FaceNames) { if (IsFacePartShown(N) != Rest.Contains(N)) { *FaceDiff += (IsFacePartShown(N) ? TEXT("+") : TEXT("-")) + N.ToString() + TEXT(" "); } }
+			return !FaceDiff->IsEmpty();
+		};
 		const FString Empty = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClipsEmpty"));
 		IFileManager::Get().MakeDirectory(*Empty, true);
 		auto UseDir = [Ex](const FString& D) { Ex->Set(*D, ECVF_SetByConsole); CMAnim::FLibrary::Get().Poll(true); };
@@ -600,50 +612,63 @@ void ACMHero::CMTest071(int32 Which)
 		// With the stand-in clips.
 		T->Steps.Add([this, T, UseDir, Full](float) {
 			UseDir(Full);
-			T->Check(HasClip(TEXT("ChestOpenSmall")) && HasClip(TEXT("FaceSmile")), FString::Printf(TEXT("stand-in clips loaded from %s"), *Full));
+			T->Check(HasClip(TEXT("ChestOpenSmall")) && HasClip(TEXT("FaceSmile")), FString::Printf(TEXT("clips loaded from %s"), *Full));
 			T->Check(PlayClip(TEXT("ChestOpenSmall"), EClipLayer::Base, TEXT("test")), TEXT("present: a chest clip is accepted on the base"));
 			return true; });
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T](float) { T->Check(AnimBase.Current == TEXT("ChestOpenSmall"), FString::Printf(TEXT("the base plays it (%s)"), *AnimBase.Current.ToString())); return true; });
-		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add(Wait(Dur(TEXT("ChestOpenSmall")) + 0.2f));
 		T->Steps.Add([this, T](float) {
 			T->Check(OnceBase.IsNone() && AnimBase.Current == TEXT("Idle"), FString::Printf(TEXT("once over, back to Idle (%s)"), *AnimBase.Current.ToString()));
 			PlayClip(TEXT("Wave"), EClipLayer::Overlay, TEXT("test"));
 			return true; });
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T](float) { T->Check(AnimOver.Current == TEXT("Wave") && AnimOver.TargetWeight > 0.f, TEXT("an overlay clip plays over the idle")); return true; });
-		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add(Wait(Dur(TEXT("Wave"))));
 		T->Steps.Add([this, T](float) {
 			T->Check(AnimOver.TargetWeight <= 0.f, TEXT("and blends back out when it ends"));
 			CMAnimPlay(TEXT("Hero"), TEXT("FaceSmile"), TEXT("face"));
 			return true; });
 		T->Steps.Add(Wait(0.4f));
-		T->Steps.Add([this, T, Shown](float) {
-			T->Check(Shown(TEXT("MouthSmile")) && Shown(TEXT("EyeHappyL")) && !Shown(TEXT("MouthNeutral")) && !Shown(TEXT("EyeL")), TEXT("CMAnimPlay Hero FaceSmile face: the smile shows over the idle"));
+		T->Steps.Add([this, T, Shown, FaceChanged, FaceDiff](float) {
+			const bool bF = FaceChanged();
+			T->Check(bF && Shown(TEXT("MouthSmile")) && !Shown(TEXT("MouthNeutral")), FString::Printf(TEXT("CMAnimPlay Hero FaceSmile face: the smile shows over the idle (%s)"), **FaceDiff));
 			CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("face"));
 			return true; });
 		T->Steps.Add(Wait(0.5f));
-		T->Steps.Add([this, T, Shown](float) {
-			T->Check(!Shown(TEXT("MouthSmile")) && Shown(TEXT("MouthNeutral")) && Shown(TEXT("EyeL")), TEXT("face layer off: back to the rest face"));
+		T->Steps.Add([this, T, Shown, FaceChanged, FaceDiff](float) {
+			const bool bF = FaceChanged();
+			T->Check(!bF || (BlinkLeft > 0.f && *FaceDiff == TEXT("+EyeClosedL +EyeClosedR -EyeL -EyeR ")), FString::Printf(TEXT("face layer off: back to the rest face (%s)"), **FaceDiff));
 			StartAct(ActHurt, 0.34f);
 			T->Check(bActClip && ReqOver == TEXT("Hurt") && ReqFace == TEXT("FacePain"), TEXT("present: Hurt plays its clip and FacePain"));
 			return true; });
 		T->Steps.Add(Wait(0.25f));
-		T->Steps.Add([this, T, Shown, Start](float) {
-			T->Check(Shown(TEXT("TearL")) && Shown(TEXT("MouthGrit")), TEXT("the pain face shows"));
+		T->Steps.Add([this, T, Shown, Start, FaceChanged, FaceDiff](float) {
+			const bool bF = FaceChanged();
+			T->Check(bF && !Shown(TEXT("MouthNeutral")), FString::Printf(TEXT("the pain face shows (%s)"), **FaceDiff));
 			*Start = GetActorLocation(); Stamina = MaxStamina;
 			OnDodge(FInputActionValue());
 			return true; });
 		T->Steps.Add(Wait(0.15f));
 		T->Steps.Add([this, T](float) { T->Check(DodgeTime >= 0.f && AnimBase.Current == TEXT("Dodge"), FString::Printf(TEXT("the roll plays the Dodge clip (%s)"), *AnimBase.Current.ToString())); return true; });
-		T->Steps.Add(Wait(0.8f));
-		T->Steps.Add([this, T, Start](float) {
-			T->Check(FVector::Dist2D(*Start, GetActorLocation()) > 100.f, FString::Printf(TEXT("and still moves him as before (%.0f cm)"), FVector::Dist2D(*Start, GetActorLocation())));
+		// While the roll ends and the clip blends out: the body never swings round a whole turn
+		// (Dodge ends at pitch -360) and ends on the actor, not ahead of or behind it.
+		TSharedRef<float> WorstPitch = MakeShared<float>(0.f);
+		T->Steps.Add([this, WorstPitch](float In) -> bool {
+			if (DodgeTime < 0.f) { *WorstPitch = FMath::Max(*WorstPitch, FMath::Abs(FMath::FindDeltaAngleDegrees(0.f, BodyRoot->GetRelativeRotation().Pitch))); }
+			return In >= 0.8f; });
+		T->Steps.Add([this, T, Start, WorstPitch](float) {
+			const float Planned = DodgeSpeed * DodgeDuration;
+			T->Check(FVector::Dist2D(*Start, GetActorLocation()) > 100.f, FString::Printf(TEXT("and still moves him as before (%.0f cm; the roll's own is %.0f)"), FVector::Dist2D(*Start, GetActorLocation()), Planned));
+			T->Check(*WorstPitch < 20.f, FString::Printf(TEXT("no full-turn unwind after the roll (body pitch at most %.1f deg)"), *WorstPitch));
+			const FVector Off = BodyRoot->GetRelativeLocation();
+			T->Check(FVector(Off.X, Off.Y, 0.f).Size() < 3.f, FString::Printf(TEXT("the body ends on him after the roll (%.1f cm off)"), FVector(Off.X, Off.Y, 0.f).Size()));
 			NextFidget = 1.f; IdleClock = 0.f; LastFidget = NAME_None;
 			return true; });
 		T->Steps.Add(Wait(1.6f));
 		T->Steps.Add([this, T](float) {
-			T->Check(AnimBase.Current == TEXT("IdleStretch") || AnimBase.Current == TEXT("IdleYawn"), FString::Printf(TEXT("standing about plays an idle fidget (%s)"), *AnimBase.Current.ToString()));
+			static const TSet<FName> Fidgets = { TEXT("IdleStretch"), TEXT("IdleYawn"), TEXT("IdleScratchHead"), TEXT("IdleKickDirt"), TEXT("IdleShiftWeight"), TEXT("LookAround") };
+			T->Check(Fidgets.Contains(AnimBase.Current) || Fidgets.Contains(OnceBase), FString::Printf(TEXT("standing about plays an idle fidget (%s)"), *OnceBase.ToString()));
 			InputUp = 1.f;
 			return true; });
 		T->Steps.Add(Wait(0.2f));
@@ -689,8 +714,93 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([this, T, Pup](float) {
 			T->Check(Pup() && Pup()->CurrentReaction() == TEXT("HappyHop"), FString::Printf(TEXT("its reaction layer plays HappyHop (%s)"), Pup() ? *Pup()->CurrentReaction().ToString() : TEXT("-")));
-			CMDie();
 			return true; });
+		// Slipping: a slime puddle ahead, walking into it (every patch slips for the test).
+		TSharedRef<FVector> SlipFrom = MakeShared<FVector>();
+		T->Steps.Add([this, T](float) {
+			ResetFaceToRest();
+			if (!HasClip(TEXT("Slip"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no Slip clip here: slip checks skipped")); return true; }
+			IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Slip.Always"))->Set(1, ECVF_SetByConsole);
+			NextSlipAllowed = 0.0; OnceBase = NAME_None;
+			CMGoto(38, 60);
+			return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([this, T, SlipFrom](float) {
+			if (!HasClip(TEXT("Slip"))) return true;
+			CMSpawn(TEXT("Residue"), 220.f);
+			*SlipFrom = GetActorLocation();
+			InputUp = 1.f;
+			return true; });
+		T->Steps.Add([this, T, SlipFrom](float In) -> bool {
+			if (!HasClip(TEXT("Slip"))) return true;
+			if (IsSlipping()) { InputUp = 0.f; T->Check(AnimBase.Current == TEXT("Slip") || OnceBase == TEXT("Slip"), FString::Printf(TEXT("walking into the slime puddle: he slips (%s, after %.0f cm)"), *OnceBase.ToString(), FVector::Dist2D(*SlipFrom, GetActorLocation()))); *SlipFrom = GetActorLocation(); return true; }
+			if (In > 3.f) { InputUp = 0.f; T->Check(false, TEXT("walking into the slime puddle: he slips")); return true; }
+			return false; });
+		T->Steps.Add([this, T](float In) -> bool {
+			if (!HasClip(TEXT("Slip"))) return true;
+			InputUp = 1.f; // he can't walk off while down
+			if (In > 0.6f) { T->Check(GetVelocity().Size2D() < 30.f, FString::Printf(TEXT("no walking while he's down (%.0f cm/s)"), GetVelocity().Size2D())); return true; }
+			return false; });
+		T->Steps.Add([this, T, SlipFrom](float In) -> bool {
+			if (!HasClip(TEXT("Slip"))) return true;
+			// Still holding the stick: the sit is skipped, he gets up and is free again.
+			if (!IsSlipping()) { InputUp = 0.f; T->Check(In < 5.f, FString::Printf(TEXT("he gets up (SlipGetUp) and can move again after %.1f s, moved %.0f cm by the clips"), In, FVector::Dist2D(*SlipFrom, GetActorLocation()))); return true; }
+			if (In > 6.f) { InputUp = 0.f; T->Check(false, FString::Printf(TEXT("he gets up again (stage %d, %s)"), SlipStage, *OnceBase.ToString())); return true; }
+			return false; });
+		T->Steps.Add([this](float) { IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Slip.Always"))->Set(0, ECVF_SetByConsole); return true; });
+		// A chest opened from its side: he starts with it on his left, turns to it, the lid opens on the clip's beat.
+		TSharedRef<TWeakObjectPtr<ACMChest>> SideChest = MakeShared<TWeakObjectPtr<ACMChest>>();
+		TSharedRef<int32> Gold0 = MakeShared<int32>(0);
+		T->Steps.Add([this, T, SideChest, Gold0, Area](float) {
+			if (!HasClip(TEXT("ChestOpenSmallSide"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no ChestOpenSmallSide clip here: chest side check skipped")); return true; }
+			// A chest of its own out in the open (not saved: this test never saves).
+			const FTransform CT(FRotator::ZeroRotator, Area->TileToWorld(FIntPoint(38, 57)));
+			ACMChest* Best = GetWorld()->SpawnActorDeferred<ACMChest>(ACMChest::StaticClass(), CT, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			if (Best) { Best->ChestId = TEXT("T071_SideChest"); Best->GoldReward = 7; Best->PotionReward = 0; Best->FinishSpawning(CT); }
+			if (!Best) { T->Check(false, TEXT("a test chest")); return true; }
+			*SideChest = Best;
+			bool bAt = false;
+			for (int32 K = 0; K < 2 && !bAt; ++K)
+			{
+				for (float D = 90.f; D <= 150.f && !bAt; D += 20.f)
+				{
+					const FVector P = Best->GetActorLocation() + Best->GetActorRightVector() * (K == 0 ? D : -D);
+					SetActorLocation(FVector(P.X, P.Y, Best->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+					BodyYaw = (Best->GetActorLocation() - P).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+					bAt = FindInteractTarget() == Best;
+				}
+			}
+			T->Check(bAt, TEXT("standing at a chest's side"));
+			*Gold0 = Gold;
+			if (bAt) { CMInteract(); }
+			return true; });
+		T->Steps.Add(Wait(0.2f));
+		// What the clip itself asks for: a LidOpen event (the lid waits for it) and the root's end yaw (his facing after).
+		TSharedRef<float> SideStartYaw = MakeShared<float>(0.f);
+		T->Steps.Add([this, T, SideChest, SideStartYaw](float) {
+			if (!SideChest->IsValid()) return true;
+			const CMAnim::FClip* K = CMAnim::FLibrary::Get().Find(TEXT("Hero"), TEXT("ChestOpenSmallSide"));
+			bool bLid = false;
+			if (K) { for (const CMAnim::FAnimEvent& E : K->Events) { bLid |= E.Name == TEXT("LidOpen"); } }
+			float RootYaw = 0.f;
+			if (K) { K->Eval(TEXT("_root"), CMAnim::Yaw, AnimBase.Time, RootYaw); }
+			*SideStartYaw = BodyYaw - RootYaw;
+			T->Check(OnceBase == TEXT("ChestOpenSmallSide") && (*SideChest)->IsLidWaiting() == bLid,
+				FString::Printf(TEXT("from the side: ChestOpenSmallSide plays, the lid %s (%s)"), bLid ? TEXT("waits for LidOpen") : TEXT("opens at once (no LidOpen in this clip)"), *OnceBase.ToString()));
+			return true; });
+		T->Steps.Add(Wait(Dur(TEXT("ChestOpenSmallSide")) + 0.3f));
+		T->Steps.Add([this, T, SideChest, Gold0, SideStartYaw](float) {
+			if (!SideChest->IsValid()) return true;
+			const CMAnim::FClip* K = CMAnim::FLibrary::Get().Find(TEXT("Hero"), TEXT("ChestOpenSmallSide"));
+			float EndYaw = 0.f;
+			if (K) { K->Eval(TEXT("_root"), CMAnim::Yaw, K->Duration, EndYaw); }
+			// A clip that turns him (the Studio's: -90) ends facing the chest; one that doesn't keeps his start facing.
+			const float ToChest = FMath::IsNearlyZero(EndYaw, 1.f) ? *SideStartYaw : ((*SideChest)->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+			T->Check((*SideChest)->IsLidOpen() && Gold > *Gold0, FString::Printf(TEXT("the lid opened on LidOpen and the gold came (%d -> %d)"), *Gold0, Gold));
+			T->Check(FMath::Abs(FMath::FindDeltaAngleDegrees(BodyYaw, ToChest)) < 25.f, FString::Printf(TEXT("he ends facing the chest (%.0f deg off), no pop back"), FMath::FindDeltaAngleDegrees(BodyYaw, ToChest)));
+			return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this, T](float) { CMDie(); return true; });
 		T->Steps.Add(Wait(0.5f));
 		T->Steps.Add([this, T](float) { T->Check(bDead && AnimBase.Current == TEXT("Death"), FString::Printf(TEXT("falling plays the Death clip (%s)"), *AnimBase.Current.ToString())); return true; });
 		T->Steps.Add(Wait(3.f));
@@ -699,6 +809,110 @@ void ACMHero::CMTest071(int32 Which)
 			UseDir(OldEx);
 			T->Check(!HasClip(TEXT("ChestOpenSmall")) || CMAnim::FLibrary::Get().ExchangeFolder() != TEXT(""), TEXT("exchange folder put back"));
 			return true; });
+	}
+
+	else if (Which == 10)
+	{
+		// --- v0.8.0 play pass: every hooked moment once with the Studio's clips (the exchange folder),
+		// with screenshots in bursts into Saved/Screenshots/T10 (frames to look at, not checks). ---
+		TSharedRef<int32> Seq = MakeShared<int32>(0);
+		auto Shot = [Seq](const FString& Name)
+		{
+			const FString F = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T10") / FString::Printf(TEXT("%03d_%s.png"), (*Seq)++, *Name));
+			FScreenshotRequest::RequestScreenshot(F, false, false);
+		};
+		// A burst: N shots Every seconds apart, the first at once, while Kick (run first) starts the moment.
+		auto Burst = [T, Shot](const FString& Name, int32 N, float Every, TFunction<void()> Kick)
+		{
+			TSharedRef<int32> Got = MakeShared<int32>(0);
+			T->Steps.Add([Kick](float) { Kick(); return true; });
+			T->Steps.Add([Name, N, Every, Shot, Got](float In) -> bool {
+				if (*Got < N && In >= *Got * Every) { Shot(FString::Printf(TEXT("%s_%d"), *Name, *Got)); ++*Got; }
+				return *Got >= N && In >= N * Every; });
+		};
+		auto Face = [this](float Yaw) { BodyYaw = Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); };
+		auto Home = [this, Face]() { ResetFaceToRest(); OnceBase = NAME_None; CMGoto(38, 60); Face(60.f); };
+		T->Steps.Add([this, Home](float) { Health = MaxHealth = FMath::Max(MaxHealth, 400.f); Home(); CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		Burst(TEXT("Idle"), 1, 0.2f, [] {});
+		Burst(TEXT("Hurt"), 4, 0.1f, [this] { StartAct(ActHurt, 0.34f); });
+		T->Steps.Add(Wait(0.8f));
+		Burst(TEXT("Potion"), 5, 0.2f, [this] { StartAct(ActPotion, 0.8f); });
+		T->Steps.Add(Wait(0.6f));
+		Burst(TEXT("Cast"), 4, 0.15f, [this] { StartAct(ActCast, 0.5f); });
+		T->Steps.Add(Wait(0.6f));
+		Burst(TEXT("Dodge"), 10, 0.07f, [this] { Stamina = MaxStamina; OnDodge(FInputActionValue()); });
+		T->Steps.Add([Home](float) { Home(); return true; });
+		T->Steps.Add(Wait(0.8f));
+		for (const TCHAR* F : { TEXT("IdleStretch"), TEXT("IdleYawn"), TEXT("IdleScratchHead"), TEXT("IdleKickDirt"), TEXT("IdleShiftWeight"), TEXT("LookAround") })
+		{
+			Burst(F, 4, 0.8f, [this, F] { PlayClip(F, EClipLayer::Base, TEXT("play pass")); });
+		}
+		Burst(TEXT("Wave"), 4, 0.45f, [this] { PlayClip(TEXT("Wave"), EClipLayer::Overlay, TEXT("play pass")); });
+		Burst(TEXT("Talk"), 3, 0.8f, [this] { CMAnimPlay(TEXT("Hero"), TEXT("Talk"), TEXT("base")); CMAnimPlay(TEXT("Hero"), TEXT("FaceTalk"), TEXT("face")); });
+		T->Steps.Add([this](float) { CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("base")); CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("face")); return true; });
+		Burst(TEXT("Nod"), 2, 0.5f, [this] { PlayClip(TEXT("Nod"), EClipLayer::Overlay, TEXT("play pass")); });
+		T->Steps.Add(Wait(0.8f));
+		Burst(TEXT("DoorLocked"), 5, 0.55f, [this] { OnDoorLocked(); });
+		Burst(TEXT("PickUp"), 4, 0.2f, [this] { NextPickUpClip = 0.0; OnPickedUp(); });
+		T->Steps.Add(Wait(0.6f));
+		for (const TCHAR* F : { TEXT("Fanfare1"), TEXT("Fanfare2"), TEXT("Fanfare3"), TEXT("Fanfare4") })
+		{
+			Burst(F, 5, 0.5f, [this, F] { PlayClip(F, EClipLayer::Base, TEXT("play pass"), 0.6f); });
+			T->Steps.Add([this](float) { InputUp = 1.f; return true; }); // moving ends the held pose
+			T->Steps.Add(Wait(0.1f));
+			T->Steps.Add([this, Face](float) { InputUp = 0.f; Face(60.f); return true; });
+			T->Steps.Add(Wait(0.4f));
+		}
+		Burst(TEXT("Cheer"), 4, 0.5f, [this] { PlayClip(TEXT("Cheer"), EClipLayer::Base, TEXT("play pass")); });
+		T->Steps.Add([Home](float) { Home(); return true; });
+		T->Steps.Add(Wait(1.f));
+		Burst(TEXT("Slip"), 12, 0.3f, [this] { CMSlip(); });
+		T->Steps.Add([Home](float) { Home(); return true; });
+		T->Steps.Add(Wait(1.f));
+		// Chests: small and big, from the front, the side and behind; each a fresh one of its own.
+		struct FChestCase { const TCHAR* Name; bool bBig; float Side; };
+		static const FChestCase Cases[] = { { TEXT("SmallFront"), false, 0.f }, { TEXT("SmallSide"), false, 90.f }, { TEXT("SmallBack"), false, 180.f },
+			{ TEXT("BigFront"), true, 0.f }, { TEXT("BigSide"), true, -90.f }, { TEXT("BigBack"), true, 180.f } };
+		for (const FChestCase& C : Cases)
+		{
+			Burst(FString(TEXT("Chest")) + C.Name, 14, 0.35f, [this, C, Area] {
+				OnceBase = NAME_None;
+				const FTransform CT(FRotator(0, 90.f, 0), Area->TileToWorld(FIntPoint(38, 57)));
+				ACMChest* Ch = GetWorld()->SpawnActorDeferred<ACMChest>(ACMChest::StaticClass(), CT, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				if (!Ch) return;
+				Ch->ChestId = FName(*FString::Printf(TEXT("T10_%s"), C.Name)); Ch->bBossChest = C.bBig; Ch->GoldReward = 5; Ch->PotionReward = 0;
+				Ch->FinishSpawning(CT);
+				const FVector Dir = Ch->GetActorForwardVector().RotateAngleAxis(C.Side, FVector::UpVector);
+				const FVector P = Ch->GetActorLocation() + Dir * (C.bBig ? 150.f : 115.f);
+				SetActorLocation(FVector(P.X, P.Y, Ch->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = (-Dir).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				CMInteract();
+			});
+			T->Steps.Add(Wait(C.bBig ? 2.5f : 0.5f));
+			T->Steps.Add([this, Home](float) {
+				for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (It->ChestId.ToString().StartsWith(TEXT("T10_"))) { It->Destroy(); } }
+				if (APlayerController* P = Cast<APlayerController>(GetController())) { P->SetViewTargetWithBlend(this, 0.f); }
+				bCutsceneLock = false; Home(); return true; });
+			T->Steps.Add(Wait(0.6f));
+		}
+		Burst(TEXT("Death"), 6, 0.4f, [this] { CMDie(); });
+		T->Steps.Add(Wait(3.f));
+		T->Steps.Add([Home](float) { Home(); return true; });
+		T->Steps.Add(Wait(1.f));
+		// The puppy: every reaction (the trigger-less ones too) with the camera on it.
+		T->Steps.Add([this](float) {
+			if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->SetActorLocation(GetActorLocation() + FVector(-80.f, 120.f, 0)); }
+			return true; });
+		T->Steps.Add(Wait(1.f));
+		for (const TCHAR* F : { TEXT("BarkAlert"), TEXT("Celebrate"), TEXT("Cower"), TEXT("DodgeHop"), TEXT("Fetch"), TEXT("Growl"), TEXT("HappyHop"), TEXT("HeadTilt"),
+			TEXT("PlayBow"), TEXT("ShakeOff"), TEXT("Sniff"), TEXT("Stretch"), TEXT("Swim"), TEXT("TailChase"), TEXT("WatchArrow"), TEXT("Whimper"), TEXT("Yawn") })
+		{
+			Burst(FString(TEXT("Pup")) + F, 4, 0.5f, [this, F] { if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->ForceReact(F); } });
+			T->Steps.Add([this](float) { if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->ForceReact(NAME_None); } return true; });
+			T->Steps.Add(Wait(0.4f));
+		}
+		T->Steps.Add([this, T](float) { CMWatch(TEXT("None")); T->Check(true, FString::Printf(TEXT("play pass done"))); return true; });
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

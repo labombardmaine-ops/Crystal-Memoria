@@ -290,6 +290,9 @@ public:
 	UFUNCTION(Exec) void CMAnimAdopt(const FString& Rig = TEXT(""), const FString& Clip = TEXT(""));
 	/** Renders a contact sheet of a clip (8 frames, front and side) to OutJpg; false if busy or no clip. */
 	bool StartContactSheet(FName Clip, const FString& OutJpg);
+	/** Dev: contact sheets of every Hero clip (or those whose names contain Filter) into Saved/AnimPreview/Sheets. */
+	UFUNCTION(Exec) void CMAnimSheetAll(const FString& Filter = TEXT(""));
+	TArray<FName> SheetAllQueue;
 	bool IsAnimPreviewBusy() const { return PreviewJob.IsSet(); }
 	/** Dev: CMAnimSheet Clip renders a contact sheet to <exchange>/_preview/Hero/<Clip>.jpg (or Saved/AnimPreview). */
 	UFUNCTION(Exec) void CMAnimSheet(const FString& Clip);
@@ -559,6 +562,30 @@ protected:
 	int32 LevelSeen = -1;
 	bool bDeathClip = false, bDodgeClip = false;
 	bool bActClip = false;
+	// Root motion (v0.8.0): a once clip on the base that moves or turns _root on x/y/yaw moves and
+	// turns him for real (swept, stopped by walls and ledges), so he ends where the clip ends.
+	FName RootMotionClip;
+	FVector RootMotionPrev = FVector::ZeroVector; // clip root x, y, yaw last frame
+	float RootMotionPrevT = 0.f;
+	bool bClipRootXY = false;
+	TSet<FName> RootMotionNames;
+	bool bOnceNoCancel = false; // moving doesn't end it (slipping, getting up, a chest under a cutscene)
+	void TickRootMotion(const CMAnim::FClip* C, float Time);
+	FVector DodgeStartLoc = FVector::ZeroVector;
+	TArray<FName> UpperBodyNames;
+	// Chests opened by a clip: the lid opens on its LidOpen event, the boss chest turns on ChestSpin.
+	TWeakObjectPtr<class ACMChest> PendingChest;
+	// Slipping on slippery ground (slime puddles): 0 no, 1 slipping and sitting, 2 getting up.
+	int32 SlipStage = 0;
+	double NextSlipAllowed = 0.0;
+	TArray<TWeakObjectPtr<class UCMSlipperyComponent>> InsideSlippery;
+	void TickSlip(float DeltaSeconds, float Speed);
+public:
+	bool IsSlipping() const { return SlipStage > 0; }
+	/** Starts a slip now (tests and CMSlip); false without the Slip clip or when he can't. */
+	UFUNCTION(Exec) void CMSlip();
+protected:
+	bool TryStartSlip(const TCHAR* Why);
 	bool NearEnemy(float Range) const;
 	void TickClipTriggers(float DeltaSeconds, float Speed);
 	bool OnceBlocksLoco() const;

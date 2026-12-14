@@ -92,6 +92,11 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> PromptBox;
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UProceduralMeshComponent>> Parts;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Material;
+	/** v0.8.0: the arrow it carries in its mouth while the Fetch clip plays (preview only). */
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FetchArrow;
+	void UpdateFetchArrow();
+	/** How much a playing reaction clip keys this bone's channel (0..1): the clip wins over the procedural wag and look. */
+	float ClipOwns(FName Bone, int32 Channel) const;
 	TMap<FName, FVector> RestLoc;
 	bool BuildBody();
 

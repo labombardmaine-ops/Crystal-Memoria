@@ -157,3 +157,36 @@ If a clip doesn't exist, the moment behaves exactly as before. The log says `Cli
 - **The hero hurt:** Cower when he takes a big hit, Whimper when he is low on HP or down.
 
 Stand-in clips for testing: `python Tools/anim/make_trigger_test_clips.py <dir>`, then point `cm.Anim.ExchangeDir` at `<dir>`. `CMTest071 8` (Tidewell) checks every hook with and without clips.
+
+## How the game plays the Studio clips (v0.8.0 polish)
+
+- **Full turns:** angle channels blend the short way between clips and layers. A clip that ends at −360 (Dodge, DodgeBack, Fanfare2, the puppy's Celebrate) doesn't unwind when it fades out. Inside one clip, 0 → 360 plays as authored.
+- **Root motion:** a base clip played at a moment (chests, Slip, SlipGetUp, the fanfares) moves him by its `_root` x, y and yaw.
+  - The movement is turned to the way he faces and scaled with him (0.85).
+  - It's committed to the actor: walls stop it, and a step with no floor under it is skipped.
+  - The yaw is committed to his facing, so he doesn't pop back when the clip ends.
+  - The roll (Dodge) is the exception: the game's dash moves him 350 cm, and the clip's root x is fitted to that. He ends exactly where the dash puts him.
+- **Torso and leg translations** (Dodge, DodgeBack) play as authored on top of the root.
+- **Upper-body clips:** an act clip with no mask (Hurt, Potion, Cast) plays on the upper body only while he moves faster than 30 cm/s. Standing still, it plays on the whole body.
+- **Chests:** he's turned to the clip's start pose first. Side clips start with the chest on his left; Back and front clips start facing it.
+  - `LidOpen` (an event in every chest clip) opens the lid and gives the loot. If no LidOpen arrives within 0.6 s after where the clip has it, the chest opens anyway and logs `no LidOpen from the clip`.
+  - `ChestSpin` (ChestOpenBigBack) turns the chest 180° over 0.45 s.
+  - A big chest's clip can't be cancelled by moving.
+- **Slip and SlipGetUp:** see the next section.
+
+## Slippery patches (v0.8.0)
+
+`UCMSlipperyComponent` (World/CMSlippery.h) is a round patch: Radius 40, HalfHeight 30, SlipChance 0.25, Cooldown 6 s. Add it to anything that should be slippery.
+
+- **Slime residue** has one sized to the puddle. It stops being slippery when the puddle is mostly faded.
+- **Rules:** when he steps into a patch, he has SlipChance to slip. He must be on the ground, at walk speed or faster (≥ 150 cm/s), and past the cooldown. Never while dodging, airborne, in a dialogue or a cutscene, swinging, or already acting.
+- **What happens:** Slip plays, he holds seated for 0.6 s (any input skips the hold), then SlipGetUp plays. Neither can be cancelled by moving. The root motion is committed (walls and ledges stop it). No damage; enemies can still hit him. The puppy tilts its head and never slips.
+- **Only if both Slip and SlipGetUp exist.** Otherwise the log says `Slip absent`.
+- **Dev:** `CMSlip` slips him now. `cm.Slip.Always 1` makes every patch slip. `CMSpawn Residue` puts a 30 s puddle in front of him.
+
+## Tests and previews
+
+- `CMTest071 9` (Tidewell) checks every hook with the Studio's clips in the exchange folder: no unwind after the roll, the roll ending on him, a slip on a puddle, and a side chest.
+- `CMTest071 10` (Tidewell) is a play pass. It plays every hooked moment once and saves screenshots to `Saved/Screenshots/T10`.
+- `CMAnimSheetAll [Filter]` renders a contact sheet of every Hero clip into `Saved/AnimPreview/Sheets` (not the Studio's `_preview` folder).
+- `CMAnimTest` covers the evaluator, including the full-turn blends.

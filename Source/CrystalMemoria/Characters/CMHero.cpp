@@ -956,26 +956,44 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 	}
 	else if (ACMChest* Chest = Cast<ACMChest>(InteractTarget.Get()))
 	{
-		BodyYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
-		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		const float ChestYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		// v0.8.0: a chest clip by size and by the side he opens it from (the lock is on the front, +X).
 		const bool bBig = Chest->bBossChest;
 		const FVector ToHero = (GetActorLocation() - Chest->GetActorLocation()).GetSafeNormal2D();
 		const float Dot = FVector::DotProduct(ToHero, Chest->GetActorForwardVector().GetSafeNormal2D());
 		const FString Base = bBig ? TEXT("ChestOpenBig") : TEXT("ChestOpenSmall");
+		const TCHAR* SideName = Dot < -0.5f ? TEXT("from behind") : Dot < 0.5f ? TEXT("from the side") : TEXT("from the front");
 		TArray<FString> Try;
 		if (Dot < -0.5f) { Try = { Base + TEXT("Back"), Base + TEXT("Side"), Base }; }
 		else if (Dot < 0.5f) { Try = { Base + TEXT("Side"), Base }; }
 		else { Try = { Base }; }
-		bool bClip = false;
-		for (const FString& T : Try) { if (bClipsEnabled && HasClip(FName(*T))) { bClip = PlayClip(FName(*T), EClipLayer::Base, Dot < -0.5f ? TEXT("chest, from behind") : Dot < 0.5f ? TEXT("chest, from the side") : TEXT("chest, from the front")); break; } }
-		if (!bClip)
+		FName Picked;
+		for (const FString& T : Try) { if (bClipsEnabled && HasClip(FName(*T))) { Picked = FName(*T); break; } }
+		const CMAnim::FClip* PC = Picked.IsNone() ? nullptr : CMAnim::FLibrary::Get().Find(TEXT("Hero"), Picked);
+		if (PC)
 		{
-			UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s absent (chest, %s)"), *Try[0], Dot < -0.5f ? TEXT("from behind") : Dot < 0.5f ? TEXT("from the side") : TEXT("from the front"));
+			// The start pose the clip expects: a Side clip starts with the chest on his left and turns
+			// him to it (its root yaw, made real by root motion); the others start facing it.
+			BodyYaw = FRotator::NormalizeAxis(Picked.ToString().EndsWith(TEXT("Side")) ? ChestYaw + 90.f : ChestYaw);
+			BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			PlayClip(Picked, EClipLayer::Base, *FString::Printf(TEXT("chest, %s"), SideName));
+			bOnceNoCancel = bBig; // the boss chest's ceremony holds him still anyway
+			float LidAt = -1.f;
+			for (const CMAnim::FAnimEvent& E : PC->Events) { if (E.Name == TEXT("LidOpen")) { LidAt = E.T; break; } }
+			PendingChest = Chest;
+			// The lid and the loot wait for the clip's LidOpen (or a little after it, if the clip is cut short).
+			Chest->Open(this, LidAt >= 0.f ? LidAt + 0.6f : -1.f);
+			if (LidAt < 0.f) { PendingChest.Reset(); }
+		}
+		else
+		{
+			BodyYaw = ChestYaw;
+			BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s absent (chest, %s)"), *Try[0], SideName);
 			StartAct(ActInteract, 0.45f);
+			Chest->Open(this);
 		}
 		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HappyHop"), 10.f, TEXT("chest opened")); }
-		Chest->Open(this);
 	}
 	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
 	{
@@ -1163,12 +1181,13 @@ void ACMHero::OnAttackReleased(const FInputActionValue& V)
 
 void ACMHero::OnDodge(const FInputActionValue& V)
 {
-	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f || SpinTime >= 0.f || bCutsceneLock) return;
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f || SpinTime >= 0.f || bCutsceneLock || SlipStage > 0) return;
 	if (!UseStamina(DodgeStamina)) { CMSfx::Play(this, TEXT("UIError"), 0.3f, 1.2f, 0.f); return; }
 	const FVector Dir = CameraRelative(InputRight, InputUp);
 	DodgeDir = Dir.IsNearlyZero() ? FacingVector() : Dir.GetSafeNormal();
 	BodyYaw = DodgeDir.Rotation().Yaw; // roll the way he goes
 	DodgeTime = 0.f;
+	DodgeStartLoc = GetActorLocation();
 	bAttackHeld = false;
 	ChargeProgress = 0.f;
 	CMSfx::Play(this, TEXT("Dodge"), 0.6f);
@@ -1183,7 +1202,7 @@ FVector ACMHero::CameraRelative(float Right, float Up) const
 
 void ACMHero::OnJumpPressed(const FInputActionValue& V)
 {
-	if (bDead || IsInDialogue() || DodgeTime >= 0.f || !bHasBoots || bCutsceneLock) return;
+	if (bDead || IsInDialogue() || DodgeTime >= 0.f || !bHasBoots || bCutsceneLock || SlipStage > 0) return;
 	if (GetCharacterMovement()->IsMovingOnGround())
 	{
 		if (!UseStamina(JumpStamina)) return;
@@ -1398,7 +1417,7 @@ bool ACMHero::UpdateWater(float DeltaSeconds)
 
 bool ACMHero::CanAct() const
 {
-	return !bDead && !IsInDialogue() && DodgeTime < 0.f && DrownTime < 0.f && SpinTime < 0.f && !bCutsceneLock;
+	return !bDead && !IsInDialogue() && DodgeTime < 0.f && DrownTime < 0.f && SpinTime < 0.f && !bCutsceneLock && SlipStage == 0;
 }
 
 void ACMHero::SpawnProjectile(ECMProjectileKind Kind)
@@ -1853,7 +1872,7 @@ void ACMHero::HitStop(float RealSeconds)
 
 bool ACMHero::IsBlocking() const
 {
-	return bBlockHeld && !bDead && DodgeTime < 0.f && SwingTime < 0.f && !IsInDialogue() && !bCutsceneLock
+	return bBlockHeld && !bDead && DodgeTime < 0.f && SwingTime < 0.f && !IsInDialogue() && !bCutsceneLock && SlipStage == 0
 		&& CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]) != nullptr;
 }
 
@@ -2295,7 +2314,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
 	BowCooldown = FMath::Max(0.f, BowCooldown - DeltaSeconds);
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
-	FVector MoveDir = (IsInDialogue() || bCutsceneLock) ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
+	FVector MoveDir = (IsInDialogue() || bCutsceneLock || SlipStage > 0) ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
 	if (MoveDir.SizeSquared() > 1.f) { MoveDir.Normalize(); }
 
 	if (DodgeTime >= 0.f)

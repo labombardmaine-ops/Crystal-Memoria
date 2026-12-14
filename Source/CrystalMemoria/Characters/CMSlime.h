@@ -51,6 +51,8 @@ protected:
 private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Mesh;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Material;
+	/** v0.8.0: wet and slippery until it has nearly dried (UCMSlipperyComponent). */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UCMSlipperyComponent> Slippery;
 	float Age = 0.f;
 };
 

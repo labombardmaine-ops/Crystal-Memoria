@@ -1,5 +1,7 @@
 // v0.8.0: the hero's cm-anim clip player (see Characters/CMAnimClip.h and Docs/HeroRig.md).
 #include "Characters/CMHero.h"
+#include "World/CMSlippery.h"
+#include "World/CMChest.h"
 #include "Characters/CMSkelBody.h"
 #include "Characters/CMPuppy.h"
 #include "Characters/CMNPC.h"
@@ -31,6 +33,7 @@ using namespace CMAnim;
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarSlipAlways(TEXT("cm.Slip.Always"), 0, TEXT("1: every slippery patch he walks into makes him slip (test helper; normally the patch's chance)."));
 	TAutoConsoleVariable<int32> CVarWaveAlways(TEXT("cm.Anim.WaveAlways"), 0, TEXT("1: the hero always waves at a villager in front (test helper; normally 40%)."));
 	const FName RootTrack(TEXT("_root"));
 	const TArray<FName>& LowerBody()
@@ -77,6 +80,10 @@ void ACMHero::BindAnimBones()
 		AnimRestScale.Add(TEXT("Sword"), Sword->GetRelativeScale3D());
 	}
 	for (const FFacePart& F : FaceParts) { if (F.Comp.IsValid()) { Add(*F.Name.ToString(), F.Comp.Get()); } }
+	// The upper body: everything but the root and the legs (an unmasked act clip played while he moves).
+	UpperBodyNames.Reset();
+	for (const auto& B : AnimBones) { if (!LowerBody().Contains(B.Key)) { UpperBodyNames.Add(B.Key); } }
+	UpperBodyNames.Add(TEXT("Hem")); UpperBodyNames.Add(TEXT("Hair"));
 	AnimBase.Rig = AnimOver.Rig = AnimFace.Rig = AnimPreviewLayer.Rig = TEXT("Hero");
 }
 
@@ -373,6 +380,16 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	AnimOver.Advance(DeltaSeconds, OnEv);
 	AnimFace.Advance(DeltaSeconds, OnEv);
 
+	// Root motion: a once clip that moves or turns _root moves and turns him for real (not on the
+	// Stage, which keeps him on his spot and shows the clip's own root instead).
+	{
+		const FClip* BC = AnimBase.CurrentClip();
+		const bool bRM = !bCutsceneLock && OnceC && BC && !DeathC && !DodgeC && AnimBase.Current == OnceBase && bOnceBaseStarted;
+		if (bRM) { TickRootMotion(BC, AnimBase.Time); }
+		else { RootMotionClip = NAME_None; }
+		if (!RootMotionNames.Contains(AnimBase.Current) && !RootMotionNames.Contains(AnimBase.Previous)) { RootMotionNames.Reset(); }
+	}
+
 	// Blink every 3 to 6 s, unless a clip is doing the eyes; never when he is down.
 	BlinkLeft = FMath::Max(0.f, BlinkLeft - DeltaSeconds);
 	NextBlink -= DeltaSeconds;
@@ -392,10 +409,47 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	// (a Slash made for the upper body) leaves the legs to Walk or Run.
 	const bool bUpperBusy = !OnceC && !DeathC && !DodgeC && (BlockPose > 0.05f || (ActWeight() > 0.f && !bActClip) || (bCharging && !bChargeClip) || SheatheAnim >= 0.f);
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
-	AnimOver.Evaluate(Pose);
+	if (FBonePose* RP = Pose.Find(RootTrack))
+	{
+		// Root channels already turned into real movement aren't shown again (also while one fades out).
+		if (RootMotionNames.Contains(AnimBase.Current) || RootMotionNames.Contains(AnimBase.Previous)) { RP->W[X] = RP->W[Y] = RP->W[Yaw] = 0.f; }
+		// Once the roll is over, the Dodge clip fading out mustn't put its own forward path back.
+		if (!DodgeC && (AnimBase.Current == TEXT("Dodge") || AnimBase.Previous == TEXT("Dodge"))) { RP->W[X] = RP->W[Y] = 0.f; }
+		// The roll keeps its own movement: the Dodge clip's forward root path is fitted to the roll's
+		// distance and shown relative to where the roll has got him, fading to nothing at its end, so
+		// he lands exactly where the roll puts him.
+		if (DodgeC && AnimBase.Current == TEXT("Dodge") && RP->W[X] > 0.f)
+		{
+			const float Dur = FMath::Max(0.01f, DodgeC->Duration);
+			float EndX = 0.f, CX = 0.f;
+			if (DodgeC->Eval(RootTrack, X, Dur, EndX) && FMath::Abs(EndX) > 1.f && DodgeC->Eval(RootTrack, X, FMath::Min(AnimBase.Time, Dur), CX))
+			{
+				const float Planned = DodgeSpeed * DodgeDuration;
+				const float Gone = FVector::DotProduct(GetActorLocation() - DodgeStartLoc, DodgeDir.GetSafeNormal2D());
+				const float Fade = FMath::Clamp((1.f - AnimBase.Time / Dur) / 0.15f, 0.f, 1.f);
+				RP->V[X] = (CX / EndX * Planned - Gone) / FMath::Max(0.01f, HeroScale) * Fade;
+			}
+		}
+	}
+	// An act clip with no mask of its own (Hurt, Potion, Cast) leaves the legs to Walk or Run while he moves.
+	const FClip* OC = AnimOver.CurrentClip();
+	const bool bOverUpper = Speed >= 30.f && OC && OC->Mask.Num() == 0 && !ReqOver.IsNone() && AnimOver.Current == ReqOver && UpperBodyNames.Num() > 0;
+	AnimOver.Evaluate(Pose, bOverUpper ? &UpperBodyNames : nullptr);
 	// Face parts: face clip > overlay > base > blink and rest (later layers write over earlier ones).
 	if (FaceNames.Num() > 0) { AnimFace.Evaluate(Pose, &FaceNames); }
 	if (Pose.Num() > 0) { ApplyClipPose(Pose); }
+	// The procedural poses only ever set the body's height: when no clip moves it sideways any more,
+	// put it back on him (else the last clip offset would stay).
+	{
+		const FBonePose* RPose = Pose.Find(RootTrack);
+		const bool bXYNow = RPose && (RPose->W[X] > 0.f || RPose->W[Y] > 0.f) && !((DodgeTime >= 0.f && !bDodgeClip) || (bDead && !bDeathClip));
+		if (!bXYNow && bClipRootXY)
+		{
+			const FVector L = BodyRoot->GetRelativeLocation();
+			BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, L.Z));
+		}
+		bClipRootXY = bXYNow;
+	}
 	UpdateClipShows(Pose);
 	ApplyFaceVisibility(Pose);
 }
@@ -435,10 +489,12 @@ void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 		if (Bone == RootTrack)
 		{
 			if ((DodgeTime >= 0.f && !bDodgeClip) || (bDead && !bDeathClip)) continue;
+			// x/y are the clip's forward and right: turned to the way he faces (BodyYaw).
 			FVector L = BodyRoot->GetRelativeLocation();
 			const FVector Base(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-			const FVector Off = (L - Base) / FMath::Max(0.01f, HeroScale);
-			L = Base + FVector(Blend(Off.X, P.V[X], P.W[X]), Blend(Off.Y, P.V[Y], P.W[Y]), Blend(Off.Z, P.V[Z], P.W[Z])) * HeroScale;
+			const FRotator Facing(0.f, BodyYaw, 0.f);
+			const FVector Off = Facing.UnrotateVector(L - Base) / FMath::Max(0.01f, HeroScale);
+			L = Base + Facing.RotateVector(FVector(Blend(Off.X, P.V[X], P.W[X]), Blend(Off.Y, P.V[Y], P.W[Y]), Blend(Off.Z, P.V[Z], P.W[Z]))) * HeroScale;
 			BodyRoot->SetRelativeLocation(L);
 			const FRotator R = BodyRoot->GetRelativeRotation();
 			BodyRoot->SetRelativeRotation(FRotator(BlendAngle(R.Pitch, P.V[Pitch], P.W[Pitch]),
@@ -489,6 +545,15 @@ void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 void ACMHero::OnClipEvent(FName Event)
 {
 	const FString E = Event.ToString();
+	if (Event == TEXT("LidOpen") || Event == TEXT("ChestSpin"))
+	{
+		if (ACMChest* Ch = PendingChest.Get())
+		{
+			if (Event == TEXT("ChestSpin")) { Ch->Spin(0.45f); }
+			else { Ch->LidOpen(); PendingChest.Reset(); }
+		}
+		return;
+	}
 	if (E.StartsWith(TEXT("Foot")))
 	{
 		if (bAnimPreview || !GetCharacterMovement() || !GetCharacterMovement()->IsMovingOnGround()) return;
@@ -586,7 +651,7 @@ bool ACMHero::PlayClip(FName Clip, EClipLayer Layer, const TCHAR* Why, float Hol
 	switch (Layer)
 	{
 	case EClipLayer::Base:
-		OnceBase = Clip; OnceBaseHold = FMath::Max(0.f, Hold); bOnceBaseStarted = false; bOnceCancelOnMove = Hold <= 0.f;
+		OnceBase = Clip; OnceBaseHold = FMath::Max(0.f, Hold); bOnceBaseStarted = false; bOnceCancelOnMove = Hold <= 0.f; bOnceNoCancel = false;
 		break;
 	case EClipLayer::Overlay:
 		ReqOver = Clip; bReqOverStarted = false;
@@ -638,8 +703,10 @@ void ACMHero::TickClipTriggers(float DeltaSeconds, float Speed)
 	{
 		const FClip* C = Lib.Find(TEXT("Hero"), OnceBase);
 		const bool bInHold = C && bOnceBaseStarted && AnimBase.Current == OnceBase && AnimBase.Time >= C->Duration;
-		if (bOnceCancelOnMove || bInHold) { OnceBase = NAME_None; }
+		if (SlipStage == 1 && bInHold && bInput) { OnceBase = NAME_None; } // input skips the sit: he gets up now
+		else if ((bOnceCancelOnMove || bInHold) && !bOnceNoCancel && !bCutsceneLock) { OnceBase = NAME_None; }
 	}
+	TickSlip(DeltaSeconds, Speed);
 	if (bActClip && ActTime < 0.f) { bActClip = false; }
 
 	// Idle fidgets: after 8 to 12 s standing about out of a fight.
@@ -755,6 +822,104 @@ void ACMHero::OnDialogueChoice(int32 Choice)
 	PlayClip(Choice == 0 ? FName(TEXT("Nod")) : FName(TEXT("HeadShake")), EClipLayer::Overlay, TEXT("dialogue choice"));
 }
 
+void ACMHero::TickRootMotion(const FClip* C, float Time)
+{
+	const FTrack* Tr = C->Tracks.Find(RootTrack);
+	if (!Tr || (!Tr->Has(X) && !Tr->Has(Y) && !Tr->Has(Yaw))) { RootMotionClip = NAME_None; return; }
+	const float T = FMath::Clamp(Time, 0.f, C->Duration);
+	auto Sample = [C](float At)
+	{
+		float VX = 0.f, VY = 0.f, VW = 0.f;
+		C->Eval(RootTrack, X, At, VX); C->Eval(RootTrack, Y, At, VY); C->Eval(RootTrack, Yaw, At, VW);
+		return FVector(VX, VY, VW);
+	};
+	if (RootMotionClip != C->Name || T < RootMotionPrevT)
+	{
+		RootMotionClip = C->Name;
+		RootMotionPrev = Sample(0.f);
+	}
+	RootMotionNames.Add(C->Name);
+	RootMotionPrevT = T;
+	const FVector Cur = Sample(T);
+	// The clip's path is in the frame he faced when it started; his facing has since turned by the
+	// clip's own yaw so far.
+	const float StartYaw = BodyYaw - RootMotionPrev.Z;
+	const FVector D = FRotator(0.f, StartYaw, 0.f).RotateVector(FVector(Cur.X - RootMotionPrev.X, Cur.Y - RootMotionPrev.Y, 0.f)) * HeroScale;
+	if (D.SizeSquared2D() > 0.0001f)
+	{
+		// Walls stop it (swept); so do ledges: no floor under the new spot, no move.
+		const FVector Feet = FeetLocation() + D;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(CMRootMotion), false, this);
+		FHitResult Hit;
+		const bool bFloor = GetWorld()->LineTraceSingleByObjectType(Hit, Feet + FVector(0, 0, 40.f), Feet - FVector(0, 0, 60.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q);
+		if (bFloor) { AddActorWorldOffset(D, true); }
+	}
+	if (!FMath::IsNearlyZero(Cur.Z - RootMotionPrev.Z))
+	{
+		BodyYaw = FRotator::NormalizeAxis(BodyYaw + (Cur.Z - RootMotionPrev.Z));
+		const FRotator R = BodyRoot->GetRelativeRotation();
+		BodyRoot->SetRelativeRotation(FRotator(R.Pitch, BodyYaw, R.Roll));
+	}
+	RootMotionPrev = Cur;
+}
+
+void ACMHero::TickSlip(float DeltaSeconds, float Speed)
+{
+	if (SlipStage > 0)
+	{
+		if (bDead) { SlipStage = 0; return; }
+		if (SlipStage == 1 && OnceBase != TEXT("Slip"))
+		{
+			// Sat long enough (or input skipped the sit): up again.
+			if (PlayClip(TEXT("SlipGetUp"), EClipLayer::Base, TEXT("getting up"))) { bOnceNoCancel = true; SlipStage = 2; }
+			else { SlipStage = 0; }
+		}
+		else if (SlipStage == 2 && OnceBase != TEXT("SlipGetUp")) { SlipStage = 0; }
+		InsideSlippery.Reset();
+		return;
+	}
+	TArray<TWeakObjectPtr<UCMSlipperyComponent>> Inside;
+	const FVector Feet = FeetLocation();
+	for (const TWeakObjectPtr<UCMSlipperyComponent>& W : UCMSlipperyComponent::All())
+	{
+		if (W.IsValid() && W->Contains(Feet)) { Inside.Add(W); }
+	}
+	const bool bCan = !bDead && Speed >= 150.f && GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround() && DodgeTime < 0.f
+		&& !IsInDialogue() && !bCutsceneLock && SwingTime < 0.f && SpinTime < 0.f && ActTime < 0.f && OnceBase.IsNone() && DrownTime < 0.f
+		&& GetWorld()->GetTimeSeconds() >= NextSlipAllowed;
+	for (const TWeakObjectPtr<UCMSlipperyComponent>& W : Inside)
+	{
+		if (InsideSlippery.Contains(W) || !bCan) continue; // only a patch just stepped into counts
+		if (FMath::FRand() < W->SlipChance || CVarSlipAlways.GetValueOnGameThread() != 0)
+		{
+			if (TryStartSlip(TEXT("slippery ground"))) { NextSlipAllowed = GetWorld()->GetTimeSeconds() + W->Cooldown; }
+		}
+		break; // one roll of the dice per step
+	}
+	InsideSlippery = MoveTemp(Inside);
+}
+
+bool ACMHero::TryStartSlip(const TCHAR* Why)
+{
+	if (!HasClip(TEXT("Slip")) || !HasClip(TEXT("SlipGetUp")))
+	{
+		UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Slip absent (%s)"), Why);
+		return false;
+	}
+	if (bDead || SlipStage > 0) return false;
+	PlayClip(TEXT("Slip"), EClipLayer::Base, Why, 0.6f);
+	bOnceNoCancel = true;
+	SlipStage = 1;
+	bAttackHeld = false; ChargeProgress = 0.f;
+	if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HeadTilt"), 10.f, TEXT("hero slipped")); }
+	return true;
+}
+
+void ACMHero::CMSlip()
+{
+	TryStartSlip(TEXT("CMSlip"));
+}
+
 void ACMHero::CMAnimTest()
 {
 	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/anim/clip_test_vectors.json"));
@@ -816,6 +981,55 @@ void ACMHero::CMAnimTest()
 		}
 		BowPart->SetRelativeRotation(Saved);
 	}
+	// Full turns (v0.8.0): a clip that ends at +-360 must not unwind a whole turn when it crossfades
+	// into the next clip or when its layer fades out, while inside the clip 0 -> 360 still spins.
+	{
+		auto MakeClip = [](const TCHAR* Name, float End, bool bYaw)
+		{
+			FClip C;
+			C.Name = Name; C.Duration = 1.f; C.bLoop = false; C.BlendIn = 0.2f;
+			FTrack& T = C.Tracks.Add(TEXT("Torso"));
+			FAnimKey K0; K0.T = 0.f; K0.V = 0.f; K0.Ease = EEase::Linear;
+			FAnimKey K1; K1.T = 1.f; K1.V = End; K1.Ease = EEase::Linear;
+			T.Channels[bYaw ? Yaw : Pitch] = { K0, K1 };
+			return C;
+		};
+		FLibrary::Get().AddForTest(TEXT("_Test"), MakeClip(TEXT("Spin"), -360.f, true));
+		FLibrary::Get().AddForTest(TEXT("_Test"), MakeClip(TEXT("Still"), 0.f, true));
+		auto Check = [&](bool bOk, const FString& What) { ++Total; if (bOk) { ++Pass; } else { UE_LOG(LogCrystal, Warning, TEXT("CMAnimTest: full turn: %s"), *What); } };
+		FLayer L; L.Rig = TEXT("_Test");
+		L.Play(TEXT("Spin")); L.Weight = L.TargetWeight = 1.f; L.Fade = 1.f; L.Previous = NAME_None;
+		auto NoEv = [](FName) {};
+		// Inside the clip: the keys as authored (a real spin through -180).
+		L.Time = 0.5f;
+		{ TMap<FName, FBonePose> P; L.Evaluate(P); Check(FMath::IsNearlyEqual(P[TEXT("Torso")].V[Yaw], -180.f, 0.01f), FString::Printf(TEXT("mid-spin yaw %.2f, want -180"), P[TEXT("Torso")].V[Yaw])); }
+		// Crossfade from its last frame (-360) into a clip at 0: every step stays within a few degrees of 0.
+		L.Time = 1.f;
+		L.Play(TEXT("Still"));
+		float WorstTurn = 0.f;
+		for (int32 I = 0; I <= 20; ++I)
+		{
+			L.Fade = I / 20.f;
+			TMap<FName, FBonePose> P; L.Evaluate(P);
+			WorstTurn = FMath::Max(WorstTurn, FMath::Abs(P[TEXT("Torso")].V[Yaw]));
+		}
+		Check(WorstTurn < 1.f, FString::Printf(TEXT("crossfade out of a -360 end turns %.1f deg (want ~0)"), WorstTurn));
+		// A layer fading out over one below it that holds 0.
+		FLayer Below; Below.Rig = TEXT("_Test"); Below.Play(TEXT("Still")); Below.Weight = Below.TargetWeight = 1.f; Below.Fade = 1.f; Below.Previous = NAME_None;
+		FLayer Top; Top.Rig = TEXT("_Test"); Top.Play(TEXT("Spin")); Top.Fade = 1.f; Top.Previous = NAME_None; Top.Time = 1.f;
+		WorstTurn = 0.f;
+		for (int32 I = 0; I <= 20; ++I)
+		{
+			Top.Weight = I / 20.f;
+			TMap<FName, FBonePose> P; Below.Evaluate(P); Top.Evaluate(P);
+			WorstTurn = FMath::Max(WorstTurn, FMath::Abs(FMath::FindDeltaAngleDegrees(0.f, P[TEXT("Torso")].V[Yaw])));
+			if (I == 20) { Check(FMath::IsNearlyEqual(P[TEXT("Torso")].V[Yaw], -360.f, 0.01f), TEXT("a full-weight layer keeps its own value")); }
+		}
+		Check(WorstTurn < 1.f, FString::Printf(TEXT("a -360 layer fading over 0 turns %.1f deg (want ~0)"), WorstTurn));
+		// And the hero's own blend into a part (ApplyClipPose) takes the short way too.
+		Check(FMath::Abs(FMath::FindDeltaAngleDegrees(0.f, BlendAngle(0.f, -360.f, 0.5f))) < 0.01f, TEXT("BlendAngle(0, -360, 0.5) is a whole turn"));
+		(void)NoEv;
+	}
 	UE_LOG(LogCrystal, Log, TEXT("CMAnimTest: %d/%d passed (worst passing error %.5f)"), Pass, Total, Worst);
 }
 
@@ -845,8 +1059,28 @@ void ACMHero::CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frame
 static TAutoConsoleVariable<float> CVarPreviewDist(TEXT("cm.Anim.PreviewDist"), 620.f, TEXT("CMAnimPreview camera distance (cm at 100% scale)."));
 static TAutoConsoleVariable<float> CVarPreviewHeight(TEXT("cm.Anim.PreviewHeight"), 112.f, TEXT("CMAnimPreview look-at height above the feet (cm at 100% scale)."));
 
+void ACMHero::CMAnimSheetAll(const FString& Filter)
+{
+	FLibrary::Get().Poll(true);
+	SheetAllQueue.Reset();
+	for (const FString& K : FLibrary::Get().Keys())
+	{
+		FString Rig, Clip;
+		if (K.Split(TEXT("/"), &Rig, &Clip) && Rig == TEXT("Hero") && (Filter.IsEmpty() || Clip.Contains(Filter))) { SheetAllQueue.Add(FName(*Clip)); }
+	}
+	SheetAllQueue.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimSheetAll: %d clips queued"), SheetAllQueue.Num());
+}
+
 void ACMHero::TickAnimPreview()
 {
+	if (!PreviewJob.IsSet() && SheetAllQueue.Num() > 0)
+	{
+		const FName C = SheetAllQueue[0];
+		SheetAllQueue.RemoveAt(0);
+		StartContactSheet(C, FPaths::ProjectSavedDir() / TEXT("AnimPreview") / TEXT("Sheets") / C.ToString() + TEXT(".jpg"));
+		if (SheetAllQueue.Num() == 0) { UE_LOG(LogCrystal, Log, TEXT("CMAnimSheetAll: last one started")); }
+	}
 	if (!PreviewJob.IsSet() || !PreviewCapture) return;
 	FAnimPreviewJob& J = PreviewJob.GetValue();
 	// The camera looks at the hero's middle from the chosen side, in his own facing frame.
