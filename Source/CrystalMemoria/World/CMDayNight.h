@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -26,6 +26,9 @@ class CRYSTALMEMORIA_API ACMDayNight : public AActor
 	GENERATED_BODY()
 
 public:
+	/** Dev (overhead pictures): hides the drifting clouds and their shadows, or brings them back. */
+	void SetCloudsHidden(bool bHide);
+
 	ACMDayNight();
 
 	/** One whole day (24 game hours) lasts this many real minutes. */

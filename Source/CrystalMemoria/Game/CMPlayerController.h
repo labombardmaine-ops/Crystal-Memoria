@@ -34,6 +34,10 @@ public:
 	UFUNCTION(Exec) void CMOptions(FName FocusId);
 	/** Dev: focus a widget in the open menu by id, e.g. CMFocus Abil4. */
 	UFUNCTION(Exec) void CMFocus(FName FocusId);
+	/** Dev: renders the whole area from straight above (orthographic, daylight, no fog or blur) to
+	 *  Saved/Overhead/<Area>_overhead.png, LongPx on the long side, MarginTiles around the map, and logs
+	 *  the map size and every house so the picture can be labelled. */
+	UFUNCTION(Exec) void CMOverhead(int32 LongPx = 4800, float MarginTiles = 3.f, float ExposureBias = -99.f);
 	/** Picks a dialogue choice (0 = first). */
 	UFUNCTION(Exec) void CMChoose(int32 Index);
 	/** Saves straight to a file (1..3) as if picked at the crystal. */

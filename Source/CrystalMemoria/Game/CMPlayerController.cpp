@@ -1,4 +1,4 @@
-﻿#include "Game/CMPlayerController.h"
+#include "Game/CMPlayerController.h"
 #include "Game/CMHUD.h"
 #include "Game/CMMenu.h"
 #include "Game/CMGameInstance.h"
@@ -7,6 +7,14 @@
 #include "Characters/CMHero.h"
 #include "InputKeyEventArgs.h"
 #include "Containers/Ticker.h"
+#include "CrystalMemoria.h"
+#include "World/CMDayNight.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "EngineUtils.h"
+#include "Misc/Paths.h"
 
 ACMPlayerController::ACMPlayerController()
 {
@@ -109,4 +117,88 @@ void ACMPlayerController::CMAfter(float Seconds, const FString& Command)
 		if (Self.IsValid()) { Self->ConsoleCommand(Cmd); }
 		return false;
 	}), FMath::Max(0.f, Seconds));
+}
+
+void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float ExposureBias)
+{
+	ACMArea* Area = nullptr;
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	if (!Area) { UE_LOG(LogCrystal, Warning, TEXT("CMOverhead: no area")); return; }
+	const FCMTileMap& M = Area->GetMap();
+	UE_LOG(LogCrystal, Log, TEXT("Overhead: area %s is %d x %d tiles"), *Area->MapName, M.Width, M.Height);
+	for (int32 I = 0; I < Area->GetHouses().Num(); ++I)
+	{
+		const CMWorld::FHouse& H = Area->GetHouses()[I];
+		UE_LOG(LogCrystal, Log, TEXT("Overhead: house %d min %d %d max %d %d door %d shop %d"), I, H.Min.X, H.Min.Y, H.Max.X, H.Max.Y, H.Door, H.Shop);
+	}
+	// World rectangle: the map plus a margin, in tiles. Tile (x, y) spans [x, x+1) * TileSize from the actor.
+	const float TS = CMWorld::TileSize;
+	const FVector O = Area->GetActorLocation();
+	const float X0 = O.X - MarginTiles * TS, X1 = O.X + (M.Width + MarginTiles) * TS;
+	const float Y0 = O.Y - MarginTiles * TS, Y1 = O.Y + (M.Height + MarginTiles) * TS;
+	// The picture: x tiles to the right, y tiles down (north up).
+	const float WX = X1 - X0, WY = Y1 - Y0;
+	const int32 PxW = WX >= WY ? LongPx : FMath::RoundToInt(LongPx * WX / WY);
+	const int32 PxH = WX >= WY ? FMath::RoundToInt(LongPx * WY / WX) : LongPx;
+
+	UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+	RT->RenderTargetFormat = RTF_RGBA8_SRGB;
+	RT->ClearColor = FLinearColor::Black;
+	RT->InitAutoFormat(PxW, PxH);
+	RT->UpdateResourceImmediate(true);
+
+	USceneCaptureComponent2D* C = NewObject<USceneCaptureComponent2D>(this);
+	C->ProjectionType = ECameraProjectionMode::Orthographic;
+	C->OrthoWidth = WX;
+	C->TextureTarget = RT;
+	C->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	C->bCaptureEveryFrame = false;
+	C->bCaptureOnMovement = false;
+	C->bAlwaysPersistRenderingState = true;
+	C->ShowFlags.SetFog(false);
+	C->ShowFlags.SetVolumetricFog(false);
+	C->ShowFlags.SetDepthOfField(false);
+	C->ShowFlags.SetMotionBlur(false);
+	C->PostProcessSettings.bOverride_DepthOfFieldFstop = true; C->PostProcessSettings.DepthOfFieldFstop = 32.f;
+	C->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true; C->PostProcessSettings.DepthOfFieldFocalDistance = 0.f;
+	C->PostProcessSettings.bOverride_VignetteIntensity = true; C->PostProcessSettings.VignetteIntensity = 0.f;
+	if (ExposureBias > -50.f)
+	{
+		// A fixed exposure (EV100 = ExposureBias): auto exposure in a one-off capture overshoots.
+		C->PostProcessSettings.bOverride_AutoExposureMethod = true; C->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		C->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true; C->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		C->PostProcessSettings.bOverride_AutoExposureBias = true; C->PostProcessSettings.AutoExposureBias = ExposureBias;
+	}
+	if (APawn* P = GetPawn()) { C->HiddenActors.Add(P); }
+	C->RegisterComponentWithWorld(GetWorld());
+	// Straight down; image up = world -Y (north), image right = world +X.
+	C->SetWorldLocationAndRotation(FVector((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f, O.Z + 40000.f), FRotator(-90.f, -90.f, 0.f));
+
+	ACMDayNight* Sky = nullptr;
+	for (TActorIterator<ACMDayNight> It(GetWorld()); It; ++It) { Sky = *It; Sky->SetCloudsHidden(true); break; }
+	TWeakObjectPtr<ACMDayNight> SkyW(Sky);
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("Overhead") / (Area->MapName + (ExposureBias > -50.f ? FString::Printf(TEXT("_overhead_ev%+.1f.png"), ExposureBias) : FString(TEXT("_overhead.png"))));
+	TWeakObjectPtr<ACMPlayerController> Self(this);
+	TSharedRef<int32> Count = MakeShared<int32>(0);
+	// Capture over several frames so shadows and lighting settle, then save the last one.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self, C, RT, Path, Count, PxW, PxH, SkyW](float) -> bool
+	{
+		if (!Self.IsValid() || !IsValid(C)) return false;
+		C->CaptureScene();
+		if (++(*Count) < 24) return true;
+		FlushRenderingCommands();
+		TArray<FColor> Pixels;
+		if (FTextureRenderTargetResource* R = RT->GameThread_GetRenderTargetResource()) { R->ReadPixels(Pixels); }
+		if (Pixels.Num() == PxW * PxH)
+		{
+			for (FColor& P : Pixels) { P.A = 255; }
+			FImageView View(Pixels.GetData(), PxW, PxH);
+			const bool bOk = FImageUtils::SaveImageByExtension(*Path, View);
+			UE_LOG(LogCrystal, Log, TEXT("Overhead: saved %s (%d x %d) %s"), *Path, PxW, PxH, bOk ? TEXT("ok") : TEXT("FAILED"));
+		}
+		else { UE_LOG(LogCrystal, Warning, TEXT("Overhead: read %d pixels, expected %d"), Pixels.Num(), PxW * PxH); }
+		C->DestroyComponent();
+		if (SkyW.IsValid()) { SkyW->SetCloudsHidden(false); }
+		return false;
+	}), 0.1f);
 }

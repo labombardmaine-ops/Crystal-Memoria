@@ -1,4 +1,4 @@
-﻿#include "World/CMDayNight.h"
+#include "World/CMDayNight.h"
 #include "World/CMArea.h"
 #include "Characters/CMHero.h"
 #include "Game/CMGameInstance.h"
@@ -514,4 +514,9 @@ void ACMHouseDoor::Interact(ACMHero* Hero)
 	if (Now < NextShake) return;
 	NextShake = Now + 0.6f;
 	CMSfx::Play(this, TEXT("Locked"), 0.7f, 1.f, 0.05f);
+}
+
+void ACMDayNight::SetCloudsHidden(bool bHide)
+{
+	for (UProceduralMeshComponent* C : Clouds) { if (C) { C->SetVisibility(!bHide); C->SetCastShadow(!bHide); } }
 }
