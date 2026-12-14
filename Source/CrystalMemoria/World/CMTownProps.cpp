@@ -1,8 +1,10 @@
 #include "World/CMTownProps.h"
 
-namespace
+// Helpers live in an unnamed namespace inside CMTownProps, so unity builds cannot mix them up
+// with other files' helpers of the same name.
+namespace CMTownProps { namespace
 {
-	constexpr int32 TV = 8; // voxels per tile
+	constexpr int32 PropTileVoxels = 8; // voxels per tile
 
 	/** A grid addressed in world voxels (the chunk's own grids are offset by OX, OY). */
 	struct FPW
@@ -451,7 +453,7 @@ namespace
 		{
 			if (FMath::Abs(X + 3 - Gap) < 14) continue;
 			const int32 Y = Y0 + 4;
-			const TCHAR T = Map.TerrainAt(X / TV, Y / TV);
+			const TCHAR T = Map.TerrainAt(X / PropTileVoxels, Y / PropTileVoxels);
 			if (T != 'G' && T != 'g' && T != 'S' && T != 'P' && T != 'D') continue;
 			S.Box(X, Y, Z0 + 5, X + 7, Y + 3, Z0 + 5, CMPal::Wood0);
 			for (const int32 LX : { X + 1, X + 6 }) { S.Box(LX, Y + 1, Z0, LX, Y + 2, Z0 + 4, CMPal::WoodDark); }
@@ -512,7 +514,7 @@ namespace
 		for (int32 Y = Y0 + 2; Y <= Y1 - 2; ++Y)
 			for (int32 X = X0; X <= X1; ++X)
 			{
-				const TCHAR T = Map.TerrainAt(X / TV, Y / TV);
+				const TCHAR T = Map.TerrainAt(X / PropTileVoxels, Y / PropTileVoxels);
 				if (T != 'G' && T != 'g' && T != 'T') continue; // never across a road
 				const int32 H = 5 + (CMHash01(X >> 1, Y >> 1, 0, 449) < 0.4f ? 1 : 0);
 				for (int32 Z = 0; Z < H; ++Z)
@@ -592,7 +594,7 @@ namespace
 		B.Box(X0, Y0, Z0, X1, Y1, Z0 + 24, 1);
 		(void)CY;
 	}
-}
+} } // namespace CMTownProps::(unnamed)
 
 int32 CMTownProps::Height(FName Type)
 {
@@ -610,7 +612,7 @@ int32 CMTownProps::Height(FName Type)
 void CMTownProps::Build(FCMVoxelGrid& Solid, FCMVoxelGrid& Decor, FCMVoxelGrid& Block, int32 OX, int32 OY, int32 Z0, const FCMPropEntry& P, const FCMTileMap& Map)
 {
 	const FPW S{ Solid, OX, OY }, D{ Decor, OX, OY }, B{ Block, OX, OY };
-	const int32 X0 = P.Min.X * TV, Y0 = P.Min.Y * TV, X1 = P.Max.X * TV + TV - 1, Y1 = P.Max.Y * TV + TV - 1;
+	const int32 X0 = P.Min.X * PropTileVoxels, Y0 = P.Min.Y * PropTileVoxels, X1 = P.Max.X * PropTileVoxels + PropTileVoxels - 1, Y1 = P.Max.Y * PropTileVoxels + PropTileVoxels - 1;
 	if (!S.Touches(X0 - 16, Y0 - 16, X1 + 16, Y1 + 16)) return;
 	const uint32 Seed = CMHash(P.Min.X, P.Min.Y, 0, 467);
 	const FName T = P.Type;

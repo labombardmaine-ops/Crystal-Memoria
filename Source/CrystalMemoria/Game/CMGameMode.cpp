@@ -123,7 +123,12 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 	if (GI && GI->bSpawnAtCrystal)
 	{
 		GI->bSpawnAtCrystal = false;
-		if (GI->CrystalArea == A->MapName) { T.SetLocation(GI->CrystalRespawn); }
+		if (GI->CrystalArea == A->MapName)
+		{
+			// v0.8: saves from before Tidewell's rebuild land beside its Memory Crystal.
+			GI->CrystalRespawn = A->SnapToCrystal(GI->CrystalRespawn);
+			T.SetLocation(GI->CrystalRespawn);
+		}
 	}
 	return SpawnDefaultPawnAtTransform(NewPlayer, T);
 }
@@ -219,7 +224,7 @@ FVector ACMGameMode::GetRespawnLocation() const
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
 	if (GI && Area && !GI->CrystalArea.IsEmpty() && GI->CrystalArea == Area->MapName)
 	{
-		return GI->CrystalRespawn; // last Memory Crystal touched in this area
+		return Area->SnapToCrystal(GI->CrystalRespawn); // last Memory Crystal touched in this area (v0.8: moved if from an older layout)
 	}
 	return Area ? Area->GetPlayerStart(GI ? GI->CameFromArea : NAME_None) : FVector::ZeroVector;
 }

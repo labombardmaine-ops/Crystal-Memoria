@@ -211,6 +211,17 @@ namespace
 
 	void DecorateInteriorPieces(const FWorldGrid& W, const FHouse& Hs);
 
+	/**
+	 * v0.8: shop rooms keep two clear tiles (16 voxels) between the back wall's fittings (shelves,
+	 * or the forge) and the counter; the keeper stands in the middle of that aisle.
+	 */
+	int32 ShopBackDepth(const FHouse& Hs) { return Hs.Shop == 2 ? 5 : 2; }
+	int32 ShopCounterY(const FHouse& Hs)
+	{
+		const int32 IY0 = Hs.Min.Y * TileVoxels + 2, IY1 = (Hs.Max.Y + 1) * TileVoxels - 3;
+		return FMath::Min(IY0 + ShopBackDepth(Hs) + 16, IY1 - 19); // at least ~2.4 tiles stay on the customers' side
+	}
+
 	/** v0.8: coursed stone for the stone stairs' parapets. */
 	uint8 StoneParapet(int32 WX, int32 WY, int32 Z)
 	{
@@ -249,7 +260,7 @@ namespace
 		};
 		const int32 L = Hs.Door <= 1 ? X1 - X0 + 1 : Y1 - Y0 + 1, C = L / 2;
 		const FIntPoint Start = Hs.Door == 0 ? FIntPoint(X0 + C, IY1 - 2) : Hs.Door == 1 ? FIntPoint(X0 + C, IY0 + 2) : Hs.Door == 2 ? FIntPoint(IX1 - 2, Y0 + C) : FIntPoint(IX0 + 2, Y0 + C);
-		const FIntPoint Goal = Hs.Shop != 0 ? FIntPoint((IX0 + IX1) / 2, IY0 + 14) : FIntPoint((IX0 + IX1) / 2, (IY0 + IY1) / 2);
+		const FIntPoint Goal = Hs.Shop != 0 ? FIntPoint((IX0 + IX1) / 2, ShopCounterY(Hs) + 7) : FIntPoint((IX0 + IX1) / 2, (IY0 + IY1) / 2);
 		TBitArray<> Seen(false, IW * ID);
 		TArray<FIntPoint> Q;
 		if (Walk(Start.X, Start.Y)) { Q.Add(Start); Seen[(Start.Y - IY0) * IW + (Start.X - IX0)] = true; }
@@ -631,7 +642,8 @@ namespace
 		if (Hs.Shop != 0)
 		{
 			// --- Shop: a counter across the room, the keeper behind it, wares on the back wall. ---
-			const int32 CY = IY0 + 8;
+			// v0.8: two clear tiles between the back wall's fittings and the counter.
+			const int32 CY = ShopCounterY(Hs);
 			Counter(IX0 + 5, IX1 - 5, CY);
 			Reserve(IX0, IY0, IX1, CY - 1); // the keeper's side stays clear except for the back wall
 			const int32 KX = (IX0 + IX1) / 2; // the keeper stands at Hs.KeeperVoxel (set in FindHouses)
@@ -670,9 +682,9 @@ namespace
 				Box(IX0, IY0 + 1, F + 4, KX - 10, IY0 + 1, F + 4, WoodDark);
 				Box(KX + 10, IY0 + 1, F + 4, IX1, IY0 + 1, F + 4, WoodDark);
 				Reserve(KX - 9, IY0, KX + 9, IY0 + 4);
-				// Anvil by the counter's end.
-				Box(IX1 - 3, CY - 4, F, IX1 - 1, CY - 2, F + 2, Iron);
-				Box(IX1 - 4, CY - 4, F + 3, IX1, CY - 2, F + 4, SteelShade);
+				// Anvil beside the hearth, against the back wall (v0.8: out of the keeper's aisle).
+				Box(KX + 12, IY0 + 2, F, KX + 14, IY0 + 3, F + 2, Iron);
+				Box(KX + 11, IY0 + 2, F + 3, KX + 15, IY0 + 3, F + 4, SteelShade);
 				// Mannequin wearing leather armor, near the door side.
 				const int32 MXp = IX0 + 2, MYp = IY1 - 6;
 				Box(MXp + 1, MYp + 1, F, MXp + 1, MYp + 1, F + 6, WoodDark);
@@ -687,6 +699,68 @@ namespace
 			}
 			// A picture on a side wall.
 			Picture(IX0, IY0 + 14, 0, 1, F + 10, (int32)(Rnd(3) * 4.f));
+			return;
+		}
+
+		// --- v0.8: the inn and the tavern & trading company: big public rooms. ---
+		if (Hs.Interior == InteriorInn || Hs.Interior == InteriorTavern)
+		{
+			const bool bInn = Hs.Interior == InteriorInn;
+			const int32 MidX = (IX0 + IX1) / 2;
+			auto Stool = [&](int32 X, int32 Y)
+			{
+				W.Set(X, Y, F, WoodDark); W.Set(X + 1, Y + 1, F, WoodDark);
+				Box(X, Y, F + 1, X + 1, Y + 1, F + 2, Wood0);
+				Reserve(X, Y, X + 1, Y + 1);
+			};
+			if (bInn)
+			{
+				// Guest beds along the west part of the north wall, with linen screens between them.
+				int32 Bi = 0;
+				for (int32 X = IX0 + 1; X + 6 <= MidX - 4; X += 11, ++Bi)
+				{
+					Bed(X, IY0, Blankets[Bi & 3]);
+					if (X + 8 <= MidX - 4) { for (int32 Y = IY0; Y <= IY0 + 12; ++Y) for (int32 Z = F; Z <= F + 9; ++Z) { W.Set(X + 8, Y, Z, (Z == F + 9 || Y == IY0 + 12) ? WoodDark : Linen); } Reserve(X + 8, IY0, X + 8, IY0 + 12); }
+				}
+				// The hearth and the kitchen in the east; the innkeeper's bar in front of them.
+				Stove(IX1 - 5, IY0);
+				Shelf(IX1 - 22, IX1 - 8, IY0, 1, false);
+				Counter(MidX + 4, IX1 - 6, IY0 + 16);
+				for (int32 X = MidX + 6; X + 3 <= IX1 - 8; X += 6) { Barrel(X, IY0 + 6); }
+				for (int32 X = MidX + 5; X + 1 <= IX1 - 6; X += 5) { Stool(X, IY0 + 21); }
+			}
+			else
+			{
+				// The tavern: a long bar across the north with barrels and bottles behind it.
+				Counter(IX0 + 6, MidX + 8, IY0 + 14);
+				for (int32 X = IX0 + 2; X + 3 <= MidX + 8; X += 6) { Barrel(X, IY0 + 1); }
+				for (int32 X = IX0 + 7; X + 1 <= MidX + 8; X += 5) { Stool(X, IY0 + 19); }
+				Box(IX0, IY0, F + 10, MidX + 8, IY0, F + 10, Wood1);
+				for (int32 X = IX0 + 1; X <= MidX + 7; X += 2) { const uint8 C = (X / 2) % 3 == 0 ? PotionGreen : (X / 2) % 3 == 1 ? PotionGlass : PotionRed; W.Set(X, IY0, F + 11, C); W.Set(X, IY0, F + 12, C); W.Set(X, IY0, F + 13, Cork); }
+				// The trading company's corner in the east: a desk with a ledger, ledgers on shelves, stacked goods.
+				Shelf(IX1 - 16, IX1, IY0, 1, false);
+				Box(MidX + 16, IY0 + 8, F, MidX + 25, IY0 + 11, F + 5, WoodDark);
+				Box(MidX + 16, IY0 + 8, F + 6, MidX + 25, IY0 + 11, F + 6, Wood1);
+				Box(MidX + 19, IY0 + 9, F + 7, MidX + 21, IY0 + 10, F + 7, BookRed);
+				W.Set(MidX + 23, IY0 + 9, F + 7, Gold); W.Set(MidX + 24, IY0 + 9, F + 7, Gold);
+				Reserve(MidX + 16, IY0 + 8, MidX + 25, IY0 + 11);
+				for (int32 Y = IY0 + 6; Y + 3 <= IY0 + 22; Y += 5) { Crate(IX1 - 3, Y, F); if (Y % 2) { Crate(IX1 - 3, Y, F + 4); } }
+				Stove(IX0, IY0 + 22); // a stone hearth on the west side
+			}
+			// Tables and chairs fill the rest, keeping the way from the door clear.
+			for (int32 Y = IY0 + 27; Y + 9 <= IY1 - 2; Y += 15)
+				for (int32 X = IX0 + 6; X + 9 <= IX1 - 2; X += 22)
+				{
+					if (!IsFree(X - 1, Y - 5, X + 9, Y + 9)) continue;
+					Table(X, Y, 8, 5);
+					Chair(X + 2, Y - 4, -1);
+					Chair(X + 2, Y + 6, 1);
+				}
+			Rug(MidX - 9, IY1 - 12, MidX + 8, IY1 - 3, RugGold, bInn ? RugRed : RugBlue);
+			Picture(IX0, IY0 + 18, 0, 1, F + 10, (int32)(Rnd(3) * 4.f));
+			Picture(IX1, IY0 + 30, 0, 1, F + 10, (int32)(Rnd(4) * 4.f) + 1);
+			if (IsFree(IX0, IY1 - 3, IX0 + 3, IY1)) { Plant(IX0 + 1, IY1 - 3); }
+			if (IsFree(IX1 - 4, IY1 - 3, IX1, IY1)) { Plant(IX1 - 3, IY1 - 3); }
 			return;
 		}
 
@@ -718,7 +792,18 @@ namespace
 		}
 		// Bed in a north corner, a stove and kitchen counter in the other north corner.
 		const int32 BedX = bMirror ? IX1 - 6 : IX0;
-		Bed(BedX, IY0, Blankets[(int32)(Rnd(2) * 4.f) & 3]);
+		const bool bHero = Hs.Interior == InteriorHero;
+Bed(BedX, IY0, bHero ? HeroPink : Blankets[(int32)(Rnd(2) * 4.f) & 3]);
+if (bHero)
+{
+// v0.8 Hero's House: the old wooden practice sword over the bed, and a travel pack at its foot.
+Box(BedX + 3, IY0, F + 9, BedX + 3, IY0, F + 16, Wood0);
+Box(BedX + 1, IY0, F + 9, BedX + 5, IY0, F + 9, WoodDark);
+Box(BedX + 3, IY0, F + 7, BedX + 3, IY0, F + 8, Leather);
+Box(BedX + 2, IY0 + 13, F, BedX + 4, IY0 + 14, F + 3, Leather);
+Box(BedX + 2, IY0 + 13, F + 4, BedX + 4, IY0 + 13, F + 4, LeatherDark);
+Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
+}
 		if (IsFree(MX(IX0 + 8), IY0, MX(IX0 + 8), IY0)) { Plant(bMirror ? IX1 - 10 : IX0 + 8, IY0); }
 		const int32 StoveX = bMirror ? IX0 : IX1 - 5;
 		Stove(StoveX, IY0);
@@ -2216,7 +2301,7 @@ void ACMArea::FindHouses()
 			if (Hs.Shop)
 			{
 				const int32 IX0 = Hs.Min.X * TileVoxels + 2, IX1 = (Hs.Max.X + 1) * TileVoxels - 3;
-				Hs.KeeperVoxel = FIntPoint((IX0 + IX1) / 2 + (Hs.Shop == 2 ? 8 : 0), Hs.Min.Y * TileVoxels + 2 + (Hs.Shop == 2 ? 5 : 4)); // the smith stands beside his hearth, not in front of it
+				Hs.KeeperVoxel = FIntPoint((IX0 + IX1) / 2 + (Hs.Shop == 2 ? 8 : 0), Hs.Min.Y * TileVoxels + 2 + ShopBackDepth(Hs) + 8); // v0.8: in the middle of the aisle behind the counter
 			}
 			Houses.Add(Hs);
 		}
@@ -2712,6 +2797,27 @@ FIntPoint ACMArea::WorldToTile(const FVector& World) const
 	return FIntPoint(FMath::FloorToInt(L.X / TileSize), FMath::FloorToInt(L.Y / TileSize));
 }
 
+FVector ACMArea::SnapToCrystal(const FVector& Respawn) const
+{
+	FVector Best = Respawn;
+	float BestD = TNumericLimits<float>::Max();
+	for (int32 Y = 0; Y < Map.Height; ++Y)
+		for (int32 X = 0; X < Map.Width; ++X)
+		{
+			if (Map.TerrainAt(X, Y) != 'Y') continue;
+			// Matches ACMMemoryCrystal::GetRespawnLocation for a crystal spawned on this tile.
+			const FVector R = TileToWorld(FIntPoint(X, Y)) + FVector(0, 220.f, 100.f);
+			const float D = FVector::Dist2D(R, Respawn);
+			if (D < 300.f) return Respawn; // saved at a crystal of this layout
+			if (D < BestD) { BestD = D; Best = R; }
+		}
+	if (BestD < TNumericLimits<float>::Max())
+	{
+		UE_LOG(LogCrystal, Log, TEXT("SnapToCrystal: %s respawn %s is by no crystal (older layout); moved to %s"), *MapName, *Respawn.ToString(), *Best.ToString());
+	}
+	return Best;
+}
+
 FVector ACMArea::GetPlayerStart(FName FromArea) const
 {
 	if (!FromArea.IsNone())
@@ -2775,6 +2881,12 @@ void ACMArea::SpawnTownFolk()
 			for (const FSignText& S : Signs)
 			{
 				if (MapName == S.Map && E.Tile == FIntPoint(S.X, S.Y)) { Text = S.Text; Yaw = S.Yaw; }
+			}
+			// v0.8: the map's own [props] SignText (pages split by '|') wins over the table above.
+			if (const FCMPropEntry* ST = Map.FindPropAt(TEXT("SignText"), E.Tile))
+			{
+				Text = ST->Get(TEXT("text"), *Text).Replace(TEXT("|"), TEXT("\n"));
+				Yaw = FCString::Atof(*ST->Get(TEXT("yaw"), TEXT("0")));
 			}
 			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile) + FVector(0, -30.f, 0));
 			if (ACMSignpost* Sign = World->SpawnActorDeferred<ACMSignpost>(ACMSignpost::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))

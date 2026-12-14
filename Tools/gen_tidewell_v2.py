@@ -284,24 +284,28 @@ rect(61, 36, 63, 40, "V")            # Home 9's vegetable plot
 rect(23, 2, 35, 10, "M", 4)          # the Town Sage's House (Observatory Ridge)
 rect(66, 3, 70, 7, "M", 4)           # North Watchtower
 
-# Houses (H clusters). name: (x0, y0, x1, y1)
-BUILDINGS = {
-    "home7":      (41, 27, 48, 31),
-    "homestead":  (52, 26, 61, 31),
-    "hero":       (18, 35, 25, 40),
-    "home6":      (28, 35, 33, 40),
-    "home1":      (40, 36, 46, 40),
-    "home8":      (51, 35, 59, 40),
-    "home9":      (65, 35, 72, 40),
-    "home2":      (27, 47, 34, 51),
-    "home5":      (39, 45, 46, 51),
-    "home3":      (52, 46, 59, 51),
-    "item":       (27, 54, 35, 59),
-    "weapon":     (50, 54, 59, 59),
-    "home4":      (26, 64, 34, 70),
-    "tavern":     (40, 67, 52, 73),
-    "inn":        (58, 64, 71, 73),
+# Houses (H clusters): THE building table. One line per building; to renumber or rename a home,
+# change its display name here (the key is only the generator's handle). Columns: x0 y0 x1 y1
+# (inclusive tiles), display name, interior kind (home | shop_item | shop_weapon | tavern | inn),
+# roof colour (red blue slate teal orange dark thatch wood), extra [props] flags.
+BUILDING_TABLE = {
+    "hero":      (18, 35, 25, 40, "Hero's House",             "home",        "blue",   "start=1"),
+    "home1":     (40, 36, 46, 40, "Home 1",                   "home",        "red",    ""),
+    "home2":     (27, 47, 34, 51, "Home 2",                   "home",        "blue",   ""),
+    "home3":     (52, 46, 59, 51, "Home 3",                   "home",        "slate",  ""),
+    "home4":     (26, 64, 34, 70, "Home 4",                   "home",        "slate",  "hidden_chest=1"),
+    "home5":     (39, 45, 46, 51, "Home 5",                   "home",        "red",    "steps=1"),
+    "home6":     (28, 35, 33, 40, "Home 6",                   "home",        "orange", ""),
+    "home7":     (41, 27, 48, 31, "Home 7",                   "home",        "slate",  ""),
+    "home8":     (51, 35, 59, 40, "Home 8",                   "home",        "dark",   ""),
+    "home9":     (65, 35, 72, 40, "Home 9",                   "home",        "thatch", ""),
+    "homestead": (52, 26, 61, 31, "Northern Homestead",       "home",        "wood",   ""),
+    "item":      (27, 54, 35, 59, "Item Shop",                "shop_item",   "red",    "awning=1"),
+    "weapon":    (50, 54, 59, 59, "Weapon Shop",              "shop_weapon", "dark",   "forge=north"),
+    "tavern":    (40, 67, 52, 73, "Tavern & Trading Company", "tavern",      "wood",   ""),
+    "inn":       (58, 64, 71, 73, "Tidewell Inn & Tavern",    "inn",         "wood",   ""),
 }
+BUILDINGS = {k: v[:4] for k, v in BUILDING_TABLE.items()}
 for name, (x0, y0, x1, y1) in BUILDINGS.items():
     h = 2 if name in ("hero", "home6") else 0
     rect(x0, y0, x1, y1, "H", h)
@@ -423,7 +427,7 @@ spawns = [
     # Waterfalls: a three-wide fall where the stream enters, two narrow ones into the sea (NW).
     ("Waterfall", 46, 0), ("Waterfall", 47, 0), ("Waterfall", 48, 0),
     ("Waterfall", 1, 0), ("Waterfall", 2, 0),
-    ("Start", 71, 61),                 # just inside the east gate (phase 2: inside the Hero's House)
+    ("Start", 22, 39),                 # New Game: inside the Hero's House, on the clear way in from its door
     ("Entry_Meadow", 97, 61),          # inside the tunnel
     ("Tunnel", 95, 60), ("Tunnel", 99, 62),
     ("NPC_Elder", 41, 56),             # the plaza, by the Memory Crystal
@@ -457,22 +461,8 @@ spawns = [
 
 # Rectangles and points for phase 2. kind: home | shop_item | shop_weapon | inn | tavern | scenery.
 props = [
-    # Buildings (every H cluster and M footprint), with the roof colour from Matt's map.
-    ("Building", *BUILDINGS["hero"], 'name="Hero\'s House" kind=home roof=blue start=1'),
-    ("Building", *BUILDINGS["home1"], 'name="Home 1" kind=home roof=red'),
-    ("Building", *BUILDINGS["home2"], 'name="Home 2" kind=home roof=blue'),
-    ("Building", *BUILDINGS["home3"], 'name="Home 3" kind=home roof=slate'),
-    ("Building", *BUILDINGS["home4"], 'name="Home 4" kind=home roof=slate hidden_chest=1'),
-    ("Building", *BUILDINGS["home5"], 'name="Home 5" kind=home roof=red steps=1'),
-    ("Building", *BUILDINGS["home6"], 'name="Home 6" kind=home roof=orange'),
-    ("Building", *BUILDINGS["home7"], 'name="Home 7" kind=home roof=slate'),
-    ("Building", *BUILDINGS["home8"], 'name="Home 8" kind=home roof=dark'),
-    ("Building", *BUILDINGS["home9"], 'name="Home 9" kind=home roof=thatch'),
-    ("Building", *BUILDINGS["homestead"], 'name="Northern Homestead" kind=home roof=wood'),
-    ("Building", *BUILDINGS["item"], 'name="Item Shop" kind=shop_item roof=red awning=1'),
-    ("Building", *BUILDINGS["weapon"], 'name="Weapon Shop" kind=shop_weapon roof=dark forge=north'),
-    ("Building", *BUILDINGS["tavern"], 'name="Tavern & Trading Company" kind=tavern roof=wood'),
-    ("Building", *BUILDINGS["inn"], 'name="Tidewell Inn & Tavern" kind=inn roof=wood'),
+    # Buildings (every H cluster), from the building table above.
+    *[("Building", *v[:4], ('name="%s" kind=%s roof=%s %s' % (v[4], v[5], v[6], v[7])).strip()) for v in BUILDING_TABLE.values()],
     ("Manor", 23, 2, 35, 10, 'name="Town Sage\'s House" kind=scenery locked=1 dome=1'),
     ("Watchtower", 66, 3, 70, 7, 'name="North Watchtower" kind=scenery locked=1 round=1'),
     ("Stable", 67, 45, 72, 48, 'name="Horse Stable" kind=scenery'),
@@ -524,7 +514,7 @@ for name, x, y in spawns:
         ok = t in "NX"
     else:
         ok = t in "GgSDPTZ" or (name in ("Gulls", "Birds") and t == "K") or (
-            name in ("NPC_Shopkeeper", "NPC_Smith", "ChestHidden") and t == "H")
+            name in ("NPC_Shopkeeper", "NPC_Smith", "ChestHidden", "Start") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
 for x in range(95, 99):
@@ -558,14 +548,19 @@ def bfs(start):
     return seen
 
 
-reach = bfs((71, 61))
+reach = bfs((22, 41))                  # the street outside the Hero's House (Start is inside it)
 problems = []
 for name in BUILDINGS:
     d = door_tile(name)
     if d not in reach:
         problems.append(f"door of {name} at {d} unreachable")
 for name, x, y in spawns:
-    if name.startswith("NPC_") or name in ("Start", "Sign", "Lamp"):
+    if name == "Start":
+        hx0, hy0, hx1, hy1 = BUILDINGS["hero"]
+        if not (hx0 < x < hx1 and hy0 < y <= hy1) or door_tile("hero") != (x, y + 2):
+            problems.append(f"Start at {x},{y} is not on the way in from the Hero's House door {door_tile('hero')}")
+        continue
+    if name.startswith("NPC_") or name in ("Sign", "Lamp"):
         if name in ("NPC_Shopkeeper", "NPC_Smith"):
             continue
         if (x, y) not in reach:

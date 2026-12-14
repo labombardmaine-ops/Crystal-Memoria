@@ -209,7 +209,7 @@ Waterfall 47 0
 Waterfall 48 0
 Waterfall 1 0
 Waterfall 2 0
-Start 71 61
+Start 22 39
 Entry_Meadow 97 61
 Tunnel 95 60
 Tunnel 99 62

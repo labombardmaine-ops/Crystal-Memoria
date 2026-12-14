@@ -103,6 +103,11 @@ public:
 	void SpawnFoam();
 	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
 	FVector GetPlayerStart(FName FromArea = NAME_None) const;
+	/**
+	 * v0.8: a crystal respawn point from a save, kept if it lies by one of this map's Memory
+	 * Crystals, else moved beside the nearest one (saves made before the area's layout changed).
+	 */
+	FVector SnapToCrystal(const FVector& Respawn) const;
 	const FCMTileMap& GetMap() const { return Map; }
 	const TArray<CMWorld::FHouse>& GetHouses() const { return Houses; }
 

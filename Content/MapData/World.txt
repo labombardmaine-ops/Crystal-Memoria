@@ -1,10 +1,10 @@
 # Crystal Memoria world map layout, read by the pause menu's Map tab. Units: tiles.
-# Regions are placed where their exits meet: Tidewell's east gate (row 20) opens onto
+# Regions are placed where their exits meet: Tidewell's east gate (row 61, v0.8) opens onto
 # Brackenfold Meadow's west entry (row 40). Everything else is covered by clouds until revealed.
 [world]
 # width height
 260 180
 [regions]
 # map      x    y   revealed-at-start   label
-Tidewell   70   70  1   Tidewell
+Tidewell   18   29  1   Tidewell
 Meadow     118  50  1   Brackenfold Meadow
