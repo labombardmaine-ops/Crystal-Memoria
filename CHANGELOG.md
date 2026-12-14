@@ -25,7 +25,7 @@ Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as
 - **The hero is smaller:** 85% of his old size, about as tall as the villagers.
 - **The hero's body is solid:** every part is a closed piece with ball joints, so nothing comes
   apart or shows through as he moves. His moves now come from clips that can be refined in the
-  Animation Studio (idle, walk, run, sword cut, charge-up and bow shot).
+  Animation Studio (idle, walk, run, charge-up and charge hold so far).
 
 ### Removed
 - **The little enemies hiding in the tall grass** are gone.
