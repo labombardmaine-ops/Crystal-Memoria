@@ -212,10 +212,11 @@ def _skinned(args):
     which, mid, name, look = args
     if which == 'hero':
         import gen_hero_skel as g
-        lo, hi, V, bones, joints = np.array([-45, -58, 0]), np.array([46, 58, 248]), g.V, g.BONES, g.JOINTS
+        # Same grid as gen_hero_skel.build(), so every voxel lands where the game's mesh has it.
+        lo, hi, V, bones, joints = np.array([-48, -60, 0]), np.array([48, 60, 254]), g.V, g.BONES, g.JOINTS
         pal = g.C
-        classify = g.classify
-        source = 'Tools/gen_hero_skel.py'
+        classify = lambda p: g.classify(p, look or 0)  # noqa: E731
+        source = 'Tools/gen_hero_skel.py' + (' (Leather Armor)' if look == 1 else '')
         kind = 'hero'
     else:
         import gen_npc_skel as g
@@ -236,7 +237,7 @@ def _skinned(args):
                     if isinstance(bone, dict):
                         bone = max(bone.items(), key=lambda kv: kv[1])[0]
                     vox[(i, j, k)] = (cname, bone)
-    b = Builder(mid, name.replace('SK_NPC_', '').replace('SK_', ''), kind, source, V)
+    b = Builder(mid, 'Hero (Leather Armor)' if mid == 'hero-leather' else name.replace('SK_NPC_', '').replace('SK_', ''), kind, source, V)
     bpos = {bn: np.array(p, float) for bn, _, p in bones}
     for bn, parent, p in bones:
         mine = [(ijk, c) for ijk, (c, bb) in vox.items() if bb == bn]
@@ -257,14 +258,18 @@ def _skinned(args):
         pivot = (bpos[bn] - lo) / V - plo
         offset = (bpos[bn] - (bpos[parent] if parent else 0)) / V
         b.part(bn, parent, g_, pivot, offset)
-    b.m['joints'] = [dict(a=a, b=bb, at=[round(float(v), 3) for v in J], r=float(R)) for a, bb, J, R in joints]
+    # A joint's blend distance is measured in 3D ('p', the default) or along z only ('z').
+    b.m['joints'] = [dict(a=j[0], b=j[1], at=[round(float(v), 3) for v in j[2]], r=float(j[3]), mode=(j[4] if len(j) > 4 else 'p'))
+                     for j in joints]
     return b.m
 
 
 def skinned_jobs(wanted):
     jobs = []
     if not wanted or 'hero' in wanted:
-        jobs.append(('hero', 'hero', 'SK_Hero', None))
+        jobs.append(('hero', 'hero', 'SK_Hero', 0))
+    if not wanted or 'hero-leather' in wanted:
+        jobs.append(('hero', 'hero-leather', 'SK_Hero_Leather', 1))
     import gen_npc_skel as g
     for name, look in g.looks():
         mid = name.replace('SK_NPC_', 'npc-').lower()
@@ -291,7 +296,7 @@ def main():
         with mp.Pool() as pool:
             models += pool.map(_skinned, jobs)
     for m in models:
-        key = m['id'] if m['id'] in anims else ('npc' if m['kind'] == 'npc' else None)
+        key = m['id'] if m['id'] in anims else ('npc' if m['kind'] == 'npc' else ('hero' if m['kind'] == 'hero' else None))
         m['animations'] = anims.get(key, {}) if key else {}
         path = os.path.join(out, m['id'] + '.cmmodel.json')
         with open(path, 'w') as f:

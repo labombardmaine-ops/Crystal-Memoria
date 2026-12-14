@@ -329,7 +329,7 @@
         // Soft skin blend between two parts (cm, model space). radius 0 removes it.
         part(m, e.a); part(m, e.b);
         m.joints = m.joints.filter(j => !((j.a === e.a && j.b === e.b) || (j.a === e.b && j.b === e.a)));
-        if (Number(e.r) > 0) m.joints.push({ a: e.a, b: e.b, at: e.at.map(Number), r: Number(e.r) });
+        if (Number(e.r) > 0) m.joints.push({ a: e.a, b: e.b, at: e.at.map(Number), r: Number(e.r), mode: e.mode === 'z' ? 'z' : 'p' });
         return 'joint updated';
       }
       case 'set_voxel_size': m.voxelSize = Number(e.cm); return `voxel size is now ${m.voxelSize} cm`;

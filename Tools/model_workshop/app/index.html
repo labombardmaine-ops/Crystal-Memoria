@@ -230,7 +230,7 @@ function buildRig(m) {
     for (const j of joints) {
       if (j.a !== bone && j.b !== bone) continue;
       const other = j.a === bone ? j.b : j.a;
-      const d = Math.hypot(pc[0] - j.at[0], pc[1] - j.at[1], pc[2] - j.at[2]);
+      const d = j.mode === 'z' ? Math.abs(pc[2] - j.at[2]) : Math.hypot(pc[0] - j.at[0], pc[1] - j.at[1], pc[2] - j.at[2]);
       if (d < j.r && bi[other] != null) { const s = 0.5 * (1 - d / j.r) ** 1.5; w[other] = (w[other] || 0) + s; w[bone] -= s; }
     }
     const it = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -534,8 +534,8 @@ async function openPanel() {
     if (!entries.length) { note.textContent = 'No models found in the game library yet. Ask Claude in the project to refresh the Model Workshop library.'; lib.append(note); return; }
     const rows = entries.map(e => {
       const id = e.path.split('/').pop().replace('.cmmodel.json', '');
-      const kind = id === 'hero' ? 'hero' : id === 'snapper' ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
-      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
+      const kind = id.startsWith('hero') ? 'hero' : id === 'snapper' ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
+      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
       return { id, kind, name, path: e.path };
     });
     for (const k of ['hero', 'boss', 'enemy', 'npc']) {
@@ -625,7 +625,7 @@ Parts: {op:"add_part", name, parent, offset, pivot, size} {op:"copy_part", from,
 Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel:"formula"}}} replaces a whole clip; {op:"set_track", animation, part, channel, formula, duration} changes one channel ("" removes it); {op:"rename_animation", animation, name}; {op:"delete_animation", animation}.
  Channels: pitch (tilts the front up/down, about y), yaw (turns left/right, about z), roll (about x), in degrees; x, y, z move the part from its rest position in cm; sx, sy, sz scale it (absolute); show (0 hides, 1 shows). The track "_root" moves the whole body.
  Formulas use t (seconds into the clip), p (0 to 1 through the clip), PI, + - * / % **, comparisons, && || !, a ? b : c, and sin cos tan abs min max clamp lerp ease smooth floor ceil round sqrt pow sign mod step. Looping clips should line up at t = duration.
-Skin joints: {op:"set_joint", a, b, at:[x,y,z] in cm, r} (r 0 removes).
+Skin joints: {op:"set_joint", a, b, at:[x,y,z] in cm, r, mode:"p" (distance in 3D) or "z" (height only)} (r 0 removes).
 
 STYLE
 Keep the game's handcrafted voxel look: chunky, readable shapes that read from a 3/4 top-down camera, two or three shades per material (lighter on top, darker underneath), big expressive eyes, no black outlines. Keep left and right symmetrical unless asked. Prefer adding detail with the existing palette; add colours only when needed.
