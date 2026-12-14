@@ -1,4 +1,5 @@
 #include "Game/CMGameInstance.h"
+#include "Game/CMAnimStage.h"
 #include "Game/CMMusic.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
@@ -78,6 +79,7 @@ int32 UCMGameInstance::MostRecentSlot() const
 bool UCMGameInstance::SaveToSlot(int32 Slot, const ACMHero* Hero, const FString& AreaName, const FString& AreaDisplayName)
 {
 	if (!Hero || Slot < 0 || Slot >= NumSlots) return false;
+	if (ACMAnimStage::Requested()) { UE_LOG(LogCrystal, Log, TEXT("Save skipped: the Hero Animation Stage never writes saves")); return false; }
 	UCMSaveGame* S = Cast<UCMSaveGame>(UGameplayStatics::CreateSaveGameObject(UCMSaveGame::StaticClass()));
 	Hero->SaveState(S->Hero);
 	S->Area = AreaName;
@@ -141,6 +143,7 @@ void UCMGameInstance::LoadSettings()
 
 void UCMGameInstance::SaveSettings()
 {
+	if (ACMAnimStage::Requested()) return; // the stage keeps its own (unsaved) settings
 	UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
 	S->bDepthOfField = bDepthOfField;
 	S->bHeroOutline = bHeroOutline;

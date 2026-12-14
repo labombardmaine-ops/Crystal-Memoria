@@ -267,6 +267,11 @@ public:
 	/** Dev: checks the Animation Studio clips in cm.Anim.ExchangeDir and copies the valid ones into
 	 *  Content/Anim/<Rig>/ (no arguments: all of them); lists anything rejected with the reason. */
 	UFUNCTION(Exec) void CMAnimAdopt(const FString& Rig = TEXT(""), const FString& Clip = TEXT(""));
+	/** Renders a contact sheet of a clip (8 frames, front and side) to OutJpg; false if busy or no clip. */
+	bool StartContactSheet(FName Clip, const FString& OutJpg);
+	bool IsAnimPreviewBusy() const { return PreviewJob.IsSet(); }
+	/** Dev: CMAnimSheet Clip renders a contact sheet to <exchange>/_preview/Hero/<Clip>.jpg (or Saved/AnimPreview). */
+	UFUNCTION(Exec) void CMAnimSheet(const FString& Clip);
 	/** Dev: lists every clip and where it is loaded from (Content/Anim or a Studio override). */
 	UFUNCTION(Exec) void CMAnimList();
 	/** Dev: writes every animated part's parent and rest transform to Saved/HeroRigParts.json. */
@@ -487,11 +492,24 @@ protected:
 	/** True while the BowShot clip drives the shot (its Release event fires the arrow). */
 	bool BowClipActive() const;
 	// CMAnimPreview: a frame sequence of one clip rendered to Saved/AnimPreview.
-	struct FAnimPreviewJob { FName Clip; int32 Frames = 24; float Fps = 12.f; FString View; int32 Frame = 0; int32 Phase = 0; FString Dir; };
+	struct FAnimPreviewJob
+	{
+		FName Clip; int32 Frames = 24; float Fps = 12.f; FString View; int32 Frame = 0; int32 Phase = 0; FString Dir;
+		// Contact sheet (the Hero Animation Stage): 8 times x front/side, composed into one jpg.
+		bool bSheet = false; FString OutJpg; float Dur = 1.f; bool bLoop = true; FString Source;
+		TArray<TArray<FColor>> Shots;
+	};
+	float SheetTime(const FAnimPreviewJob& J, int32 Index) const;
+	void ComposeContactSheet(const FAnimPreviewJob& J);
+	// The Hero Animation Stage drives the preview layer directly.
+	friend class ACMAnimStage;
+	float AnimPreviewRate = 1.f;
+	bool bAnimPreviewPaused = false;
 	TOptional<FAnimPreviewJob> PreviewJob;
 	UPROPERTY(Transient) TObjectPtr<class USceneCaptureComponent2D> PreviewCapture;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PreviewTarget;
 	void TickAnimPreview();
+	void EnsurePreviewCapture();
 	bool bClipFootsteps = false;
 	FVector SwordInHandLoc() const;
 

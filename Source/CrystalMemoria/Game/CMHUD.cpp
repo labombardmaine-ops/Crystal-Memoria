@@ -1,4 +1,5 @@
 #include "Game/CMHUD.h"
+#include "Game/CMAnimStage.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
@@ -899,6 +900,12 @@ void ACMHUD::DrawHUD()
 	if (Menu && Menu->IsOpen())
 	{
 		Menu->Draw(Canvas);
+		return;
+	}
+	// The Hero Animation Stage replaces the game HUD with its own overlay.
+	if (ACMAnimStage* Stage = ACMAnimStage::Get(GetWorld()))
+	{
+		Stage->DrawOverlay(Canvas, Menu ? Menu->GetKit() : nullptr);
 		return;
 	}
 

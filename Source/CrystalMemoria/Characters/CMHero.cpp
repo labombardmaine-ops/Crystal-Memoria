@@ -40,6 +40,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Game/CMItems.h"
+#include "Game/CMAnimStage.h"
 #include "World/CMTunnel.h"
 #include "World/CMShardCluster.h"
 #include "World/CMDayNight.h"
@@ -117,6 +118,12 @@ void ACMHero::BeginPlay()
 		GetCharacterMovement()->SetComponentTickEnabled(false);
 		RefreshEquipmentLook();
 		return;
+	}
+
+	// v0.8.0: -CMStage opens the Hero Animation Stage (development builds only).
+	if (ACMAnimStage::Requested() && !ACMAnimStage::Get(GetWorld()))
+	{
+		GetWorld()->SpawnActor<ACMAnimStage>(FVector(-400000.f, 400000.f, 20000.f), FRotator::ZeroRotator);
 	}
 
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));

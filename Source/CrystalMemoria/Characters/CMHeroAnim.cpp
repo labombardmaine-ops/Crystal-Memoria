@@ -4,6 +4,7 @@
 #include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
 #include "Game/CMItems.h"
+#include "Game/CMPixelFontData.h"
 #include "Effects/CMVoxelFX.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -90,7 +91,7 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	{
 		// CMAnimPlay / CMAnimPreview: one clip, nothing else.
 		AnimPreviewLayer.Weight = AnimPreviewLayer.TargetWeight = 1.f;
-		if (!PreviewJob.IsSet()) { AnimPreviewLayer.Advance(DeltaSeconds, [this](FName E) { OnClipEvent(E); }); }
+		if (!PreviewJob.IsSet() && !bAnimPreviewPaused) { AnimPreviewLayer.Advance(DeltaSeconds * AnimPreviewRate, [this](FName E) { OnClipEvent(E); }); }
 		AnimPreviewLayer.Evaluate(Pose);
 		ApplyClipPose(Pose);
 		UpdateClipShows(Pose);
@@ -355,35 +356,7 @@ void ACMHero::CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frame
 	IFileManager::Get().DeleteDirectory(*Job.Dir, false, true);
 	IFileManager::Get().MakeDirectory(*Job.Dir, true);
 	PreviewJob = Job;
-	if (!PreviewTarget)
-	{
-		PreviewTarget = NewObject<UTextureRenderTarget2D>(this);
-		PreviewTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
-		PreviewTarget->ClearColor = FLinearColor::Black;
-		PreviewTarget->InitAutoFormat(720, 720);
-		PreviewTarget->UpdateResourceImmediate(true);
-	}
-	if (!PreviewCapture)
-	{
-		PreviewCapture = NewObject<USceneCaptureComponent2D>(this);
-		PreviewCapture->TextureTarget = PreviewTarget;
-		PreviewCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
-		PreviewCapture->bCaptureEveryFrame = false;
-		PreviewCapture->bCaptureOnMovement = false;
-		PreviewCapture->bAlwaysPersistRenderingState = true;
-		PreviewCapture->FOVAngle = 35.f;
-		PreviewCapture->ShowFlags.SetDepthOfField(false);
-		PreviewCapture->ShowFlags.SetMotionBlur(false);
-		PreviewCapture->ShowFlags.SetFog(false);
-		PreviewCapture->PostProcessSettings.bOverride_VignetteIntensity = true; PreviewCapture->PostProcessSettings.VignetteIntensity = 0.f;
-		PreviewCapture->PostProcessSettings.bOverride_AutoExposureMethod = true; PreviewCapture->PostProcessSettings.AutoExposureMethod = AEM_Manual;
-		PreviewCapture->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true; PreviewCapture->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-		PreviewCapture->PostProcessSettings.bOverride_AutoExposureBias = true; PreviewCapture->PostProcessSettings.AutoExposureBias = 0.5f;
-		// Only the hero, on a plain background, so walls and grass never get in the way.
-		PreviewCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-		PreviewCapture->ShowOnlyActors.Add(this);
-		PreviewCapture->RegisterComponentWithWorld(GetWorld());
-	}
+	EnsurePreviewCapture();
 	// Say which copy is playing: a Studio override from the exchange folder or the Content/Anim clip.
 	const FString Source = FString::Printf(TEXT("%s %s"), C->bStudio ? TEXT("Studio override") : TEXT("Content/Anim"), *C->Path);
 	FFileHelper::SaveStringToFile(Source + LINE_TERMINATOR, *(Job.Dir / TEXT("source.txt")));
@@ -398,15 +371,18 @@ void ACMHero::TickAnimPreview()
 	if (!PreviewJob.IsSet() || !PreviewCapture) return;
 	FAnimPreviewJob& J = PreviewJob.GetValue();
 	// The camera looks at the hero's middle from the chosen side, in his own facing frame.
-	const float Yaw = J.View == TEXT("front") ? 0.f : J.View == TEXT("side") ? 90.f : J.View == TEXT("back") ? 180.f : J.View == TEXT("left") ? -90.f : 35.f;
+	const FString View = J.bSheet ? FString(J.Frame % 2 == 0 ? TEXT("front") : TEXT("side")) : J.View;
+	const float Yaw = View == TEXT("front") ? 0.f : View == TEXT("side") ? 90.f : View == TEXT("back") ? 180.f : View == TEXT("left") ? -90.f : 35.f;
 	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector Target = Feet + FVector(0, 0, CVarPreviewHeight.GetValueOnGameThread() * HeroScale);
-	const FVector Dir = FRotator(10.f, BodyYaw + Yaw, 0).Vector(); // the camera sits a little above, looking down
+	// Frame the body as it actually faces (the actor itself may be turned), a little above, looking down.
+	const float Facing = BodyRoot ? BodyRoot->GetComponentRotation().Yaw : BodyYaw;
+	const FVector Dir = FRotator(10.f, Facing + Yaw, 0).Vector();
 	PreviewCapture->SetWorldLocationAndRotation(Target + Dir * CVarPreviewDist.GetValueOnGameThread() * HeroScale, (-Dir).Rotation());
 	if (J.Phase == 0)
 	{
 		// Pose this frame now; it is drawn on the next tick.
-		AnimPreviewLayer.Time = J.Frame / J.Fps;
+		AnimPreviewLayer.Time = J.bSheet ? SheetTime(J, J.Frame / 2) : J.Frame / J.Fps;
 		J.Phase = 1;
 		return;
 	}
@@ -414,7 +390,8 @@ void ACMHero::TickAnimPreview()
 	FlushRenderingCommands();
 	TArray<FColor> Pixels;
 	if (FTextureRenderTargetResource* R = PreviewTarget->GameThread_GetRenderTargetResource()) { R->ReadPixels(Pixels); }
-	if (Pixels.Num() == 720 * 720)
+	if (J.bSheet) { for (FColor& P : Pixels) { P.A = 255; } J.Shots.Add(MoveTemp(Pixels)); }
+	else if (Pixels.Num() == 720 * 720)
 	{
 		for (FColor& P : Pixels) { P.A = 255; }
 		const FString Path = J.Dir / FString::Printf(TEXT("frame_%03d.png"), J.Frame);
@@ -423,7 +400,8 @@ void ACMHero::TickAnimPreview()
 	J.Phase = 0;
 	if (++J.Frame >= J.Frames)
 	{
-		UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: wrote %d frames to %s"), J.Frames, *J.Dir);
+		if (J.bSheet) { ComposeContactSheet(J); }
+		else { UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: wrote %d frames to %s"), J.Frames, *J.Dir); }
 		PreviewJob.Reset();
 		CMAnimPlay(TEXT("None"));
 	}
@@ -529,4 +507,124 @@ void ACMHero::CMAnimDumpRig()
 	const FString Path = FPaths::ProjectSavedDir() / TEXT("HeroRigParts.json");
 	FFileHelper::SaveStringToFile(J, *Path);
 	UE_LOG(LogCrystal, Log, TEXT("CMAnimDumpRig: %d parts -> %s"), Keys.Num(), *Path);
+}
+
+void ACMHero::EnsurePreviewCapture()
+{
+	if (!PreviewTarget)
+	{
+		PreviewTarget = NewObject<UTextureRenderTarget2D>(this);
+		PreviewTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+		PreviewTarget->ClearColor = FLinearColor::Black;
+		PreviewTarget->InitAutoFormat(720, 720);
+		PreviewTarget->UpdateResourceImmediate(true);
+	}
+	if (!PreviewCapture)
+	{
+		PreviewCapture = NewObject<USceneCaptureComponent2D>(this);
+		PreviewCapture->TextureTarget = PreviewTarget;
+		PreviewCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		PreviewCapture->bCaptureEveryFrame = false;
+		PreviewCapture->bCaptureOnMovement = false;
+		PreviewCapture->bAlwaysPersistRenderingState = true;
+		PreviewCapture->FOVAngle = 35.f;
+		PreviewCapture->ShowFlags.SetDepthOfField(false);
+		PreviewCapture->ShowFlags.SetMotionBlur(false);
+		PreviewCapture->ShowFlags.SetFog(false);
+		PreviewCapture->PostProcessSettings.bOverride_VignetteIntensity = true; PreviewCapture->PostProcessSettings.VignetteIntensity = 0.f;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureMethod = true; PreviewCapture->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true; PreviewCapture->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		PreviewCapture->PostProcessSettings.bOverride_AutoExposureBias = true; PreviewCapture->PostProcessSettings.AutoExposureBias = 0.5f;
+		// Only the hero, on a plain background, so walls and grass never get in the way.
+		PreviewCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		PreviewCapture->ShowOnlyActors.Add(this);
+		PreviewCapture->RegisterComponentWithWorld(GetWorld());
+	}
+}
+
+float ACMHero::SheetTime(const FAnimPreviewJob& J, int32 Index) const
+{
+	// 8 evenly spaced frames: a loop's last frame would repeat its first, a one-shot ends on its last.
+	return J.bLoop ? J.Dur * Index / 8.f : J.Dur * Index / 7.f;
+}
+
+bool ACMHero::StartContactSheet(FName Clip, const FString& OutJpg)
+{
+	if (PreviewJob.IsSet()) return false;
+	FLibrary::Get().Poll(true);
+	const FClip* C = FLibrary::Get().Find(TEXT("Hero"), Clip);
+	if (!C) return false;
+	CMAnimPlay(Clip.ToString());
+	FAnimPreviewJob Job;
+	Job.Clip = Clip;
+	Job.bSheet = true;
+	Job.Frames = 16;
+	Job.OutJpg = OutJpg;
+	Job.Dur = C->Duration;
+	Job.bLoop = C->bLoop;
+	Job.Source = C->bStudio ? TEXT("Studio") : TEXT("built-in");
+	PreviewJob = Job;
+	EnsurePreviewCapture();
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimSheet: %s (%.2fs, %s) -> %s"), *Clip.ToString(), C->Duration, *Job.Source, *OutJpg);
+	return true;
+}
+
+void ACMHero::CMAnimSheet(const FString& Clip)
+{
+	const FString Ex = FLibrary::Get().ExchangeFolder();
+	const FString Dir = Ex.IsEmpty() ? FPaths::ProjectSavedDir() / TEXT("AnimPreview") : Ex / TEXT("_preview");
+	if (!StartContactSheet(FName(*Clip), Dir / TEXT("Hero") / Clip + TEXT(".jpg"))) { UE_LOG(LogCrystal, Warning, TEXT("CMAnimSheet: busy or no clip Hero/%s"), *Clip); }
+}
+
+namespace
+{
+	/** Draws pixel-font text into an image (Px = size of one font pixel). */
+	void SheetText(TArray<FColor>& Img, int32 W, int32 H, int32 X, int32 Y, const FString& S, int32 Px, FColor Col)
+	{
+		for (TCHAR Ch : S)
+		{
+			const int32 G = FMath::Clamp((int32)Ch - 32, 0, 94);
+			for (int32 Row = 0; Row < 8; ++Row)
+				for (int32 Cx = 0; Cx < 5; ++Cx)
+				{
+					if (!(CMPixelFontData::Rows[G][Row] & (1 << (4 - Cx)))) continue;
+					for (int32 dy = 0; dy < Px; ++dy)
+						for (int32 dx = 0; dx < Px; ++dx)
+						{
+							const int32 PX = X + (Cx - CMPixelFontData::FirstCol[G]) * Px + dx, PY = Y + Row * Px + dy;
+							if (PX >= 0 && PX < W && PY >= 0 && PY < H) { Img[PY * W + PX] = Col; }
+						}
+				}
+			X += CMPixelFontData::Advance[G] * Px;
+		}
+	}
+}
+
+void ACMHero::ComposeContactSheet(const FAnimPreviewJob& J)
+{
+	// 8 columns (time) x 2 rows (front, side), 240 px cells cut from the middle of the 720 px frames.
+	const int32 Cell = 240, Top = 64, Lab = 26, Cols = 8;
+	const int32 W = Cols * Cell, H = Top + 2 * (Cell + Lab);
+	TArray<FColor> Img; Img.Init(FColor(24, 26, 32), W * H);
+	for (int32 I = 0; I < J.Shots.Num() && I < 16; ++I)
+	{
+		const TArray<FColor>& S = J.Shots[I];
+		if (S.Num() != 720 * 720) continue;
+		const int32 Col = I / 2, Row = I % 2;
+		const int32 OX = Col * Cell, OY = Top + Row * (Cell + Lab) + Lab;
+		// 3x3 box filter from the 720 frame down to the 240 cell.
+		for (int32 y = 0; y < Cell; ++y)
+			for (int32 x = 0; x < Cell; ++x)
+			{
+				int32 R = 0, Gc = 0, B = 0;
+				for (int32 a = 0; a < 3; ++a) for (int32 b = 0; b < 3; ++b) { const FColor& P = S[(y * 3 + a) * 720 + x * 3 + b]; R += P.R; Gc += P.G; B += P.B; }
+				Img[(OY + y) * W + OX + x] = FColor(R / 9, Gc / 9, B / 9);
+			}
+		SheetText(Img, W, H, OX + 6, OY - Lab + 6, FString::Printf(TEXT("%s t=%.3fs"), Row == 0 ? TEXT("front") : TEXT("side"), SheetTime(J, Col)), 2, FColor(220, 225, 235));
+	}
+	SheetText(Img, W, H, 12, 12, FString::Printf(TEXT("Hero/%s   %.2f s %s   %s clip"), *J.Clip.ToString(), J.Dur, J.bLoop ? TEXT("loop") : TEXT("once"), *J.Source), 4, FColor(255, 214, 64));
+	SheetText(Img, W, H, 12, 48 - 6, FString::Printf(TEXT("8 evenly spaced frames, in game at %.0f%% body scale"), HeroScale * 100.f), 2, FColor(170, 175, 190));
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(J.OutJpg), true);
+	const bool bOk = FImageUtils::SaveImageByExtension(*J.OutJpg, FImageView(Img.GetData(), W, H));
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimSheet: %s %s"), bOk ? TEXT("wrote") : TEXT("FAILED to write"), *J.OutJpg);
 }
