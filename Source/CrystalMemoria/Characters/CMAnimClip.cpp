@@ -237,8 +237,13 @@ int32 FLibrary::PollFolder(const FString& Dir, TMap<FString, TSharedPtr<FClip>>&
 	TSet<FString> Seen;
 	for (const FString& File : Files)
 	{
-		// The Hero Animation Stage writes its contact sheets under <dir>/_preview: never clips.
-		if (File.Contains(TEXT("/_preview/")) || File.Contains(TEXT("\\_preview\\"))) continue;
+		// Folders whose names start with "_" (the stage's _preview sheets, the _rig exports) never hold clips.
+		{
+			FString Rel = File.Replace(TEXT("\\"), TEXT("/"));
+			const FString Base = FString(Dir).Replace(TEXT("\\"), TEXT("/"));
+			if (Rel.StartsWith(Base)) { Rel.RightChopInline(Base.Len()); }
+			if (Rel.StartsWith(TEXT("_")) || Rel.Contains(TEXT("/_"))) continue;
+		}
 		// <Dir>/<Rig>/<Clip>.cmanim.json: the folder names the rig, the file the clip.
 		const FString Rig = FPaths::GetCleanFilename(FPaths::GetPath(File));
 		const FString ClipName = FPaths::GetCleanFilename(File).LeftChop(FString(TEXT(".cmanim.json")).Len());

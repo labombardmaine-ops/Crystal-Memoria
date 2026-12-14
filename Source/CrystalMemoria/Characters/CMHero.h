@@ -195,6 +195,8 @@ public:
 
 	/** Full heal and move to a location (used on respawn). */
 	void Revive(const FVector& Location);
+	/** v0.8: turns the hero to face a yaw at once (e.g. arriving through a tunnel). */
+	void SetFacingYaw(float Yaw) { BodyYaw = Yaw; if (BodyRoot) { BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); } }
 
 	/** Copy progress to/from the game instance across level travel. */
 	void SaveState(FCMHeroState& Out) const;
@@ -212,6 +214,7 @@ public:
 	// --- Developer console commands (also usable via -ExecCmds="...") ---
 	/** Teleports to a tile of the current area. */
 	UFUNCTION(Exec) void CMGoto(int32 TileX, int32 TileY);
+	void TripTestStep();
 	/** Interacts with whatever is in reach (or advances the dialogue). */
 	UFUNCTION(Exec) void CMInteract();
 	UFUNCTION(Exec) void CMGiveXP(int32 Amount);
@@ -510,6 +513,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PreviewTarget;
 	void TickAnimPreview();
 	void EnsurePreviewCapture();
+	static FRotator ComposeRest(const FRotator& Rest, const FRotator& Clip);
 	bool bClipFootsteps = false;
 	FVector SwordInHandLoc() const;
 

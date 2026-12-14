@@ -71,6 +71,38 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 				}
 			}
 		}
+		else if (Section == TEXT("props"))
+		{
+			// Tokens split on spaces, except inside double quotes: Type x0 y0 x1 y1 key=value key="a b".
+			TArray<FString> Tok;
+			FString Cur;
+			bool bQuote = false, bAny = false;
+			for (const TCHAR Ch : Line)
+			{
+				if (Ch == TEXT('"')) { bQuote = !bQuote; bAny = true; continue; }
+				if (!bQuote && FChar::IsWhitespace(Ch))
+				{
+					if (bAny) { Tok.Add(Cur); Cur.Reset(); bAny = false; }
+					continue;
+				}
+				Cur.AppendChar(Ch);
+				bAny = true;
+			}
+			if (bAny) { Tok.Add(Cur); }
+			if (Tok.Num() >= 5)
+			{
+				FCMPropEntry P;
+				P.Type = FName(*Tok[0]);
+				P.Min = FIntPoint(FCString::Atoi(*Tok[1]), FCString::Atoi(*Tok[2]));
+				P.Max = FIntPoint(FCString::Atoi(*Tok[3]), FCString::Atoi(*Tok[4]));
+				for (int32 I = 5; I < Tok.Num(); ++I)
+				{
+					FString K, V;
+					if (Tok[I].Split(TEXT("="), &K, &V)) { P.Values.Add(FName(*K), V); }
+				}
+				Props.Add(MoveTemp(P));
+			}
+		}
 		else if (Section == TEXT("exits"))
 		{
 			TArray<FString> Parts;

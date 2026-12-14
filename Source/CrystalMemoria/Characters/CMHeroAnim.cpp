@@ -201,6 +201,11 @@ void ACMHero::UpdateClipShows(const TMap<FName, FBonePose>& Pose)
 	ClipShown = MoveTemp(Now);
 }
 
+FRotator ACMHero::ComposeRest(const FRotator& Rest, const FRotator& Clip)
+{
+	return (Rest.Quaternion() * Clip.Quaternion()).Rotator();
+}
+
 void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 {
 	for (const auto& It : Pose)
@@ -239,8 +244,11 @@ void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 		const FVector RS = AnimRestScale.FindRef(Bone);
 		if (P.W[Pitch] > 0.f || P.W[Yaw] > 0.f || P.W[Roll] > 0.f)
 		{
-			const FRotator Cur = C->GetRelativeRotation() - RR;
-			C->SetRelativeRotation(RR + FRotator(BlendAngle(Cur.Pitch, P.V[Pitch], P.W[Pitch]), BlendAngle(Cur.Yaw, P.V[Yaw], P.W[Yaw]), BlendAngle(Cur.Roll, P.V[Roll], P.W[Roll])));
+			// Rule (v0.8.0, see Docs/HeroRig.md): composed. Final = Rest * Clip as quaternions, so a clip
+			// value of 0,0,0 leaves the part at rest and the keys turn it about its rested local axes.
+			const FRotator Cur = (RR.Quaternion().Inverse() * C->GetRelativeRotation().Quaternion()).Rotator();
+			const FRotator Clip(BlendAngle(Cur.Pitch, P.V[Pitch], P.W[Pitch]), BlendAngle(Cur.Yaw, P.V[Yaw], P.W[Yaw]), BlendAngle(Cur.Roll, P.V[Roll], P.W[Roll]));
+			C->SetRelativeRotation(ComposeRest(RR, Clip));
 		}
 		if (P.W[X] > 0.f || P.W[Y] > 0.f || P.W[Z] > 0.f)
 		{
@@ -337,6 +345,28 @@ void ACMHero::CMAnimTest()
 				else if (Shown++ < 12) { UE_LOG(LogCrystal, Warning, TEXT("CMAnimTest: %s %s t=%.3f want %.4f got %.4f"), *Clip.Name.ToString(), *Key, T, Want, Got); }
 			}
 		}
+	}
+	// Gear rest rule: a part with a rest rotation turns about its rested local axes (Rest * Clip).
+	// Play a pose keying Bow pitch/yaw on the live Bow part and check its relative orientation.
+	if (BowPart && AnimRestRot.Contains(TEXT("Bow")))
+	{
+		const FRotator RR = AnimRestRot[TEXT("Bow")];
+		const FRotator Keys[] = { FRotator(0, 0, 0), FRotator(30.f, 0, 0), FRotator(0, 25.f, 0), FRotator(-20.f, 15.f, 10.f) };
+		const FRotator Saved = BowPart->GetRelativeRotation();
+		for (const FRotator& K : Keys)
+		{
+			TMap<FName, FBonePose> Pose;
+			FBonePose& BP = Pose.Add(TEXT("Bow"));
+			BP.V[Pitch] = K.Pitch; BP.V[Yaw] = K.Yaw; BP.V[Roll] = K.Roll;
+			BP.W[Pitch] = BP.W[Yaw] = BP.W[Roll] = 1.f;
+			ApplyClipPose(Pose);
+			const FQuat Want = RR.Quaternion() * K.Quaternion();
+			const float Err = FMath::RadiansToDegrees(Want.AngularDistance(BowPart->GetRelativeRotation().Quaternion()));
+			++Total;
+			if (Err <= 0.05f) { ++Pass; }
+			else { UE_LOG(LogCrystal, Warning, TEXT("CMAnimTest: Bow rest rule, keys %s: off by %.3f deg"), *K.ToString(), Err); }
+		}
+		BowPart->SetRelativeRotation(Saved);
 	}
 	UE_LOG(LogCrystal, Log, TEXT("CMAnimTest: %d/%d passed (worst passing error %.5f)"), Pass, Total, Worst);
 }

@@ -105,6 +105,9 @@ public:
 	virtual void Init() override;
 	virtual void Shutdown() override;
 
+	/** Development trip test (-CMTripTest=N): area-to-area legs still to walk, legs done, overhead first. */
+	int32 TripTestLeft = -1; int32 TripTestDone = 0; bool bTripTestOverhead = false;
+
 	/** Background music (keeps playing across level loads). */
 	UPROPERTY() TObjectPtr<class UCMMusic> Music;
 

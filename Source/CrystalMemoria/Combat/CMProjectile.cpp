@@ -241,7 +241,7 @@ bool ACMProjectile::IsBlocked(const FVector& P) const
 	const FCMTileMap& Map = A->GetMap();
 	if (!Map.InBounds(T.X, T.Y)) return true;
 	const TCHAR C = Map.TerrainAt(T.X, T.Y);
-	if (C == 'R' || C == 'E' || C == 'O' || C == 'H' || C == 'F' || C == 'C') return true;
+	if (C == 'R' || C == 'E' || C == 'O' || C == 'H' || C == 'F' || C == 'C' || C == 'Q' || C == 'M') return true;
 	return A->TileToWorld(T).Z + 30.f > P.Z; // ground rising above the shot
 }
 
