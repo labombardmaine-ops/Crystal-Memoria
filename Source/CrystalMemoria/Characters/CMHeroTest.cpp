@@ -4,6 +4,7 @@
 #include "Characters/CMNPC.h"
 #include "Game/CMMenu.h"
 #include "Game/CMItems.h"
+#include "Combat/CMProjectile.h"
 #include "Game/CMGameMode.h"
 #include "Game/CMGameInstance.h"
 #include "Game/CMPlayerController.h"
@@ -192,21 +193,23 @@ void ACMHero::CMTest071(int32 Which)
 	}
 	else if (Which == 3)
 	{
-		// --- Walk the big pier: shore to both ends, up onto the cargo deck and back down. ---
+		// --- Walk the v0.8.0 harbor: the main road onto the cargo deck, down the pier's stem to the
+		// L-shaped arm, out to its end and back, then the deck's far end and back to the road. ---
 		struct FLeg { FVector2D To; const TCHAR* Name; };
 		const TArray<FLeg> Legs = {
-			{ {13.5f, 33.0f}, TEXT("start on the beach") },
-			{ {14.5f, 36.0f}, TEXT("onto the pier") },
-			{ {14.5f, 46.0f}, TEXT("down the pier to the arm") },
-			{ {28.3f, 46.0f}, TEXT("east to the arm's end") },
-			{ {14.5f, 46.0f}, TEXT("back to the corner") },
-			{ {14.5f, 47.6f}, TEXT("to the pier's south end") },
-			{ {15.5f, 38.0f}, TEXT("back up beside the cargo deck") },
-			{ {19.0f, 38.0f}, TEXT("up the steps onto the deck") },
-			{ {19.5f, 38.5f}, TEXT("east along the deck's clear lane to the crate stack") },
-			{ {18.0f, 38.5f}, TEXT("back west along the lane") },
-			{ {15.3f, 38.0f}, TEXT("down the steps") },
-			{ {13.5f, 33.0f}, TEXT("back to the beach") } };
+			{ {40.5f, 75.5f}, TEXT("start on the harbor road") },
+			{ {40.5f, 80.5f}, TEXT("onto the cargo deck") },
+			{ {33.5f, 81.5f}, TEXT("west along the deck") },
+			{ {33.5f, 86.5f}, TEXT("down the pier's stem") },
+			{ {33.5f, 90.5f}, TEXT("onto the L-shaped arm") },
+			{ {48.5f, 90.5f}, TEXT("east to the arm's end") },
+			{ {33.5f, 90.5f}, TEXT("back along the arm") },
+			{ {33.5f, 84.5f}, TEXT("back up the stem") },
+			{ {33.5f, 81.5f}, TEXT("back onto the deck") },
+			{ {49.5f, 80.5f}, TEXT("east to the deck's far end") },
+			{ {33.5f, 81.5f}, TEXT("back west along the deck, round the barrels") },
+			{ {40.5f, 80.5f}, TEXT("back to the middle of the deck") },
+			{ {40.5f, 75.5f}, TEXT("back to the road") } };
 		TSharedRef<float> Z0 = MakeShared<float>(0.f);
 		TSharedRef<FVector> LastP = MakeShared<FVector>(); TSharedRef<float> LastT = MakeShared<float>(0.f);
 		for (int32 I = 0; I < Legs.Num(); ++I)
@@ -252,6 +255,77 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T, Area](float) {
 			// On the deck the hero stood higher: record the deck height check from the leg logs.
 			return true; });
+	}
+
+	else if (Which == 4)
+	{
+		// --- v0.8.0 arrows: buy a bundle in the item shop, shoot one, see it stick, pick it up. ---
+		ACMNPC* Keeper = nullptr;
+		for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (It->GetShopKind() == TEXT("Item")) { Keeper = *It; } }
+		if (!Keeper) { UE_LOG(LogCrystal, Warning, TEXT("T071: no item shop keeper")); return; }
+		TWeakObjectPtr<ACMNPC> WK(Keeper);
+		const FName ArrowRow(*FString::Printf(TEXT("Ware%d"), CMItems::ShopStock(TEXT("Item")).IndexOfByKey(FName(TEXT("Arrows")))));
+		TSharedRef<int32> Gold0 = MakeShared<int32>(0);
+		TSharedRef<TWeakObjectPtr<AActor>> Shot = MakeShared<TWeakObjectPtr<AActor>>();
+		TSharedRef<FVector> ShotAt = MakeShared<FVector>();
+		T->Steps.Add([this, WK, Gold0](float) {
+			Arrows = 5; AddGold(100); *Gold0 = Gold;
+			for (int32 A = 0; A < 16; ++A)
+			{
+				const float Ang = A * 22.5f;
+				const FVector P = WK->GetActorLocation() + FRotator(0, Ang, 0).RotateVector(FVector(110.f, 0, 0));
+				SetActorLocation(FVector(P.X, P.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = Ang + 180.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				if (FindInteractTarget() == WK.Get()) break;
+			}
+			CMInteract(); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([GM](float In) -> bool {
+			if (!GM->IsDialogueOpen()) return true;
+			if (GM->IsLastDialoguePage()) { if (GM->IsDialogueChoosing() || In > 4.f) { GM->ChooseDialogue(0); return true; } return false; }
+			GM->AdvanceDialogue(); return false; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Menu, ArrowRow](float) { T->Check(Menu->IsOpen(), TEXT("the item shop opens")); Menu->DevFocus = ArrowRow; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this, T, Menu, Gold0](float) {
+			T->Check(Arrows == 5 + CMItems::ArrowBundle, FString::Printf(TEXT("bought 10 arrows (now %d): %s"), Arrows, *Menu->DevGetShopNote()));
+			T->Check(Gold == *Gold0 - CMItems::ArrowBundlePrice, FString::Printf(TEXT("paid %d gold"), *Gold0 - Gold));
+			Arrows = MaxArrows - 2; return true; });
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this, T, Menu](float) {
+			T->Check(Arrows == MaxArrows, FString::Printf(TEXT("a bundle tops the quiver up to %d (now %d)"), MaxArrows, Arrows));
+			return true; });
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this, T, Menu, Key](float) {
+			T->Check(Menu->DevGetShopNote().Contains(TEXT("quiver is full")), FString::Printf(TEXT("a full quiver can't buy more: %s"), *Menu->DevGetShopNote()));
+			Key(EKeys::Gamepad_FaceButton_Right); return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, T, Menu](float) {
+			T->Check(!Menu->IsOpen(), TEXT("B closes the shop"));
+			// From the plaza, north at the house front a few tiles away.
+			Arrows = 10; CMGoto(40, 57); CMUse(TEXT("Bow"), -90.f); return true; });
+		T->Steps.Add([this, T, Shot](float In) -> bool {
+			for (TActorIterator<ACMProjectile> It(GetWorld()); It; ++It) { *Shot = *It; }
+			if (Shot->IsValid()) { T->Check(Arrows == 9, FString::Printf(TEXT("firing spends an arrow (now %d)"), Arrows)); return true; }
+			if (In > 3.f) { T->Check(false, TEXT("an arrow was fired")); return true; }
+			return false; });
+		T->Steps.Add([T, Shot, ShotAt](float In) -> bool {
+			if (!Shot->IsValid()) { T->Check(false, TEXT("the arrow stuck where it landed (it vanished)")); return true; }
+			const FVector P = (*Shot)->GetActorLocation();
+			if (In > 1.5f && P.Equals(*ShotAt, 1.f)) { T->Check(true, TEXT("the arrow stuck where it landed")); return true; }
+			*ShotAt = P;
+			if (In > 8.f) { T->Check(false, TEXT("the arrow stopped moving")); return true; }
+			return false; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([this, ShotAt](float) { SetActorLocation(*ShotAt + FVector(0, 0, 60.f), false, nullptr, ETeleportType::TeleportPhysics); return true; });
+		T->Steps.Add([this, T, Shot](float In) -> bool {
+			if (!Shot->IsValid() && Arrows == 10) { T->Check(true, TEXT("walking to it picks it up (back to 10)")); return true; }
+			if (In > 3.f) { T->Check(false, FString::Printf(TEXT("pick up the arrow (arrows %d, still there %d)"), Arrows, Shot->IsValid() ? 1 : 0)); return true; }
+			return false; });
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

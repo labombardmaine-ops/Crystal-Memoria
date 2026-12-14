@@ -41,6 +41,8 @@ namespace CMItems
 	CRYSTALMEMORIA_API TArray<FName> ShopStock(FName Shop);
 	constexpr int32 PotionPrice = 15;
 	constexpr int32 HerbPrice = 12;
+	constexpr int32 ArrowBundlePrice = 10; // v0.8.0: 10 arrows for 10 gold
+	constexpr int32 ArrowBundle = 10;
 	/** "+2 Attack", "+1 Defense, blocks 67%". */
 	CRYSTALMEMORIA_API FString StatLine(const FCMItemDef& Def);
 	/** "Weapon", "Armor", "Shield". */

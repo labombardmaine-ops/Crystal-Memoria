@@ -1827,7 +1827,8 @@ void UCMMenu::DrawShop()
 		const bool bPotion = ItemId == TEXT("Potion");
 		const bool bHerb = ItemId == TEXT("Herb");
 		const bool bLantern = ItemId == TEXT("Lantern");
-		const bool bConsumable = bPotion || bHerb;
+		const bool bArrows = ItemId == TEXT("Arrows");
+		const bool bConsumable = bPotion || bHerb || bArrows;
 		const FCMItemDef* Def = (bConsumable || bLantern) ? nullptr : CMItems::Find(ItemId);
 		if (!bConsumable && !bLantern && !Def) continue;
 		const FName Id(*FString::Printf(TEXT("Ware%d"), I));
@@ -1836,16 +1837,16 @@ void UCMMenu::DrawShop()
 		const float F = FocusAnim(Id);
 		Kit->Glass(LX, RY, LW, RowH, Appear * 0.9f, F * 0.8f, 10.f * S);
 		if (IsFocused(Id)) { FocusedId = ItemId; }
-		const int32 Price = bPotion ? CMItems::PotionPrice : bHerb ? CMItems::HerbPrice : bLantern ? 0 : Def->Price;
+		const int32 Price = bPotion ? CMItems::PotionPrice : bHerb ? CMItems::HerbPrice : bArrows ? CMItems::ArrowBundlePrice : bLantern ? 0 : Def->Price;
 		const bool bOwned = bLantern ? Hero->HasLantern() : (!bConsumable && Hero->HasItem(ItemId));
 		const bool bOut = bLantern && !Hero->HasLantern();
-		const bool bFull = (bPotion && Hero->Potions >= ACMHero::MaxPotions) || (bHerb && Hero->Herbs >= ACMHero::MaxHerbs);
+		const bool bFull = (bPotion && Hero->Potions >= ACMHero::MaxPotions) || (bHerb && Hero->Herbs >= ACMHero::MaxHerbs) || (bArrows && Hero->Arrows >= ACMHero::MaxArrows);
 		const bool bAfford = Hero->Gold >= Price;
 		const float Dim = bOut ? 0.5f : 1.f;
-		const FName Icon = bConsumable || bLantern ? ItemId : Def->Icon;
+		const FName Icon = bArrows ? FName(TEXT("Bow")) : bConsumable || bLantern ? ItemId : Def->Icon;
 		Kit->Icon(Icon, LX + 16.f * S, RY + (RowH - 60.f * S) * 0.5f, 5.f * S, Appear * Dim);
-		const FString Name = bPotion ? FString(TEXT("Potion")) : bHerb ? FString(TEXT("Blue Herb")) : bLantern ? FString(TEXT("Lantern")) : Def->Name.ToString();
-		const FString Sub = bPotion ? FString(TEXT("Restores half your HP")) : bHerb ? FString(TEXT("Restores 40% of your MP"))
+		const FString Name = bPotion ? FString(TEXT("Potion")) : bHerb ? FString(TEXT("Blue Herb")) : bArrows ? FString(TEXT("Arrows (10)")) : bLantern ? FString(TEXT("Lantern")) : Def->Name.ToString();
+		const FString Sub = bPotion ? FString(TEXT("Restores half your HP")) : bHerb ? FString(TEXT("Restores 40% of your MP")) : bArrows ? FString(TEXT("A bundle of wooden arrows"))
 			: bLantern ? FString(TEXT("Lights your way after dark")) : CMItems::StatLine(*Def);
 		Kit->Text(Name, LX + 96.f * S, RY + 18.f * S, Px3, Fade(UCMUIKit::TextColor * FLinearColor(Dim, Dim, Dim, 1.f)));
 		Kit->Text(Sub, LX + 96.f * S, RY + 56.f * S, Px2, Fade(UCMUIKit::TextDim * FLinearColor(Dim, Dim, Dim, 1.f)));
@@ -1876,7 +1877,7 @@ void UCMMenu::DrawShop()
 			}
 			if (bOwned || bFull || !bAfford) { PlayUI(TEXT("UIError")); }
 			if (bOwned) { ShopNote = TEXT("You already have that."); }
-			else if (bFull) { ShopNote = bHerb ? TEXT("You can't carry more herbs.") : TEXT("You can't carry more potions."); }
+			else if (bFull) { ShopNote = bArrows ? TEXT("Your quiver is full.") : bHerb ? TEXT("You can't carry more herbs.") : TEXT("You can't carry more potions."); }
 			else if (!bAfford) { ShopNote = FString::Printf(TEXT("You need %d more gold."), Price - Hero->Gold); }
 			else
 			{
@@ -1884,6 +1885,7 @@ void UCMMenu::DrawShop()
 				PlayUI(TEXT("Buy"));
 				if (bPotion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + 1); ShopNote = TEXT("Bought a potion."); }
 				else if (bHerb) { Hero->Herbs = FMath::Min(ACMHero::MaxHerbs, Hero->Herbs + 1); ShopNote = TEXT("Bought a Blue Herb."); }
+				else if (bArrows) { const int32 Got = Hero->AddArrows(CMItems::ArrowBundle); ShopNote = FString::Printf(TEXT("Bought arrows: +%d (%d / %d)."), Got, Hero->Arrows, ACMHero::MaxArrows); }
 				else
 				{
 					// Wear it if it is better than (or fills) its slot.
@@ -1918,6 +1920,16 @@ void UCMMenu::DrawShop()
 			: Hero->LanternStage == 0 ? FString(TEXT("Out of stock")) // v0.7.1: the shards come up only once you try to buy it
 			: FString::Printf(TEXT("Crystal Shards: %d / %d"), Hero->Shards, ACMHero::ShardsForLantern);
 		Kit->Text(Info, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
+	}
+	else if (FocusedId == TEXT("Arrows"))
+	{
+		Kit->Text(TEXT("Arrows (10)"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
+		for (const FString& L : Kit->Wrap(TEXT("Ten wooden arrows with iron tips. Arrows that miss can be picked up again for a while."), Px2, DW - 48.f * S))
+		{
+			Kit->Text(L, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim)); TY += 28.f * S;
+		}
+		TY += 16.f * S;
+		Kit->Text(FString::Printf(TEXT("Quiver %d / %d"), Hero->Arrows, ACMHero::MaxArrows), DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
 	}
 	else if (FocusedId == TEXT("Potion"))
 	{

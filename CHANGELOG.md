@@ -27,6 +27,8 @@ Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as
   leaves the bow instead of his chest.
 - **Wooden arrows** with a metal tip and fletching, in place of the white ones. They stay where
   they land for 15 to 30 seconds (three times as long), and you can walk over one to pick it up.
+- **A quiver:** you start with 20 arrows and carry up to 30; the item shop sells bundles of 10
+  for 10 gold, and arrows you pick up go back in the quiver.
 - **Projectile auto lock-on:** arrows and fire magic aim at the closest target, which gets a gold
   reticle. Turn it off with Options > Projectile auto lock-on.
 - **Real waterfalls:** falling water that you can see the rock wall through, with foam where it
