@@ -1,4 +1,5 @@
 #include "Game/CMPlayerController.h"
+#include "Game/CMAnimStage.h"
 #include "Game/CMHUD.h"
 #include "Game/CMMenu.h"
 #include "Game/CMGameInstance.h"
@@ -40,7 +41,9 @@ bool ACMPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (Params.Event == IE_Pressed || (Params.Event == IE_Axis && FMath::Abs(Params.AmountDepressed) > 0.5f)) { bUsingGamepad = true; }
 	}
 	else if (Params.Event == IE_Pressed) { bUsingGamepad = false; }
-	if (UCMMenu* M = GetMenu())
+	// The Hero Animation Stage uses Tab to switch between the Hero and the Puppy (not the menu).
+	const bool bStageKey = Params.Key == EKeys::Tab && ACMAnimStage::Get(GetWorld());
+	if (UCMMenu* M = GetMenu(); M && !bStageKey)
 	{
 		if (M->HandleKey(Params.Key, Params.Event))
 		{

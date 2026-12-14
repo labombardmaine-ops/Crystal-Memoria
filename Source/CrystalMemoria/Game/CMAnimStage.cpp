@@ -1,5 +1,6 @@
 #include "Game/CMAnimStage.h"
 #include "Characters/CMHero.h"
+#include "Characters/CMPuppy.h"
 #include "Characters/CMAnimClip.h"
 #include "CrystalMemoria.h"
 #include "Game/CMUIKit.h"
@@ -118,36 +119,77 @@ void ACMAnimStage::PlaceHero()
 	bPlaced = true;
 }
 
+TArray<FString> ACMAnimStage::ListClips(const FString& InRig) const
+{
+	TArray<FString> Names;
+	for (const FString& Key : CMAnim::FLibrary::Get().Keys())
+	{
+		FString Rig, Name;
+		if (Key.Split(TEXT("/"), &Rig, &Name) && Rig == InRig) { Names.Add(Name); }
+	}
+	return Names;
+}
+
 void ACMAnimStage::RefreshClips()
 {
 	CMAnim::FLibrary& Lib = CMAnim::FLibrary::Get();
 	const FString Cur = Clips.IsValidIndex(Index) ? Clips[Index] : FString();
-	TArray<FString> Names;
-	FString NewStudio;
+	FString NewStudio, NewStudioRig;
 	for (const FString& Key : Lib.Keys())
 	{
 		FString Rig, Name;
-		if (!Key.Split(TEXT("/"), &Rig, &Name) || Rig != TEXT("Hero")) continue;
-		Names.Add(Name);
+		if (!Key.Split(TEXT("/"), &Rig, &Name) || (Rig != TEXT("Hero") && Rig != TEXT("Puppy"))) continue;
 		const CMAnim::FClip* C = Lib.Find(Rig, FName(*Name));
-		if (!C || !C->bStudio) { StudioStamps.Remove(Name); continue; }
-		const FDateTime* Old = StudioStamps.Find(Name);
+		if (!C || !C->bStudio) { StudioStamps.Remove(Key); continue; }
+		const FDateTime* Old = StudioStamps.Find(Key);
 		if (!Old || *Old != C->Stamp)
 		{
-			StudioStamps.Add(Name, C->Stamp);
-			if (bStampsKnown) { NewStudio = Name; }
+			StudioStamps.Add(Key, C->Stamp);
+			if (bStampsKnown) { NewStudio = Name; NewStudioRig = Rig; }
 		}
 	}
-	Clips = Names;
+	Clips = ListClips(SubjectRig());
 	Index = FMath::Max(0, Clips.IndexOfByKey(Cur));
 	if (!NewStudio.IsEmpty())
 	{
-		// A clip just arrived from the Animation Studio: show it and make its contact sheet.
+		// A clip just arrived from the Animation Studio: show it (on its own rig) and, for the
+		// hero, make its contact sheet.
+		if (NewStudioRig != SubjectRig()) { SetSubject(NewStudioRig == TEXT("Puppy") ? 1 : 0); }
 		Select(Clips.IndexOfByKey(NewStudio));
-		QueueSheet(NewStudio);
-		Say(FString::Printf(TEXT("New from the Studio: %s (contact sheet on its way)"), *NewStudio), 5.f);
+		if (Subject == 0) { QueueSheet(NewStudio); }
+		Say(FString::Printf(TEXT("New from the Studio: %s/%s%s"), *NewStudioRig, *NewStudio, Subject == 0 ? TEXT(" (contact sheet on its way)") : TEXT("")), 5.f);
 	}
 	bStampsKnown = true;
+}
+
+void ACMAnimStage::SetSubject(int32 NewSubject)
+{
+	NewSubject = FMath::Clamp(NewSubject, 0, 1);
+	if (NewSubject == 1 && !Puppy.IsValid()) { Say(TEXT("No puppy here"), 2.f); return; }
+	if (NewSubject == Subject) return;
+	SubjectIndex[Subject] = Index;
+	Subject = NewSubject;
+	Clips = ListClips(SubjectRig());
+	Index = Clips.Num() ? FMath::Clamp(SubjectIndex[Subject], 0, Clips.Num() - 1) : 0;
+	if (Subject == 1 && SubjectIndex[1] == 0) { Index = FMath::Max(0, Clips.IndexOfByKey(TEXT("Idle"))); }
+	PlayCurrent();
+	Say(FString::Printf(TEXT("Subject: %s"), Subject == 1 ? TEXT("Puppy") : TEXT("Hero")), 2.f);
+}
+
+void ACMAnimStage::PlacePuppy()
+{
+	ACMPuppy* P = Puppy.Get();
+	if (!P) return;
+	if (!P->IsStaged()) { P->SetStaged(true); }
+	// Beside him on his right, facing the same way.
+	const FVector Spot = GetActorLocation() + FVector(0.f, 170.f, 0.f);
+	if (FVector::Dist(P->GetActorLocation(), Spot) > 1.f || !P->GetActorRotation().IsNearlyZero(0.5f)) { P->StagePlace(Spot, 0.f); }
+}
+
+float ACMAnimStage::SubjectTime() const
+{
+	if (Subject == 1) { return Puppy.IsValid() ? Puppy->StageLayer.Time : 0.f; }
+	return Hero.IsValid() ? Hero->AnimPreviewLayer.Time : 0.f;
 }
 
 void ACMAnimStage::Select(int32 NewIndex)
@@ -159,6 +201,15 @@ void ACMAnimStage::Select(int32 NewIndex)
 
 void ACMAnimStage::PlayCurrent()
 {
+	if (Subject == 1)
+	{
+		ACMPuppy* P = Puppy.Get();
+		if (!P || !Clips.IsValidIndex(Index)) return;
+		P->StagePlay(FName(*Clips[Index]));
+		P->StageRate = Speeds[SpeedIdx];
+		P->bStagePaused = bPaused;
+		return;
+	}
 	ACMHero* H = Hero.Get();
 	if (!H || !Clips.IsValidIndex(Index) || H->IsAnimPreviewBusy()) return;
 	H->CMAnimPlay(Clips[Index]);
@@ -168,6 +219,16 @@ void ACMAnimStage::PlayCurrent()
 
 void ACMAnimStage::StepFrames(int32 N)
 {
+	if (Subject == 1)
+	{
+		if (ACMPuppy* P = Puppy.Get())
+		{
+			bPaused = true;
+			P->bStagePaused = true;
+			P->StageLayer.Time = FMath::Max(0.f, P->StageLayer.Time + N / 30.f);
+		}
+		return;
+	}
 	ACMHero* H = Hero.Get();
 	if (!H || H->IsAnimPreviewBusy()) return;
 	bPaused = true;
@@ -199,6 +260,13 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 	}
 	ACMHero* H = Hero.Get();
 	if (!bPlaced) { PlaceHero(); RefreshClips(); Select(FMath::Max(0, Clips.IndexOfByKey(TEXT("Idle")))); }
+	if (!Puppy.IsValid())
+	{
+		Puppy = ACMPuppy::Get(GetWorld());
+		if (Puppy.IsValid()) { PlacePuppy(); Puppy->StagePlay(TEXT("Idle")); }
+	}
+	PlacePuppy();
+	if (Subject == 1 && !Puppy.IsValid()) { SetSubject(0); }
 	// Keep him on the stage, whatever the rest of the game does.
 	if (FVector::Dist2D(H->GetActorLocation(), GetActorLocation()) > 50.f) { PlaceHero(); }
 	H->bCutsceneLock = true;
@@ -214,19 +282,30 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 		bool bAny = false;
 		auto Pressed = [PC, &bAny](const FKey& K) { const bool b = PC->WasInputKeyJustPressed(K); bAny |= b; return b; };
 		const float Dist0 = Dist, Yaw0 = OrbitYaw, Pitch0 = OrbitPitch, Look0 = LookZ;
+		if (Pressed(EKeys::Tab)) { SetSubject(1 - Subject); }
 		if (Pressed(EKeys::Right) || Pressed(EKeys::Gamepad_DPad_Right)) { Select(Index + 1); }
 		if (Pressed(EKeys::Left) || Pressed(EKeys::Gamepad_DPad_Left)) { Select(Index - 1); }
-		if (Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom)) { bPaused = !bPaused; H->bAnimPreviewPaused = bPaused; }
+		if (Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom))
+		{
+			bPaused = !bPaused;
+			if (Subject == 1) { if (Puppy.IsValid()) { Puppy->bStagePaused = bPaused; } }
+			else { H->bAnimPreviewPaused = bPaused; }
+		}
 		if (Pressed(EKeys::Period) || Pressed(EKeys::Gamepad_RightShoulder)) { StepFrames(1); }
 		if (Pressed(EKeys::Comma) || Pressed(EKeys::Gamepad_LeftShoulder)) { StepFrames(-1); }
 		const FKey SpeedKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 		for (int32 I = 0; I < 4; ++I) { if (Pressed(SpeedKeys[I])) { SpeedIdx = I; } }
 		if (Pressed(EKeys::Gamepad_FaceButton_Left)) { SpeedIdx = (SpeedIdx + 1) % 4; }
-		H->AnimPreviewRate = Speeds[SpeedIdx];
+		if (Subject == 1) { if (Puppy.IsValid()) { Puppy->StageRate = Speeds[SpeedIdx]; } }
+		else { H->AnimPreviewRate = Speeds[SpeedIdx]; }
 		if (Pressed(EKeys::T) || Pressed(EKeys::Gamepad_FaceButton_Top)) { bTreadmill = !bTreadmill; Say(bTreadmill ? TEXT("Treadmill on") : TEXT("Treadmill off"), 1.5f); }
 		if (Pressed(EKeys::G) || Pressed(EKeys::Gamepad_FaceButton_Right)) { bGear = !bGear; }
 		if (Pressed(EKeys::B) || Pressed(EKeys::Gamepad_LeftTrigger)) { bBow = !bBow; }
-		if (Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Left)) { if (Clips.IsValidIndex(Index)) { QueueSheet(Clips[Index]); Say(TEXT("Contact sheet queued"), 2.f); } }
+		if (Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Left))
+		{
+			if (Subject == 1) { Say(TEXT("Contact sheets are for the Hero only for now"), 2.f); }
+			else if (Clips.IsValidIndex(Index)) { QueueSheet(Clips[Index]); Say(TEXT("Contact sheet queued"), 2.f); }
+		}
 		if (Pressed(EKeys::Home)) { OrbitYaw = 35.f; OrbitPitch = 8.f; Dist = 950.f; LookZ = 105.f; }
 		// Camera: A/D orbit, W/S zoom, Q/E height; the right stick orbits and zooms.
 		const float Dt = FMath::Min(DeltaSeconds, 0.05f);
@@ -260,34 +339,43 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 			const FString Path = SheetPath(C);
 			if (H->StartContactSheet(FName(*C), Path)) { Say(FString::Printf(TEXT("Contact sheet: %s"), *Path), 6.f); }
 		}
-		else if (!H->bAnimPreview) { PlayCurrent(); }
+		else if (!H->bAnimPreview && Subject == 0) { PlayCurrent(); }
 	}
 	ApplyGear();
 
-	// Treadmill: the floor slides back under him at the clip's ground speed.
-	const CMAnim::FClip* C = Clips.IsValidIndex(Index) ? CMAnim::FLibrary::Get().Find(TEXT("Hero"), FName(*Clips[Index])) : nullptr;
-	if (bTreadmill && C && C->MoveSpeed > 0.f && !H->bAnimPreviewPaused && !H->IsAnimPreviewBusy())
+	// Treadmill: the floor slides back under the subject at the clip's ground speed.
+	const CMAnim::FClip* C = Clips.IsValidIndex(Index) ? CMAnim::FLibrary::Get().Find(SubjectRig(), FName(*Clips[Index])) : nullptr;
+	if (Subject == 1)
+	{
+		if (bTreadmill && C && C->MoveSpeed > 0.f && Puppy.IsValid() && !Puppy->bStagePaused)
+		{
+			Scroll = FMath::Fmod(Scroll + C->MoveSpeed * ACMPuppy::BodyScale * Puppy->StageRate * DeltaSeconds, 100.f);
+		}
+	}
+	else if (bTreadmill && C && C->MoveSpeed > 0.f && !H->bAnimPreviewPaused && !H->IsAnimPreviewBusy())
 	{
 		Scroll = FMath::Fmod(Scroll + C->MoveSpeed * H->HeroScale * H->AnimPreviewRate * DeltaSeconds, 100.f);
 	}
 	const FVector Fwd = FRotator(0, H->BodyYaw, 0).Vector();
 	Floor->SetRelativeLocation(-Fwd * Scroll);
 
-	// The camera orbits his middle, in his own facing frame.
+	// The camera orbits the subject's middle, in its own facing frame (the puppy is framed closer).
 	if (Cam)
 	{
-		const FVector Feet = H->GetActorLocation() - FVector(0, 0, H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		const FVector Target = Feet + FVector(0, 0, LookZ * H->HeroScale);
-		const float Facing = H->BodyRoot ? H->BodyRoot->GetComponentRotation().Yaw : H->BodyYaw;
+		const bool bPup = Subject == 1 && Puppy.IsValid();
+		const FVector Feet = bPup ? Puppy->GetActorLocation() : H->GetActorLocation() - FVector(0, 0, H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		const float Frame = bPup ? 0.36f : 1.f;
+		const FVector Target = Feet + FVector(0, 0, LookZ * H->HeroScale * Frame);
+		const float Facing = bPup ? Puppy->GetActorRotation().Yaw : (H->BodyRoot ? H->BodyRoot->GetComponentRotation().Yaw : H->BodyYaw);
 		const FVector Dir = FRotator(OrbitPitch, Facing + OrbitYaw, 0).Vector();
-		Cam->SetActorLocationAndRotation(Target + Dir * Dist * H->HeroScale, (-Dir).Rotation());
+		Cam->SetActorLocationAndRotation(Target + Dir * Dist * H->HeroScale * Frame, (-Dir).Rotation());
 		if (PC && PC->GetViewTarget() != Cam) { PC->SetViewTarget(Cam); }
 	}
 	// Logged two frames after the key, once gear and clip changes have been applied.
 	if (LogFrames > 0 && --LogFrames == 0)
 	{
-		UE_LOG(LogCrystal, Log, TEXT("AnimStage state: clip=%s t=%.3f speed=%g paused=%d treadmill=%d gear=%d bow=%d scroll=%.1f cam=(yaw %.0f pitch %.0f dist %.0f z %.0f) sword=%d bowpart=%d"),
-				Clips.IsValidIndex(Index) ? *Clips[Index] : TEXT("-"), H->AnimPreviewLayer.Time, Speeds[SpeedIdx], bPaused ? 1 : 0, bTreadmill ? 1 : 0, bGear ? 1 : 0, bBow ? 1 : 0, Scroll,
+		UE_LOG(LogCrystal, Log, TEXT("AnimStage state: subject=%s clip=%s t=%.3f speed=%g paused=%d treadmill=%d gear=%d bow=%d scroll=%.1f cam=(yaw %.0f pitch %.0f dist %.0f z %.0f) sword=%d bowpart=%d"),
+				*SubjectRig(), Clips.IsValidIndex(Index) ? *Clips[Index] : TEXT("-"), SubjectTime(), Speeds[SpeedIdx], bPaused ? 1 : 0, bTreadmill ? 1 : 0, bGear ? 1 : 0, bBow ? 1 : 0, Scroll,
 				OrbitYaw, OrbitPitch, Dist, LookZ, H->Sword && H->Sword->IsVisible() ? 1 : 0, H->BowPart && H->BowPart->IsVisible() ? 1 : 0);
 	}
 }
@@ -305,14 +393,14 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 	const float X0 = 24.f * S, Y0 = 24.f * S, PW = 430.f * S;
 	const float PH = (3 + Clips.Num()) * Line + 24.f * S;
 	Kit->Glass(X0, Y0, PW, PH, 0.85f);
-	Kit->Text(TEXT("HERO ANIMATION STAGE"), X0 + 16.f * S, Y0 + 12.f * S, Kit->FontPx(2.5f), UCMUIKit::GoldText);
+	Kit->Text(FString::Printf(TEXT("HERO ANIMATION STAGE: %s"), Subject == 1 ? TEXT("PUPPY") : TEXT("HERO")), X0 + 16.f * S, Y0 + 12.f * S, Kit->FontPx(2.5f), UCMUIKit::GoldText);
 	float Y = Y0 + 12.f * S + Line * 1.6f;
 	const FString Ex = Lib.ExchangeFolder();
 	Kit->Text(Ex.IsEmpty() ? TEXT("Studio folder: off") : FString::Printf(TEXT("Studio folder: %s"), *Ex), X0 + 16.f * S, Y, Kit->FontPx(1.5f), UCMUIKit::TextDim);
 	Y += Line;
 	for (int32 I = 0; I < Clips.Num(); ++I)
 	{
-		const CMAnim::FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[I]));
+		const CMAnim::FClip* C = Lib.Find(SubjectRig(), FName(*Clips[I]));
 		const bool bCur = I == Index;
 		const FString Tag = C && C->bStudio ? TEXT("Studio") : TEXT("built-in");
 		const FLinearColor Col = bCur ? UCMUIKit::Accent : UCMUIKit::TextColor;
@@ -324,7 +412,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 	// Right: what is playing.
 	if (H && Clips.IsValidIndex(Index))
 	{
-		const CMAnim::FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[Index]));
+		const CMAnim::FClip* C = Lib.Find(SubjectRig(), FName(*Clips[Index]));
 		const float RW = 470.f * S, RX = Canvas->ClipX - RW - 24.f * S;
 		Kit->Glass(RX, Y0, RW, Line * 5.4f, 0.85f);
 		float RY = Y0 + 12.f * S;
@@ -332,7 +420,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 		RY += Line * 1.4f;
 		if (C)
 		{
-			const float T = C->Wrap(H->AnimPreviewLayer.Time);
+			const float T = C->Wrap(SubjectTime());
 			Kit->Text(FString::Printf(TEXT("%.3f / %.2f s  %s  frame %d"), T, C->Duration, C->bLoop ? TEXT("loop") : TEXT("once"), FMath::FloorToInt(T * 30.f + 0.001f)), RX + 16.f * S, RY, Px, UCMUIKit::TextColor);
 			RY += Line;
 			Kit->Text(FString::Printf(TEXT("%s copy  |  speed %gx%s"), C->bStudio ? TEXT("Studio") : TEXT("built-in"), Speeds[SpeedIdx], bPaused ? TEXT("  PAUSED") : TEXT("")), RX + 16.f * S, RY, Px, UCMUIKit::TextColor);
@@ -344,7 +432,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 
 	// Bottom: the keys.
 	const TCHAR* Keys[] = {
-		TEXT("Left/Right  or  D-pad: previous / next clip"),
+		TEXT("Left/Right  or  D-pad: previous / next clip      Tab: switch Hero / Puppy"),
 		TEXT("Space  or  A: pause      , .  or  LB RB: step one frame (1/30 s)"),
 		TEXT("1 2 3 4  or  X: speed 1x 0.5x 0.25x 0.1x      T  or  Y: treadmill"),
 		TEXT("G  or  pad B: sword and shield      B  or  LT: bow      P  or  View: save contact sheet"),

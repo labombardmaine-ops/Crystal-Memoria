@@ -1,0 +1,178 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "World/CMInteractable.h"
+#include "Characters/CMAnimClip.h"
+#include "CMPuppy.generated.h"
+
+class ACMHero;
+class UProceduralMeshComponent;
+class UBoxComponent;
+class UMaterialInstanceDynamic;
+
+/**
+ * v0.8.0: the hero's puppy, a small corgi-like pup (no name yet). It trails him by a couple of
+ * tiles by retracing a breadcrumb trail of his own recent footing, so voxel steps, bridges and
+ * doorways never trip it; walks when he walks and runs when he runs, and hangs back in a fight.
+ * Where it can't follow (a jump only the boots allow, a drop, deep water) it waits, then pops
+ * back in just off-screen behind him. It has no blocking collision: it never pushes or blocks the
+ * hero, villagers, doors or blocks, the camera ignores it, and nothing can hurt it.
+ *
+ * Standing still it sits; after a minute it scratches or lies down to sleep (floating Zs, slow
+ * breathing) and gets up when he moves. Now and then a quiet yip or a pant. Up close, facing it,
+ * A pets it (the lowest-priority prompt).
+ *
+ * Body: rigid voxel parts from Content/Models/Puppy.cmmodel.json (Tools/puppy/gen_puppy.py),
+ * animated by cm-anim clips of the rig "Puppy" (Content/Anim/Puppy, Tools/puppy/make_puppy_clips.py).
+ * One is spawned with the hero (SpawnFor), so a new game, a level change and a loaded file all
+ * bring it along.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMPuppy : public AActor, public ICMInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ACMPuppy();
+
+	/** Spawns the hero's puppy beside him (once per world). */
+	static ACMPuppy* SpawnFor(ACMHero* Hero);
+	static ACMPuppy* Get(const UWorld* World);
+	/** Bone names a Puppy clip may key (for clip validation). */
+	static const TArray<FName>& RigBones();
+
+	/** The body scale (like the hero's 85 %). */
+	static constexpr float BodyScale = 0.85f;
+
+	// --- ICMInteractable: "Pet", the lowest priority (the hero only offers it when nothing else is in reach) ---
+	virtual FText GetInteractVerb() const override;
+	virtual float GetInteractRange() const override { return 135.f; }
+	virtual FVector GetInteractPoint() const override { return GetActorLocation(); }
+	virtual bool CanInteract(const ACMHero* Hero) const override;
+	virtual void Interact(ACMHero* Hero) override;
+
+	// --- The Hero Animation Stage drives the puppy directly (no following) ---
+	void SetStaged(bool bOn);
+	bool IsStaged() const { return bStaged; }
+	void StagePlace(const FVector& Feet, float Yaw);
+	/** Plays one clip until StagePlay(None). */
+	void StagePlay(FName Clip);
+	CMAnim::FLayer StageLayer;
+	float StageRate = 1.f;
+	bool bStagePaused = false;
+
+	/** One line about what it is doing (logs and test runs). */
+	FString Describe() const;
+	/** Test helpers (console: cm.Puppy.*). */
+	void ForcePop() { bWantPop = true; PopWait = 99.f; }
+	void ForceIdleChoice(int32 Choice) { ForcedIdle = Choice; }
+	void SkipStill(float Seconds) { HeroStill += Seconds; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	// --- Body ---
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> BodyRoot;
+	/** Query-only and blocking nothing: it just gives the actor bounds for the Pet prompt. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> PromptBox;
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UProceduralMeshComponent>> Parts;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Material;
+	TMap<FName, FVector> RestLoc;
+	bool BuildBody();
+
+	// --- Clips ---
+	CMAnim::FLayer AnimBase;
+	CMAnim::FLayer AnimOver;
+	void Animate(float Dt);
+	void ApplyPose(const TMap<FName, CMAnim::FBonePose>& Pose);
+	struct FSpring { float X = 0.f, V = 0.f; float Step(float Target, float Dt, float Freq, float Damp); };
+	FSpring EarPitchL, EarPitchR, EarRollL, EarRollR, TailSpring;
+	float WagPhase = 0.f, WagAmp = 0.f, WagFreq = 0.f;
+	float HeadLook = 0.f;
+	float PrevSpeed = 0.f, PrevYaw = 0.f;
+	float PrevZ = 0.f, VelZ = 0.f;
+
+	// --- Following: the breadcrumb trail ---
+	enum ECrumb : uint8 { CrumbAir = 1, CrumbDeep = 2 };
+	struct FCrumb { FVector P; double D = 0.0; uint8 Flags = 0; };
+	TArray<FCrumb> Trail;
+	double HeroD = 0.0;      // distance along the trail where the hero is now
+	double PathD = 0.0;      // where the puppy is
+	FVector LastHeroFeet = FVector::ZeroVector;
+	bool bHaveHero = false;
+	TWeakObjectPtr<ACMHero> Hero;
+	void UpdateTrail(ACMHero* H, float Dt);
+	void AddCrumb(const FVector& P, uint8 Flags);
+	int32 CrumbIndexAt(double D) const;
+	FVector TrailPoint(double D) const;
+	/** Crumbs the puppy won't step on: the hero was jumping, in deep water, or it is the boss's clearing. */
+	bool IsBlockedCrumb(const FCrumb& C) const;
+	bool IsDeepAt(const FVector& Feet) const;
+	FVector HeroFeet(const ACMHero* H) const;
+
+	float Speed = 0.f;
+	float Yaw = 0.f;
+	float Gap = 230.f;
+	float BlockedTime = 0.f;
+	bool bBlocked = false;
+	bool bWantPop = false;
+	float PopWait = 0.f;
+	float FarTime = 0.f;
+	bool bPlaced = false;
+	float NextLoopCheck = 0.f;
+	void Follow(ACMHero* H, float Dt);
+	void SkipLoops();
+	/** Puts the puppy on the trail just off-screen behind the hero (or beside him if there is no trail). */
+	bool PopIn(ACMHero* H, bool bAllowOnScreen);
+	bool PlaceNear(ACMHero* H);
+	bool IsOnScreen(const FVector& P) const;
+	bool GroundAt(const FVector& P, float& OutZ) const;
+
+	// Hops: across a gap the hero jumped, or a little hop of joy.
+	bool bHopping = false;
+	FVector HopFrom = FVector::ZeroVector, HopTo = FVector::ZeroVector;
+	float HopTime = 0.f, HopDur = 0.4f, HopHeight = 25.f;
+	double HopToD = 0.0;
+	float JoyHop = -1.f;
+
+	// --- Safety: fights and the Snapper's clearing ---
+	float NextScan = 0.f;
+	bool bFightNear = false;
+	TWeakObjectPtr<AActor> Snapper;
+	FVector SnapperHome = FVector::ZeroVector;
+	float HoldRadius = 0.f;
+	bool bHoldActive = false;
+	void ScanSurroundings(ACMHero* H);
+
+	// --- Idle life ---
+	enum class EMode : uint8 { Move, Stand, Sit, Scratch, LieDown, Sleep, GetUp };
+	EMode Mode = EMode::Stand;
+	float ModeTime = 0.f;
+	float StopTime = 0.f;
+	float HeroStill = 0.f;
+	bool bScratched = false;
+	int32 ForcedIdle = -1;   // 0 scratch, 1 sleep (test helper)
+	float NextZ = 0.f;
+	void SetMode(EMode M);
+	void UpdateIdle(ACMHero* H, float Dt, bool bMoving);
+	int32 LastHouse = -1;
+	bool bModeChanged = false;
+	mutable TWeakObjectPtr<class ACMArea> CachedArea;
+	const class ACMArea* GetArea() const;
+
+	// --- Sounds ---
+	float NextSound = 25.f;
+	float RunTime = 0.f;
+	bool CanMakeSound(const ACMHero* H) const;
+	void Yip(bool bOverlay = true);
+
+	// --- Petting ---
+	float PetTime = -1.f;
+
+	// --- Stage ---
+	bool bStaged = false;
+};
