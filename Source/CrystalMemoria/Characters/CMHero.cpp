@@ -1368,7 +1368,9 @@ void ACMHero::OnBow(const FInputActionValue& V)
 	FaceLockTarget();
 	--Arrows;
 	bArrowPending = true;
-	StartAct(ActBow, 0.62f);
+	// With a BowShot clip the shot lasts as long as the clip (its Release event fires the arrow).
+	const CMAnim::FClip* Shot = bClipsEnabled ? CMAnim::FLibrary::Get().Find(TEXT("Hero"), TEXT("BowShot")) : nullptr;
+	StartAct(ActBow, Shot ? FMath::Clamp(Shot->Duration, 0.3f, 2.5f) : 0.62f);
 }
 
 void ACMHero::OnFireSpell(const FInputActionValue& V)

@@ -98,23 +98,46 @@ void ACMHero::TickBow(float DeltaSeconds)
 	// Shown from the start of the shot until a moment after it.
 	if (bBowAct) { BowShownTime = 0.25f; }
 	else { BowShownTime -= DeltaSeconds; }
-	const bool bShow = bBowAct || BowShownTime > 0.f || (bAnimPreview && BowPart->IsVisible());
-	if (!bAnimPreview)
-	{
-		BowPart->SetVisibility(bShow);
-		BowStringA->SetVisibility(bShow);
-		BowStringB->SetVisibility(bShow);
-	}
-	if (!bShow) { if (!bAnimPreview) { NockArrow->SetVisibility(false); } return; }
+	// A show key in a playing clip (BowShot) overrides the game's choice for the bow and arrow.
+	const bool bClipBow = ClipShown.Contains(TEXT("Bow")) || bAnimPreview;
+	const bool bClipArrow = ClipShown.Contains(TEXT("Arrow")) || bAnimPreview;
+	const bool bShow = bClipBow ? BowPart->IsVisible() : (bBowAct || BowShownTime > 0.f);
+	if (!bClipBow) { BowPart->SetVisibility(bShow); }
+	BowStringA->SetVisibility(bShow);
+	BowStringB->SetVisibility(bShow);
+	if (!bShow) { if (!bClipArrow) { NockArrow->SetVisibility(false); } return; }
 
-	// The release happens at 0.3 s into the shot (a clip may fire it earlier with "Release").
-	if (bBowAct && bArrowPending && ActTime >= 0.30f) { ReleaseArrow(); }
+	// The release: on the BowShot clip's "Release" event (or at the end of a clip that has none);
+	// without the clip, 0.3 s into the shot.
+	const bool bClipShot = BowClipActive();
+	if (bBowAct && bArrowPending)
+	{
+		if (!bClipShot) { if (ActTime >= 0.30f) { ReleaseArrow(); } }
+		else if (const CMAnim::FClip* BC = CMAnim::FLibrary::Get().Find(TEXT("Hero"), TEXT("BowShot")))
+		{
+			const bool bHasRelease = BC->Events.ContainsByPredicate([](const CMAnim::FAnimEvent& E) { return E.Name == TEXT("Release"); });
+			if (!bHasRelease && ActTime >= ActDuration - 0.05f) { ReleaseArrow(); }
+		}
+	}
+	// A clip that moves the Arrow part places the nock itself; the string follows it.
+	bool bClipArrowPose = false;
+	if (bClipShot)
+	{
+		if (const CMAnim::FClip* BC = AnimOver.CurrentClip())
+		{
+			if (const CMAnim::FTrack* T = BC->Tracks.Find(TEXT("Arrow"))) { bClipArrowPose = T->Has(CMAnim::X) || T->Has(CMAnim::Y) || T->Has(CMAnim::Z); }
+		}
+	}
 
 	const float Unit = BodyVoxelSize;
 	const FVector Top = BowTip(true, Unit), Bot = BowTip(false, Unit);
 	const FVector Rest((Top.X + Bot.X) * 0.5f, 0.f, 0.f);
 	FVector Nock = Rest;
-	if (bArrowPending && bBowAct)
+	if (bClipArrowPose && bArrowPending)
+	{
+		Nock = NockArrow->GetRelativeLocation();
+	}
+	else if (bArrowPending && bBowAct)
 	{
 		// Drawn: the nocking point follows the right hand, never forward of the rest line and
 		// never further than a full draw.
@@ -144,9 +167,9 @@ void ACMHero::TickBow(float DeltaSeconds)
 	};
 	Stretch(BowStringA, Top, Nock);
 	Stretch(BowStringB, Bot, Nock);
-	if (!bAnimPreview)
+	if (!bClipArrow) { NockArrow->SetVisibility(bArrowPending && bBowAct); }
+	if (!bAnimPreview && !bClipArrowPose)
 	{
-		NockArrow->SetVisibility(bArrowPending && bBowAct);
 		// Nock on the string, the point out past the grip.
 		const FVector Dir = (FVector(Unit * 0.5f, 0.f, 0.f) - Nock).GetSafeNormal();
 		NockArrow->SetRelativeLocationAndRotation(Nock, Dir.Rotation());
@@ -195,11 +218,12 @@ void ACMHero::ReleaseArrow()
 	if (!bArrowPending) return;
 	bArrowPending = false;
 	BowSnapTime = 0.f;
-	if (NockArrow && !bAnimPreview) { NockArrow->SetVisibility(false); }
+	if (NockArrow && !bAnimPreview && !ClipShown.Contains(TEXT("Arrow"))) { NockArrow->SetVisibility(false); }
 	CMSfx::Play(this, TEXT("BowRelease"), 0.7f);
 	if (bAnimPreview) return;
-	// The arrow leaves from the bow, at the nock height, toward the target or straight ahead.
-	FVector From = BowPart ? BowPart->GetComponentLocation() : GetActorLocation() + FacingVector() * 50.f;
+	// The arrow leaves from where the nocked arrow is (the Arrow part), toward the target or
+	// straight ahead.
+	FVector From = NockArrow ? NockArrow->GetComponentLocation() : BowPart ? BowPart->GetComponentLocation() : GetActorLocation() + FacingVector() * 50.f;
 	AActor* Target = nullptr;
 	const FVector Dir = AimDirection(From, Target);
 	From += Dir * 30.f * HeroScale;
@@ -215,4 +239,9 @@ void ACMHero::ReleaseArrow()
 void ACMHero::CMLockOn(int32 On)
 {
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->bProjectileLockOn = On != 0; }
+}
+
+bool ACMHero::BowClipActive() const
+{
+	return !bAnimPreview && ActKind == ActBow && ActTime >= 0.f && AnimOver.Current == TEXT("BowShot") && AnimOver.TargetWeight > 0.f;
 }

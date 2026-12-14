@@ -264,6 +264,11 @@ public:
 	UFUNCTION(Exec) void CMArrows(int32 N) { Arrows = FMath::Clamp(N, 0, MaxArrows); }
 	/** Dev: plays one clip on the hero until CMAnimPlay None. */
 	UFUNCTION(Exec) void CMAnimPlay(const FString& Clip);
+	/** Dev: checks the Animation Studio clips in cm.Anim.ExchangeDir and copies the valid ones into
+	 *  Content/Anim/<Rig>/ (no arguments: all of them); lists anything rejected with the reason. */
+	UFUNCTION(Exec) void CMAnimAdopt(const FString& Rig = TEXT(""), const FString& Clip = TEXT(""));
+	/** Dev: lists every clip and where it is loaded from (Content/Anim or a Studio override). */
+	UFUNCTION(Exec) void CMAnimList();
 	/** The hero's size (v0.8.0: Matt found Hero Test 3 at 1.0 too big). */
 	float HeroScale = 0.85f;
 	void ApplyHeroScale(float S);
@@ -473,6 +478,12 @@ protected:
 	void ApplyClips(float DeltaSeconds, float Speed);
 	void ApplyClipPose(const TMap<FName, CMAnim::FBonePose>& Pose);
 	void OnClipEvent(FName Event);
+	void UpdateClipShows(const TMap<FName, CMAnim::FBonePose>& Pose);
+	/** Parts whose visibility a playing clip's show channel set this frame. */
+	TSet<FName> ClipShown;
+	float AnimLastActTime = -1.f, AnimLastSwingTime = -1.f;
+	/** True while the BowShot clip drives the shot (its Release event fires the arrow). */
+	bool BowClipActive() const;
 	// CMAnimPreview: a frame sequence of one clip rendered to Saved/AnimPreview.
 	struct FAnimPreviewJob { FName Clip; int32 Frames = 24; float Fps = 12.f; FString View; int32 Frame = 0; int32 Phase = 0; FString Dir; };
 	TOptional<FAnimPreviewJob> PreviewJob;

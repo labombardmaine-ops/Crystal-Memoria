@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 
 namespace CMAnim
 {
@@ -198,6 +199,84 @@ FString FLibrary::Folder() const
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Anim")));
 }
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<FString> CVarExchangeDir(TEXT("cm.Anim.ExchangeDir"), TEXT("F:/Crystal Memoria Claude/anim"),
+	TEXT("Folder the Animation Studio writes clips to (<dir>/<Rig>/<Clip>.cmanim.json). Clips there override Content/Anim ")
+	TEXT("in development builds; blank turns it off. Shipping builds never read it."));
+#endif
+
+FString FLibrary::ExchangeFolder() const
+{
+#if UE_BUILD_SHIPPING
+	return FString();
+#else
+	FString D = CVarExchangeDir.GetValueOnGameThread().TrimStartAndEnd();
+	return D.IsEmpty() ? D : FPaths::ConvertRelativePathToFull(D);
+#endif
+}
+
+TArray<FString> FLibrary::Keys() const
+{
+	TSet<FString> K;
+	for (const auto& It : Clips) { K.Add(It.Key); }
+	for (const auto& It : Studio) { K.Add(It.Key); }
+	TArray<FString> Out = K.Array();
+	Out.Sort();
+	return Out;
+}
+
+int32 FLibrary::PollFolder(const FString& Dir, TMap<FString, TSharedPtr<FClip>>& Into, bool bStudioDir)
+{
+	TArray<FString> Files;
+	if (!Dir.IsEmpty() && IFileManager::Get().DirectoryExists(*Dir))
+	{
+		IFileManager::Get().FindFilesRecursive(Files, *Dir, TEXT("*.cmanim.json"), true, false);
+	}
+	const TCHAR* Tag = bStudioDir ? TEXT("Studio override ") : TEXT("");
+	int32 Changed = 0;
+	TSet<FString> Seen;
+	for (const FString& File : Files)
+	{
+		// <Dir>/<Rig>/<Clip>.cmanim.json: the folder names the rig, the file the clip.
+		const FString Rig = FPaths::GetCleanFilename(FPaths::GetPath(File));
+		const FString ClipName = FPaths::GetCleanFilename(File).LeftChop(FString(TEXT(".cmanim.json")).Len());
+		const FString Key = Rig + TEXT("/") + ClipName;
+		Seen.Add(Key);
+		const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*File);
+		if (const TSharedPtr<FClip>* Old = Into.Find(Key)) { if ((*Old)->Stamp == Stamp) continue; }
+		// A bad or half-written file never blanks the pose: keep the last good version, and
+		// don't retry the broken one until it changes again.
+		static TMap<FString, FDateTime> BadStamps;
+		if (const FDateTime* Bad = BadStamps.Find(File)) { if (*Bad == Stamp) continue; }
+		TSharedPtr<FClip> C = MakeShared<FClip>();
+		FString Err;
+		if (!LoadClipFile(File, *C, &Err))
+		{
+			UE_LOG(LogCrystal, Warning, TEXT("cm-anim: %s: %s (keeping the last good version)"), *File, *Err);
+			BadStamps.Add(File, Stamp);
+			continue;
+		}
+		BadStamps.Remove(File);
+		C->Stamp = Stamp;
+		C->Name = FName(*ClipName);
+		C->bStudio = bStudioDir;
+		if (C->Rig.IsEmpty()) { C->Rig = Rig; }
+		if (bStudioDir) { UE_LOG(LogCrystal, Log, TEXT("cm-anim: %s%s %s (%.2fs, %d tracks) from %s"), Tag, *Key, Into.Contains(Key) ? TEXT("reloaded") : TEXT("loaded"), C->Duration, C->Tracks.Num(), *File); }
+		else if (bLoaded) { UE_LOG(LogCrystal, Log, TEXT("cm-anim: reloaded %s (%.2fs, %d tracks)"), *Key, C->Duration, C->Tracks.Num()); }
+		Into.Add(Key, C);
+		++Changed;
+	}
+	for (auto It = Into.CreateIterator(); It; ++It)
+	{
+		if (!Seen.Contains(It.Key()))
+		{
+			UE_LOG(LogCrystal, Log, TEXT("cm-anim: %s%s removed%s"), Tag, *It.Key(), bStudioDir ? TEXT(", back to the Content/Anim clip") : TEXT(""));
+			It.RemoveCurrent(); ++Changed;
+		}
+	}
+	return Changed;
+}
+
 int32 FLibrary::Poll(bool bForce)
 {
 #if UE_BUILD_SHIPPING
@@ -206,40 +285,13 @@ int32 FLibrary::Poll(bool bForce)
 	const double Now = FPlatformTime::Seconds();
 	if (bLoaded && !bForce && Now - LastPoll < 0.5) return 0;
 	LastPoll = Now;
-	TArray<FString> Files;
-	IFileManager::Get().FindFilesRecursive(Files, *Folder(), TEXT("*.cmanim.json"), true, false);
-	int32 Changed = 0;
-	TSet<FString> Seen;
-	for (const FString& File : Files)
+	int32 Changed = PollFolder(Folder(), Clips, false);
+	const FString Ex = ExchangeFolder();
+	if (!Ex.IsEmpty()) { Changed += PollFolder(Ex, Studio, true); }
+	if (!bLoaded)
 	{
-		// <Folder>/<Rig>/<Clip>.cmanim.json: the folder names the rig, the file the clip.
-		const FString Rig = FPaths::GetCleanFilename(FPaths::GetPath(File));
-		const FString ClipName = FPaths::GetCleanFilename(File).LeftChop(FString(TEXT(".cmanim.json")).Len());
-		const FString Key = Rig + TEXT("/") + ClipName;
-		Seen.Add(Key);
-		const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*File);
-		if (const TSharedPtr<FClip>* Old = Clips.Find(Key)) { if ((*Old)->Stamp == Stamp) continue; }
-		TSharedPtr<FClip> C = MakeShared<FClip>();
-		FString Err;
-		if (!LoadClipFile(File, *C, &Err))
-		{
-			UE_LOG(LogCrystal, Warning, TEXT("cm-anim: %s: %s"), *File, *Err);
-			// Keep the last good version, but don't retry the broken one until it changes again.
-			if (TSharedPtr<FClip>* Old = Clips.Find(Key)) { (*Old)->Stamp = Stamp; }
-			continue;
-		}
-		C->Stamp = Stamp;
-		C->Name = FName(*ClipName);
-		if (C->Rig.IsEmpty()) { C->Rig = Rig; }
-		if (bLoaded) { UE_LOG(LogCrystal, Log, TEXT("cm-anim: reloaded %s (%.2fs, %d tracks)"), *Key, C->Duration, C->Tracks.Num()); }
-		Clips.Add(Key, C);
-		++Changed;
+		UE_LOG(LogCrystal, Log, TEXT("cm-anim: %d clips from %s, %d Studio overrides from %s"), Clips.Num(), *Folder(), Studio.Num(), Ex.IsEmpty() ? TEXT("(off)") : *Ex);
 	}
-	for (auto It = Clips.CreateIterator(); It; ++It)
-	{
-		if (!Seen.Contains(It.Key())) { UE_LOG(LogCrystal, Log, TEXT("cm-anim: %s removed"), *It.Key()); It.RemoveCurrent(); ++Changed; }
-	}
-	if (!bLoaded) { UE_LOG(LogCrystal, Log, TEXT("cm-anim: %d clips from %s"), Clips.Num(), *Folder()); }
 	bLoaded = true;
 	if (Changed) { ++Generation; }
 	return Changed;
@@ -249,8 +301,75 @@ const FClip* FLibrary::Find(const FString& Rig, FName Clip)
 {
 	if (!bLoaded) { Poll(true); }
 	if (Clip.IsNone()) return nullptr;
-	const TSharedPtr<FClip>* C = Clips.Find(Rig + TEXT("/") + Clip.ToString());
+	const FString Key = Rig + TEXT("/") + Clip.ToString();
+	if (const TSharedPtr<FClip>* S = Studio.Find(Key)) { return S->Get(); }
+	const TSharedPtr<FClip>* C = Clips.Find(Key);
 	return C ? C->Get() : nullptr;
+}
+
+TArray<FString> ValidateClipFile(const FString& Path, const TMap<FString, TArray<FName>>& KnownRigs)
+{
+	TArray<FString> P;
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path)) { P.Add(TEXT("can't read the file")); return P; }
+	TSharedPtr<FJsonObject> J;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid()) { P.Add(TEXT("not valid JSON")); return P; }
+	FString S;
+	if (!J->TryGetStringField(TEXT("format"), S) || S != TEXT("cm-anim")) { P.Add(TEXT("format is not \"cm-anim\"")); }
+	double Ver = 0.0;
+	if (!J->TryGetNumberField(TEXT("version"), Ver) || Ver != 1.0) { P.Add(TEXT("version is not 1")); }
+	const FString FolderRig = FPaths::GetCleanFilename(FPaths::GetPath(Path));
+	FString Rig = FolderRig;
+	if (J->TryGetStringField(TEXT("rig"), S) && !S.IsEmpty())
+	{
+		Rig = S;
+		if (S != FolderRig) { P.Add(FString::Printf(TEXT("rig \"%s\" doesn't match its folder \"%s\""), *S, *FolderRig)); }
+	}
+	const TArray<FName>* Bones = KnownRigs.Find(Rig);
+	if (!Bones) { P.Add(FString::Printf(TEXT("unknown rig \"%s\""), *Rig)); }
+	double Dur = 1.0;
+	if (!J->TryGetNumberField(TEXT("duration"), Dur) || Dur <= 0.0) { P.Add(TEXT("duration missing or not above 0")); Dur = 1e9; }
+	const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+	if (Bones && J->TryGetArrayField(TEXT("mask"), Arr))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Arr) { if (V->TryGetString(S) && !Bones->Contains(FName(*S))) { P.Add(FString::Printf(TEXT("mask names unknown part \"%s\""), *S)); } }
+	}
+	static const TSet<FString> Eases = { TEXT("auto"), TEXT("linear"), TEXT("smooth"), TEXT("in"), TEXT("out"), TEXT("back"), TEXT("step") };
+	const TSharedPtr<FJsonObject>* Tracks = nullptr;
+	if (!J->TryGetObjectField(TEXT("tracks"), Tracks)) { P.Add(TEXT("no tracks")); return P; }
+	for (const auto& TP : (*Tracks)->Values)
+	{
+		if (Bones && !Bones->Contains(FName(*TP.Key))) { P.Add(FString::Printf(TEXT("unknown track \"%s\""), *TP.Key)); }
+		const TSharedPtr<FJsonObject>* TO = nullptr;
+		if (!TP.Value->TryGetObject(TO)) { P.Add(FString::Printf(TEXT("track %s is not an object"), *TP.Key)); continue; }
+		for (const auto& CP : (*TO)->Values)
+		{
+			int32 Ch = INDEX_NONE;
+			for (int32 C = 0; C < NumChannels; ++C) { if (CP.Key == ChannelNames[C]) { Ch = C; } }
+			if (Ch == INDEX_NONE) { P.Add(FString::Printf(TEXT("%s: unknown channel \"%s\""), *TP.Key, *CP.Key)); continue; }
+			const TArray<TSharedPtr<FJsonValue>>* Keys = nullptr;
+			if (!CP.Value->TryGetArray(Keys)) { P.Add(FString::Printf(TEXT("%s.%s is not a key list"), *TP.Key, *CP.Key)); continue; }
+			double LastT = -1.0;
+			for (const TSharedPtr<FJsonValue>& KV : *Keys)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* KA = nullptr;
+				double T = 0.0, V = 0.0;
+				if (!KV->TryGetArray(KA) || KA->Num() < 2 || !(*KA)[0]->TryGetNumber(T) || !(*KA)[1]->TryGetNumber(V))
+				{
+					P.Add(FString::Printf(TEXT("%s.%s: a key is not [t, value, ease?]"), *TP.Key, *CP.Key)); continue;
+				}
+				if (T < LastT) { P.Add(FString::Printf(TEXT("%s.%s: keys not in time order at t=%.3f"), *TP.Key, *CP.Key, T)); }
+				if (T < 0.0 || T > Dur + 1e-4) { P.Add(FString::Printf(TEXT("%s.%s: key at t=%.3f outside 0..duration"), *TP.Key, *CP.Key, T)); }
+				LastT = T;
+				FString E;
+				if (KA->Num() >= 3 && (!(*KA)[2]->TryGetString(E) || !Eases.Contains(E.ToLower())))
+				{
+					P.Add(FString::Printf(TEXT("%s.%s: unknown ease \"%s\" at t=%.3f"), *TP.Key, *CP.Key, *E, T));
+				}
+			}
+		}
+	}
+	return P;
 }
 
 const FClip* FLayer::CurrentClip() const

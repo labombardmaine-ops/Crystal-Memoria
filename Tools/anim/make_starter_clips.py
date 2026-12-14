@@ -1,4 +1,4 @@
-"""Writes the hero's starter cm-anim v1 clips (Idle, Walk, Run, Charge) to Content/Anim/Hero.
+"""Writes the hero's starter cm-anim v1 clips (Idle, Walk, Run, ChargeUp, ChargeHold) to Content/Anim/Hero.
 
 Angles are degrees relative to the rest pose (pitch + swings a leg or arm forward; a shin's
 negative pitch bends the knee; a foot's positive pitch lifts the toes; the torso's negative pitch
@@ -129,17 +129,33 @@ def charge():
         'ArmR': {'pitch': [[0, -38], [0.12, -40], [0.25, -38], [0.37, -40], [d, -38]], 'roll': [[0, 28], [d, 28]], 'yaw': [[0, 10], [d, 10]]},
         'ForearmR': {'pitch': [[0, 48], [d, 48]]},
         'HandR': {'pitch': [[0, -12], [d, -12]]},
-        'Sword': {'pitch': [[0, 25], [0.25, 27], [d, 25]], 'yaw': [[0, 0], [d, 0]]},
         'ArmL': {'pitch': [[0, 58], [d, 58]], 'yaw': [[0, 24], [d, 24]], 'roll': [[0, -8], [d, -8]]},
         'ForearmL': {'pitch': [[0, 55], [d, 55]]},
+        'Sword': {'pitch': [[0, 25], [0.25, 27], [d, 25]], 'yaw': [[0, 0], [d, 0]], 'show': [[0, 1, 'step'], [d, 1, 'step']]},
     }
-    return clip('Charge', d, t, move_speed=0, blend_in=0.12, mask=m)
+    return clip('ChargeHold', d, t, move_speed=0, blend_in=0.08, mask=m)
+
+
+def charge_up():
+    # Played once when the charge starts: from the rest pose into ChargeHold's first frame.
+    hold = charge()
+    d = 0.3
+    t = {}
+    for bone, chans in hold['tracks'].items():
+        t[bone] = {}
+        for ch, keys in chans.items():
+            if ch == 'show':
+                t[bone][ch] = [[0, 1, 'step'], [d, 1, 'step']]
+            else:
+                t[bone][ch] = [[0, 0], [d, keys[0][1], 'out']]
+    c = clip('ChargeUp', d, t, loop_=False, move_speed=0, blend_in=0.06, mask=hold['mask'])
+    return c
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     only = set(sys.argv[1:])
-    for c in (idle(), walk(), run(), charge()):
+    for c in (idle(), walk(), run(), charge_up(), charge()):
         if only and c['name'] not in only:
             continue
         p = os.path.join(OUT, c['name'] + '.cmanim.json')

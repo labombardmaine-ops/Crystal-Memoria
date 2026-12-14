@@ -3,6 +3,7 @@
 #include "Characters/CMSkelBody.h"
 #include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
+#include "Game/CMItems.h"
 #include "Effects/CMVoxelFX.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -82,27 +83,72 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 		if (!PreviewJob.IsSet()) { AnimPreviewLayer.Advance(DeltaSeconds, [this](FName E) { OnClipEvent(E); }); }
 		AnimPreviewLayer.Evaluate(Pose);
 		ApplyClipPose(Pose);
+		UpdateClipShows(Pose);
 		return;
 	}
 
 	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	const bool bAir = Move && Move->IsFalling();
 	const bool bCharging = bAttackHeld && ChargeHeldTime > 0.2f && SwingTime < 0.f;
-	const bool bBusy = !bClipsEnabled || bDead || DodgeTime >= 0.f || SwingTime >= 0.f || SpinTime >= 0.f || bAir || LandSquash > 0.f;
+	const FString& Rig = AnimBase.Rig;
+
+	// The overlay layer (Animation Studio names): BowShot while shooting, Slash on a sword swing
+	// (SlashBack, if there is one, on every second swing), ChargeUp once when a charge starts and
+	// then ChargeHold looping while the button is held. Each falls back to the procedural pose
+	// when its clip is missing; the spin (Spin) and the hurt/cast/potion acts stay procedural.
+	FName Over = NAME_None;
+	bool bOverRestart = false;
+	float OverRate = 1.f;
+	const bool bBowAct = ActKind == ActBow && ActTime >= 0.f;
+	const bool bOverIdle = AnimOver.TargetWeight <= 0.f;
+	if (bClipsEnabled && !bDead && bBowAct && Lib.Find(Rig, TEXT("BowShot")))
+	{
+		Over = TEXT("BowShot");
+		bOverRestart = AnimOver.Current != Over || bOverIdle || ActTime < AnimLastActTime;
+	}
+	else if (bClipsEnabled && !bDead && SwingTime >= 0.f && SpinTime < 0.f)
+	{
+		const FName S = (SwingSide < 0 && Lib.Find(Rig, TEXT("SlashBack"))) ? FName(TEXT("SlashBack")) : FName(TEXT("Slash"));
+		if (const FClip* SC = Lib.Find(Rig, S))
+		{
+			Over = S;
+			bOverRestart = AnimOver.Current != Over || bOverIdle || SwingTime < AnimLastSwingTime;
+			// The clip is stretched to the weapon's swing time, so the hit lands on its beat.
+			OverRate = SC->Duration / FMath::Max(0.05f, SwingDuration);
+		}
+	}
+	else if (bClipsEnabled && !bDead && bCharging && DodgeTime < 0.f && SpinTime < 0.f)
+	{
+		const FClip* Up = Lib.Find(Rig, TEXT("ChargeUp"));
+		const bool bInUp = AnimOver.Current == TEXT("ChargeUp") && !bOverIdle;
+		const bool bInHold = AnimOver.Current == TEXT("ChargeHold") && !bOverIdle;
+		if (Up && !bInUp && !bInHold) { Over = TEXT("ChargeUp"); bOverRestart = true; }
+		else if (Up && bInUp && AnimOver.Time < Up->Duration) { Over = TEXT("ChargeUp"); }
+		else if (Lib.Find(Rig, TEXT("ChargeHold"))) { Over = TEXT("ChargeHold"); }
+		else if (Up) { Over = TEXT("ChargeUp"); } // no hold clip: stay on the last frame
+	}
+	AnimLastActTime = bBowAct ? ActTime : -1.f;
+	AnimLastSwingTime = SwingTime;
+	const bool bSlashClip = Over == TEXT("Slash") || Over == TEXT("SlashBack");
+	const bool bChargeClip = Over == TEXT("ChargeUp") || Over == TEXT("ChargeHold");
+	const bool bBusy = !bClipsEnabled || bDead || DodgeTime >= 0.f || (SwingTime >= 0.f && !bSlashClip) || SpinTime >= 0.f || bAir || LandSquash > 0.f;
 
 	// Locomotion: idle, walk or run by speed; play rate keeps the feet on the ground.
 	FName Loco = Speed < 30.f ? FName(TEXT("Idle")) : Speed < 330.f ? FName(TEXT("Walk")) : FName(TEXT("Run"));
-	const FClip* LocoClip = Lib.Find(AnimBase.Rig, Loco);
-	if (!LocoClip && Loco == TEXT("Run")) { Loco = TEXT("Walk"); LocoClip = Lib.Find(AnimBase.Rig, Loco); }
+	const FClip* LocoClip = Lib.Find(Rig, Loco);
+	if (!LocoClip && Loco == TEXT("Run")) { Loco = TEXT("Walk"); LocoClip = Lib.Find(Rig, Loco); }
 	if (bBusy || !LocoClip) { AnimBase.Stop(0.1f); }
 	else
 	{
 		AnimBase.Play(Loco);
 		AnimBase.Rate = LocoClip->MoveSpeed > 0.f ? FMath::Clamp(Speed / (LocoClip->MoveSpeed * HeroScale), 0.4f, 2.5f) : 1.f;
 	}
-	const FClip* ChargeClip = Lib.Find(AnimOver.Rig, TEXT("Charge"));
-	if (!bBusy && bCharging && ChargeClip) { AnimOver.Play(TEXT("Charge")); }
-	else { AnimOver.Stop(0.12f); }
+	if (Over.IsNone()) { AnimOver.Stop(0.12f); }
+	else
+	{
+		AnimOver.Play(Over, bOverRestart);
+		AnimOver.Rate = OverRate;
+	}
 
 	bClipFootsteps = false;
 	auto OnEv = [this](FName E) { OnClipEvent(E); };
@@ -114,11 +160,33 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	}
 
 	// The arms and torso belong to the procedural poses while blocking, acting, or charging
-	// without a Charge clip, and while the sword is being put away.
-	const bool bUpperBusy = BlockPose > 0.05f || ActWeight() > 0.f || (bCharging && !ChargeClip) || SheatheAnim >= 0.f;
+	// without a charge clip, and while the sword is being put away. A masked overlay clip
+	// (a Slash made for the upper body) leaves the legs to Walk or Run.
+	const bool bUpperBusy = BlockPose > 0.05f || ActWeight() > 0.f || (bCharging && !bChargeClip) || SheatheAnim >= 0.f;
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
 	AnimOver.Evaluate(Pose);
 	if (Pose.Num() > 0) { ApplyClipPose(Pose); }
+	UpdateClipShows(Pose);
+}
+
+void ACMHero::UpdateClipShows(const TMap<FName, FBonePose>& Pose)
+{
+	// Gear visibility: the game decides (sword in hand or sheathed, shield and lantern as
+	// equipped, the bow while shooting); a show key in a playing clip overrides that for as long
+	// as the clip drives it, then the game's choice comes back.
+	TSet<FName> Now;
+	for (const auto& It : Pose) { if (It.Value.W[Show] > 0.f) { Now.Add(It.Key); } }
+	for (const FName& B : ClipShown)
+	{
+		if (Now.Contains(B)) continue;
+		const TWeakObjectPtr<USceneComponent>* CP = AnimBones.Find(B);
+		USceneComponent* C = CP ? CP->Get() : nullptr;
+		if (!C || B == TEXT("Bow") || B == TEXT("Arrow")) continue; // TickBow sets these every frame
+		bool bVis = true;
+		if (B == TEXT("Shield")) { bVis = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]) != nullptr; }
+		C->SetVisibility(bVis, true); // the lantern's light is re-set by TickLantern every frame
+	}
+	ClipShown = MoveTemp(Now);
 }
 
 void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
@@ -306,7 +374,10 @@ void ACMHero::CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frame
 		PreviewCapture->ShowOnlyActors.Add(this);
 		PreviewCapture->RegisterComponentWithWorld(GetWorld());
 	}
-	UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: %s/%s, %d frames at %.0f fps, view %s -> %s"), *Rig, *Clip, Job.Frames, Job.Fps, *Job.View, *Job.Dir);
+	// Say which copy is playing: a Studio override from the exchange folder or the Content/Anim clip.
+	const FString Source = FString::Printf(TEXT("%s %s"), C->bStudio ? TEXT("Studio override") : TEXT("Content/Anim"), *C->Path);
+	FFileHelper::SaveStringToFile(Source + LINE_TERMINATOR, *(Job.Dir / TEXT("source.txt")));
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: %s/%s, %d frames at %.0f fps, view %s -> %s (playing the %s)"), *Rig, *Clip, Job.Frames, Job.Fps, *Job.View, *Job.Dir, *Source);
 }
 
 void ACMHero::TickAnimPreview()
@@ -343,4 +414,81 @@ void ACMHero::TickAnimPreview()
 		PreviewJob.Reset();
 		CMAnimPlay(TEXT("None"));
 	}
+}
+
+void ACMHero::CMAnimList()
+{
+	FLibrary& Lib = FLibrary::Get();
+	Lib.Poll(true);
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimList: %d Content/Anim clips, %d Studio overrides (%s)"), Lib.Num(), Lib.NumStudio(),
+		Lib.ExchangeFolder().IsEmpty() ? TEXT("exchange folder off") : *Lib.ExchangeFolder());
+	for (const FString& Key : Lib.Keys())
+	{
+		FString R, N; Key.Split(TEXT("/"), &R, &N);
+		if (const FClip* C = Lib.Find(R, FName(*N)))
+		{
+			UE_LOG(LogCrystal, Log, TEXT("  %s: %.2fs%s, %d tracks, %d events, %s"), *Key, C->Duration, C->bLoop ? TEXT(" loop") : TEXT(""),
+				C->Tracks.Num(), C->Events.Num(), C->bStudio ? TEXT("Studio override") : TEXT("Content/Anim"));
+		}
+	}
+}
+
+void ACMHero::CMAnimAdopt(const FString& RigFilter, const FString& ClipFilter)
+{
+#if UE_BUILD_SHIPPING
+	UE_LOG(LogCrystal, Warning, TEXT("CMAnimAdopt: not in Shipping builds"));
+#else
+	FLibrary& Lib = FLibrary::Get();
+	const FString Ex = Lib.ExchangeFolder();
+	if (Ex.IsEmpty() || !IFileManager::Get().DirectoryExists(*Ex))
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("CMAnimAdopt: no exchange folder (%s)"), Ex.IsEmpty() ? TEXT("cm.Anim.ExchangeDir is blank") : *Ex);
+		return;
+	}
+	if (AnimBones.Num() == 0) { BindAnimBones(); }
+	// The parts a Hero clip may key: every bound part, the root and the two spring bones.
+	TMap<FString, TArray<FName>> Rigs;
+	TArray<FName>& Hero = Rigs.Add(TEXT("Hero"));
+	AnimBones.GetKeys(Hero);
+	for (const TCHAR* N : { TEXT("_root"), TEXT("Hem"), TEXT("Hair"), TEXT("Sword"), TEXT("Shield"), TEXT("Scabbard"), TEXT("Lantern"), TEXT("Bow"), TEXT("Arrow") }) { Hero.AddUnique(N); }
+	TArray<FString> Files;
+	IFileManager::Get().FindFilesRecursive(Files, *Ex, TEXT("*.cmanim.json"), true, false);
+	Files.Sort();
+	int32 Adopted = 0, Rejected = 0;
+	TArray<FString> Report;
+	for (const FString& File : Files)
+	{
+		const FString Rig = FPaths::GetCleanFilename(FPaths::GetPath(File));
+		const FString Name = FPaths::GetCleanFilename(File).LeftChop(FString(TEXT(".cmanim.json")).Len());
+		if (!RigFilter.IsEmpty() && !Rig.Equals(RigFilter, ESearchCase::IgnoreCase)) continue;
+		if (!ClipFilter.IsEmpty() && !Name.Equals(ClipFilter, ESearchCase::IgnoreCase)) continue;
+		const TArray<FString> Problems = ValidateClipFile(File, Rigs);
+		if (Problems.Num() > 0)
+		{
+			++Rejected;
+			const FString Line = FString::Printf(TEXT("REJECTED %s/%s: %s"), *Rig, *Name, *FString::Join(Problems, TEXT("; ")));
+			UE_LOG(LogCrystal, Warning, TEXT("CMAnimAdopt: %s"), *Line);
+			Report.Add(Line);
+			continue;
+		}
+		const FString Dest = Lib.Folder() / Rig / FPaths::GetCleanFilename(File);
+		if (IFileManager::Get().Copy(*Dest, *File, true, true) == COPY_OK)
+		{
+			++Adopted;
+			const FString Line = FString::Printf(TEXT("adopted %s/%s -> %s"), *Rig, *Name, *Dest);
+			UE_LOG(LogCrystal, Log, TEXT("CMAnimAdopt: %s"), *Line);
+			Report.Add(Line);
+		}
+		else
+		{
+			++Rejected;
+			Report.Add(FString::Printf(TEXT("FAILED %s/%s: couldn't write %s"), *Rig, *Name, *Dest));
+			UE_LOG(LogCrystal, Warning, TEXT("CMAnimAdopt: couldn't write %s"), *Dest);
+		}
+	}
+	Report.Insert(FString::Printf(TEXT("CMAnimAdopt from %s: %d adopted, %d rejected"), *Ex, Adopted, Rejected), 0);
+	FFileHelper::SaveStringArrayToFile(Report, *(FPaths::ProjectSavedDir() / TEXT("AnimAdopt.txt")));
+	UE_LOG(LogCrystal, Log, TEXT("%s (report: Saved/AnimAdopt.txt)"), *Report[0]);
+	Lib.Poll(true);
+#endif
 }

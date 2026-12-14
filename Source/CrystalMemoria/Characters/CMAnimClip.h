@@ -40,6 +40,7 @@ namespace CMAnim
 		TMap<FName, FTrack> Tracks;
 		FString Path;
 		FDateTime Stamp;
+		bool bStudio = false;    // loaded from the Animation Studio exchange folder (dev builds only)
 
 		float Wrap(float T) const;
 		/** One channel of one track at time T (raw, before wrapping); returns false when the clip has no such channel. */
@@ -55,7 +56,19 @@ namespace CMAnim
 	bool ParseClip(const TSharedPtr<FJsonObject>& J, FClip& Out, FString* Error = nullptr);
 	bool LoadClipFile(const FString& Path, FClip& Out, FString* Error = nullptr);
 
-	/** Every clip under Content/Anim, loaded on first use; dev builds re-read changed files. */
+	/**
+	 * Checks an exchange clip before it is adopted into Content/Anim: format cm-anim, version 1, a
+	 * known rig, known track and channel names, keys in time order, known eases. Returns the
+	 * problems found (empty: valid).
+	 */
+	TArray<FString> ValidateClipFile(const FString& Path, const TMap<FString, TArray<FName>>& KnownRigs);
+
+	/**
+	 * Every clip under Content/Anim, loaded on first use; dev builds re-read changed files.
+	 * Dev builds also watch the Animation Studio's exchange folder (cm.Anim.ExchangeDir,
+	 * <dir>/<Rig>/<Clip>.cmanim.json): a clip there overrides the Content/Anim clip of the same
+	 * rig and name while it exists. Shipping builds never read it.
+	 */
 	class FLibrary
 	{
 	public:
@@ -64,11 +77,18 @@ namespace CMAnim
 		/** Re-reads changed, new or removed files (at most every 0.5 s unless bForce). Returns how many changed. */
 		int32 Poll(bool bForce = false);
 		FString Folder() const;
+		/** The exchange folder (empty in Shipping or when the setting is blank). */
+		FString ExchangeFolder() const;
 		int32 Num() const { return Clips.Num(); }
+		int32 NumStudio() const { return Studio.Num(); }
+		/** "<Rig>/<Clip>" of every clip, overrides included once. */
+		TArray<FString> Keys() const;
 		/** Bumped whenever any clip changes, so players can drop stale pointers. */
 		uint32 Generation = 0;
 	private:
-		TMap<FString, TSharedPtr<FClip>> Clips; // key "<Rig>/<Clip>"
+		int32 PollFolder(const FString& Dir, TMap<FString, TSharedPtr<FClip>>& Into, bool bStudioDir);
+		TMap<FString, TSharedPtr<FClip>> Clips;  // key "<Rig>/<Clip>"
+		TMap<FString, TSharedPtr<FClip>> Studio; // exchange-folder overrides, same keys
 		double LastPoll = -1.0;
 		bool bLoaded = false;
 	};
