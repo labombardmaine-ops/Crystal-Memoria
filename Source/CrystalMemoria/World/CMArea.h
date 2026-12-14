@@ -37,6 +37,11 @@ namespace CMWorld
 		int32 Interior = 0;     // 0 home, 1 inn, 2 tavern & trading company, 3 the Hero's House
 		uint8 Roof0 = 0, Roof1 = 0; // roof shingle colors (palette indices); 0: by Style as before
 		int32 ForgeVX = -1;     // weapon shop: world voxel X of the forge on the north wall (-1: middle)
+		/** v0.8 pass 2 (map [props] Building shape=, timber=, smoke=, steps=). */
+		int32 RoofShape = 0;    // 0 gable, 1 hip, 2 cross (a front gable over the door), 3 wings
+		bool bTimber = false;   // half-timbered walls
+		bool bSmoke = false;    // a chimney with smoke
+		bool bSteps = false;    // a stone stoop at the door
 	};
 	/** Interior kinds (FHouse::Interior). */
 	enum EHouseInterior : int32 { InteriorHome = 0, InteriorInn = 1, InteriorTavern = 2, InteriorHero = 3 };

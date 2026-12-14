@@ -98,12 +98,18 @@ void ACMTunnel::Build()
 	{
 		const int32 Gx = GX(X);
 		const bool bMouthCol = FMath::Abs(X - Mouth) <= 1;
-		// Walls: north y = 0 .. -(Wall-1), south y = W-1 .. W+Wall-2.
+		// v0.8 pass 2: an arched opening in the south wall just inside the mouth (SideOpenTiles), so
+		// a camera looking north sees into the tunnel. The wall's blocker stays: it is a window.
+		const int32 In = FMath::Abs(X - Mouth);
+		const bool bSideOpen = SideOpenTiles > 0 && In >= 4 && In < SideOpenTiles * TV - 1 && !IsFrameX(X);
+		const float ArchT = SideOpenTiles > 0 ? (In - 3.5f) / (SideOpenTiles * TV - 5.f) : 0.f;
+		const int32 ArchTop = 3 + FMath::RoundToInt((Hc - 8) * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(2.f * ArchT - 1.f))));
 		for (int32 Z = 0; Z < Hc + 2; ++Z)
 			for (int32 T = 0; T < Wall; ++T)
 			{
 				G.Set(Gx, OY - T, Z, StoneCol(X, -T, Z));
-				G.Set(Gx, OY + W - 1 + T, Z, StoneCol(X, W - 1 + T, Z));
+				if (bSideOpen && Z >= 1 && Z < ArchTop) continue;
+				G.Set(Gx, OY + W - 1 + T, Z, (bSideOpen && Z == ArchTop) ? (uint8)Stone2 : StoneCol(X, W - 1 + T, Z));
 			}
 		// Roof slab with a rough mossy top.
 		for (int32 Y = -Wall - 2; Y < W + Wall + 2; ++Y)
