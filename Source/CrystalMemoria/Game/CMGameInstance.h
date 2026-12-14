@@ -166,6 +166,6 @@ public:
 
 	static FString SlotName(int32 Slot) { return FString::Printf(TEXT("CMFile%d"), Slot + 1); }
 
-private:
+	/** Reads the settings file (also used by the dev test that checks options are saved). */
 	void LoadSettings();
 };

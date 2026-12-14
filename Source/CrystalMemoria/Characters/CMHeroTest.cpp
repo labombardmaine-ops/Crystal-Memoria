@@ -1,4 +1,4 @@
-// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Characters/CMHero.h"
 #include "Characters/CMNPC.h"
@@ -9,6 +9,11 @@
 #include "Game/CMGameInstance.h"
 #include "Game/CMPlayerController.h"
 #include "World/CMArea.h"
+#include "Characters/CMEnemyTypes.h"
+#include "Characters/CMPuppy.h"
+#include "World/CMChest.h"
+#include "Characters/CMEnemy.h"
+#include "World/CMMemoryCrystal.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -326,6 +331,204 @@ void ACMHero::CMTest071(int32 Which)
 			if (!Shot->IsValid() && Arrows == 10) { T->Check(true, TEXT("walking to it picks it up (back to 10)")); return true; }
 			if (In > 3.f) { T->Check(false, FString::Printf(TEXT("pick up the arrow (arrows %d, still there %d)"), Arrows, Shot->IsValid() ? 1 : 0)); return true; }
 			return false; });
+	}
+
+	else if (Which == 5)
+	{
+		// --- Town: buy in the weapon shop, save at the Memory Crystal, die and come back. ---
+		ACMNPC* Smith = nullptr;
+		for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (It->GetShopKind() == TEXT("Weapon")) { Smith = *It; } }
+		ACMMemoryCrystal* Crystal = nullptr;
+		for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { Crystal = *It; }
+		if (!Smith || !Crystal) { UE_LOG(LogCrystal, Warning, TEXT("T071: no smith or crystal")); return; }
+		TWeakObjectPtr<AActor> WS(Smith), WC(Crystal);
+		auto StandAt = [this](TWeakObjectPtr<AActor> Who, float R) -> bool
+		{
+			for (int32 A = 0; A < 32; ++A)
+			{
+				const float Ang = A * 11.25f;
+				const FVector P = Who->GetActorLocation() + FRotator(0, Ang, 0).RotateVector(FVector(R, 0, 0));
+				SetActorLocation(FVector(P.X, P.Y, Who->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = Ang + 180.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				if (FindInteractTarget() == Who.Get()) return true;
+			}
+			return false;
+		};
+		auto Dialogue = [GM](float In) -> bool {
+			if (!GM->IsDialogueOpen()) return true;
+			if (GM->IsLastDialoguePage()) { if (GM->IsDialogueChoosing() || In > 4.f) { GM->ChooseDialogue(0); return true; } return false; }
+			GM->AdvanceDialogue(); return false; };
+		const FName SwordRow(*FString::Printf(TEXT("Ware%d"), CMItems::ShopStock(TEXT("Weapon")).IndexOfByKey(FName(TEXT("ShortSword")))));
+		TSharedRef<int32> Gold0 = MakeShared<int32>(0);
+		T->Steps.Add([this, T, WS, StandAt, Gold0](float) {
+			AddGold(500); *Gold0 = Gold;
+			T->Check(StandAt(WS, 110.f) || StandAt(WS, 160.f), TEXT("standing at the weapon shop counter"));
+			CMInteract(); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Dialogue);
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Menu, SwordRow](float) { T->Check(Menu->IsOpen(), TEXT("the weapon shop opens")); Menu->DevFocus = SwordRow; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this, T, Menu, Key, Gold0](float) {
+			const FCMItemDef* D = CMItems::Find(TEXT("ShortSword"));
+			T->Check(HasItem(TEXT("ShortSword")), FString::Printf(TEXT("bought the Short Sword: %s"), *Menu->DevGetShopNote()));
+			T->Check(D && Gold == *Gold0 - D->Price, FString::Printf(TEXT("paid its price (%d)"), *Gold0 - Gold));
+			Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([T, Menu, Key](float) {
+			T->Check(Menu->DevGetShopNote().Contains(TEXT("already")), FString::Printf(TEXT("can't buy it twice: %s"), *Menu->DevGetShopNote()));
+			Key(EKeys::Gamepad_FaceButton_Right); return true; });
+		T->Steps.Add(Wait(0.8f));
+		// The Memory Crystal: restore, offer to save, the save picker, File 2.
+		T->Steps.Add([this, T, WC, StandAt](float) {
+			Health = FMath::Max(1.f, Health * 0.5f);
+			T->Check(StandAt(WC, 140.f) || StandAt(WC, 200.f), TEXT("standing at the Memory Crystal"));
+			CMInteract(); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Dialogue);
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, T, Menu](float) {
+			T->Check(Health >= MaxHealth - 0.5f, FString::Printf(TEXT("the crystal restores HP (%.0f / %.0f)"), Health, MaxHealth));
+			T->Check(Menu->IsOpen(), TEXT("the save picker opens"));
+			Menu->DevFocus = TEXT("Slot1"); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([Menu, Key](float) { if (Menu->IsOpen()) { Key(EKeys::Gamepad_FaceButton_Bottom); } return true; }); // yes to overwrite
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([this, T, Menu, Msg, WC](float) {
+			T->Check(!Menu->IsOpen() && Msg().Contains(TEXT("File 2")), FString::Printf(TEXT("saved to File 2: \"%s\""), *Msg()));
+			UE_LOG(LogCrystal, Log, TEXT("T071   crystal at %s"), *WC->GetActorLocation().ToString());
+			return true; });
+		// Death and coming back.
+		T->Steps.Add([this](float) { CMDie(); return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			if (In < 0.5f) return false;
+			if (!IsDead() && In > 1.f) { T->Check(true, FString::Printf(TEXT("back on his feet after %.1f s, HP %.0f"), In, Health)); return true; }
+			if (In > 20.f) { T->Check(false, TEXT("comes back after dying")); return true; }
+			return false; });
+	}
+	else if (Which == 6)
+	{
+		// --- Meadow: auto lock-on for arrows and fire, the option saved, and a fight. ---
+		TSharedRef<TWeakObjectPtr<AActor>> Foe = MakeShared<TWeakObjectPtr<AActor>>();
+		TSharedRef<int32> XP0 = MakeShared<int32>(0);
+		auto SpawnFoe = [this, Foe]()
+		{
+			for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 3000.f) { It->Destroy(); } }
+			CMSpawn(TEXT("Slime"), 500.f);
+			float Best = 1e9f; ACMEnemy* B = nullptr;
+			for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { const float D = FVector::Dist(It->GetActorLocation(), GetActorLocation()); if (!It->IsDead() && D < Best) { Best = D; B = *It; } }
+			if (B)
+			{
+				// Put it 40 degrees off to the left of where he faces, 6 m away.
+				const FVector P = GetActorLocation() + FRotator(0, BodyYaw - 40.f, 0).RotateVector(FVector(600.f, 0, 0));
+				B->SetActorLocation(FVector(P.X, P.Y, B->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			*Foe = B;
+		};
+		auto LastProjectileYaw = [this](ECMProjectileKind) -> float
+		{
+			ACMProjectile* Newest = nullptr; float BestAge = 1e9f;
+			for (TActorIterator<ACMProjectile> It(GetWorld()); It; ++It) { if (It->GetGameTimeSinceCreation() < BestAge) { BestAge = It->GetGameTimeSinceCreation(); Newest = *It; } }
+			return Newest && BestAge < 0.6f ? Newest->GetActorRotation().Yaw : 9999.f;
+		};
+		struct FShot { bool bLock; FName Ability; const TCHAR* Name; };
+		const TArray<FShot> Shots = { { true, TEXT("Bow"), TEXT("arrow, lock-on on") }, { false, TEXT("Bow"), TEXT("arrow, lock-on off") },
+			{ true, TEXT("Fire"), TEXT("fire, lock-on on") }, { false, TEXT("Fire"), TEXT("fire, lock-on off") } };
+		T->Steps.Add([this](float) { CMGoto(8, 40); Arrows = MaxArrows; return true; });
+		T->Steps.Add(Wait(1.0f));
+		for (const FShot& Sh : Shots)
+		{
+			TSharedRef<float> FaceYaw = MakeShared<float>(0.f);
+			T->Steps.Add([this, Sh, SpawnFoe, FaceYaw](float) {
+				for (TActorIterator<ACMProjectile> It(GetWorld()); It; ++It) { It->Destroy(); }
+				BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); *FaceYaw = BodyYaw;
+				SpawnFoe(); CMLockOn(Sh.bLock ? 1 : 0); MP = MaxMP; Arrows = MaxArrows;
+				CMUse(Sh.Ability, 0.f); return true; });
+			T->Steps.Add([this, T, Sh, Foe, FaceYaw, LastProjectileYaw](float In) -> bool {
+				const float Y = LastProjectileYaw(ECMProjectileKind::Arrow);
+				if (Y > 9000.f) { if (In > 3.f) { T->Check(false, FString::Printf(TEXT("%s: a shot was fired"), Sh.Name)); return true; } return false; }
+				const float ToFoe = Foe->IsValid() ? ((*Foe)->GetActorLocation() - GetActorLocation()).Rotation().Yaw : 9999.f;
+				const float DFoe = FMath::Abs(FMath::FindDeltaAngleDegrees(Y, ToFoe)), DFace = FMath::Abs(FMath::FindDeltaAngleDegrees(Y, *FaceYaw));
+				if (Sh.bLock) { T->Check(DFoe < 8.f, FString::Printf(TEXT("%s: flies at the slime 40 deg off (shot yaw %.1f, slime %.1f)"), Sh.Name, Y, ToFoe)); }
+				else { T->Check(DFace < 3.f && DFoe > 25.f, FString::Printf(TEXT("%s: flies straight ahead (shot yaw %.1f, facing %.1f)"), Sh.Name, Y, *FaceYaw)); }
+				return true; });
+			T->Steps.Add(Wait(0.8f));
+		}
+		T->Steps.Add([this, T](float) {
+			UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+			CMLockOn(0); GI->SaveSettings(); GI->bProjectileLockOn = true; GI->LoadSettings();
+			T->Check(!GI->bProjectileLockOn, TEXT("lock-on off is saved in the settings"));
+			CMLockOn(1); GI->SaveSettings(); GI->bProjectileLockOn = false; GI->LoadSettings();
+			T->Check(GI->bProjectileLockOn, TEXT("lock-on on is saved in the settings"));
+			return true; });
+		T->Steps.Add([this, XP0, SpawnFoe](float) { SpawnFoe(); *XP0 = TotalXP; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this](float) { CMKillNear(1500.f, 9999.f); return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this, T, XP0, Foe](float) {
+			T->Check(!Foe->IsValid() || CastChecked<ACMEnemy>(Foe->Get())->IsDead(), TEXT("the slime is beaten"));
+			T->Check(TotalXP > *XP0, FString::Printf(TEXT("beating it gives XP (%d -> %d)"), *XP0, TotalXP));
+			return true; });
+	}
+
+	else if (Which == 7)
+	{
+		// --- Meadow: wake the Snapper, the puppy keeps back, win, open the boss chest. ---
+		TSharedRef<TWeakObjectPtr<ACMEnemy>> Boss = MakeShared<TWeakObjectPtr<ACMEnemy>>();
+		TSharedRef<float> PupMin = MakeShared<float>(1e9f);
+		T->Steps.Add([this, T, Boss](float) {
+			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
+			T->Check(Boss->IsValid(), TEXT("the Snapper is asleep in its clearing"));
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); // survive the fight while the test watches
+			CMGoto(128, 25); return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([this, Boss](float In) -> bool {
+			// Walk toward it until the wake-up scene takes over.
+			if (!Boss->IsValid()) return true;
+			const FVector D = (*Boss)->GetActorLocation() - GetActorLocation();
+			InputRight = 0.f; InputUp = D.Size2D() > 700.f ? 1.f : 0.f;
+			return D.Size2D() <= 700.f || In > 8.f; });
+		T->Steps.Add([this, T, Boss, PupMin](float In) -> bool {
+			// The scene and the first part of the fight: keep track of how close the puppy gets.
+			InputUp = 0.f;
+			if (ACMPuppy* Pup = ACMPuppy::Get(GetWorld()); Pup && Boss->IsValid())
+			{
+				*PupMin = FMath::Min(*PupMin, FVector::Dist2D(Pup->GetActorLocation(), (*Boss)->GetActorLocation()));
+			}
+			Health = MaxHealth;
+			return In > 22.f; });
+		T->Steps.Add([this, T, PupMin](float) {
+			T->Check(*PupMin > 600.f, FString::Printf(TEXT("the puppy keeps out of the fight, at least 6 m off (closest %.0f cm from the Snapper)"), *PupMin));
+			CMKillNear(4000.f, 99999.f); return true; });
+		T->Steps.Add([this, T, Boss](float In) -> bool {
+			if (Boss->IsValid() && !(*Boss)->IsDead()) { if (In > 0.5f && FMath::Fmod(In, 1.f) < 0.06f) { CMKillNear(4000.f, 99999.f); } if (In > 10.f) { T->Check(false, TEXT("beat the Snapper")); return true; } return false; }
+			T->Check(true, TEXT("beat the Snapper")); return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			ACMChest* C = nullptr;
+			for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (It->bBossChest) { C = *It; } }
+			if (!C) { if (In > 15.f) { T->Check(false, TEXT("the boss chest appears")); return true; } return false; }
+			T->Check(true, FString::Printf(TEXT("the boss chest appears after %.1f s"), In));
+			for (int32 A = 0; A < 32; ++A)
+			{
+				const FVector P = C->GetActorLocation() + FRotator(0, A * 11.25f, 0).RotateVector(FVector(120.f, 0, 0));
+				SetActorLocation(FVector(P.X, P.Y, C->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = A * 11.25f + 180.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				if (FindInteractTarget() == C) break;
+			}
+			CMInteract(); return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			ACMGameMode* G = GetWorld()->GetAuthGameMode<ACMGameMode>();
+			if (G && G->IsDialogueOpen()) { G->AdvanceDialogue(); }
+			if (In < 3.f) return false;
+			ACMChest* C = nullptr;
+			for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (It->bBossChest) { C = *It; } }
+			T->Check(C && C->IsOpened(), TEXT("the boss chest opens"));
+			T->Check(HasBoots(), TEXT("it holds the boots"));
+			return true; });
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

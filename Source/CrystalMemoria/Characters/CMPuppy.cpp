@@ -473,8 +473,26 @@ bool ACMPuppy::PlaceNear(ACMHero* H)
 	if (Back.IsNearlyZero()) { Back = FVector(-1, 0, 0); }
 	FVector Spot = F;
 	bool bFound = false;
+	// He is inside the Snapper's clearing (a teleport, a load or a respawn put him there): wait at
+	// its edge on his side instead of appearing next to him in the fight.
+	if (bHoldActive && FVector::Dist2D(F, SnapperHome) < HoldRadius + 100.f)
+	{
+		FVector Out = (F - SnapperHome).GetSafeNormal2D();
+		if (Out.IsNearlyZero()) { Out = Back; }
+		for (const float Ang : { 0.f, 25.f, -25.f, 50.f, -50.f, 80.f, -80.f })
+		{
+			FVector C = SnapperHome + Out.RotateAngleAxis(Ang, FVector::UpVector) * (HoldRadius + 80.f);
+			C.Z = F.Z;
+			float Z;
+			if (!GroundAt(C, Z) || IsDeepAt(FVector(C.X, C.Y, Z))) continue;
+			C.Z = Z;
+			Spot = C; bFound = true;
+			break;
+		}
+	}
 	for (const float Dist : { 160.f, 115.f, 75.f })
 	{
+		if (bFound) break;
 		for (const float Ang : { 0.f, 40.f, -40.f, 80.f, -80.f, 130.f, -130.f, 180.f })
 		{
 			FVector C = F + Back.RotateAngleAxis(Ang, FVector::UpVector) * Dist;
