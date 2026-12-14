@@ -344,7 +344,7 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		if (A == EAction::MapKey) { OpenPause(TabMap); return IsOpen(); }
 		return false;
 	}
-	if (Screen == ECMScreen::Pause && Tab == TabEquipment && !Confirm.bOpen && Event == IE_Pressed)
+	if (Screen == ECMScreen::Pause && (Tab == TabEquipment || Tab == TabItems) && !Confirm.bOpen && Event == IE_Pressed)
 	{
 		// Putting a skill or item on a button: focus it and press the button (or Confirm, then the button).
 		const FName* CellAb = CellAbility.Find(Focus);
@@ -456,6 +456,18 @@ void UCMMenu::Navigate(int32 DX, int32 DY)
 		const float Across = FMath::Abs(DX != 0 ? D.Y : D.X);
 		const float Score = Along + Across * 2.5f;
 		if (Score < Best) { Best = Score; BestId = It.Id; }
+	}
+	// v0.7.1: left/right past the end of a bag row wraps to its other end.
+	if (BestId.IsNone() && DX != 0 && DY == 0 && Focus.ToString().StartsWith(TEXT("Bag")))
+	{
+		const FString Row = Focus.ToString().Left(Focus.ToString().Find(TEXT("_")) + 1);
+		float Far = 0.f;
+		for (const FItem& It : LastItems)
+		{
+			if (It.Id == Focus || !It.Id.ToString().StartsWith(Row)) continue;
+			const float Back = -(It.Box.GetCenter().X - From.X) * DX;
+			if (Back > Far) { Far = Back; BestId = It.Id; }
+		}
 	}
 	if (!BestId.IsNone()) { Focus = BestId; }
 }
@@ -1109,14 +1121,15 @@ void UCMMenu::DrawPause()
 	const float CX = X + 40.f * S, CY = Y + 112.f * S, CW = PW - 80.f * S, CH = PH - 176.f * S;
 	switch (Tab)
 	{
-	case TabEquipment: DrawEquipment(CX, CY, CW, CH); break;
+	case TabEquipment:
+	case TabItems: DrawEquipment(CX, CY, CW, CH); break;
 	case TabMap: DrawMap(CX, CY, CW, CH); break;
 	case TabFiles: DrawFiles(CX + (CW - 960.f * S) * 0.5f, CY + 10.f * S, 960.f * S, CH - 20.f * S, false); break;
 	default: DrawOptions(CX + (CW - 1000.f * S) * 0.5f, CY + 20.f * S, 1000.f * S, CH - 40.f * S); break;
 	}
 	if (Screen != ECMScreen::Pause) return; // a widget closed the menu
 
-	static const TCHAR* Names[TabCount] = { TEXT("Equipment"), TEXT("Map"), TEXT("Files"), TEXT("Options") };
+	static const TCHAR* Names[TabCount] = { TEXT("Equipment"), TEXT("Items"), TEXT("Map"), TEXT("Files"), TEXT("Options") };
 	const float TW = 250.f * S, TH = 54.f * S, TG = 16.f * S;
 	const float Total = (float)TabCount * TW + (float)(TabCount - 1) * TG;
 	const float TX = X + (PW - Total) * 0.5f, TY = Y + 28.f * S;
@@ -1142,7 +1155,14 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
 	if (!Hero) return;
 
-	// --- Live 3D portrait ---
+	// v0.8 layout: the hero and his status on the left; on the right the worn gear in a strip,
+	// then the bag at full-size boxes (ten to a row), then the description. The Equipment tab
+	// holds swords, armor, shields and a separate line of tools; the Items tab holds the
+	// consumables and the key items.
+	const bool bItemsTab = Tab == TabItems;
+	const float Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
+
+	// --- Live 3D portrait, level and status ---
 	const float PW = 470.f * S, PH = H;
 	Kit->Glass(X, Y, PW, PH, Appear);
 	if (!Preview)
@@ -1151,7 +1171,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Preview = HUD->GetWorld()->SpawnActor<ACMPreviewStage>(FVector(400000.f, 400000.f, 20000.f), FRotator::ZeroRotator, P);
 	}
-	const float IW = PW - 24.f * S, IH = FMath::Min(IW * 1.25f, PH - 110.f * S);
+	const float IW = PW - 24.f * S, IH = FMath::Min(IW * 1.25f, PH - 236.f * S);
 	if (Preview && Preview->GetTarget())
 	{
 		Preview->CaptureFrame(Dt);
@@ -1160,7 +1180,6 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
 		Kit->RoundOutline(X + 12.f * S, Y + 12.f * S, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
 	}
-	const float Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
 	const float LY = Y + 26.f * S + IH;
 	Kit->Text(FString::Printf(TEXT("LV %d"), Hero->Level), X + 24.f * S, LY, Kit->FontPx(4.f), Fade(UCMUIKit::GoldText));
 	const float XPFrac = Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel());
@@ -1169,66 +1188,71 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	Kit->RoundRect(BX, BYb, BW, 12.f * S, 6.f * S, Fade(Track), Fade(Track));
 	Kit->RoundRect(BX, BYb, FMath::Max(12.f * S, BW * XPFrac), 12.f * S, 6.f * S, Fade(FLinearColor(0.55f, 0.8f, 1.f, 1.f)), Fade(FLinearColor(0.25f, 0.5f, 0.95f, 1.f)));
 	Kit->Text(FString::Printf(TEXT("EXP %d / %d"), Hero->XP, Hero->XPToNextLevel()), BX, BYb + 22.f * S, Px2, Fade(UCMUIKit::TextDim));
+	{
+		const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
+		const TPair<FString, FString> Rows[] = {
+			{ TEXT("HP"), FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
+			{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
+			{ TEXT("MP"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
+			{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
+			{ TEXT("ST"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->Stamina), FMath::RoundToInt(Hero->MaxStamina)) },
+			{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
+		};
+		const float StY = BYb + 62.f * S;
+		Kit->Rect(X + 24.f * S, StY - 12.f * S, PW - 48.f * S, FMath::Max(1.f, S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.25f)));
+		const float ColW = (PW - 48.f * S - 28.f * S) * 0.5f;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Rows); ++I)
+		{
+			const float CX0 = X + 24.f * S + (I % 2) * (ColW + 28.f * S);
+			const float RY = StY + (I / 2) * 34.f * S;
+			Kit->Text(Rows[I].Key, CX0, RY, Px2, Fade(UCMUIKit::TextDim));
+			Kit->TextRight(Rows[I].Value, CX0 + ColW, RY, Px2, Fade(UCMUIKit::TextColor));
+		}
+		if (Hero->PendingLevelUps > 0)
+		{
+			Kit->TextRight(FString::Printf(TEXT("%d raise%s to choose"), Hero->PendingLevelUps, Hero->PendingLevelUps > 1 ? TEXT("s") : TEXT("")), X + PW - 24.f * S, LY + 4.f * S, Px2, Fade(UCMUIKit::GoldText));
+		}
+	}
 
-	// --- Equipped slots ---
-	const float SX = X + PW + 30.f * S, SW = 520.f * S, SH = 118.f * S, SG = 16.f * S;
+	// --- Worn gear: three cards in a strip ---
+	const float RX = X + PW + 30.f * S, RW = X + W - RX;
+	const float SG = 16.f * S, SH = 100.f * S, SW = (RW - 2.f * SG) / 3.f;
 	const FCMItemDef* FocusedItem = nullptr;
+	const float PxName = Kit->FontPx(2.4f);
 	for (int32 I = 0; I < 3; ++I)
 	{
 		const FName Id(*FString::Printf(TEXT("Equip%d"), I));
-		const float SY = Y + I * (SH + SG);
-		Register(Id, SX, SY, SW, SH);
+		const float SX = RX + I * (SW + SG);
+		Register(Id, SX, Y, SW, SH);
 		const float F = FocusAnim(Id);
-		Kit->Glass(SX, SY, SW, SH, Appear, F * 0.8f);
+		Kit->Glass(SX, Y, SW, SH, Appear, F * 0.8f);
 		const FCMItemDef* Def = CMItems::Find(Hero->GetEquipped((ECMEquipSlot)I));
 		if (IsFocused(Id)) { FocusedItem = Def; }
-		const float Box = SH - 32.f * S;
-		Kit->Glass(SX + 16.f * S, SY + 16.f * S, Box, Box, Appear * 0.8f, 0.f, 8.f * S);
-		if (Def) { Kit->Icon(Def->Icon, SX + 16.f * S + (Box - 72.f * S) * 0.5f, SY + 16.f * S + (Box - 72.f * S) * 0.5f, 6.f * S, Appear); }
-		const float TX = SX + SH + 4.f * S;
-		Kit->Text(CMItems::SlotName((ECMEquipSlot)I).ToString().ToUpper(), TX, SY + 18.f * S, Px2, Fade(UCMUIKit::Accent));
-		Kit->Text(Def ? Def->Name.ToString() : TEXT("(none)"), TX, SY + 44.f * S, Px3, Fade(UCMUIKit::TextColor));
+		const float Box = SH - 24.f * S;
+		Kit->Glass(SX + 12.f * S, Y + 12.f * S, Box, Box, Appear * 0.8f, 0.f, 8.f * S);
+		if (Def) { Kit->Icon(Def->Icon, SX + 12.f * S + (Box - 60.f * S) * 0.5f, Y + 12.f * S + (Box - 60.f * S) * 0.5f, 5.f * S, Appear); }
+		const float TX = SX + Box + 26.f * S;
+		Kit->Text(CMItems::SlotName((ECMEquipSlot)I).ToString().ToUpper(), TX, Y + 14.f * S, Px2, Fade(UCMUIKit::Accent));
+		Kit->Text(Def ? Def->Name.ToString() : TEXT("(none)"), TX, Y + 38.f * S, PxName, Fade(UCMUIKit::TextColor));
 		if (Def)
 		{
+			// The stat line shrinks to fit the card (a shield's block share makes it long).
 			const FString Stat = CMItems::StatLine(*Def);
-			Kit->Text(Stat, TX, SY + 82.f * S, Px2, Fade(UCMUIKit::GoldText));
+			const float Room = SX + SW - 12.f * S - TX;
+			float PxStat = Px2;
+			while (PxStat > Kit->FontPx(1.4f) && Kit->TextWidth(Stat, PxStat) > Room) { PxStat *= 0.92f; }
+			Kit->Text(Stat, TX, Y + 70.f * S, PxStat, Fade(UCMUIKit::GoldText));
 		}
 		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; }
 	}
 
-	// --- Stats (two columns, so the bag gets the room) ---
-	const float RX = SX + SW + 30.f * S, RW = X + W - RX;
-	const float StH = 236.f * S;
-	Kit->Glass(RX, Y, RW, StH, Appear);
-	Kit->Text(TEXT("STATUS"), RX + 24.f * S, Y + 20.f * S, Px2, Fade(UCMUIKit::Accent));
-	const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
-	const TPair<FString, FString> Rows[] = {
-		{ TEXT("HP"), FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
-		{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
-		{ TEXT("MP"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
-		{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
-		{ TEXT("ST"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->Stamina), FMath::RoundToInt(Hero->MaxStamina)) },
-		{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
-	};
-	{
-		const float ColW = (RW - 48.f * S - 24.f * S) * 0.5f;
-		for (int32 I = 0; I < UE_ARRAY_COUNT(Rows); ++I)
-		{
-			const float CX0 = RX + 24.f * S + (I % 2) * (ColW + 24.f * S);
-			const float RY = Y + 58.f * S + (I / 2) * 42.f * S;
-			Kit->Text(Rows[I].Key, CX0, RY, Px2, Fade(UCMUIKit::TextDim));
-			Kit->TextRight(Rows[I].Value, CX0 + ColW, RY, Px2, Fade(UCMUIKit::TextColor));
-		}
-	}
-	if (Hero->PendingLevelUps > 0)
-	{
-		Kit->TextRight(FString::Printf(TEXT("%d raise%s to choose"), Hero->PendingLevelUps, Hero->PendingLevelUps > 1 ? TEXT("s") : TEXT("")), RX + RW - 24.f * S, Y + 20.f * S, Px2, Fade(UCMUIKit::GoldText));
-	}
-
-	// --- Bag: one labeled row each for swords, armor, shields, tools and consumables ---
-	const float BagY = Y + StH + 20.f * S, BagH = H - StH - 20.f * S;
+	// --- Bag ---
+	const float BagY = Y + SH + SG;
+	const float Cell = 72.f * S, CG = 10.f * S, RowGap = 10.f * S;
+	const float SepH = 40.f * S;                       // the divider and label before the second group
+	const float BagH = 54.f * S + 4.f * (Cell + RowGap) + SepH + 6.f * S;
 	Kit->Glass(RX, BagY, RW, BagH, Appear);
-	Kit->Text(TEXT("BAG"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
+	Kit->Text(bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const bool bPadUI = Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad();
 	{
 		const FString Note = !BindPick.IsNone()
@@ -1240,24 +1264,18 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	CellAbility.Reset();
 	CellBlade.Reset();
 	FName FocusedSkill;
-	bool bPotionFocused = false;
 	const float LabelW = 104.f * S;
 	const float RowsTop = BagY + 54.f * S;
-	const float RowGap = 10.f * S;
-	// v0.7.1: ten boxes in every row; the boxes shrink to fit the width.
 	const int32 Cols = 10;
-	const float CG = 8.f * S;
 	const float GX = RX + 24.f * S + LabelW;
-	const float CellW = (RX + RW - 20.f * S - GX - (Cols - 1) * CG) / Cols;
-	const float Cell = FMath::Min(FMath::Clamp((BagY + BagH - 14.f * S - RowsTop - 4.f * RowGap) / 5.f, 40.f * S, 72.f * S), CellW);
 	const float IconPx = FMath::Max(2.f, FMath::RoundToFloat(Cell / 15.f));
 	const float IconSz = IconPx * 12.f;
 	const TArray<FName>& Inv = Hero->GetInventory();
 	const int32 SwordBind = Hero->FindBinding(TEXT("Sword"));
 	struct FCellEntry { FName Item; FName Ability; };
-	auto DrawRow = [&](int32 Row, const TCHAR* Label, const TArray<FCellEntry>& Entries)
+	// Row ids: 0 swords, 1 armor, 2 shields, 3 tools (Equipment tab); 4 items, 5 key items (Items tab).
+	auto DrawRow = [&](int32 Row, float RY, const TCHAR* Label, const TArray<FCellEntry>& Entries)
 	{
-		const float RY = RowsTop + Row * (Cell + RowGap);
 		Kit->Text(Label, RX + 24.f * S, RY + (Cell - 8.f * Px2) * 0.5f, Px2, Fade(UCMUIKit::TextDim));
 		for (int32 C = 0; C < Cols; ++C)
 		{
@@ -1275,7 +1293,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const bool bPicked = !E.Ability.IsNone() && BindPick == E.Ability && (Row != 0 || BindPickBlade == E.Item);
 			Kit->Glass(CXp, RY, Cell, Cell, Appear * 0.88f, bPicked ? 1.f : F, 8.f * S);
 			const FCMItemDef* Def = E.Item.IsNone() ? nullptr : CMItems::Find(E.Item);
-			if (!E.Ability.IsNone()) { CellAbility.Add(Id, E.Ability); }
+			const bool bKey = Row == 5;
+			if (!E.Ability.IsNone() && !bKey) { CellAbility.Add(Id, E.Ability); }
 			if (Row == 0 && Def) { CellBlade.Add(Id, E.Item); }
 			const FName IconName = Def ? Def->Icon : E.Ability;
 			Kit->Icon(IconName, CXp + (Cell - IconSz) * 0.5f, RY + (Cell - IconSz) * 0.5f, IconPx, Appear);
@@ -1287,7 +1306,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 				Kit->Text(TEXT("E"), CXp + 8.f * S, RY + 5.f * S, Kit->FontPx(1.8f), Fade(UCMUIKit::GoldText), false);
 			}
 			// On a button: the button's badge. The worn blade carries the sword's button.
-			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() ? Hero->FindBinding(E.Ability) : -1);
+			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() && !bKey ? Hero->FindBinding(E.Ability) : -1);
 			if (B >= 0) { Kit->PadButton(ACMHero::BindButtonName(B, bPadUI), CXp + Cell - 11.f * S, RY + 11.f * S, 10.f * S, Appear); }
 			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards : -1;
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
@@ -1295,18 +1314,25 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{
 				if (Def) { FocusedItem = Def; }
 				if (Row >= 3) { FocusedSkill = E.Ability; }
-				bPotionFocused = false;
 			}
 			if (!bBlockWidgets && Activated == Id)
 			{
 				Activated = NAME_None;
 				if (Row <= 2 && Def) { Hero->Equip(Def->Id); PlayUI(TEXT("UIConfirm")); } // swords, armor, shields: confirm wears it
-				else if (E.Ability == TEXT("Shard") || E.Ability == TEXT("Lantern")) { PlayUI(TEXT("UIError")); } // key items: nothing to bind
+				else if (bKey) { PlayUI(TEXT("UIError")); } // key items: nothing to bind
 				else if (!E.Ability.IsNone()) { BindPick = E.Ability; BindPickBlade = NAME_None; }
 			}
 		}
 	};
-	TArray<FCellEntry> Swords, Armors, Shields, Tools, Consumables;
+	auto Divider = [&](float DY, const TCHAR* Label)
+	{
+		// A thin line with the group's name on it, setting the second group apart.
+		const float LW = Kit->TextWidth(Label, Px2);
+		const float MidY = DY + SepH * 0.5f;
+		Kit->Text(Label, RX + 24.f * S, MidY - 4.f * Px2, Px2, Fade(UCMUIKit::Accent));
+		Kit->Rect(RX + 36.f * S + LW, MidY, RW - 60.f * S - LW, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
+	};
+	TArray<FCellEntry> Swords, Armors, Shields, Tools, Consumables, KeyItems;
 	for (int32 Slot = 0; Slot < 3; ++Slot)
 	{
 		TArray<FCellEntry>& Out = Slot == 0 ? Swords : Slot == 1 ? Armors : Shields;
@@ -1318,19 +1344,38 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		}
 	}
 	for (const FName Ab : { FName(TEXT("Bow")), FName(TEXT("Fire")), FName(TEXT("Boots")) }) { if (Hero->OwnsAbility(Ab)) { Tools.Add({ NAME_None, Ab }); } }
-	if (Hero->HasLantern()) { Tools.Add({ NAME_None, TEXT("Lantern") }); }
 	Consumables.Add({ NAME_None, TEXT("Potion") });
 	Consumables.Add({ NAME_None, TEXT("Herb") });
-	if (Hero->Shards > 0 || Hero->LanternStage == 1) { Consumables.Add({ NAME_None, TEXT("Shard") }); }
-	DrawRow(0, TEXT("Swords"), Swords);
-	DrawRow(1, TEXT("Armor"), Armors);
-	DrawRow(2, TEXT("Shields"), Shields);
-	DrawRow(3, TEXT("Tools"), Tools);
-	DrawRow(4, TEXT("Items"), Consumables);
+	if (Hero->HasLantern()) { KeyItems.Add({ NAME_None, TEXT("Lantern") }); }
+	if (Hero->Shards > 0 || Hero->LanternStage == 1) { KeyItems.Add({ NAME_None, TEXT("Shard") }); }
+#if !UE_BUILD_SHIPPING
+	if (DevBagFill) // test aid: repeat what each row holds so all ten boxes are in use
+	{
+		for (TArray<FCellEntry>* R : { &Swords, &Armors, &Shields, &Tools, &Consumables, &KeyItems })
+		{
+			const int32 N = R->Num();
+			for (int32 I = N; N > 0 && I < Cols; ++I) { const FCellEntry Copy = (*R)[I % N]; R->Add(Copy); }
+		}
+	}
+#endif
+	if (!bItemsTab)
+	{
+		DrawRow(0, RowsTop, TEXT("Swords"), Swords);
+		DrawRow(1, RowsTop + (Cell + RowGap), TEXT("Armor"), Armors);
+		DrawRow(2, RowsTop + 2.f * (Cell + RowGap), TEXT("Shields"), Shields);
+		Divider(RowsTop + 3.f * (Cell + RowGap) - RowGap, TEXT("TOOLS"));
+		DrawRow(3, RowsTop + 3.f * (Cell + RowGap) - RowGap + SepH, TEXT(""), Tools);
+	}
+	else
+	{
+		DrawRow(4, RowsTop, TEXT("Use"), Consumables);
+		Divider(RowsTop + (Cell + RowGap) - RowGap, TEXT("KEY ITEMS"));
+		DrawRow(5, RowsTop + (Cell + RowGap) - RowGap + SepH, TEXT(""), KeyItems);
+	}
 
 	// --- Description of the focused item ---
-	const float DY = Y + 3.f * (SH + SG), DH = H - 3.f * (SH + SG);
-	Kit->Glass(SX, DY, SW, DH, Appear);
+	const float DY = BagY + BagH + SG, DH = Y + H - DY;
+	Kit->Glass(RX, DY, RW, DH, Appear);
 	FString Title, Desc, Foot;
 	FLinearColor FootCol = UCMUIKit::Accent;
 	if ((!FocusedSkill.IsNone() || !BindPick.IsNone()) && !(BindPick == TEXT("Sword") && FocusedItem))
@@ -1353,14 +1398,9 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		FootCol = UCMUIKit::GoldText;
 		if (Sk == TEXT("Shard") || Sk == TEXT("Lantern")) { Foot = Sk == TEXT("Lantern") ? TEXT("Key item  -  always with you") : FString::Printf(TEXT("Key item  -  %d carried"), Hero->Shards); FootCol = UCMUIKit::Accent; }
 	}
-	else if (bPotionFocused)
-	{
-		Title = TEXT("Potion");
-		Desc = TEXT("Restores half your HP. Monsters sometimes drop them.");
-	}
 	else
 	{
-		if (!FocusedItem) { FocusedItem = CMItems::Find(Hero->GetEquipped(ECMEquipSlot::Weapon)); }
+		if (!FocusedItem && !bItemsTab) { FocusedItem = CMItems::Find(Hero->GetEquipped(ECMEquipSlot::Weapon)); }
 		if (FocusedItem)
 		{
 			Title = FocusedItem->Name.ToString();
@@ -1370,14 +1410,19 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			FootCol = bWorn ? UCMUIKit::Accent : UCMUIKit::GoldText;
 		}
 	}
-	Kit->Text(Title, SX + 24.f * S, DY + 22.f * S, Px3, Fade(UCMUIKit::TextColor));
-	float TY = DY + 64.f * S;
-	for (const FString& L : Kit->Wrap(Desc, Px2, SW - 48.f * S))
+	Kit->Text(Title, RX + 24.f * S, DY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
+	if (!Foot.IsEmpty())
 	{
-		Kit->Text(L, SX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim));
+		const float FW = Kit->TextWidth(Foot, Px2);
+		Kit->Text(Foot, RX + RW - 24.f * S - FW, DY + 24.f * S, Px2, Fade(FootCol));
+	}
+	float TY = DY + 58.f * S;
+	for (const FString& L : Kit->Wrap(Desc, Px2, RW - 48.f * S))
+	{
+		if (TY > DY + DH - 30.f * S) break;
+		Kit->Text(L, RX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim));
 		TY += 26.f * S;
 	}
-	if (!Foot.IsEmpty()) { Kit->Text(Foot, SX + 24.f * S, DY + DH - 40.f * S, Px2, Fade(FootCol)); }
 }
 
 void UCMMenu::DrawLevelUp()
@@ -1818,7 +1863,12 @@ void UCMMenu::DrawShop()
 				else
 				{
 					if (Hero->LanternStage == 0) { Hero->LanternStage = 1; }
-					ShopNote = FString::Printf(TEXT("\"Sold out! Bring me %d Crystal Shards from the meadow crystals and I'll make you one.\" (%d / %d)"),
+					if (Hero->TryLanternTurnIn())
+					{
+						PlayUI(TEXT("UIConfirm"));
+						ShopNote = TEXT("\"Fifteen Crystal Shards! *tink* *tink* ... There! A crystal lantern, just for you.\"");
+					}
+					else ShopNote = FString::Printf(TEXT("\"Sold out! Bring me %d Crystal Shards from the meadow crystals and I'll make you one.\" (%d / %d)"),
 						ACMHero::ShardsForLantern, Hero->Shards, ACMHero::ShardsForLantern);
 				}
 				ShopNoteTime = Now;
@@ -1865,6 +1915,7 @@ void UCMMenu::DrawShop()
 		TY += 16.f * S;
 		const FString Info = bH ? FString::Printf(TEXT("Carrying %d / %d"), Hero->Herbs, ACMHero::MaxHerbs)
 			: Hero->HasLantern() ? FString(TEXT("You have it."))
+			: Hero->LanternStage == 0 ? FString(TEXT("Out of stock")) // v0.7.1: the shards come up only once you try to buy it
 			: FString::Printf(TEXT("Crystal Shards: %d / %d"), Hero->Shards, ACMHero::ShardsForLantern);
 		Kit->Text(Info, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
 	}

@@ -85,6 +85,8 @@ public:
 	bool HasLantern() const { return LanternStage >= 2; }
 	/** The item shop's lantern quest when talking to the shopkeeper: adds his lines and hands it over. */
 	void LanternTalk(TArray<FText>& Lines);
+	/** At 15 shards once the lantern is asked for (stage 1): pay, get the lantern. True if it happened. */
+	bool TryLanternTurnIn();
 	static constexpr float FireCost = 8.f;
 	static constexpr float BowCooldownTime = 0.45f;
 	static constexpr float FireCooldownTime = 0.8f;
@@ -235,6 +237,8 @@ public:
 	UFUNCTION(Exec) void CMPress(int32 Slot) { OnSlot(Slot, true); OnSlot(Slot, false); }
 	/** Test helper: holds the move input (camera-relative) for a number of seconds. */
 	UFUNCTION(Exec) void CMWalk(float Right, float Up, float Seconds);
+	/** Test run for v0.7.1: 1 the lantern flow, 2 the bag rows, 3 walking the big pier. Logs "T071" PASS/FAIL lines. */
+	UFUNCTION(Exec) void CMTest071(int32 Which);
 	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
 	/** Tuning helper: sets the tilt-shift f-stop and sensor width (mm). */
 	UFUNCTION(Exec) void CMTiltShift(float Fstop, float SensorWidth);

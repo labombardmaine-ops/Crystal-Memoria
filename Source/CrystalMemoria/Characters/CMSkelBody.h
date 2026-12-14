@@ -31,6 +31,9 @@ public:
 	 */
 	void AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq = 4.f, float Damp = 0.35f, float MaxDeg = 22.f);
 
+	/** Swaps in another skinned mesh built on the same bones (an armor variant). */
+	bool SwapMesh(const TCHAR* MeshPath);
+
 	/** Show the skinned body (true) or the classic voxel parts (false). */
 	void SetShown(bool bOn);
 	bool IsShown() const { return bShown; }

@@ -91,6 +91,29 @@ void UCMSkelBody::StepSprings(float Dt)
 	MarkRefreshTransformDirty();
 }
 
+bool UCMSkelBody::SwapMesh(const TCHAR* MeshPath)
+{
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, MeshPath);
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SkelBody: %s not found, keeping %s"), MeshPath, *GetNameSafe(GetSkinnedAsset()));
+		return false;
+	}
+	if (Mesh == GetSkinnedAsset()) { return true; }
+	UMaterialInterface* Mat = GetMaterial(0);
+	SetSkinnedAssetAndUpdate(Mesh);
+	if (Mat) { SetMaterial(0, Mat); }
+	// The variants come from the same generator, so the bones and their order match; refresh
+	// the springs' rest poses from the new mesh all the same.
+	for (FSpring& S : Springs)
+	{
+		const TArray<FTransform>& Ref = Mesh->GetRefSkeleton().GetRefBonePose();
+		if (Ref.IsValidIndex(S.Index)) { S.Ref = Ref[S.Index]; }
+	}
+	Sync();
+	return true;
+}
+
 void UCMSkelBody::SetShown(bool bOn)
 {
 	bShown = bOn;

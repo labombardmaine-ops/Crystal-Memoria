@@ -21,13 +21,22 @@ import numpy as np
 V = 3.0  # voxel size in cm
 
 C = {
-    'Skin': (240, 196, 156), 'SkinShade': (214, 162, 124), 'Blush': (236, 150, 140),
-    'Leather': (128, 84, 50), 'LeatherDark': (92, 58, 34), 'Steel': (196, 204, 214),
-    'SteelShade': (140, 148, 162), 'Eye': (30, 34, 48), 'EyeWhite': (250, 250, 250),
-    'HeroPink': (222, 66, 138), 'HeroPinkShade': (176, 46, 108), 'HeroTrim': (182, 146, 222),
-    'HeroPants': (96, 64, 150), 'HeroPantsDark': (70, 46, 116), 'HeroHair': (140, 84, 48),
-    'HeroHairDark': (98, 58, 34), 'HeroHairLight': (172, 108, 62), 'Mantle': (150, 52, 120), 'MantleShade': (118, 38, 96), 'HeroEye': (120, 64, 170), 'HeroBoot': (126, 82, 46),
-    'HeroBootLight': (160, 108, 64), 'Gold': (250, 200, 60), 'Heart': (236, 60, 80),
+    # v0.8 hero redesign: sampled from the turnaround sheet and the 3/4 concept.
+    'Skin': (241, 206, 166), 'SkinShade': (226, 178, 140), 'SkinDeep': (204, 150, 112),
+    'Blush': (238, 168, 142), 'Mouth': (214, 132, 100),
+    'EyeWhite': (238, 238, 234), 'Iris': (112, 64, 160), 'IrisLight': (150, 104, 196), 'Pupil': (24, 18, 30),
+    'Lash': (52, 26, 18), 'Brow': (78, 36, 22),
+    'Hair': (137, 76, 49), 'HairLight': (164, 98, 56), 'HairDark': (109, 59, 39), 'HairDeep': (78, 38, 22),
+    'Pink': (224, 64, 135), 'PinkLight': (238, 104, 166), 'PinkShade': (186, 44, 104), 'PinkDeep': (146, 30, 76),
+    'Trim': (180, 122, 196), 'Under': (96, 44, 132), 'UnderDark': (64, 26, 92),
+    'Pants': (80, 38, 116), 'PantsDark': (56, 24, 84), 'PantsLight': (104, 54, 146),
+    'Belt': (92, 50, 27), 'BeltDark': (66, 34, 18), 'Strap': (113, 65, 34), 'StrapDark': (84, 46, 24),
+    'Silver': (184, 188, 194), 'SilverDark': (122, 126, 134),
+    'BootCuff': (172, 116, 65), 'Boot': (130, 76, 38), 'BootDark': (100, 58, 28), 'Sole': (74, 44, 26),
+    'Bracer': (134, 78, 42), 'BracerDark': (94, 54, 28), 'BracerLight': (166, 104, 60),
+    'Gold': (214, 160, 55),
+    # Leather Armor (look 1): a boiled-leather vest, laced up the front, with shoulder guards.
+    'Vest': (120, 72, 40), 'VestDark': (86, 50, 26), 'VestLight': (150, 96, 56),
 }
 
 # Bones: name, parent, joint position in the BodyRoot space (cm). Same pivots as the part rig
@@ -51,13 +60,15 @@ BONES = [
 BI = {b[0]: i for i, b in enumerate(BONES)}
 BPOS = {b[0]: np.array(b[2], float) for b in BONES}
 
-# Soft joints: the two bones that meet, where, and how far the blend reaches (cm).
+# Soft joints: the two bones that meet, where, how far the blend reaches (cm), and how distance
+# is measured: 'z' by height alone (the limbs sit out from their pivots, so a ring blends across
+# the whole limb), 'p' from the point.
 JOINTS = [
-    ('LegL', 'ShinL', BPOS['ShinL'], 9), ('LegR', 'ShinR', BPOS['ShinR'], 9),
-    ('ArmL', 'ForearmL', BPOS['ForearmL'], 8), ('ArmR', 'ForearmR', BPOS['ForearmR'], 8),
-    ('Torso', 'LegL', BPOS['LegL'] + (0, 0, 2), 10), ('Torso', 'LegR', BPOS['LegR'] + (0, 0, 2), 10),
-    ('Torso', 'ArmL', BPOS['ArmL'] + (0, 5, -3), 10), ('Torso', 'ArmR', BPOS['ArmR'] + (0, -5, -3), 10),
-    ('Torso', 'Head', BPOS['Head'] + (0, 0, 2), 7),
+    ('LegL', 'ShinL', BPOS['ShinL'], 8, 'z'), ('LegR', 'ShinR', BPOS['ShinR'], 8, 'z'),
+    ('ArmL', 'ForearmL', BPOS['ForearmL'] + (0, 0, 1), 7, 'z'), ('ArmR', 'ForearmR', BPOS['ForearmR'] + (0, 0, 1), 7, 'z'),
+    ('Torso', 'LegL', BPOS['LegL'] + (0, 0, 4), 9, 'z'), ('Torso', 'LegR', BPOS['LegR'] + (0, 0, 4), 9, 'z'),
+    ('Torso', 'ArmL', np.array((0, -34, 158.0)), 12, 'p'), ('Torso', 'ArmR', np.array((0, 34, 158.0)), 12, 'p'),
+    ('Torso', 'Head', np.array((0, 0, 164.0)), 9, 'p'),
 ]
 
 
@@ -90,211 +101,331 @@ def mirror(pts):
     return out
 
 
-# Hair clumps that stand out from the head: crown spikes, back and nape flicks, side tufts over
-# the ears, a fringe of separate locks and a cowlick on top.
-# Layered hair clumps that stand out from the head, after the reference: a stepped back with two
-# rows of locks, fuller sides, side locks reaching the jaw and chunky bangs sweeping across.
-HAIR_SPIKES = mirror(
-    [((-24, y, 214), (-38, y * 1.15, 196), 8, 3) for y in (0, 12)] +
-    [((-28, y, 196), (-38, y * 1.2, 176), 8, 3) for y in (6, 18)] +
-    [((-26, y, 180), (-33, y * 1.1, 164), 7, 3) for y in (0, 12)] +
-    [((-8, 26, 214), (-8, 38, 200), 8, 3), ((4, 30, 208), (6, 40, 192), 7, 3),
-     ((14, 30, 196), (17, 34, 166), 6, 3), ((-4, 33, 196), (-6, 38, 172), 6, 3),
-     ((-4, 14, 226), (-12, 22, 218), 9, 4)])
-FRINGE = [((24, y, 214), (37, y + 9, 196), 6, 2.5) for y in (-24, -14, -4, 6)] + [((26, 14, 212), (36, 26, 200), 5, 2)]
+def rbox(p, c, h, e=4.0):
+    """Inside a rounded box (superellipsoid) centred at c with half sizes h."""
+    d = np.abs((p - np.array(c, float)) / np.array(h, float))
+    return (d ** e).sum() <= 1.0
 
 
-def details(p):
-    """Protruding hair and clothing, checked before the base shapes. (colour, bone or weights)."""
+# --- Hair -------------------------------------------------------------------------------------
+# The fringe: where its strands end (z, cm) across the forehead, from the hero's left (-Y) to
+# his right (+Y), one value per 3 cm column. The part sits a little right of centre (+Y); the
+# locks sweep away from it, so the tips step down towards the temples with a few longer strands.
+FRINGE_Z = {-36: 182, -33: 188, -30: 196, -27: 203, -24: 210, -21: 206, -18: 211, -15: 214, -12: 209,
+            -9: 213, -6: 218, -3: 214, 0: 210, 3: 214, 6: 219, 9: 215, 12: 211, 15: 216, 18: 213,
+            21: 207, 24: 210, 27: 204, 30: 196, 33: 186, 36: 180}
+PART_Y = 9.0
+
+
+def fringe_bottom(y):
+    k = int(round(y / 3.0)) * 3
+    return FRINGE_Z.get(max(-36, min(36, k)), 176)
+
+
+def vhash(a, b, c, seed=0):
+    h = (int(a) * 73856093) ^ (int(b) * 19349663) ^ (int(c) * 83492791) ^ (seed * 2654435761)
+    h &= 0xffffffff
+    h ^= h >> 13
+    h = (h * 1274126177) & 0xffffffff
+    return (h & 0xffff) / 65535.0
+
+
+def hair_colour(p, face):
+    """Hair in chunky locks: on the front the locks sweep away from the part in diagonal bands
+    (light, mid, dark); elsewhere a mottled mid brown, darker at the nape and under the locks,
+    lighter on the crown."""
     x, y, z = p
-    sy = -1 if y < 0 else 1
+    if face == 'front':
+        if abs(y - PART_Y) < 1.6 and z > 228:
+            return 'HairDeep'
+        dy = abs(y - PART_Y)
+        f = (dy - (248 - z) * 0.5) / 14.0
+        t = f - math.floor(f)
+        if z < fringe_bottom(y) + 3:
+            return 'HairDark'
+        return 'HairLight' if t < 0.26 else 'Hair' if t < 0.8 else 'HairDark'
+    # Locks fan out round the head from the crown and curl down; each is light along its top
+    # edge, mid in the middle and dark where it tucks under the next.
+    ang = math.atan2(y, x)
+    f = (ang * 38.0 / 15.0) + (250 - z) * 0.03
+    t = f - math.floor(f)
+    if z < 184 and x < -14:
+        return 'HairDeep' if t > 0.7 else 'HairDark'
+    if z > 238:
+        return 'HairLight' if t < 0.35 else 'Hair'
+    return 'HairLight' if t < 0.16 else 'Hair' if t < 0.78 else 'HairDark'
+
+
+def side_hair(x, z):
+    """Hair on the sides of the head: behind the ear down to the nape line, above a line that
+    sweeps down from the temple towards the ear, and a sideburn in front of the ear."""
+    if x < -9:
+        return z > 176
+    if 5 < x < 13 and z > 172:
+        return True
+    if x <= 24:
+        return z > 205 - max(0.0, 24 - x) * 1.0
+    return False
+
+
+HEAD_C = np.array([1.0, 0.0, 203.0])
+
+
+def head(p):
+    """Head and hair. Returns (colour, weights) or None."""
+    x, y, z = p
     ay = abs(y)
-    side = 'L' if y < 0 else 'R'
-    for a, b, r0, r1 in HAIR_SPIKES:
-        t = spike(p, a, b, r0, r1)
-        if t is not None:
-            col = 'HeroHairDark' if (t > 0.75 or (a[0] < -10 and z < 186)) else ('HeroHairLight' if z > 216 else 'HeroHair')
-            return col, {'Head': 1 - t, 'Hair': t}
-    for a, b, r0, r1 in FRINGE:
-        t = spike(p, a, b, r0, r1)
-        if t is not None:
-            return ('HeroHairLight' if t < 0.25 else 'HeroHair' if t < 0.75 else 'HeroHairDark'), {'Head': 1 - 0.7 * t, 'Hair': 0.7 * t}
-    # Face: a little nose and ears that stand out.
-    if ellipsoid(p, (34, 0, 180), (3.5, 3, 3.5)):
-        return 'SkinShade', 'Head'
-    if ellipsoid(p, (2, sy * 34, 183), (5, 6, 7)):
-        return ('SkinShade' if ay > 37 else 'Skin'), 'Head'
-    # Purple mantle round the neck and shoulders, with gold studs at the collarbones.
-    rn = math.hypot(x * 1.15, y)
-    if 136 <= z <= 158 and rn >= 9 and ellipsoid(p, (0, 0, 144), (23, 34, 14), 2.2) and not (x > 12 and ay < 6 and z > 146):
-        if 145 <= z <= 149 and x > 14 and abs(ay - 13) < 3:
-            return 'Gold', 'Torso'
-        return ('MantleShade' if z < 145 or x < -10 else 'Mantle'), 'Torso'
-    # Bandolier strap from the left shoulder to the right hip, raised off the chest.
-    if capsule(p, (20, -22, 150), (21, 21, 101), 3.3) and x > 14:
-        return ('Steel' if abs(z - 126) < 3 and abs(y) < 4 and x > 20 else 'Leather'), 'Torso'
-    # Belt standing proud of the tunic, a gold buckle and a pouch on the right hip.
-    if 99 <= z <= 106 and ellipsoid(p, (0, 0, 119), (21.5, 29.5, 38), 2.4):
-        if x > 18 and ay <= 6:
-            return ('SteelShade' if ay <= 2 and 101 <= z <= 104 else 'Steel'), 'Torso'
-        return 'Leather', 'Torso'
-    if 8 <= x <= 24 and -27 <= y <= -14 and 88 <= z <= 101:
-        if x > 21 and abs(y + 20) < 2 and 95 <= z <= 97:
-            return 'Gold', 'Torso'
-        return ('Leather' if z < 99 else 'LeatherDark'), {'Torso': 0.5, 'Hem': 0.5}
-    # Tunic skirt: flares out below the belt in tabs, with folds and a trim line at the hem.
-    if 80 <= z < 99:
-        d = 98 - z
-        if ellipsoid(p, (0, 0, 98), (21 + d * 0.45, 29 + d * 0.45, 40), 2.4):
-            ang = math.atan2(y, x)
-            tab = int((ang + math.pi) / (2 * math.pi) * 14) % 2
-            if z < 84 and tab == 1:
-                return None
-            col = 'HeroPinkShade' if (int((ang + math.pi) / (2 * math.pi) * 28) % 3 == 0 or x < -12) else 'HeroPink'
-            if z < 86 + (0 if tab == 0 else 2) or (x > 15 and ay < 5):
-                col = 'HeroTrim'
-            w = min(1.0, d / 14)
-            return col, {'Torso': 1 - w, 'Hem': w}
-    # Sleeve cuffs and bracer cuffs that flare out.
-    sx = sy * 36
-    rs = math.hypot(x, y - sx)
-    if 127 <= z <= 133 and rs <= 10.5:
-        return 'HeroTrim', 'Arm' + side
-    if 106 <= z <= 110 and rs <= 9.8:
-        return 'LeatherDark', 'Forearm' + side
-    # Boot cuffs folded over, and thick soles.
-    lx = sy * 12.6
-    rl = math.hypot(x, y - lx)
-    if 26 <= z <= 34 and rl <= 14:
-        return ('HeroBootLight' if z > 27 else 'HeroBoot'), 'Shin' + side
-    if 0 <= z < 3 and ellipsoid(p, (6, lx, 3), (19, 12, 4)):
-        return 'LeatherDark', 'Shin' + side
+    if z < 158 or z > 252:
+        return None
+    # Skull: a rounded box, the face a flat plane at the front, the jaw narrowing to the chin.
+    jaw = max(0.0, 186 - z)
+    hy = 33 - jaw * 0.95
+    hx = 30 - jaw * 0.35
+    skull = z >= 167 and rbox(p, (HEAD_C[0] - jaw * 0.3, 0, 204), (hx, hy, 37), 4.5)
+    # A full jaw and chin under the face, so the lower face reads from the high game camera.
+    skull = skull or (z >= 167 and rbox(p, (11, 0, 178), (18, 24, 11.5), 3.0))
+    # Hair: a rounded shell over the skull, fuller at the back and the crown, with the fringe
+    # overhanging the brow.
+    shell = rbox(p, (-1, 0, 209), (42, 39.5, 40), 3.6) and z >= 168
+    # Two lobes on top with a little dip between them (front and back views).
+    if z > 244 and abs(y - 2) < 4:
+        shell = False
+    if shell and not skull:
+        # Where the hair grows: everywhere above the brow, down the back to the nape, over the
+        # sides to just below the ear tops, with sideburns in front of the ears.
+        nape = 174 + min(10.0, (ay / 33.0) ** 2 * 9)       # rounded bottom edge at the back
+        side_ok = ay > 26 and side_hair(x, z)
+        back_ok = x < -6 and z > nape
+        top_ok = z > 211
+        front_ok = x > 18 and z > fringe_bottom(y) and z > 172 and (ay <= 26 or x > 24)
+        if x > 31 and z < fringe_bottom(y) + 4:
+            front_ok = False
+        # The fringe overhangs the face a little: thicker at the top, thin at the tips.
+        if x > 40 - max(0.0, (226 - z) * 0.3):
+            front_ok = False
+        if top_ok or back_ok or side_ok or front_ok:
+            face = 'front' if (x > 22 or (x > 2 and z > 222)) else 'other'
+            col = hair_colour(p, face)
+            # The lower locks (fringe tips, nape, sideburns) sway with the hair spring.
+            w = 0.0
+            if face == 'front' and z < 205:
+                w = min(0.6, (205 - z) / 20)
+            elif x < -10 and z < 190:
+                w = min(0.5, (190 - z) / 24)
+            return col, ({'Head': 1 - w, 'Hair': w} if w > 0 else 'Head')
+        return None
+    if skull:
+        col = 'Skin'
+        # Under the hair the skull is hair-coloured (it shows through gaps in the locks).
+        if z > 211 or (x < -6 and z > 178) or (ay > 26 and side_hair(x, z)):
+            return hair_colour(p, 'other'), 'Head'
+        if x > 18 and z > fringe_bottom(y) and (ay <= 26 or x > 24):
+            return hair_colour(p, 'front'), 'Head'
+        if x > 22:
+            # Face (on the front plane).
+            eye = eye_colour(y, z)
+            if eye:
+                return eye, 'Head'
+            if 8 <= ay <= 25:
+                bz = 201 + (ay - 8) * 0.2   # brows angle down towards the nose
+                if bz <= z <= bz + 5:
+                    return 'Brow', 'Head'
+            if ay <= 6 and 176 <= z <= 178.9:
+                return 'Mouth', 'Head'
+            if 17 <= ay <= 26 and 180 <= z <= 183.9:
+                return 'Blush', 'Head'
+            if ay > 27 or z < 172:
+                col = 'SkinShade'
+        elif x < 0 and z < 180:
+            col = 'SkinShade'
+        return col, 'Head'
+    # Ears stand out at the sides, behind the sideburns.
+    if rbox(p, (-3, math.copysign(36.5, y) if y else 36.5, 196), (5, 5, 11), 3) and ay > 30:
+        return ('SkinShade' if ay < 37 or z < 189 else 'Skin'), 'Head'
+    # Neck.
+    if capsule(p, (0, 0, 156), (0, 0, 170), 9.5):
+        return ('SkinShade' if x < 4 else 'Skin'), ('Head' if z > 162 else 'Torso')
     return None
 
 
-def classify(p):
-    """Returns (colour, bone) for a voxel centre, or None when it is empty."""
-    x, y, z = p
-    side = 'L' if y < 0 else 'R'
-    sy = -1 if y < 0 else 1
+def eye_colour(y, z):
+    """Big eyes, 5 x 5 voxels (3 cm): a dark lash line on top, a dark pupil with a white glint,
+    the purple iris in the lower half, lighter at the bottom; white down the outer side."""
     ay = abs(y)
-    if 80 <= z < 84:
-        # Gaps between the skirt tabs stay open unless something else is there.
-        pass
-    r = details(p)
+    if not (9 <= ay < 24 and 184 <= z < 199):
+        return None
+    u = int((ay - 9) // 3)         # 0 inner .. 4 outer
+    v = int((z - 184) // 3)        # 0 bottom .. 4 top
+    if v == 4:
+        return 'Lash'
+    if u == 4:
+        return 'EyeWhite'
+    if v == 3:
+        return 'EyeWhite' if u == 1 else 'Pupil'
+    if v == 2:
+        return 'Pupil' if u >= 1 else 'Iris'
+    if v == 1:
+        return 'Iris'
+    return 'IrisLight' if 1 <= u <= 3 else 'Iris'
+
+
+# --- Body -------------------------------------------------------------------------------------
+def leg_y(z, side):
+    """The legs stand a little apart and splay out towards the boots."""
+    return side * (21.0 + max(0.0, 84 - z) * 0.14)
+
+
+def body(p, look):
+    x, y, z = p
+    ay = abs(y)
+    sy = -1 if y < 0 else 1
+    side = 'L' if y < 0 else 'R'
+
+    # Bandolier: from the right shoulder (+Y) across the chest to the left hip, and round the
+    # back the same way; a silver buckle on the chest.
+    for xs in (1, -1):
+        a = (xs * 25.5, 22, 162)
+        b = (xs * 28.5, -25, 107)
+        if capsule(p, a, b, 3.2) and xs * x > 21:
+            if xs > 0 and abs(y + 1) < 3.2 and abs(z - 133) < 3.2 and x > 26:
+                return ('SilverDark' if abs(y + 1) < 1 and abs(z - 133) < 1 else 'Silver'), 'Torso'
+            return ('StrapDark' if (z % 6) < 1 else 'Strap'), 'Torso'
+
+    if look == 1:
+        # Leather Armor: a second strap crosses the first, from the left shoulder to the right hip.
+        for xs in (1, -1):
+            if capsule(p, (xs * 25.5, -22, 162), (xs * 28.5, 25, 107), 3.2) and xs * x > 21:
+                return ('StrapDark' if (z % 6) < 1 else 'Strap'), 'Torso'
+
+    # Belt with a square silver buckle (a frame round a hole).
+    if 100 <= z < 111.5 and rbox(p, (0, 0, 106), (28, 33.5, 30), 3):
+        if x > 22 and ay <= 8.5:
+            hole = ay <= 4 and 103 <= z < 108.5
+            return ('Belt' if hole else 'Silver'), 'Torso'
+        return ('BeltDark' if z < 102 or z >= 110 else 'Belt'), 'Torso'
+
+    # Tunic body.
+    # (the upper chest slopes back under the chin so the neck and jaw stay clear from above)
+    if 110 <= z < 167 and rbox(p, (0, 0, 136), (25, 31.5, 31), 3.2) and not (z > 152 and x > 25 - (z - 152) * 1.4 and ay < 20 - max(0.0, 160 - z) * 0.5):
+        col = 'Pink'
+        if x < -14:
+            col = 'PinkShade'
+        if ay > 26:
+            col = 'PinkShade' if x < 10 else 'PinkDeep' if 24 > x > 12 else col
+        # Purple front-panel seams running from the shoulders to the belt.
+        if x > 12 and 25 <= ay <= 28 and z < 162:
+            col = 'Under'
+        # Lighter pink panels high on the chest.
+        if x > 18 and 7 <= ay <= 24 and 136 <= z <= 160:
+            col = 'PinkLight'
+        # V neck showing the purple shirt, with a dark collar round the neck.
+        if x > 16 and ay < (z - 141) * 0.55 and z > 141:
+            col = 'Under' if ay < (z - 141) * 0.55 - 2 else 'UnderDark'
+        rn = math.hypot(x * 1.1, y)
+        if z > 161 and rn < 13.5:
+            return None            # the neck shows through an open collar
+        if z > 158 and rn < 16.5:
+            col = 'Under'
+        if look == 1:
+            # Leather Armor: a vest over the tunic, open at the front, laced at the sides.
+            vest = 110 <= z <= 160 and not (x > 16 and ay < (z - 141) * 0.55 + 2)
+            if vest:
+                col = 'VestDark' if (z < 113 or z > 157 or (ay > 27 and int(z) % 6 < 2)) else ('VestLight' if x > 18 and z > 140 else 'Vest')
+                if x > 18 and ay < 1.6 and z < 141:
+                    col = 'VestDark'      # the laced seam down the front
+                if x > 18 and 1.6 <= ay < 4.6 and z < 140 and int(z) % 6 < 2:
+                    col = 'Belt'          # laces
+                if x > 18 and 15 <= ay < 18 and int(z) % 9 < 3:
+                    col = 'Silver'
+        return col, 'Torso'
+
+    # Skirt: flares out below the belt, a purple slit at the front with lavender edges, a
+    # lavender hem; the lower part sways with the hem spring.
+    if 75 <= z < 100:
+        d = 100 - z
+        if rbox(p, (0, 0, 100), (27.5 + d * 0.24, 33.5 + d * 0.22, 60), 3):
+            col = 'Pink' if x > -14 else 'PinkShade'
+            ang = math.degrees(math.atan2(y, x))
+            if int((ang + 180) // 24) % 3 == 0 and z < 96:
+                col = 'PinkShade' if col == 'Pink' else 'PinkDeep'
+            if x > 18 and ay < 3:
+                col = 'UnderDark'
+            elif x > 18 and ay < 5.5:
+                col = 'Trim'
+            if z < 79.5:
+                col = 'Trim'
+            w = min(1.0, d / 22)
+            return col, {'Torso': 1 - w, 'Hem': w}
+
+    sx = sy * 40.5
+    if look == 1 and z >= 150 and rbox(p, (0, sx, 158), (15, 13.5, 9.5), 2.6):
+        # Leather Armor: stitched shoulder guards over the sleeves, studded along the edge.
+        col = 'Vest' if z > 153 else 'VestDark'
+        if z > 162:
+            col = 'VestLight'
+        if 153 <= z < 156 and int((x + y + 90) // 4.5) % 3 == 0:
+            col = 'Silver'
+        return col, 'Arm' + side
+    # Sleeves: short, puffed, pink with a lavender cuff.
+    if rbox(p, (0, sx, 153), (12, 10.5, 14), 2.6) and z >= 138:
+        col = 'Trim' if z < 142 else ('PinkShade' if x < -6 else 'Pink')
+        return col, 'Arm' + side
+    # Upper arm.
+    if capsule(p, (0, sx, 140), (0, sx, 121), 7.6):
+        return ('SkinShade' if x < -3 else 'Skin'), 'Arm' + side
+    # Bracer: chunky leather cuff, a dark band at the top and a strap round the middle.
+    if 101 <= z < 121 and rbox(p, (1, sx, 111), (10.5, 9.5, 11), 3):
+        col = 'BracerDark' if z >= 117.5 or 107 <= z < 109.5 else ('BracerLight' if x > 6 and z > 112 else 'Bracer')
+        return col, 'Forearm' + side
+    # Hand: a closed fist with a grip hole on the inside.
+    if rbox(p, (2, sx, 91), (8.2, 7.2, 10.5), 3) and z >= 80:
+        if sy * (y - sx) < -2.5 and -3 < x < 6 and 84 < z < 97:
+            return None
+        return ('SkinShade' if x < -2 or z < 83 else 'Skin'), 'Forearm' + side
+
+    # Trousers: full and puffy, with a fold above the knee.
+    ly = leg_y(z, sy)
+    if 46 <= z < 92:
+        r = 15.0 + (1.5 if z > 70 else 0.0) + (1.0 if 52 < z < 62 else 0.0)
+        if rbox(p, (0, ly, z), (r + 2, r, 1), 2.2):
+            col = 'Pants' if x > -5 else 'PantsDark'
+            if 60 <= z < 63:
+                col = 'PantsDark'
+            if x > 8 and z > 70:
+                col = 'PantsLight'
+            return col, 'Leg' + side if z > 45 else 'Shin' + side
+    # Boots: a folded-over cuff, the shaft and a chunky foot with a dark sole.
+    by = leg_y(min(z, 40), sy)
+    if 37 <= z < 51 and rbox(p, (0, by, 44), (18, 18, 7.5), 3):
+        return ('BootDark' if z < 39 else 'BootCuff'), 'Shin' + side
+    if 10 <= z < 37 and rbox(p, (0, by, 24), (15, 15.5, 14), 3):
+        return ('BootDark' if x < -6 else 'Boot'), 'Shin' + side
+    if 0 <= z < 13 and rbox(p, (6, by, 7), (21.5, 19, 7), 3):
+        col = 'Sole' if z < 2.5 else ('BootDark' if x < -8 else 'Boot')
+        if 6 <= z < 9 and x > 14:
+            col = 'BootDark'
+        return col, 'Shin' + side
+    return None
+
+
+def classify(p, look=0):
+    """Returns (colour, bone or weights) for a voxel centre, or None when it is empty."""
+    r = head(p)
     if r:
         return r
-
-    # Head: a rounded box with layered hair and a big-eyed face.
-    hc = (3, 0, 190)
-    in_head = ellipsoid(p, hc, (30, 31, 31), 2.6)
-    # Fuller hair: a shell a little larger than the head over the crown, back and sides, with
-    # fringe tufts over the brow, locks in front of the ears and a little tuft on top.
-    if not in_head:
-        if ellipsoid(p, hc, (33, 34, 35), 2.4):
-            hair = (z > 199 and x < 24) or (x < -4 and z > 165) or (ay > 23 and x < 12 and z > 171)
-            if x >= 22 and 193 <= z <= 205:
-                band = int((y + 60) // 5)
-                hair = z > 199 or (band % 2 == 0 and z > 193 + (band % 3) * 2)
-            if hair:
-                dark = (x < -22 and z < 180) or (z > 221 and abs(y - 7) < 2.5 and x > -16)  # parting
-                return ('HeroHairDark' if dark else 'HeroHairLight' if z > 219 else 'HeroHair'), 'Head'
-        if capsule(p, (15, sy * 29, 197), (17, sy * 31, 165), 4.5):
-            return 'HeroHair', 'Head'
-        if capsule(p, (2, 0, 222), (-7, 3, 233), 3):
-            return 'HeroHair', 'Head'
-    if in_head:
-        # Is this voxel on the outside? Colour is chosen from where it sits on the head.
-        front = x > 18
-        if z > 205 or (x < -6 and z > 164) or (ay > 25 and x < 16 and z > 172):
-            col = 'HeroHairDark' if (x < -20 and z < 178) or (z > 216 and abs(y) < 8) else 'HeroHair'
-        elif front and z > 198:
-            # Fringe: hair over the brow, with a few gaps so it reads as strands.
-            col = 'HeroHair' if not (z < 201 and int((y + 40) // 6) % 3 == 1) else 'Skin'
-        else:
-            col = 'Skin'
-            if front:
-                ey = ay - 13
-                if -6 <= ey <= 6 and 191 <= z <= 193:
-                    col = 'Eye'  # dark upper lid
-                elif -5 <= ey <= 5 and 178 <= z <= 190:
-                    col = 'HeroEye'
-                    if z >= 188 and ey <= -1:
-                        col = 'EyeWhite'  # highlight, upper inner corner
-                    elif z <= 181 and abs(ey) <= 2:
-                        col = 'Eye'
-                elif 7 <= ay <= 19 and 194 <= z <= 196:
-                    col = 'HeroHairDark'  # brows
-                elif ay <= 3 and 171 <= z <= 173:
-                    col = 'SkinShade'  # mouth
-                elif 17 <= ay <= 23 and 174 <= z <= 177:
-                    col = 'Blush'
-        return col, 'Head'
-    if ellipsoid(p, (3, sy * 32, 184), (5, 4, 6)):
-        return 'Skin', 'Head'  # ears
-    if capsule(p, (0, 0, 150), (0, 0, 162), 9):
-        return 'Skin', 'Head' if z > 156 else 'Torso'  # neck
-
-    # Torso: a rounded tunic with a flared hem, a belt and a gold buckle.
-    hem = z < 98
-    if ellipsoid(p, (0, 0, 119), (19 if not hem else 21, 27 if not hem else 29, 36), 2.4) and 86 <= z <= 154:
-        col = 'HeroPink' if x > -12 else 'HeroPinkShade'
-        if z < 87:
-            col = 'HeroPinkShade'
-        if 100 <= z <= 105:
-            col = 'Leather'
-            if x > 15 and ay <= 4:
-                col = 'Gold'
-        if z > 146 and x > 6 and ay < 13:
-            col = 'HeroTrim'
-        return col, 'Torso'
-    # Shoulders: round pads that blend into the arms.
-    if ellipsoid(p, (0, sy * 31, 148), (11, 10, 10)):
-        return 'HeroPink', 'Arm' + side
-
-    # Arms: a rose sleeve with a lavender cuff, bare elbow, leather bracer, round hand.
-    sx = sy * 36
-    if capsule(p, (0, sx, 150), (0, sx, 119), 8.5):
-        col = 'HeroPink' if z > 133 else ('HeroTrim' if z > 128 else 'Skin')
-        return col, 'Arm' + side
-    if capsule(p, (0, sx, 115), (0, sx, 92), 8):
-        col = 'Skin'
-        if 95 <= z <= 109:
-            col = 'Leather' if z < 107 else 'LeatherDark'
-            if x > 6 and 100 <= z <= 102:
-                col = 'Gold'
-        return col, 'Forearm' + side
-    if ellipsoid(p, (1, sx, 85), (9, 8.5, 9)):
-        return 'Skin', 'Forearm' + side
-
-    # Legs: purple trousers, brown boots with a light cuff and a rounded toe.
-    lx = sy * 12.6
-    if capsule(p, (0, lx, 80), (0, lx, 48), 12.5):
-        return ('HeroPants' if x > -6 else 'HeroPantsDark'), 'Leg' + side
-    if capsule(p, (0, lx, 44), (0, lx, 12), 10.5 if z > 31 else 12):
-        if z > 30:
-            col = 'HeroPants' if x > -6 else 'HeroPantsDark'
-        elif z > 26:
-            col = 'HeroBootLight'
-        else:
-            col = 'HeroBoot'
-        return col, 'Shin' + side
-    if ellipsoid(p, (6, lx, 8), (17, 10.5, 8)) and z >= 0:
-        col = 'LeatherDark' if z < 3 else ('HeroBootLight' if x > 16 else 'HeroBoot')
-        return col, 'Shin' + side
-    return None
+    return body(p, look)
 
 
-def build():
-    lo = np.array([-45, -58, 0])
-    hi = np.array([46, 58, 248])
+def build(look=0):
+    lo = np.array([-48, -60, 0])
+    hi = np.array([48, 60, 254])
     n = ((hi - lo) / V).astype(int) + 1
     grid = {}
     for i in range(n[0]):
         for j in range(n[1]):
             for k in range(n[2]):
                 p = lo + (np.array([i, j, k]) + 0.5) * V
-                r = classify(p)
+                r = classify(p, look)
                 if r:
                     grid[(i, j, k)] = r
     print(f'{len(grid)} voxels')
@@ -339,11 +470,11 @@ def weights(p, bone):
             out.append((0, 0.0))
         return out
     w = {bone: 1.0}
-    for a, b, J, R in JOINTS:
+    for a, b, J, R, mode in JOINTS:
         if bone not in (a, b):
             continue
         other = b if bone == a else a
-        d = np.linalg.norm(p - J)
+        d = abs(p[2] - J[2]) if mode == 'z' else np.linalg.norm(p - J)
         if d < R:
             s = 0.5 * (1 - d / R) ** 1.5
             w[other] = w.get(other, 0) + s
@@ -448,5 +579,7 @@ def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs, bones=None, name='SK_Hero
 
 
 if __name__ == '__main__':
+    # gen_hero_skel.py [out.glb] [look]: look 0 is the tunic, 1 the Leather Armor variant.
     out = sys.argv[1] if len(sys.argv) > 1 else 'SK_Hero.glb'
-    write_glb(out, *build())
+    look = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    write_glb(out, *build(look), name='SK_Hero' if look == 0 else 'SK_Hero_Leather')
