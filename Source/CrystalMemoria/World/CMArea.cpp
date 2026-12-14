@@ -1972,7 +1972,6 @@ ACMArea::ACMArea()
 	if (FadeMat.Succeeded()) { FadeMaterial = FadeMat.Object; }
 
 	EnemyClasses.Add(TEXT("Capling"), ACMCapling::StaticClass());
-	EnemyClasses.Add(TEXT("Reedskitter"), ACMReedskitter::StaticClass());
 	EnemyClasses.Add(TEXT("Slime"), ACMSlime::StaticClass());
 	EnemyClasses.Add(TEXT("Shoalcrab"), ACMSlime::StaticClass()); // old maps: crabs became slimes
 	EnemyClasses.Add(TEXT("Tuskboar"), ACMTuskboar::StaticClass());
@@ -2701,6 +2700,11 @@ void ACMArea::SpawnTownFolk()
 				An->Variant = AnimalIndex++;
 				An->FinishSpawning(T);
 			}
+			continue;
+		}
+		if (Type == TEXT("Reedskitter"))
+		{
+			// v0.8.0: the little grass ambushers are gone; old maps that name one spawn nothing.
 			continue;
 		}
 		if (Type == TEXT("Lilytoad"))

@@ -56,7 +56,7 @@ ACMHero::ACMHero()
 	BodyVoxelSize = 6.f;
 	bOwnDeathAnim = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(32.f, 111.f);
+	GetCapsuleComponent()->InitCapsuleSize(32.f * HeroScale, 111.f * HeroScale);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SwooshFinder(TEXT("/Game/Voxel/M_Swoosh.M_Swoosh"));
 	if (SwooshFinder.Succeeded()) { SwooshBase = SwooshFinder.Object; }
 	// Deep-water blockers keep enemies out of rivers and the sea (object type Vehicle); the hero
@@ -92,6 +92,7 @@ void ACMHero::BeginPlay()
 {
 	BodyYaw = 90.f; // face screen-down (toward the camera) at start
 	Super::BeginPlay();
+	ApplyHeroScale(HeroScale);
 	MP = MaxMP;
 	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("BodyBrightness"), BodyBrightness); }
 	if (const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
@@ -2026,7 +2027,7 @@ void ACMHero::Revive(const FVector& Location)
 	bDead = false;
 	Health = MaxHealth;
 	MP = MaxMP;
-	BodyRoot->SetRelativeScale3D(FVector::OneVector);
+	BodyRoot->SetRelativeScale3D(FVector(HeroScale));
 	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
 	BodyRoot->SetRelativeLocation(FVector(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
 	ActKind = 0; ActTime = -1.f;
@@ -2113,7 +2114,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	{
 		LandSquash = FMath::Max(0.f, LandSquash - DeltaSeconds / 0.16f);
 		const float Sq = FMath::Sin(LandSquash * PI) * 0.18f;
-		BodyRoot->SetRelativeScale3D(FVector(1.f + Sq, 1.f + Sq, 1.f - Sq));
+		BodyRoot->SetRelativeScale3D(FVector(1.f + Sq, 1.f + Sq, 1.f - Sq) * HeroScale);
 	}
 	ApplyDepthOfField();
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->PlayTime += DeltaSeconds; }
@@ -2439,7 +2440,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		ActTime += DeltaSeconds;
 		if (ActTime >= ActDuration) { ActTime = -1.f; ActKind = 0; }
 	}
-	if (LandSquash <= 0.f) { BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector::OneVector, DeltaSeconds, 25.f)); }
+	if (LandSquash <= 0.f) { BodyRoot->SetRelativeScale3D(FMath::VInterpTo(BodyRoot->GetRelativeScale3D(), FVector(HeroScale), DeltaSeconds, 25.f)); }
 	PoseRoll(DeltaSeconds);
 
 	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
@@ -2566,7 +2567,7 @@ void ACMHero::PoseRoll(float DeltaSeconds)
 		const float K = FMath::Clamp(DodgeTime / DodgeDuration, 0.f, 1.f);
 		const float E = K * K * (3.f - 2.f * K);
 		const FQuat Q = FQuat(FVector::UpVector, FMath::DegreesToRadians(BodyYaw)) * FQuat(FVector::RightVector, FMath::DegreesToRadians(360.f * E));
-		const FVector C(0, 0, 72.f);
+		const FVector C(0, 0, 72.f * HeroScale);
 		BodyRoot->SetRelativeRotation(Q);
 		BodyRoot->SetRelativeLocation(FVector(0, 0, Base) + C - Q.RotateVector(C));
 		bRollPosed = true;
@@ -2603,9 +2604,9 @@ void ACMHero::AnimateDeath(float DeltaSeconds)
 	ForearmL->SetRelativeRotation(FRotator(25.f, 0, 0));
 	ForearmR->SetRelativeRotation(FRotator(25.f, 0, 0));
 	const float Base = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	BodyRoot->SetRelativeScale3D(FVector::OneVector);
+	BodyRoot->SetRelativeScale3D(FVector(HeroScale));
 	BodyRoot->SetRelativeRotation(FRotator(-84.f * Fall, BodyYaw, 0));
-	BodyRoot->SetRelativeLocation(FVector(0, 0, Base - 22.f * Buckle * (1.f - Fall) + 20.f * Fall));
+	BodyRoot->SetRelativeLocation(FVector(0, 0, Base + (-22.f * Buckle * (1.f - Fall) + 20.f * Fall) * HeroScale));
 	// Then he fades to crystal light before the Memory Crystal brings him back.
 	if (BodyMaterial) { BodyMaterial->SetScalarParameterValue(TEXT("Flash"), 0.85f * FMath::SmoothStep(1.3f, 2.4f, T)); }
 }
@@ -2715,4 +2716,14 @@ void ACMHero::CMNearestCrystal()
 	}
 	UE_LOG(LogTemp, Log, TEXT("CMNearestCrystal: %d clusters"), N);
 	if (Best) { SetActorLocation(Best->GetActorLocation() + FVector(-70.f, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics); BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator::ZeroRotator); }
+}
+
+void ACMHero::ApplyHeroScale(float S)
+{
+	// v0.8.0: the whole hero (body, gear, capsule) at one scale; the camera keeps its framing.
+	HeroScale = FMath::Clamp(S, 0.5f, 1.5f);
+	GetCapsuleComponent()->SetCapsuleSize(32.f * HeroScale, 111.f * HeroScale, true);
+	BodyRoot->SetRelativeScale3D(FVector(HeroScale));
+	BodyRoot->SetRelativeLocation(FVector(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	UE_LOG(LogCrystal, Log, TEXT("Hero scale %.2f: capsule %.1f x %.1f"), HeroScale, 32.f * HeroScale, 111.f * HeroScale);
 }

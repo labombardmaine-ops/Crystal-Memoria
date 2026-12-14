@@ -242,6 +242,11 @@ public:
 	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
 	/** Dev: play an action pose (1 bow, 2 cast, 3 potion, 4 interact, 5 hurt). */
 	UFUNCTION(Exec) void CMAct(int32 Kind, float Seconds = 0.6f) { StartAct((uint8)Kind, Seconds); }
+	/** Dev: scales the whole hero and his capsule, e.g. CMHeroScale 0.85. */
+	UFUNCTION(Exec) void CMHeroScale(float S) { ApplyHeroScale(S); }
+	/** The hero's size (v0.8.0: Matt found Hero Test 3 at 1.0 too big). */
+	float HeroScale = 0.85f;
+	void ApplyHeroScale(float S);
 	/** Tuning helper: sets the tilt-shift f-stop and sensor width (mm). */
 	UFUNCTION(Exec) void CMTiltShift(float Fstop, float SensorWidth);
 	/** Dev: orbit the camera to a yaw (degrees, default view is -90). */

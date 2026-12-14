@@ -410,7 +410,7 @@ TArray<FText> ACMNPC::GetLines() const
 		return { NSLOCTEXT("CM", "Vil0", "Slimes squash down before they leap. When one flattens out, get your shield up or get out of the way!") };
 	case 1:
 		return { NSLOCTEXT("CM", "Vil1", "Fishing's been poor. Some days I just watch the boats."),
-		         NSLOCTEXT("CM", "Vil1b", "Tall grass hides Reedskitters. If the reeds twitch, step back.") };
+		         NSLOCTEXT("CM", "Vil1b", "Cut the tall grass with your sword. Sometimes there's a coin or a heart hiding in it.") };
 	case 2:
 		return { NSLOCTEXT("CM", "Vil2", "Tuskboars paw the dirt before they charge. Lead one into a tree or a rock and it'll sit there seeing stars.") };
 	default:

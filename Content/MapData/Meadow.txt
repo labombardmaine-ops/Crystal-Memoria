@@ -176,9 +176,6 @@ Capling 9 46
 Capling 22 64
 Capling 30 46
 Capling 54 46
-Reedskitter 49 44
-Reedskitter 58 50
-Reedskitter 50 64
 Lilytoad 53 60
 Lilytoad 62 61
 Lilytoad 55 65

@@ -146,7 +146,7 @@ for x, y in blob(57, 62, 5.5, 4.5, wobble=0.15, seed=8):
     if terrain[y][x] == "G":
         setc(x, y, "S", 0)
 
-# Tall grass patches (Reedskitter territory).
+# Tall grass patches.
 for cx, cy, rx, ry, s in [(49, 44, 5, 7, 11), (58, 50, 6, 5, 12), (50, 64, 4, 3, 13),
                           (12, 30, 4, 3, 14), (31, 52, 3, 4, 15), (66, 40, 4, 3, 16)]:
     for x, y in blob(cx, cy, rx, ry, seed=s):
@@ -279,8 +279,8 @@ spawns = [
     ("Capling", 12, 34), ("Capling", 18, 46), ("Capling", 24, 36), ("Capling", 27, 20),
     ("Capling", 9, 46), ("Capling", 22, 64), ("Capling", 30, 46),
     # Zone 2
-    ("Capling", 54, 46), ("Reedskitter", 49, 44), ("Reedskitter", 58, 50),
-    ("Reedskitter", 50, 64), ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 43), ("Slime", 45, 34), ("Slime", 38, 52), ("Slime", 54, 60),
+    ("Capling", 54, 46),
+    ("Lilytoad", 53, 60), ("Lilytoad", 62, 61), ("Lilytoad", 55, 65), ("Lilytoad", 46, 52), ("Chest", 72, 6), ("ChestN", 58, 66), ("Ruin", 24, 30), ("Ruin", 60, 24), ("Ruin", 24, 66), ("Sign", 12, 38), ("Sign", 31, 43), ("Slime", 45, 34), ("Slime", 38, 52), ("Slime", 54, 60),
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
