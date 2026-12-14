@@ -17,7 +17,7 @@ namespace
 	// The bow's grid (fine voxels, like the other gear): limbs along Z, the belly bowed toward +X,
 	// the string on the -X side. The grip (the pivot) is in the middle.
 	constexpr int32 BowH = 35;
-	const FVector BowPivot(4.f, 1.5f, 17.5f);
+	const FVector BowPivot(5.f, 1.5f, 17.5f);
 	// String ends (the limb tips) and its straight rest line, in the bow part's own units.
 	FVector BowTip(bool bTop, float Unit) { return FVector((1.0f - BowPivot.X) * Unit, 0.f, ((bTop ? BowH - 0.5f : 0.5f) - BowPivot.Z) * Unit); }
 	float BowGearScale() { return 0.5f; }
@@ -40,18 +40,22 @@ void ACMHero::BuildBow()
 	using namespace CMPal;
 	const uint8 Wood = AddColor(FColor(138, 88, 48)), WoodDark = AddColor(FColor(98, 62, 34)), WoodLight = AddColor(FColor(170, 116, 66));
 	const uint8 Wrap = AddColor(FColor(70, 44, 30)), Cap = AddColor(FColor(160, 166, 172));
-	FCMVoxelGrid G(6, 3, BowH);
+	// v0.8.0: limbs 2-3 voxels thick (they read as a stick at 1), a deeper curve, a dark back edge.
+	FCMVoxelGrid G(7, 3, BowH);
 	const float C = (BowH - 1) * 0.5f;
 	for (int32 Z = 0; Z < BowH; ++Z)
 	{
 		const float T = (Z - C) / C; // -1 .. 1
-		const int32 X = 1 + FMath::RoundToInt(3.f * (1.f - T * T));
-		const bool bThick = FMath::Abs(T) < 0.55f;
-		G.Set(X, 1, Z, (Z % 4 == 0) ? WoodLight : Wood);
-		if (bThick) { G.Set(X - 1 >= 0 ? X - 1 : X, 1, Z, WoodDark); }
-		if (FMath::Abs(T) < 0.3f) { G.Set(X, 0, Z, WoodDark); G.Set(X, 2, Z, WoodDark); }
+		const int32 X = 1 + FMath::RoundToInt(4.f * (1.f - T * T));
+		const bool bTip = FMath::Abs(T) > 0.85f;
+		const int32 Y0 = bTip ? 1 : 0, Y1 = bTip ? 1 : 2;
+		for (int32 Y = Y0; Y <= Y1; ++Y)
+		{
+			G.Set(X, Y, Z, (Z % 4 == 0) ? WoodLight : Wood);
+			G.Set(FMath::Min(X + 1, 6), Y, Z, WoodDark);
+		}
 	}
-	for (int32 Z = 14; Z <= 20; ++Z) { G.Box(3, 0, Z, 5, 2, Z, (Z % 2) ? Wrap : LeatherDark); } // grip wrap
+	for (int32 Z = 14; Z <= 20; ++Z) { G.Box(4, 0, Z, 6, 2, Z, (Z % 2) ? Wrap : LeatherDark); } // grip wrap
 	G.Set(1, 1, 0, Cap); G.Set(1, 1, BowH - 1, Cap);                                              // tips
 	BowPart = AddPart(TEXT("Bow"), G, BowPivot, HandL, FVector(0.6f, 0.f, -0.6f));
 	BowPart->SetRelativeScale3D(FVector(BowGearScale()));
