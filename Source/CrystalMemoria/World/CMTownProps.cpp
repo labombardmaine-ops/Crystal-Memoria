@@ -308,16 +308,20 @@ namespace CMTownProps { namespace
 			}
 	}
 
-	void BuildGateArch(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0)
+	/**
+	 * An arch across a north-south gap (the road runs west-east under it), one tile thick so the hero
+	 * is out of sight under it only for a step. bGrand: the East Gate (crest, open gate leaves);
+	 * else the small side gate in the town wall.
+	 */
+	void BuildGateArch(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0, bool bGrand)
 	{
-		// The arch spans between the two towers (north to south); the road runs west-east under it.
-		// One tile thick, so the hero is out of sight under it only for a step.
-		const int32 Top = 34, AX0 = (X0 + X1) / 2 - 4, AX1 = AX0 + 7;
+		const int32 Top = bGrand ? 34 : 25, OpenBase = bGrand ? 24 : 19, Bump = bGrand ? 6 : 3;
+		const int32 AX0 = (X0 + X1) / 2 - 4, AX1 = AX0 + 7;
 		const float Span = float(Y1 - Y0 + 1);
 		for (int32 Y = Y0; Y <= Y1; ++Y)
 		{
 			const float T = (Y + 0.5f - Y0) / Span;
-			const int32 Open = 24 + FMath::RoundToInt(6.f * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(2.f * T - 1.f))));
+			const int32 Open = OpenBase + FMath::RoundToInt(Bump * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(2.f * T - 1.f))));
 			for (int32 X = AX0; X <= AX1; ++X)
 			{
 				for (int32 Z = Open; Z < Top; ++Z)
@@ -326,13 +330,14 @@ namespace CMTownProps { namespace
 					S.Set(X, Y, Z0 + Z, bVoussoir ? ((Y / 3) % 2 ? CMPal::Stone2 : CMPal::Stone1) : StoneAt(X, Y, Z, 433));
 				}
 				// The raised portcullis: its iron teeth just show under the arch.
-				if (X == (X0 + X1) / 2 && Y % 3 == 1) { S.Set(X, Y, Z0 + Open - 1, CMPal::Iron); S.Set(X, Y, Z0 + Open - 2, CMPal::Iron); }
+				if (bGrand && X == (X0 + X1) / 2 && Y % 3 == 1) { S.Set(X, Y, Z0 + Open - 1, CMPal::Iron); S.Set(X, Y, Z0 + Open - 2, CMPal::Iron); }
 				// Crenellated walkway on top.
 				const bool bEdge = X == AX0 || X == AX1;
 				S.Set(X, Y, Z0 + Top, CMPal::Stone2);
 				if (bEdge && (Y / 3) % 2 == 0) { S.Box(X, Y, Z0 + Top + 1, X, Y, Z0 + Top + 3, CMPal::Stone1); }
 			}
 		}
+		if (!bGrand) return;
 		// A keystone with the town crest over the arch, both faces.
 		const int32 MY = (Y0 + Y1) / 2;
 		for (const int32 X : { AX0 - 1, AX1 + 1 })
@@ -601,7 +606,7 @@ int32 CMTownProps::Height(FName Type)
 {
 	static const TMap<FName, int32> Heights = {
 		{ TEXT("Manor"), 64 }, { TEXT("Watchtower"), 84 }, { TEXT("Stable"), 32 }, { TEXT("GatehouseTower"), 52 },
-		{ TEXT("GateArch"), 44 }, { TEXT("Well"), 22 }, { TEXT("Trough"), 6 }, { TEXT("MarketStall"), 22 },
+		{ TEXT("GateArch"), 44 }, { TEXT("SideGate"), 30 }, { TEXT("Well"), 22 }, { TEXT("Trough"), 6 }, { TEXT("MarketStall"), 22 },
 		{ TEXT("Awning"), 24 }, { TEXT("Crane"), 42 }, { TEXT("Crates"), 14 }, { TEXT("OutdoorTables"), 24 },
 		{ TEXT("BarrelsCart"), 14 }, { TEXT("Horse"), 22 }, { TEXT("Hedge"), 8 }, { TEXT("FallenTree"), 24 },
 		{ TEXT("Rockslide"), 26 },
@@ -621,7 +626,8 @@ void CMTownProps::Build(FCMVoxelGrid& Solid, FCMVoxelGrid& Decor, FCMVoxelGrid& 
 	else if (T == TEXT("Watchtower")) { BuildWatchtower(S, X0, Y0, X1, Y1, Z0); }
 	else if (T == TEXT("Stable")) { BuildStable(S, X0, Y0, X1, Y1, Z0); }
 	else if (T == TEXT("GatehouseTower")) { BuildGateTower(S, X0, Y0, X1, Y1, Z0, Map.TerrainAt(P.Min.X, P.Max.Y + 1) == 'P'); }
-	else if (T == TEXT("GateArch")) { BuildGateArch(S, X0, Y0, X1, Y1, Z0); }
+	else if (T == TEXT("GateArch")) { BuildGateArch(S, X0, Y0, X1, Y1, Z0, true); }
+	else if (T == TEXT("SideGate")) { BuildGateArch(S, X0, Y0, X1, Y1, Z0, false); }
 	else if (T == TEXT("Well")) { BuildWell(S, X0, Y0, Z0); }
 	else if (T == TEXT("Trough")) { BuildTrough(S, X0, Y0, X1, Y1, Z0); }
 	else if (T == TEXT("MarketStall")) { BuildStall(S, D, X0, Y0, X1, Y1, Z0, P.Get(TEXT("awning")) == TEXT("green"), Seed); }

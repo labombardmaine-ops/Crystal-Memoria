@@ -42,8 +42,8 @@ The generator checks its own output:
 | Crystal Plaza | P x 39-47, y 54-65; Memory Crystal Y at (43, 59) | |
 | Market | P x 48-55, y 63-66 | |
 | Harbor | West dock K x about 14-21, y 60-62; Cargo Deck K x 31-53, y 78-82; L pier: south leg x 31-35, y 83-92, east leg x 31-49, y 88-92 | ship prop x 33-49, y 93-97 |
-| Tunnel to the Meadow | phase 2 (Matt): the East Gate is the tunnel. Mouth between the gate towers, floor N x 75-78, exit X x 79, y 60-62, into a rock knoll (x 77-81). `GATE_TUNNEL = False` in the generator restores the draft (tunnel in the east ridge, x 95-99) | v0.7 size kept: 5 x 3 tiles; arrival at (76, 61) facing west ([props] `Arrival`) |
-| Way onto the Eastern Meadow Trail | the north lane (rows 32-33) runs on east past the wall's north end to the trail; signpost at (65, 31) | the trail stays open from the north junction to the south-east beach |
+| Tunnel to the Meadow | final (Matt): the East Gate is the tunnel. Mouth between the gate towers, floor N x 75-78, exit X x 79, y 60-62, running into a rock knoll (x 77-81); lamps either side of the gate (73, 59) and (73, 63) | v0.7 size kept: 5 x 3 tiles, same mid-tunnel wipe; arrival at (76, 61) facing west ([props] `Arrival`) |
+| Way onto the Eastern Meadow Trail | a small side gate in the town wall at (74, 42-43): street A runs on east through it to the trail; signpost at (71, 41) (Tidewell / Eastern Meadow Trail / Brackenfold Meadow) | the trail stays open from the north junction to the south-east beach |
 
 Buildings (H = enterable, door from the same rule the C++ uses):
 
@@ -246,5 +246,5 @@ Steps 1-9 are in: the [props] loader, Q/V/M tiles, the scenery props and the car
 (`World/CMTownProps.*`), shop counters with a two-tile aisle behind them, inn/tavern/Hero's House
 interiors, sign texts from [props], New Game in the Hero's House, old saves snapped beside the Memory
 Crystal (`ACMArea::SnapToCrystal`), and Tidewell at (18, 29) on the world map. The building table
-(names, kinds, roofs) is `BUILDING_TABLE` in `Tools/gen_tidewell_v2.py`; the tunnel's place is the
-`GATE_TUNNEL` switch just below the map size.
+(names, kinds, roofs) is `BUILDING_TABLE` in `Tools/gen_tidewell_v2.py`; the tunnel's first column is
+`TUNNEL_X0` just below the map size.

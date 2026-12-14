@@ -39,11 +39,10 @@ import shallows  # noqa: E402
 
 W, H = 100, 100
 
-# Where the timber tunnel to Brackenfold Meadow is (same 5 x 3 tunnel and mid-tunnel wipe either way):
-#   True:  in the East Gate itself (Matt's Tidewell.jpg: "East gate tunnel to the Meadow").
-#   False: the v0.8 draft: a real gate, the road on across the trail to a tunnel in the east ridge.
-GATE_TUNNEL = True
-TUNNEL_X0 = 75 if GATE_TUNNEL else 95   # first tunnel floor column; the exit column is TUNNEL_X0 + 4
+# The East Gate is the timber tunnel to Brackenfold Meadow (Matt: "East gate tunnel to the Meadow"),
+# v0.7's 5 x 3 tunnel with its mid-tunnel wipe. TUNNEL_X0 is its first floor column (the mouth,
+# between the gate towers); the exit column is TUNNEL_X0 + 4.
+TUNNEL_X0 = 75
 
 terrain = [["G"] * W for _ in range(H)]
 height = [[0] * W for _ in range(H)]
@@ -255,7 +254,11 @@ rect(26, 52, 63, 53, "P")           # street B (south of row 3)
 rect(47, 42, 49, 53, "P")           # between Home 5 and Home 3
 rect(61, 42, 63, 60, "P")           # east street down to the main road
 rect(39, 32, 63, 33, "D")           # lane in front of Home 7 and the Northern Homestead
-rect(64, 32, 79, 33, "D")           # ...and on east, outside the wall's north end, to the Eastern Meadow Trail
+# The side gate: street A runs on east to a small postern in the town wall, then out to the
+# Eastern Meadow Trail.
+rect(64, 42, 73, 43, "D")
+rect(74, 42, 74, 43, "D")           # the postern (a small arch over it: [props] SideGate)
+rect(75, 42, 79, 43, "D")
 rect(50, 22, 51, 31, "D")           # Homestead lane up to the Footbridge path
 rect(54, 67, 56, 76, "D")           # between the Tavern and the Inn, down to the beach
 rect(22, 60, 25, 62, "S")           # the main road meets the beach
@@ -268,19 +271,9 @@ rect(48, 63, 55, 66, "P")
 # Gatehouse: two towers either side of the road (props on M), the road through it.
 rect(74, 57, 76, 59, "M")
 rect(74, 63, 76, 65, "M")
-if GATE_TUNNEL:
-    rect(74, 60, 74, 62, "P")       # the gate's arch, in front of the tunnel mouth
-    # The tunnel's mouth is between the towers; it runs east into a rocky knoll so its far end is
-    # never seen from the trail.
-    rect(77, 56, 81, 66, "R", 6)
-else:
-    rect(74, 60, 76, 62, "P")       # the road through the gate
-    path([(76, 61), (TUNNEL_X0, 61)], 3)   # east gate -> across the trail -> tunnel
-    rect(91, 60, 94, 62, "D", 0)    # a rock cut from the trail to the tunnel mouth
-    for y in range(63, 69):         # low rock south of the cut and tunnel: never hides the hero
-        for x in range(91, W):
-            if terrain[y][x] == "R":
-                height[y][x] = 2
+rect(74, 60, 74, 62, "P")           # the gate's arch, in front of the tunnel mouth
+# The tunnel runs east into a rocky knoll, so its far end is never seen from the trail.
+rect(77, 56, 81, 66, "R", 6)
 rect(TUNNEL_X0, 60, TUNNEL_X0 + 3, 62, "N", 0)   # tunnel floor
 rect(TUNNEL_X0 + 4, 60, TUNNEL_X0 + 4, 62, "X", 0)  # exit to Brackenfold Meadow
 
@@ -463,7 +456,7 @@ spawns = [
     ("Lamp", 26, 54), ("Lamp", 53, 66), ("Lamp", 39, 76), ("Lamp", 57, 76),
     ("Sign", 72, 63),                  # by the east gate (text: [props] SignText)
     ("Sign", 42, 3), ("Sign", 79, 3), ("Sign", 25, 63), ("Sign", 39, 18),
-    ("Sign", 65, 31),                  # where the town's north lane heads out to the Eastern Meadow Trail
+    ("Sign", 71, 41),                  # by the side gate out to the Eastern Meadow Trail
     ("NPC_Fisher", 49, 90),            # the fishing boy at the end of the pier's east leg
     ("NPC_Fisher", 35, 85),            # his sister on the south leg, over the boat slips
     ("DockCleatN", 18, 60), ("DockBarrels", 20, 62), ("DockCrates", 16, 62),
@@ -483,7 +476,8 @@ props = [
     ("Stable", 67, 45, 72, 48, 'name="Horse Stable" kind=scenery'),
     ("GatehouseTower", 74, 57, 76, 59, 'gate="East Gate"'),
     ("GatehouseTower", 74, 63, 76, 65, 'gate="East Gate"'),
-    ("GateArch", 74, 60, 74 if GATE_TUNNEL else 76, 62, 'note="the gate arch"'),
+    ("GateArch", 74, 60, 74, 62, 'note="the gate arch, in front of the tunnel mouth"'),
+    ("SideGate", 74, 42, 74, 43, 'note="small arch in the town wall, out to the Eastern Meadow Trail"'),
     ("Wall", 74, 34, 74, 56, 'tile=Q'), ("Wall", 74, 66, 74, 76, 'tile=Q'),
     ("Stairs", 27, 13, 29, 16, 'style=stone'), ("Stairs", 60, 14, 62, 17, 'style=stone'),
     ("ArchBridge", 35, 21, 39, 25, 'note="restyle the B tiles of the N-S road as a stone arch"'),
@@ -501,12 +495,11 @@ props = [
     ("Hedge", 44, 23, 53, 23, 'note="short hedge north of the lane"'),
     ("FallenTree", 39, 1, 42, 2, 'reason="A storm-felled oak blocks the old stream path. The woodcutters are on it."'),
     ("Rockslide", 80, 1, 83, 2, 'reason="Rockslide! The north road is buried until the miners clear it."'),
-    ("SignText", 72, 63, 72, 63, ('yaw=0 text="East: the East Gate tunnel to Brackenfold Meadow.|North lane: the Eastern Meadow Trail.|West: the plaza and the harbor."' if GATE_TUNNEL else
-                                  'yaw=0 text="East: the gate and the tunnel to Brackenfold Meadow.|West: the plaza and the harbor."')),
+    ("SignText", 72, 63, 72, 63, 'yaw=0 text="East: the East Gate tunnel to Brackenfold Meadow.|North, by the side gate: the Eastern Meadow Trail.|West: the plaza and the harbor."'),
     ("SignText", 42, 3, 42, 3, 'yaw=0 text="Path closed: a storm-felled oak lies across it."'),
     ("SignText", 79, 3, 79, 3, 'yaw=0 text="North road closed: rockslide."'),
     ("SignText", 25, 63, 25, 63, 'yaw=180 text="West dock.|East: the Crystal Plaza."'),
-    ("SignText", 65, 31, 65, 31, ('yaw=0 text="West: Tidewell.|East: the Eastern Meadow Trail.|Brackenfold Meadow: ' + ('through the East Gate, south of here."' if GATE_TUNNEL else 'by the trail, then east through the ridge tunnel."'))),
+    ("SignText", 71, 41, 71, 41, 'yaw=0 text="West: Tidewell.|East, through the side gate: the Eastern Meadow Trail.|South: the East Gate tunnel to Brackenfold Meadow."'),
     ("Arrival", TUNNEL_X0 + 1, 61, TUNNEL_X0 + 1, 61, 'from=Meadow yaw=180 note="out of the tunnel, facing west into town"'),
     ("SignText", 39, 18, 39, 18, 'yaw=0 text="West: Observatory Ridge.|East: the Eastern Meadow Trail.|South: Tidewell."'),
     ("NPCPlanned", 66, 51, 66, 51, 'role=Stablehand'),
