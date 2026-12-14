@@ -21,6 +21,11 @@ This describes how the hero is built and animated now, for the Animation Studio 
 - Capsule: radius 32, half height 111. The model is 83 voxels x 3 cm = 249 cm tall at 100 %.
   Matt finds it too big: the v0.8.0 rescale (working default 85 %) multiplies every pivot below.
 - A part's rotation is its relative rotation, `FRotator(pitch, yaw, roll)` in degrees, in its parent's space.
+  Signs, checked in game (v0.8.0): pitch + swings an arm or leg forward; ArmL roll + raises the left arm
+  out to the side and ArmR roll - the right one (the opposite sign swings the arm in across the chest).
+- v0.8.0: the skinned body is built by `Tools/gen_hero_rigid.py` (every voxel on one bone, capped cuts,
+  ball joints; the hip skirt layer belongs to Torso). Rig export for the Animation Studio:
+  `Tools/hero/HeroRig.cmmodel.json`; gap test: `Tools/hero/gap_report.md`.
 - Gear is built from 3 cm grids at `GearScale` 0.5 on top of the 6 cm body-voxel units.
 
 ## Bones (names are stable; please don't rename them)

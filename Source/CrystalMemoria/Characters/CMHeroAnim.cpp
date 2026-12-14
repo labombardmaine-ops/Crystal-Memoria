@@ -17,6 +17,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 
 using namespace CMAnim;
 
@@ -389,6 +390,9 @@ void ACMHero::CMAnimPreview(const FString& Rig, const FString& Clip, int32 Frame
 	UE_LOG(LogCrystal, Log, TEXT("CMAnimPreview: %s/%s, %d frames at %.0f fps, view %s -> %s (playing the %s)"), *Rig, *Clip, Job.Frames, Job.Fps, *Job.View, *Job.Dir, *Source);
 }
 
+static TAutoConsoleVariable<float> CVarPreviewDist(TEXT("cm.Anim.PreviewDist"), 620.f, TEXT("CMAnimPreview camera distance (cm at 100% scale)."));
+static TAutoConsoleVariable<float> CVarPreviewHeight(TEXT("cm.Anim.PreviewHeight"), 112.f, TEXT("CMAnimPreview look-at height above the feet (cm at 100% scale)."));
+
 void ACMHero::TickAnimPreview()
 {
 	if (!PreviewJob.IsSet() || !PreviewCapture) return;
@@ -396,9 +400,9 @@ void ACMHero::TickAnimPreview()
 	// The camera looks at the hero's middle from the chosen side, in his own facing frame.
 	const float Yaw = J.View == TEXT("front") ? 0.f : J.View == TEXT("side") ? 90.f : J.View == TEXT("back") ? 180.f : J.View == TEXT("left") ? -90.f : 35.f;
 	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	const FVector Target = Feet + FVector(0, 0, 112.f * HeroScale);
+	const FVector Target = Feet + FVector(0, 0, CVarPreviewHeight.GetValueOnGameThread() * HeroScale);
 	const FVector Dir = FRotator(10.f, BodyYaw + Yaw, 0).Vector(); // the camera sits a little above, looking down
-	PreviewCapture->SetWorldLocationAndRotation(Target + Dir * 620.f * HeroScale, (-Dir).Rotation());
+	PreviewCapture->SetWorldLocationAndRotation(Target + Dir * CVarPreviewDist.GetValueOnGameThread() * HeroScale, (-Dir).Rotation());
 	if (J.Phase == 0)
 	{
 		// Pose this frame now; it is drawn on the next tick.
