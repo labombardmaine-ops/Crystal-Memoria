@@ -211,7 +211,9 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	if (PC && !H->IsAnimPreviewBusy())
 	{
-		auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+		bool bAny = false;
+		auto Pressed = [PC, &bAny](const FKey& K) { const bool b = PC->WasInputKeyJustPressed(K); bAny |= b; return b; };
+		const float Dist0 = Dist, Yaw0 = OrbitYaw, Pitch0 = OrbitPitch, Look0 = LookZ;
 		if (Pressed(EKeys::Right) || Pressed(EKeys::Gamepad_DPad_Right)) { Select(Index + 1); }
 		if (Pressed(EKeys::Left) || Pressed(EKeys::Gamepad_DPad_Left)) { Select(Index - 1); }
 		if (Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom)) { bPaused = !bPaused; H->bAnimPreviewPaused = bPaused; }
@@ -242,6 +244,10 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 		Dist = FMath::Clamp(Dist, 150.f, 2000.f);
 		LookZ = FMath::Clamp(LookZ, 0.f, 260.f);
 		OrbitPitch = FMath::Clamp(OrbitPitch, -20.f, 75.f);
+		// One line per key press (and per camera move that ends), so a scripted run can check every key.
+		const bool bCamMoved = Dist != Dist0 || OrbitYaw != Yaw0 || OrbitPitch != Pitch0 || LookZ != Look0;
+		if (bAny || (bCamMovedLast && !bCamMoved)) { LogFrames = 2; }
+		bCamMovedLast = bCamMoved;
 	}
 
 	// Contact sheets wait their turn; when one finishes, the current clip comes back.
@@ -276,6 +282,13 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 		const FVector Dir = FRotator(OrbitPitch, Facing + OrbitYaw, 0).Vector();
 		Cam->SetActorLocationAndRotation(Target + Dir * Dist * H->HeroScale, (-Dir).Rotation());
 		if (PC && PC->GetViewTarget() != Cam) { PC->SetViewTarget(Cam); }
+	}
+	// Logged two frames after the key, once gear and clip changes have been applied.
+	if (LogFrames > 0 && --LogFrames == 0)
+	{
+		UE_LOG(LogCrystal, Log, TEXT("AnimStage state: clip=%s t=%.3f speed=%g paused=%d treadmill=%d gear=%d bow=%d scroll=%.1f cam=(yaw %.0f pitch %.0f dist %.0f z %.0f) sword=%d bowpart=%d"),
+				Clips.IsValidIndex(Index) ? *Clips[Index] : TEXT("-"), H->AnimPreviewLayer.Time, Speeds[SpeedIdx], bPaused ? 1 : 0, bTreadmill ? 1 : 0, bGear ? 1 : 0, bBow ? 1 : 0, Scroll,
+				OrbitYaw, OrbitPitch, Dist, LookZ, H->Sword && H->Sword->IsVisible() ? 1 : 0, H->BowPart && H->BowPart->IsVisible() ? 1 : 0);
 	}
 }
 

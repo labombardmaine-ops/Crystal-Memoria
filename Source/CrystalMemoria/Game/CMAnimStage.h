@@ -46,6 +46,8 @@ private:
 	float OrbitYaw = 35.f, OrbitPitch = 8.f, Dist = 950.f, LookZ = 105.f;
 	float Scroll = 0.f;
 	bool bPlaced = false;
+	bool bCamMovedLast = false;
+	int32 LogFrames = 0;
 	TMap<FString, FDateTime> StudioStamps;
 	bool bStampsKnown = false;
 	TArray<FString> SheetQueue;
