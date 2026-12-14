@@ -10,6 +10,26 @@ struct FCMSpawnEntry
 };
 
 /**
+ * v0.8: one line of a map's [props] section, "Type x0 y0 x1 y1 key=value key="quoted text" ...".
+ * Rectangles are inclusive tile corners; the generator names buildings, scenery and sign texts here.
+ */
+struct FCMPropEntry
+{
+	FName Type;
+	FIntPoint Min, Max;
+	TMap<FName, FString> Values;
+
+	FString Get(const TCHAR* Key, const TCHAR* Default = TEXT("")) const
+	{
+		const FString* V = Values.Find(FName(Key));
+		return V ? *V : FString(Default);
+	}
+	bool Has(const TCHAR* Key) const { return Values.Contains(FName(Key)); }
+	bool Contains(FIntPoint T) const { return T.X >= Min.X && T.X <= Max.X && T.Y >= Min.Y && T.Y <= Max.Y; }
+	bool Overlaps(const FIntRect& R) const { return Min.X < R.Max.X && Max.X >= R.Min.X && Min.Y < R.Max.Y && Max.Y >= R.Min.Y; }
+};
+
+/**
  * A tile map loaded from Content/MapData/<Name>.txt.
  * Tile (X, Y): X = column (world +X, screen right), Y = row (world +Y, screen down).
  */
@@ -21,6 +41,14 @@ struct CRYSTALMEMORIA_API FCMTileMap
 	TArray<uint8> Heights;
 	TArray<FCMSpawnEntry> Spawns;
 	TMap<TCHAR, FName> Exits;
+	/** v0.8: [props] lines (buildings, scenery props, sign texts). Older maps have none. */
+	TArray<FCMPropEntry> Props;
+
+	/** First prop of a type whose rectangle contains the tile, if any. */
+	const FCMPropEntry* FindPropAt(FName Type, FIntPoint Tile) const
+	{
+		return Props.FindByPredicate([Type, Tile](const FCMPropEntry& P) { return P.Type == Type && P.Contains(Tile); });
+	}
 
 	/** Terrain and height used outside the map, per side (index: 0 north, 1 east, 2 south, 3 west). */
 	TCHAR MarginTerrain[4] = { TEXT('R'), TEXT('R'), TEXT('R'), TEXT('R') };

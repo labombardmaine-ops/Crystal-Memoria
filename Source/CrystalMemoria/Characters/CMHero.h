@@ -195,6 +195,8 @@ public:
 
 	/** Full heal and move to a location (used on respawn). */
 	void Revive(const FVector& Location);
+	/** v0.8: turns the hero to face a yaw at once (e.g. arriving through a tunnel). */
+	void SetFacingYaw(float Yaw) { BodyYaw = Yaw; if (BodyRoot) { BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); } }
 
 	/** Copy progress to/from the game instance across level travel. */
 	void SaveState(FCMHeroState& Out) const;

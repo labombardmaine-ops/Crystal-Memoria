@@ -251,9 +251,12 @@ FName ACMHero::StepSound() const
 		switch (It->GetMap().TerrainAt(T.X, T.Y))
 		{
 		case 'w': case 'W': return TEXT("StepWater");
-		case 'B': case 'K': case 'Z': return TEXT("StepWood");
-		case 'P': case 'Y': case 'C': return TEXT("StepStone");
-		case 'D': case 'U': case 'S': case 'X': case 'N': return TEXT("StepDirt");
+		case 'B': case 'Z':
+			// v0.8: the stone arch bridge and the stone stairs ring like the plaza.
+			return It->GetMap().FindPropAt(TEXT("ArchBridge"), T) || It->GetMap().FindPropAt(TEXT("Stairs"), T) ? TEXT("StepStone") : TEXT("StepWood");
+		case 'K': return TEXT("StepWood");
+		case 'P': case 'Y': case 'C': case 'Q': case 'M': return TEXT("StepStone");
+		case 'D': case 'U': case 'S': case 'X': case 'N': case 'V': return TEXT("StepDirt");
 		default: return TEXT("StepGrass");
 		}
 	}
