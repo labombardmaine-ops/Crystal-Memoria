@@ -382,6 +382,7 @@ void ACMProjectile::TryPickup()
 	{
 		CMSfx::PlayAt(this, TEXT("Coin"), GetActorLocation(), 0.35f, 1.6f);
 		UE_LOG(LogCrystal, Log, TEXT("Picked up an arrow: %d"), Hero->Arrows);
+		Hero->OnPickedUp();
 		Destroy();
 	}
 }

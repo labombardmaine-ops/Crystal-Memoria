@@ -2,6 +2,12 @@
 #include "Characters/CMHero.h"
 #include "Characters/CMSkelBody.h"
 #include "Characters/CMPuppy.h"
+#include "Characters/CMNPC.h"
+#include "Characters/CMEnemy.h"
+#include "Voxel/CMVoxelMesher.h"
+#include "Voxel/CMVoxelTypes.h"
+#include "Game/CMGameMode.h"
+#include "EngineUtils.h"
 #include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
 #include "Game/CMItems.h"
@@ -25,6 +31,7 @@ using namespace CMAnim;
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarWaveAlways(TEXT("cm.Anim.WaveAlways"), 0, TEXT("1: the hero always waves at a villager in front (test helper; normally 40%)."));
 	const FName RootTrack(TEXT("_root"));
 	const TArray<FName>& LowerBody()
 	{
@@ -69,7 +76,136 @@ void ACMHero::BindAnimBones()
 		AnimRestRot.Add(TEXT("Sword"), FRotator(-10.f, 0, 0));
 		AnimRestScale.Add(TEXT("Sword"), Sword->GetRelativeScale3D());
 	}
-	AnimBase.Rig = AnimOver.Rig = AnimPreviewLayer.Rig = TEXT("Hero");
+	for (const FFacePart& F : FaceParts) { if (F.Comp.IsValid()) { Add(*F.Name.ToString(), F.Comp.Get()); } }
+	AnimBase.Rig = AnimOver.Rig = AnimFace.Rig = AnimPreviewLayer.Rig = TEXT("Hero");
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.8.0 face rig
+// ---------------------------------------------------------------------------------------------
+
+void ACMHero::BuildFace()
+{
+	FaceParts.Reset(); FaceNames.Reset();
+	if (!SkelBody || !Head) return;
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), TEXT("HeroFace.cmface.json"));
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("Face: can't read %s"), *Path);
+		return;
+	}
+	// Colours: the Studio palette indices used by the face, as game colours.
+	TMap<int32, uint8> Pal;
+	if (const TSharedPtr<FJsonObject>* PO; J->TryGetObjectField(TEXT("palette"), PO))
+	{
+		for (const auto& It : (*PO)->Values)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& C = It.Value->AsArray();
+			if (C.Num() < 3) continue;
+			Pal.Add(FCString::Atoi(*It.Key), CMPal::AddColor(FColor((uint8)C[0]->AsNumber(), (uint8)C[1]->AsNumber(), (uint8)C[2]->AsNumber())));
+		}
+	}
+	auto Vec = [](const TSharedPtr<FJsonObject>& O, const TCHAR* F)
+	{
+		const TArray<TSharedPtr<FJsonValue>>& A = O->GetArrayField(F);
+		return FVector(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber());
+	};
+	constexpr float Vox = 3.f; // rig voxels, cm at 100% (the body scale comes from BodyRoot)
+	for (const TSharedPtr<FJsonValue>& PV : J->GetArrayField(TEXT("parts")))
+	{
+		const TSharedPtr<FJsonObject> P = PV->AsObject();
+		const FString Name = P->GetStringField(TEXT("name"));
+		const FVector Size = Vec(P, TEXT("size")), Pivot = Vec(P, TEXT("pivot")), Offset = Vec(P, TEXT("offset"));
+		FCMVoxelGrid G(FMath::RoundToInt(Size.X), FMath::RoundToInt(Size.Y), FMath::RoundToInt(Size.Z));
+		const TArray<TSharedPtr<FJsonValue>>& Cells = P->GetArrayField(TEXT("cells"));
+		int32 YMin = MAX_int32, ZMin = MAX_int32;
+		for (const TSharedPtr<FJsonValue>& CV : Cells)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& C = CV->AsArray();
+			YMin = FMath::Min(YMin, (int32)C[0]->AsNumber()); ZMin = FMath::Min(ZMin, (int32)C[1]->AsNumber());
+		}
+		for (const TSharedPtr<FJsonValue>& CV : Cells)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& C = CV->AsArray();
+			const int32 Idx = (int32)C[2]->AsNumber();
+			const uint8* Col = Pal.Find(Idx);
+			if (!Col) { UE_LOG(LogCrystal, Warning, TEXT("Face: %s uses colour %d not in the face palette"), *Name, Idx); continue; }
+			G.Set(0, (int32)C[0]->AsNumber() - YMin, (int32)C[1]->AsNumber() - ZMin, *Col);
+		}
+		UProceduralMeshComponent* Part = NewObject<UProceduralMeshComponent>(this, FName(*(TEXT("Face_") + Name)));
+		Part->SetupAttachment(Head);
+		Part->SetRelativeLocation(Offset * Vox);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->SetCastShadow(false);
+		Part->RegisterComponent();
+		CMVoxelMesher::BuildSection(Part, 0, G, Vox, -Pivot * Vox, false, BodyMaterial.Get());
+		FFacePart F;
+		F.Name = FName(*Name);
+		F.Comp = Part;
+		F.bRestShown = !P->GetBoolField(TEXT("hidden"));
+		Part->SetVisibility(F.bRestShown);
+		FaceParts.Add(F);
+		FaceNames.Add(F.Name);
+	}
+	bFaceOn = true;
+	UE_LOG(LogCrystal, Log, TEXT("Face: %d parts from %s"), FaceParts.Num(), *Path);
+}
+
+bool ACMHero::IsFacePartShown(FName Part) const
+{
+	for (const FFacePart& F : FaceParts) { if (F.Name == Part) { return F.Comp.IsValid() && F.Comp->IsVisible(); } }
+	return false;
+}
+
+void ACMHero::ResetFaceToRest()
+{
+	for (const FFacePart& F : FaceParts)
+	{
+		UProceduralMeshComponent* C = F.Comp.Get();
+		if (!C) continue;
+		C->SetRelativeLocation(AnimRestLoc.FindRef(F.Name));
+		C->SetRelativeRotation(AnimRestRot.FindRef(F.Name));
+		C->SetRelativeScale3D(AnimRestScale.Contains(F.Name) ? AnimRestScale[F.Name] : FVector::OneVector);
+	}
+}
+
+bool ACMHero::ClipKeysEyes(const FLayer& L) const
+{
+	if (L.Weight <= 0.f) return false;
+	const FClip* C = L.CurrentClip();
+	if (!C) return false;
+	for (const auto& T : C->Tracks)
+	{
+		const FString N = T.Key.ToString();
+		if (N.StartsWith(TEXT("Eye")) || N.StartsWith(TEXT("Lid"))) return true;
+	}
+	return false;
+}
+
+void ACMHero::ApplyFaceVisibility(const TMap<FName, FBonePose>& Pose)
+{
+	if (FaceParts.Num() == 0) return;
+	// The face only shows over the skinned body (the classic voxel head has its own painted face).
+	bFaceOn = SkelBody && SkelBody->IsShown();
+	const bool bBlink = BlinkLeft > 0.f;
+	for (const FFacePart& F : FaceParts)
+	{
+		UProceduralMeshComponent* C = F.Comp.Get();
+		if (!C) continue;
+		if (!bFaceOn) { C->SetVisibility(false); continue; }
+		const FBonePose* P = Pose.Find(F.Name);
+		if (P && P->W[Show] > 0.f) continue; // a clip's show key wins (set in ApplyClipPose)
+		bool bVis = F.bRestShown;
+		if (bBlink)
+		{
+			if (F.Name == TEXT("EyeL") || F.Name == TEXT("EyeR")) { bVis = false; }
+			else if (F.Name == TEXT("EyeClosedL") || F.Name == TEXT("EyeClosedR")) { bVis = true; }
+		}
+		if (C->IsVisible() != bVis) { C->SetVisibility(bVis); }
+	}
 }
 
 void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
@@ -93,11 +229,16 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 		// CMAnimPlay / CMAnimPreview: one clip, nothing else.
 		AnimPreviewLayer.Weight = AnimPreviewLayer.TargetWeight = 1.f;
 		if (!PreviewJob.IsSet() && !bAnimPreviewPaused) { AnimPreviewLayer.Advance(DeltaSeconds * AnimPreviewRate, [this](FName E) { OnClipEvent(E); }); }
+		ResetFaceToRest();
 		AnimPreviewLayer.Evaluate(Pose);
 		ApplyClipPose(Pose);
 		UpdateClipShows(Pose);
+		BlinkLeft = 0.f;
+		ApplyFaceVisibility(Pose);
 		return;
 	}
+	ResetFaceToRest();
+	if (bClipsEnabled) { TickClipTriggers(DeltaSeconds, Speed); }
 
 	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	const bool bAir = Move && Move->IsFalling();
@@ -139,22 +280,67 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 		else if (Lib.Find(Rig, TEXT("ChargeHold"))) { Over = TEXT("ChargeHold"); }
 		else if (Up) { Over = TEXT("ChargeUp"); } // no hold clip: stay on the last frame
 	}
+	if (!Over.IsNone() && !ReqOver.IsNone() && bReqOverStarted) { ReqOver = NAME_None; } // a game move took the overlay
+	if (Over.IsNone() && !ReqOver.IsNone() && bClipsEnabled && !bDead)
+	{
+		const FClip* RC = Lib.Find(Rig, ReqOver);
+		if (!RC) { ReqOver = NAME_None; }
+		else if (!bReqOverStarted) { Over = ReqOver; bOverRestart = true; bReqOverStarted = true; }
+		else if (AnimOver.Current == ReqOver && (RC->bLoop || AnimOver.Time < RC->Duration)) { Over = ReqOver; }
+		else { ReqOver = NAME_None; }
+	}
 	AnimLastActTime = bBowAct ? ActTime : -1.f;
 	AnimLastSwingTime = SwingTime;
 	const bool bSlashClip = Over == TEXT("Slash") || Over == TEXT("SlashBack");
 	const bool bChargeClip = Over == TEXT("ChargeUp") || Over == TEXT("ChargeHold");
+	// The roll and the fall have their own clips when the Studio made them (Dodge, Death); otherwise
+	// they stay procedural.
+	const FClip* DodgeC = (bClipsEnabled && DodgeTime >= 0.f && !bDead) ? Lib.Find(Rig, TEXT("Dodge")) : nullptr;
+	const FClip* DeathC = (bClipsEnabled && bDead) ? Lib.Find(Rig, TEXT("Death")) : nullptr;
+	bDodgeClip = DodgeC != nullptr;
+	bDeathClip = DeathC != nullptr;
 	const bool bBusy = !bClipsEnabled || bDead || DodgeTime >= 0.f || (SwingTime >= 0.f && !bSlashClip) || SpinTime >= 0.f || bAir || LandSquash > 0.f;
+	if (bBusy && !OnceBase.IsNone()) { OnceBase = NAME_None; } // a roll, a swing or a fall ends a once clip
 
-	// Locomotion: idle, walk or run by speed; play rate keeps the feet on the ground.
+	// Locomotion: idle, walk or run by speed; play rate keeps the feet on the ground. In a dialogue
+	// he talks (Talk), and a requested once clip (a fidget, a chest, a fanfare) takes the base.
 	FName Loco = Speed < 30.f ? FName(TEXT("Idle")) : Speed < 330.f ? FName(TEXT("Walk")) : FName(TEXT("Run"));
 	const FClip* LocoClip = Lib.Find(Rig, Loco);
 	if (!LocoClip && Loco == TEXT("Run")) { Loco = TEXT("Walk"); LocoClip = Lib.Find(Rig, Loco); }
-	if (bBusy || !LocoClip) { AnimBase.Stop(0.1f); }
+	if (Speed < 30.f && IsInDialogue())
+	{
+		if (const FClip* TC = Lib.Find(Rig, TEXT("Talk"))) { Loco = TEXT("Talk"); LocoClip = TC; }
+	}
+	const FClip* OnceC = OnceBase.IsNone() ? nullptr : Lib.Find(Rig, OnceBase);
+	if (!OnceBase.IsNone() && !OnceC) { OnceBase = NAME_None; }
+	if (OnceC && bOnceBaseStarted && AnimBase.Current == OnceBase && !OnceC->bLoop && AnimBase.Time >= OnceC->Duration + OnceBaseHold)
+	{
+		OnceBase = NAME_None; OnceC = nullptr; // done: back to the state it came from
+	}
+	if (DeathC)
+	{
+		AnimBase.Play(TEXT("Death"));
+		AnimBase.Rate = 1.f;
+	}
+	else if (DodgeC)
+	{
+		// Stretched over the roll, which keeps its own movement, timing and stamina cost.
+		AnimBase.Play(TEXT("Dodge"), DodgeTime < AnimLastDodgeTime || AnimBase.Current != TEXT("Dodge"));
+		AnimBase.Rate = DodgeC->Duration / FMath::Max(0.05f, DodgeDuration);
+	}
+	else if (bBusy || (!LocoClip && !OnceC)) { AnimBase.Stop(0.1f); }
+	else if (OnceC)
+	{
+		AnimBase.Play(OnceBase, !bOnceBaseStarted);
+		AnimBase.Rate = 1.f;
+		bOnceBaseStarted = true;
+	}
 	else
 	{
 		AnimBase.Play(Loco);
 		AnimBase.Rate = LocoClip->MoveSpeed > 0.f ? FMath::Clamp(Speed / (LocoClip->MoveSpeed * HeroScale), 0.4f, 2.5f) : 1.f;
 	}
+	AnimLastDodgeTime = DodgeTime;
 	if (Over.IsNone()) { AnimOver.Stop(0.12f); }
 	else
 	{
@@ -162,10 +348,40 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 		AnimOver.Rate = OverRate;
 	}
 
+	// The face layer: a requested face clip, else FaceTalk in a dialogue, FaceDetermined while charging.
+	FName FaceClip = NAME_None;
+	bool bFaceRestart = false;
+	if (!ReqFace.IsNone())
+	{
+		const FClip* FC = Lib.Find(Rig, ReqFace);
+		if (!FC) { ReqFace = NAME_None; }
+		else if (!bReqFaceStarted) { FaceClip = ReqFace; bFaceRestart = true; bReqFaceStarted = true; }
+		else if (AnimFace.Current == ReqFace && (bReqFaceLoop || FC->bLoop || AnimFace.Time < FC->Duration)) { FaceClip = ReqFace; }
+		else { ReqFace = NAME_None; }
+	}
+	if (FaceClip.IsNone() && bClipsEnabled && !bDead)
+	{
+		if (IsInDialogue() && Lib.Find(Rig, TEXT("FaceTalk"))) { FaceClip = TEXT("FaceTalk"); }
+		else if (bCharging && Lib.Find(Rig, TEXT("FaceDetermined"))) { FaceClip = TEXT("FaceDetermined"); }
+	}
+	if (FaceClip.IsNone() || FaceNames.Num() == 0) { AnimFace.Stop(0.15f); }
+	else { AnimFace.Play(FaceClip, bFaceRestart); AnimFace.Rate = 1.f; }
+
 	bClipFootsteps = false;
 	auto OnEv = [this](FName E) { OnClipEvent(E); };
 	AnimBase.Advance(DeltaSeconds, OnEv);
 	AnimOver.Advance(DeltaSeconds, OnEv);
+	AnimFace.Advance(DeltaSeconds, OnEv);
+
+	// Blink every 3 to 6 s, unless a clip is doing the eyes; never when he is down.
+	BlinkLeft = FMath::Max(0.f, BlinkLeft - DeltaSeconds);
+	NextBlink -= DeltaSeconds;
+	if (NextBlink <= 0.f)
+	{
+		NextBlink = FMath::FRandRange(3.f, 6.f);
+		if (!bDead && !ClipKeysEyes(AnimBase) && !ClipKeysEyes(AnimOver) && !ClipKeysEyes(AnimFace)) { BlinkLeft = 0.1f; }
+	}
+	if (bDead || ClipKeysEyes(AnimBase) || ClipKeysEyes(AnimOver) || ClipKeysEyes(AnimFace)) { BlinkLeft = 0.f; }
 	if (const FClip* C = AnimBase.CurrentClip())
 	{
 		for (const FAnimEvent& E : C->Events) { if (E.Name.ToString().StartsWith(TEXT("Foot"))) { bClipFootsteps = AnimBase.Weight > 0.5f; break; } }
@@ -174,11 +390,14 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	// The arms and torso belong to the procedural poses while blocking, acting, or charging
 	// without a charge clip, and while the sword is being put away. A masked overlay clip
 	// (a Slash made for the upper body) leaves the legs to Walk or Run.
-	const bool bUpperBusy = BlockPose > 0.05f || ActWeight() > 0.f || (bCharging && !bChargeClip) || SheatheAnim >= 0.f;
+	const bool bUpperBusy = !OnceC && !DeathC && !DodgeC && (BlockPose > 0.05f || (ActWeight() > 0.f && !bActClip) || (bCharging && !bChargeClip) || SheatheAnim >= 0.f);
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
 	AnimOver.Evaluate(Pose);
+	// Face parts: face clip > overlay > base > blink and rest (later layers write over earlier ones).
+	if (FaceNames.Num() > 0) { AnimFace.Evaluate(Pose, &FaceNames); }
 	if (Pose.Num() > 0) { ApplyClipPose(Pose); }
 	UpdateClipShows(Pose);
+	ApplyFaceVisibility(Pose);
 }
 
 void ACMHero::UpdateClipShows(const TMap<FName, FBonePose>& Pose)
@@ -194,6 +413,7 @@ void ACMHero::UpdateClipShows(const TMap<FName, FBonePose>& Pose)
 		const TWeakObjectPtr<USceneComponent>* CP = AnimBones.Find(B);
 		USceneComponent* C = CP ? CP->Get() : nullptr;
 		if (!C || B == TEXT("Bow") || B == TEXT("Arrow")) continue; // TickBow sets these every frame
+		if (FaceNames.Contains(B)) continue; // the face's own rest and blink (ApplyFaceVisibility)
 		bool bVis = true;
 		if (B == TEXT("Shield")) { bVis = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]) != nullptr; }
 		C->SetVisibility(bVis, true); // the lantern's light is re-set by TickLantern every frame
@@ -214,7 +434,7 @@ void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 		const FBonePose& P = It.Value;
 		if (Bone == RootTrack)
 		{
-			if (DodgeTime >= 0.f || bDead) continue;
+			if ((DodgeTime >= 0.f && !bDodgeClip) || (bDead && !bDeathClip)) continue;
 			FVector L = BodyRoot->GetRelativeLocation();
 			const FVector Base(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 			const FVector Off = (L - Base) / FMath::Max(0.01f, HeroScale);
@@ -287,8 +507,46 @@ void ACMHero::OnClipEvent(FName Event)
 	UE_LOG(LogCrystal, Verbose, TEXT("Clip event %s"), *E);
 }
 
-void ACMHero::CMAnimPlay(const FString& Clip)
+void ACMHero::CMAnimPlay(const FString& A, const FString& B, const FString& C)
 {
+	const bool bRigForm = !B.IsEmpty() && (A == TEXT("Hero") || A == TEXT("Puppy"));
+	if (bRigForm && !C.IsEmpty())
+	{
+		// On a live layer: CMAnimPlay <Rig> <Clip> base|overlay|face.
+		FLibrary::Get().Poll(true);
+		bAnimPreview = false;
+		AnimPreviewLayer.Weight = AnimPreviewLayer.TargetWeight = 0.f;
+		const FString L = C.ToLower();
+		const bool bNone = B == TEXT("None");
+		if (A == TEXT("Puppy"))
+		{
+			if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->ForceReact(bNone ? NAME_None : FName(*B)); }
+			return;
+		}
+		if (L == TEXT("face"))
+		{
+			if (bNone) { ReqFace = NAME_None; return; }
+			if (PlayClip(FName(*B), EClipLayer::Face, TEXT("CMAnimPlay"))) { bReqFaceLoop = true; }
+		}
+		else if (L == TEXT("overlay"))
+		{
+			if (bNone) { ReqOver = NAME_None; return; }
+			PlayClip(FName(*B), EClipLayer::Overlay, TEXT("CMAnimPlay"));
+		}
+		else
+		{
+			if (bNone) { OnceBase = NAME_None; return; }
+			PlayClip(FName(*B), EClipLayer::Base, TEXT("CMAnimPlay"));
+		}
+		return;
+	}
+	if (bRigForm && A == TEXT("Puppy"))
+	{
+		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->ForceReact(B == TEXT("None") ? NAME_None : FName(*B)); }
+		return;
+	}
+	// One clip alone on the hero (the Stage's preview): CMAnimPlay <Clip> or CMAnimPlay Hero <Clip>.
+	const FString Clip = bRigForm ? B : A;
 	if (Clip.IsEmpty() || Clip == TEXT("None"))
 	{
 		bAnimPreview = false;
@@ -305,6 +563,196 @@ void ACMHero::CMAnimPlay(const FString& Clip)
 	AnimPreviewLayer.Rig = TEXT("Hero");
 	AnimPreviewLayer.Current = FName(*Clip); AnimPreviewLayer.Previous = NAME_None;
 	AnimPreviewLayer.Time = 0.f; AnimPreviewLayer.Fade = 1.f; AnimPreviewLayer.Rate = 1.f;
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.8.0: clips at moments the game already has (each only when its clip exists)
+// ---------------------------------------------------------------------------------------------
+
+bool ACMHero::HasClip(FName Clip) const
+{
+	return FLibrary::Get().Find(TEXT("Hero"), Clip) != nullptr;
+}
+
+bool ACMHero::PlayClip(FName Clip, EClipLayer Layer, const TCHAR* Why, float Hold)
+{
+	static const TCHAR* LayerNames[] = { TEXT("base"), TEXT("overlay"), TEXT("face") };
+	const FClip* C = FLibrary::Get().Find(TEXT("Hero"), Clip);
+	if (!C)
+	{
+		UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s absent (%s)"), *Clip.ToString(), Why);
+		return false;
+	}
+	switch (Layer)
+	{
+	case EClipLayer::Base:
+		OnceBase = Clip; OnceBaseHold = FMath::Max(0.f, Hold); bOnceBaseStarted = false; bOnceCancelOnMove = Hold <= 0.f;
+		break;
+	case EClipLayer::Overlay:
+		ReqOver = Clip; bReqOverStarted = false;
+		break;
+	case EClipLayer::Face:
+		ReqFace = Clip; bReqFaceStarted = false; bReqFaceLoop = false;
+		break;
+	}
+	UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s played on %s (%s)"), *Clip.ToString(), LayerNames[(int32)Layer], Why);
+	return true;
+}
+
+bool ACMHero::OnceBlocksLoco() const
+{
+	return !OnceBase.IsNone();
+}
+
+FName ACMHero::ActClipName() const
+{
+	switch (ActKind)
+	{
+	case ActHurt: return TEXT("Hurt");
+	case ActPotion: return TEXT("Potion");
+	case ActCast: return TEXT("Cast");
+	default: return NAME_None;
+	}
+}
+
+bool ACMHero::NearEnemy(float Range) const
+{
+	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead() || It->IsHidden()) continue;
+		if (FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < Range) return true;
+	}
+	return false;
+}
+
+void ACMHero::TickClipTriggers(float DeltaSeconds, float Speed)
+{
+	FLibrary& Lib = FLibrary::Get();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bInput = !FMath::IsNearlyZero(InputRight) || !FMath::IsNearlyZero(InputUp) || bAttackHeld;
+	const bool bActing = SwingTime >= 0.f || DodgeTime >= 0.f || SpinTime >= 0.f || ActTime >= 0.f;
+	const bool bDialogue = IsInDialogue();
+
+	// A once clip on the base gives way to any input (a fanfare only once its pose is being held).
+	if (!OnceBase.IsNone() && (bInput || Speed >= 30.f))
+	{
+		const FClip* C = Lib.Find(TEXT("Hero"), OnceBase);
+		const bool bInHold = C && bOnceBaseStarted && AnimBase.Current == OnceBase && AnimBase.Time >= C->Duration;
+		if (bOnceCancelOnMove || bInHold) { OnceBase = NAME_None; }
+	}
+	if (bActClip && ActTime < 0.f) { bActClip = false; }
+
+	// Idle fidgets: after 8 to 12 s standing about out of a fight.
+	const bool bIdle = Speed < 30.f && !bDead && !bDialogue && !bActing && !bInput && !bCutsceneLock && OnceBase.IsNone() && ReqOver.IsNone()
+		&& GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround() && DrownTime < 0.f;
+	if (!bIdle) { IdleClock = 0.f; }
+	else
+	{
+		IdleClock += DeltaSeconds;
+		if (IdleClock >= NextFidget)
+		{
+			IdleClock = 0.f;
+			NextFidget = FMath::FRandRange(8.f, 12.f);
+			if (!NearEnemy(1200.f))
+			{
+				static const TCHAR* Fidgets[] = { TEXT("IdleStretch"), TEXT("IdleYawn"), TEXT("IdleScratchHead"), TEXT("IdleKickDirt"), TEXT("IdleShiftWeight"), TEXT("LookAround") };
+				TArray<FName> Have;
+				for (const TCHAR* F : Fidgets) { if (Lib.Find(TEXT("Hero"), F) && FName(F) != LastFidget) { Have.Add(F); } }
+				if (Have.Num() == 0 && !LastFidget.IsNone() && Lib.Find(TEXT("Hero"), LastFidget)) { Have.Add(LastFidget); } // only one exists
+				if (Have.Num() > 0)
+				{
+					LastFidget = Have[FMath::RandRange(0, Have.Num() - 1)];
+					PlayClip(LastFidget, EClipLayer::Base, TEXT("idle fidget"));
+				}
+				else { UE_LOG(LogCrystal, Log, TEXT("Clip trigger: IdleFidget absent (idle fidget)")); }
+			}
+		}
+	}
+
+	// Wave to a villager in front of him as he passes.
+	if (Now >= NextWaveScan)
+	{
+		NextWaveScan = Now + 0.4;
+		const bool bCanWave = !bDead && !bDialogue && !bCutsceneLock && bSwordSheathed && !bAttackHeld && ChargeProgress <= 0.f && !bActing
+			&& Now >= NextWaveAllowed && ReqOver.IsNone() && OnceBase.IsNone();
+		if (bCanWave && !NearEnemy(1200.f))
+		{
+			const FVector Fwd = GetFacing().GetSafeNormal2D();
+			for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It)
+			{
+				const FVector To = (It->GetActorLocation() - GetActorLocation()) * FVector(1, 1, 0);
+				const float D = To.Size();
+				if (D > 600.f || D < 1.f || FVector::DotProduct(To / D, Fwd) < 0.5f) continue;
+				const TWeakObjectPtr<AActor> Key(*It);
+				if (const double* Cd = WaveCooldown.Find(Key); Cd && Now < *Cd) continue;
+				WaveCooldown.Add(Key, Now + 60.0); // one chance per villager a minute
+				if (FMath::FRand() < 0.4f || CVarWaveAlways.GetValueOnGameThread() != 0)
+				{
+					NextWaveAllowed = Now + 15.0;
+					if (PlayClip(TEXT("Wave"), EClipLayer::Overlay, TEXT("villager in front")))
+					{
+						if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("PlayBow"), 60.f, TEXT("hero waves")); }
+					}
+				}
+				break;
+			}
+		}
+	}
+
+	// Dialogue: Talk and FaceTalk play by themselves; the puppy tilts its head.
+	if (bDialogue && !bWasInDialogue)
+	{
+		UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Talk %s, FaceTalk %s (dialogue)"), Lib.Find(TEXT("Hero"), TEXT("Talk")) ? TEXT("played") : TEXT("absent"),
+			Lib.Find(TEXT("Hero"), TEXT("FaceTalk")) ? TEXT("played") : TEXT("absent"));
+		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HeadTilt"), 20.f, TEXT("hero talks")); }
+	}
+	bWasInDialogue = bDialogue;
+
+	// Level up: a cheer.
+	if (LevelSeen < 0) { LevelSeen = Level; }
+	if (Level > LevelSeen)
+	{
+		LevelSeen = Level;
+		if (OnceBase.IsNone() && !bDead) { PlayClip(TEXT("Cheer"), EClipLayer::Base, TEXT("level up")); }
+		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HappyHop"), 10.f, TEXT("level up")); }
+	}
+}
+
+void ACMHero::OnPickedUp()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextPickUpClip || bDead || !ReqOver.IsNone()) return;
+	NextPickUpClip = Now + 1.5;
+	// Items fly to him and he does not stop: only an upper-body (masked) clip may play.
+	const FClip* C = FLibrary::Get().Find(TEXT("Hero"), TEXT("PickUp"));
+	if (C && C->Mask.Num() == 0) { UE_LOG(LogCrystal, Log, TEXT("Clip trigger: PickUp skipped (the clip has no mask)")); return; }
+	PlayClip(TEXT("PickUp"), EClipLayer::Overlay, TEXT("picked something up"));
+}
+
+void ACMHero::OnDoorLocked()
+{
+	if (OnceBase.IsNone() && !bDead) { PlayClip(TEXT("DoorLocked"), EClipLayer::Base, TEXT("locked door")); }
+	if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HeadTilt"), 20.f, TEXT("locked door")); }
+}
+
+void ACMHero::OnBossBeaten()
+{
+	TArray<FName> Have;
+	for (const TCHAR* F : { TEXT("Fanfare1"), TEXT("Fanfare2"), TEXT("Fanfare3"), TEXT("Fanfare4") }) { if (HasClip(F)) { Have.Add(F); } }
+	if (Have.Num() > 0 && !bDead)
+	{
+		const FName Pick = Have[FMath::RandRange(0, Have.Num() - 1)];
+		// Held until the boss chest has come (about 6 s after the fall).
+		const FClip* C = FLibrary::Get().Find(TEXT("Hero"), Pick);
+		PlayClip(Pick, EClipLayer::Base, TEXT("boss beaten"), FMath::Max(0.5f, 6.f - (C ? C->Duration : 0.f)));
+	}
+	else { UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Fanfare absent (boss beaten)")); }
+	if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("Celebrate"), 0.f, TEXT("boss beaten")); }
+}
+
+void ACMHero::OnDialogueChoice(int32 Choice)
+{
+	PlayClip(Choice == 0 ? FName(TEXT("Nod")) : FName(TEXT("HeadShake")), EClipLayer::Overlay, TEXT("dialogue choice"));
 }
 
 void ACMHero::CMAnimTest()
@@ -412,11 +860,13 @@ void ACMHero::TickAnimPreview()
 	PreviewCapture->SetWorldLocationAndRotation(Target + Dir * CVarPreviewDist.GetValueOnGameThread() * HeroScale, (-Dir).Rotation());
 	if (J.Phase == 0)
 	{
-		// Pose this frame now; it is drawn on the next tick.
+		// Set the time; the next tick poses it, and the one after captures it, so the skinned body
+		// (posed after the hero ticks, drawn a tick later) matches the parts and the face.
 		AnimPreviewLayer.Time = J.bSheet ? SheetTime(J, J.Frame / 2) : J.Frame / J.Fps;
 		J.Phase = 1;
 		return;
 	}
+	if (J.Phase == 1) { J.Phase = 2; return; }
 	PreviewCapture->CaptureScene();
 	FlushRenderingCommands();
 	TArray<FColor> Pixels;

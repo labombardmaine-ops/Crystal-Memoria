@@ -190,7 +190,8 @@ void ACMAnimStage::PlacePuppy()
 float ACMAnimStage::SubjectTime() const
 {
 	if (Subject == 1) { return Puppy.IsValid() ? Puppy->StageLayer.Time : 0.f; }
-	return Hero.IsValid() ? Hero->AnimPreviewLayer.Time : 0.f;
+	if (!Hero.IsValid()) return 0.f;
+	return LayerMode == 1 ? Hero->AnimBase.Time : LayerMode == 2 ? Hero->AnimOver.Time : LayerMode == 3 ? Hero->AnimFace.Time : Hero->AnimPreviewLayer.Time;
 }
 
 void ACMAnimStage::Select(int32 NewIndex)
@@ -213,7 +214,12 @@ void ACMAnimStage::PlayCurrent()
 	}
 	ACMHero* H = Hero.Get();
 	if (!H || !Clips.IsValidIndex(Index) || H->IsAnimPreviewBusy()) return;
-	H->CMAnimPlay(Clips[Index]);
+	// Clear the live layers, then play alone or on the chosen layer.
+	H->CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("base"));
+	H->CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("overlay"));
+	H->CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("face"));
+	if (LayerMode == 0) { H->CMAnimPlay(Clips[Index]); }
+	else { H->CMAnimPlay(TEXT("Hero"), Clips[Index], LayerName(LayerMode)); }
 	H->AnimPreviewRate = Speeds[SpeedIdx];
 	H->bAnimPreviewPaused = bPaused;
 }
@@ -284,6 +290,8 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 		auto Pressed = [PC, &bAny](const FKey& K) { const bool b = PC->WasInputKeyJustPressed(K); bAny |= b; return b; };
 		const float Dist0 = Dist, Yaw0 = OrbitYaw, Pitch0 = OrbitPitch, Look0 = LookZ;
 		if (Pressed(EKeys::Tab)) { SetSubject(1 - Subject); }
+		if (Subject == 0 && Pressed(EKeys::L)) { LayerMode = (LayerMode + 1) % 4; Say(FString::Printf(TEXT("Layer: %s"), LayerName(LayerMode)), 1.5f); PlayCurrent(); }
+		if (Pressed(EKeys::Enter)) { PlayCurrent(); }
 		if (Pressed(EKeys::Right) || Pressed(EKeys::Gamepad_DPad_Right)) { Select(Index + 1); }
 		if (Pressed(EKeys::Left) || Pressed(EKeys::Gamepad_DPad_Left)) { Select(Index - 1); }
 		if (Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom))
@@ -424,7 +432,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 			const float T = C->Wrap(SubjectTime());
 			Kit->Text(FString::Printf(TEXT("%.3f / %.2f s  %s  frame %d"), T, C->Duration, C->bLoop ? TEXT("loop") : TEXT("once"), FMath::FloorToInt(T * 30.f + 0.001f)), RX + 16.f * S, RY, Px, UCMUIKit::TextColor);
 			RY += Line;
-			Kit->Text(FString::Printf(TEXT("%s copy  |  speed %gx%s"), C->bStudio ? TEXT("Studio") : TEXT("built-in"), Speeds[SpeedIdx], bPaused ? TEXT("  PAUSED") : TEXT("")), RX + 16.f * S, RY, Px, UCMUIKit::TextColor);
+			Kit->Text(FString::Printf(TEXT("%s copy  |  speed %gx%s  |  layer %s"), C->bStudio ? TEXT("Studio") : TEXT("built-in"), Speeds[SpeedIdx], bPaused ? TEXT("  PAUSED") : TEXT(""), Subject == 1 ? TEXT("alone") : LayerName(LayerMode)), RX + 16.f * S, RY, Px, UCMUIKit::TextColor);
 			RY += Line;
 			Kit->Text(FString::Printf(TEXT("treadmill %s%s  |  sword+shield %s  |  bow %s"), bTreadmill ? TEXT("on") : TEXT("off"),
 				bTreadmill && C->MoveSpeed <= 0.f ? TEXT(" (no moveSpeed)") : TEXT(""), bGear ? TEXT("on") : TEXT("off"), bBow ? TEXT("on") : TEXT("off")), RX + 16.f * S, RY, Kit->FontPx(1.5f), UCMUIKit::TextDim);
@@ -438,6 +446,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 		TEXT("1 2 3 4  or  X: speed 1x 0.5x 0.25x 0.1x      T  or  Y: treadmill"),
 		TEXT("G  or  pad B: sword and shield      B  or  LT: bow      P  or  View: save contact sheet"),
 		TEXT("A/D orbit   W/S zoom   R/F tilt   Q/E height   Home: reset   (right stick: orbit, zoom)"),
+		TEXT("L: play alone / on the base / overlay / face layer (over his idle)      Enter: play again"),
 	};
 	const float KH = UE_ARRAY_COUNT(Keys) * Line + 20.f * S;
 	const float KY = Canvas->ClipY - KH - 24.f * S;

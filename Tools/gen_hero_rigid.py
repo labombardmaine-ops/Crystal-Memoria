@@ -93,6 +93,26 @@ class Body:
         self.mem = {b: lab == i for b, i in BI.items()}
         self.ball_r = {}
         self._caps_and_balls()
+        self.face = self._carve_face()
+
+    def _carve_face(self):
+        """v0.8.0 face rig (Tools/hero/FaceRig.json, cm-face v1 from the Animation Studio): the painted
+        eyes, brows and mouth on the Head are recoloured to skin; the game draws separate face parts
+        (eyes, lids, brows, mouths...) over them, children of Head, that clips can swap and move."""
+        path = os.path.join(HERE, 'hero', 'FaceRig.json')
+        if not os.path.exists(path):
+            return None
+        face = json.load(open(path))
+        lo = np.argwhere(self.mem['Head']).min(0)
+        skin = face['headCarve']['skinColour']
+        n = 0
+        for x, y, z in face['headCarve']['cells']:
+            i, j, k = lo + np.array([x, y, z])
+            if self.g[i, j, k] > 0:
+                self.g[i, j, k] = skin
+                n += 1
+        print(f'face: recoloured {n} painted face cells on Head to skin ({len(face["parts"])} face parts)')
+        return face
 
     def centre_cm(self, ijk):
         return (np.asarray(ijk, float) + 0.5 - self.pivot) * V
@@ -523,12 +543,34 @@ def export_cmmodel(body, path):
             part['ballRadius'] = round(float(body.ball_r[b]), 3)
         counts[b] = int((grid > 0).sum())
         parts.append(part)
+    palette = [list(c) for c in src['palette']]
+    names = list(src['colorNames'])
+    if body.face:
+        # Face parts: 1 voxel thick, cells given as [y, z, colour] in the Head grid.
+        for fp in body.face['parts']:
+            ys = [c[0] for c in fp['cells']]
+            zs = [c[1] for c in fp['cells']]
+            grid = np.zeros(fp['size'], np.uint8)
+            for y, z, c in fp['cells']:
+                grid[0, y - min(ys), z - min(zs)] = c
+            parts.append({'name': fp['name'], 'parent': fp['parent'], 'size': fp['size'], 'pivot': fp['pivot'],
+                          'offset': fp['offset'], 'scale': [1, 1, 1], 'hidden': bool(fp['hidden']), 'glow': False,
+                          'face': True, 'voxels': rle(grid)})
+            counts[fp['name']] = int((grid > 0).sum())
+        for k, rgb in body.face['palette'].items():
+            i = int(k)
+            while len(palette) <= i:
+                palette.append([0, 0, 0])
+                names.append('')
+            if palette[i] == [0, 0, 0] and i > 0:
+                palette[i] = list(rgb)
+                names[i] = '#%02X%02X%02X' % tuple(rgb)
     model = {
         'format': 'cm-model', 'version': 1, 'id': 'hero-rig', 'name': 'Hero Rig (rigid parts)',
         'kind': 'hero', 'source': 'Tools/gen_hero_rigid.py from ' + src.get('workshopVersion', 'HeroTest3'),
         'voxelSize': 3, 'bodyScale': 0.85,
         'units': 'pivot/offset in 3 cm voxels at 100% scale; game scales the whole body by bodyScale',
-        'palette': src['palette'], 'colorNames': src['colorNames'],
+        'palette': palette, 'colorNames': names,
         'parts': parts,
         'gear': [
             {'name': 'Sword', 'parent': 'HandR', 'note': 'held in the right fist'},

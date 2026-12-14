@@ -1,4 +1,4 @@
-﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Characters/CMHero.h"
 #include "Characters/CMNPC.h"
@@ -14,6 +14,11 @@
 #include "World/CMChest.h"
 #include "Characters/CMEnemy.h"
 #include "World/CMMemoryCrystal.h"
+#include "World/CMDayNight.h"
+#include "Characters/CMAnimClip.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Paths.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -396,6 +401,9 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
 		T->Steps.Add(Wait(0.4f));
+		// File 2 already used (an earlier run saved there): the overwrite question starts on No, so pick Yes.
+		T->Steps.Add([Menu, Key](float) { if (Menu->IsOpen()) { Key(EKeys::Gamepad_DPad_Left); } return true; });
+		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([Menu, Key](float) { if (Menu->IsOpen()) { Key(EKeys::Gamepad_FaceButton_Bottom); } return true; }); // yes to overwrite
 		T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([this, T, Menu, Msg, WC](float) {
@@ -528,6 +536,168 @@ void ACMHero::CMTest071(int32 Which)
 			for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (It->bBossChest) { C = *It; } }
 			T->Check(C && C->IsOpened(), TEXT("the boss chest opens"));
 			T->Check(HasBoots(), TEXT("it holds the boots"));
+			return true; });
+	}
+
+	else if (Which == 8)
+	{
+		// --- v0.8.0 clip triggers and the face: each moment behaves as before without its clip, and
+		// plays the clip when there is one (stand-in clips from Tools/anim/make_trigger_test_clips.py
+		// in Saved/TestClips; cm.Anim.ExchangeDir is pointed there and put back at the end). ---
+		IConsoleVariable* Ex = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Anim.ExchangeDir"));
+		if (!Ex) { UE_LOG(LogCrystal, Warning, TEXT("T071: no cm.Anim.ExchangeDir")); return; }
+		const FString OldEx = Ex->GetString();
+		const FString Full = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClips"));
+		const FString Empty = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClipsEmpty"));
+		IFileManager::Get().MakeDirectory(*Empty, true);
+		auto UseDir = [Ex](const FString& D) { Ex->Set(*D, ECVF_SetByConsole); CMAnim::FLibrary::Get().Poll(true); };
+		auto Shown = [this](const TCHAR* P) { return IsFacePartShown(FName(P)); };
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		TSharedRef<bool> bSaw = MakeShared<bool>(false);
+		TSharedRef<FVector> Start = MakeShared<FVector>();
+		TSharedRef<TWeakObjectPtr<ACMNPC>> Talker = MakeShared<TWeakObjectPtr<ACMNPC>>();
+		auto StandFacing = [this](AActor* A, float Dist) -> bool
+		{
+			for (int32 K = 0; K < 16; ++K)
+			{
+				const float Ang = K * 22.5f;
+				const FVector P = A->GetActorLocation() + FRotator(0, Ang, 0).RotateVector(FVector(Dist, 0, 0));
+				SetActorLocation(FVector(P.X, P.Y, A->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = Ang + 180.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				if (Dist > 200.f || FindInteractTarget() == A) return true;
+			}
+			return false;
+		};
+
+		// Without clips: nothing new happens.
+		T->Steps.Add([this, T, UseDir, Empty](float) {
+			UseDir(Empty);
+			Health = MaxHealth; Stamina = MaxStamina;
+			CMGoto(38, 60);
+			T->Check(FaceNames.Num() == 21, FString::Printf(TEXT("21 face parts on the head (%d)"), FaceNames.Num()));
+			T->Check(!HasClip(TEXT("ChestOpenSmall")) && !HasClip(TEXT("Wave")) && !HasClip(TEXT("FaceSmile")), TEXT("no trigger clips in the empty folder"));
+			return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, T, Pup](float) {
+			T->Check(!PlayClip(TEXT("ChestOpenSmall"), EClipLayer::Base, TEXT("test")) && OnceBase.IsNone(), TEXT("absent: a chest clip plays nothing"));
+			StartAct(ActHurt, 0.34f);
+			T->Check(!bActClip && ReqOver.IsNone() && ReqFace.IsNone(), TEXT("absent: Hurt stays the procedural flinch, no face clip"));
+			OnDoorLocked();
+			T->Check(OnceBase.IsNone(), TEXT("absent: the locked door plays nothing"));
+			T->Check(Pup() && !Pup()->React(TEXT("HappyHop"), 0.f, TEXT("test")), TEXT("absent: the puppy has no HappyHop to play"));
+			return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Shown](float) {
+			T->Check(Shown(TEXT("EyeL")) && Shown(TEXT("EyeR")) && Shown(TEXT("BrowL")) && Shown(TEXT("MouthNeutral")) && !Shown(TEXT("MouthSmile")) && !Shown(TEXT("TearL")),
+				TEXT("rest face: eyes, brows and the plain mouth shown, the rest hidden"));
+			return true; });
+		T->Steps.Add([T, Shown, bSaw](float In) -> bool {
+			// Auto-blink within 7 s: closed eyes shown while the open ones hide.
+			if (Shown(TEXT("EyeClosedL")) && !Shown(TEXT("EyeL"))) { *bSaw = true; }
+			if (*bSaw || In > 7.f) { T->Check(*bSaw, FString::Printf(TEXT("he blinks by himself (%.1f s)"), In)); return true; }
+			return false; });
+
+		// With the stand-in clips.
+		T->Steps.Add([this, T, UseDir, Full](float) {
+			UseDir(Full);
+			T->Check(HasClip(TEXT("ChestOpenSmall")) && HasClip(TEXT("FaceSmile")), FString::Printf(TEXT("stand-in clips loaded from %s"), *Full));
+			T->Check(PlayClip(TEXT("ChestOpenSmall"), EClipLayer::Base, TEXT("test")), TEXT("present: a chest clip is accepted on the base"));
+			return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T](float) { T->Check(AnimBase.Current == TEXT("ChestOpenSmall"), FString::Printf(TEXT("the base plays it (%s)"), *AnimBase.Current.ToString())); return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this, T](float) {
+			T->Check(OnceBase.IsNone() && AnimBase.Current == TEXT("Idle"), FString::Printf(TEXT("once over, back to Idle (%s)"), *AnimBase.Current.ToString()));
+			PlayClip(TEXT("Wave"), EClipLayer::Overlay, TEXT("test"));
+			return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T](float) { T->Check(AnimOver.Current == TEXT("Wave") && AnimOver.TargetWeight > 0.f, TEXT("an overlay clip plays over the idle")); return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([this, T](float) {
+			T->Check(AnimOver.TargetWeight <= 0.f, TEXT("and blends back out when it ends"));
+			CMAnimPlay(TEXT("Hero"), TEXT("FaceSmile"), TEXT("face"));
+			return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this, T, Shown](float) {
+			T->Check(Shown(TEXT("MouthSmile")) && Shown(TEXT("EyeHappyL")) && !Shown(TEXT("MouthNeutral")) && !Shown(TEXT("EyeL")), TEXT("CMAnimPlay Hero FaceSmile face: the smile shows over the idle"));
+			CMAnimPlay(TEXT("Hero"), TEXT("None"), TEXT("face"));
+			return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this, T, Shown](float) {
+			T->Check(!Shown(TEXT("MouthSmile")) && Shown(TEXT("MouthNeutral")) && Shown(TEXT("EyeL")), TEXT("face layer off: back to the rest face"));
+			StartAct(ActHurt, 0.34f);
+			T->Check(bActClip && ReqOver == TEXT("Hurt") && ReqFace == TEXT("FacePain"), TEXT("present: Hurt plays its clip and FacePain"));
+			return true; });
+		T->Steps.Add(Wait(0.25f));
+		T->Steps.Add([this, T, Shown, Start](float) {
+			T->Check(Shown(TEXT("TearL")) && Shown(TEXT("MouthGrit")), TEXT("the pain face shows"));
+			*Start = GetActorLocation(); Stamina = MaxStamina;
+			OnDodge(FInputActionValue());
+			return true; });
+		T->Steps.Add(Wait(0.15f));
+		T->Steps.Add([this, T](float) { T->Check(DodgeTime >= 0.f && AnimBase.Current == TEXT("Dodge"), FString::Printf(TEXT("the roll plays the Dodge clip (%s)"), *AnimBase.Current.ToString())); return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, T, Start](float) {
+			T->Check(FVector::Dist2D(*Start, GetActorLocation()) > 100.f, FString::Printf(TEXT("and still moves him as before (%.0f cm)"), FVector::Dist2D(*Start, GetActorLocation())));
+			NextFidget = 1.f; IdleClock = 0.f; LastFidget = NAME_None;
+			return true; });
+		T->Steps.Add(Wait(1.6f));
+		T->Steps.Add([this, T](float) {
+			T->Check(AnimBase.Current == TEXT("IdleStretch") || AnimBase.Current == TEXT("IdleYawn"), FString::Printf(TEXT("standing about plays an idle fidget (%s)"), *AnimBase.Current.ToString()));
+			InputUp = 1.f;
+			return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([this, T](float) { InputUp = 0.f; T->Check(OnceBase.IsNone(), TEXT("moving cancels it")); return true; });
+		T->Steps.Add([this, T, StandFacing, Talker](float) {
+			ACMNPC* Best = nullptr;
+			for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (It->GetShopKind().IsNone()) { Best = *It; break; } }
+			*Talker = Best;
+			T->Check(Best && StandFacing(Best, 110.f), TEXT("standing at a villager"));
+			if (Best) { CMInteract(); }
+			return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([this, T, Pup](float) {
+			T->Check(IsInDialogue() && AnimBase.Current == TEXT("Talk") && AnimFace.Current == TEXT("FaceTalk"), FString::Printf(TEXT("talking plays Talk and FaceTalk (%s, %s)"), *AnimBase.Current.ToString(), *AnimFace.Current.ToString()));
+			return true; });
+		T->Steps.Add([this](float In) -> bool {
+			ACMGameMode* G = GetWorld()->GetAuthGameMode<ACMGameMode>();
+			if (G && G->IsDialogueOpen()) { if (FMath::Fmod(In, 0.5f) < 0.06f) { if (G->IsDialogueChoosing()) { G->ChooseDialogue(1); } else { G->AdvanceDialogue(); } } return In > 10.f; }
+			return true; });
+		T->Steps.Add([this, T, StandFacing, Talker](float) {
+			// The wave: a villager in front within 6 m (made certain for the test).
+			IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Anim.WaveAlways"))->Set(1, ECVF_SetByConsole);
+			WaveCooldown.Reset(); NextWaveAllowed = 0.0; NextWaveScan = 0.0; ReqOver = NAME_None;
+			if (Talker->IsValid()) { StandFacing(Talker->Get(), 350.f); }
+			return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			if (AnimOver.Current == TEXT("Wave") && AnimOver.TargetWeight > 0.f) { T->Check(true, TEXT("passing a villager in front: he waves")); return true; }
+			if (In > 2.f) { T->Check(false, FString::Printf(TEXT("passing a villager in front: he waves (overlay %s)"), *AnimOver.Current.ToString())); return true; }
+			return false; });
+		T->Steps.Add(Wait(1.f)); // land after the teleport (a fall ends a once clip)
+		T->Steps.Add([this, T, Pup](float) {
+			IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Anim.WaveAlways"))->Set(0, ECVF_SetByConsole);
+			ACMHouseDoor* Door = nullptr;
+			for (TActorIterator<ACMHouseDoor> It(GetWorld()); It; ++It) { Door = *It; break; }
+			T->Check(Door != nullptr, TEXT("a house door to rattle"));
+			if (Door) { Door->Interact(this); }
+			return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) {
+			T->Check(AnimBase.Current == TEXT("DoorLocked"), FString::Printf(TEXT("a locked door plays DoorLocked (%s)"), *AnimBase.Current.ToString()));
+			if (ACMPuppy* P = Pup()) { P->ResetReactions(); T->Check(P->React(TEXT("HappyHop"), 0.f, TEXT("test")), TEXT("present: the puppy reacts")); }
+			return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([this, T, Pup](float) {
+			T->Check(Pup() && Pup()->CurrentReaction() == TEXT("HappyHop"), FString::Printf(TEXT("its reaction layer plays HappyHop (%s)"), Pup() ? *Pup()->CurrentReaction().ToString() : TEXT("-")));
+			CMDie();
+			return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this, T](float) { T->Check(bDead && AnimBase.Current == TEXT("Death"), FString::Printf(TEXT("falling plays the Death clip (%s)"), *AnimBase.Current.ToString())); return true; });
+		T->Steps.Add(Wait(3.f));
+		T->Steps.Add([this, T, UseDir, OldEx](float) {
+			T->Check(!bDead, TEXT("and he is back up as before"));
+			UseDir(OldEx);
+			T->Check(!HasClip(TEXT("ChestOpenSmall")) || CMAnim::FLibrary::Get().ExchangeFolder() != TEXT(""), TEXT("exchange folder put back"));
 			return true; });
 	}
 

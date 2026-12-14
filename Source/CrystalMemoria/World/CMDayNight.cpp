@@ -514,6 +514,7 @@ void ACMHouseDoor::Interact(ACMHero* Hero)
 	if (Now < NextShake) return;
 	NextShake = Now + 0.6f;
 	CMSfx::Play(this, TEXT("Locked"), 0.7f, 1.f, 0.05f);
+	if (Hero) { Hero->OnDoorLocked(); }
 }
 
 void ACMDayNight::SetCloudsHidden(bool bHide)

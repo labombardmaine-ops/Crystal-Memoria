@@ -701,6 +701,7 @@ void ACMHero::BuildBody()
 	ShieldPart->SetRelativeScale3D(FVector(GearScale));
 	BuildBow();
 	SetupSkelBody();
+	BuildFace();
 	BindAnimBones();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
@@ -936,6 +937,7 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 				{ NSLOCTEXT("CM", "ShopBuy", "Buy"), NSLOCTEXT("CM", "ShopLeave", "Leave") },
 				[Self, Shop, Title](int32 Choice)
 				{
+					if (Self.IsValid()) { Self->OnDialogueChoice(Choice); }
 					if (Choice != 0 || !Self.IsValid()) return;
 					if (ACMPlayerController* PC = Cast<ACMPlayerController>(Self->GetController()))
 					{
@@ -956,7 +958,23 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 	{
 		BodyYaw = (Chest->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
-		StartAct(ActInteract, 0.45f);
+		// v0.8.0: a chest clip by size and by the side he opens it from (the lock is on the front, +X).
+		const bool bBig = Chest->bBossChest;
+		const FVector ToHero = (GetActorLocation() - Chest->GetActorLocation()).GetSafeNormal2D();
+		const float Dot = FVector::DotProduct(ToHero, Chest->GetActorForwardVector().GetSafeNormal2D());
+		const FString Base = bBig ? TEXT("ChestOpenBig") : TEXT("ChestOpenSmall");
+		TArray<FString> Try;
+		if (Dot < -0.5f) { Try = { Base + TEXT("Back"), Base + TEXT("Side"), Base }; }
+		else if (Dot < 0.5f) { Try = { Base + TEXT("Side"), Base }; }
+		else { Try = { Base }; }
+		bool bClip = false;
+		for (const FString& T : Try) { if (bClipsEnabled && HasClip(FName(*T))) { bClip = PlayClip(FName(*T), EClipLayer::Base, Dot < -0.5f ? TEXT("chest, from behind") : Dot < 0.5f ? TEXT("chest, from the side") : TEXT("chest, from the front")); break; } }
+		if (!bClip)
+		{
+			UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s absent (chest, %s)"), *Try[0], Dot < -0.5f ? TEXT("from behind") : Dot < 0.5f ? TEXT("from the side") : TEXT("from the front"));
+			StartAct(ActInteract, 0.45f);
+		}
+		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HappyHop"), 10.f, TEXT("chest opened")); }
 		Chest->Open(this);
 	}
 	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
@@ -1923,6 +1941,11 @@ ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 		Flash(1.f, FLinearColor(1.f, 0.3f, 0.3f));
 		HurtFrom = (-Hit.Direction).GetSafeNormal2D();
 		StartAct(ActHurt, 0.34f);
+		if (ACMPuppy* P = ACMPuppy::Get(GetWorld()))
+		{
+			if (Health < MaxHealth * 0.25f) { P->React(TEXT("Whimper"), 25.f, TEXT("hero low on HP")); }
+			else if (HPBefore - Health >= MaxHealth * 0.25f) { P->React(TEXT("Cower"), 20.f, TEXT("hero badly hurt")); }
+		}
 	}
 	return R;
 }
@@ -2108,6 +2131,9 @@ void ACMHero::Die(const FCMHit& Hit)
 {
 	Super::Die(Hit);
 	bAttackHeld = false;
+	OnceBase = NAME_None; ReqOver = NAME_None;
+	UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Death %s (defeat)"), (bClipsEnabled && HasClip(TEXT("Death"))) ? TEXT("played on base") : TEXT("absent"));
+	if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("Whimper"), 0.f, TEXT("hero down")); }
 	CMSfx::Play(this, TEXT("HeroDeath"), 0.8f, 1.f, 0.f);
 	CMSfx::DuckMusic(this, 0.3f, 2.5f);
 	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->OnHeroDied(this); }
@@ -2218,7 +2244,13 @@ void ACMHero::Tick(float DeltaSeconds)
 	ApplyDepthOfField();
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->PlayTime += DeltaSeconds; }
 
-	if (bDead) { AnimateDeath(DeltaSeconds); return; }
+	if (bDead)
+	{
+		// v0.8.0: a Death clip, when the Studio made one, replaces the procedural fall.
+		if (bClipsEnabled && HasClip(TEXT("Death"))) { ApplyClips(DeltaSeconds, 0.f); }
+		else { AnimateDeath(DeltaSeconds); }
+		return;
+	}
 	if (UpdateWater(DeltaSeconds)) return;
 
 	// MP regen.
@@ -2483,7 +2515,7 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 
 	// One-shot actions over the arms: bow, spell, potion, reaching out, a flinch when hurt.
 	const float AW = ActWeight();
-	if (AW > 0.f && SwingTime < 0.f && SpinTime < 0.f && DodgeTime < 0.f)
+	if (AW > 0.f && SwingTime < 0.f && SpinTime < 0.f && DodgeTime < 0.f && !bActClip)
 	{
 		switch (ActKind)
 		{
@@ -2544,9 +2576,10 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 
 	AnimateFollowThrough(DeltaSeconds, Moving, WalkPhase);
 	// v0.8.0: clips over the procedural pose, then the bow string follows the hands.
-	TickAnimPreview();
 	ApplyClips(DeltaSeconds, Speed);
 	TickBow(DeltaSeconds);
+	// After the clips: the capture then sees every part (face and gear included) in the clip's pose.
+	TickAnimPreview();
 	LockTarget = (bDead || bCutsceneLock) ? nullptr : FindLockTarget();
 }
 
@@ -2650,6 +2683,11 @@ void ACMHero::StartAct(uint8 Kind, float Duration)
 	ActKind = Kind;
 	ActTime = 0.f;
 	ActDuration = FMath::Max(0.05f, Duration);
+	// v0.8.0: a Hurt, Potion or Cast clip replaces the procedural move when the Studio made one.
+	bActClip = false;
+	const FName Clip = ActClipName();
+	if (bClipsEnabled && !Clip.IsNone()) { bActClip = PlayClip(Clip, EClipLayer::Overlay, TEXT("act")); }
+	if (Kind == ActHurt && bClipsEnabled) { PlayClip(TEXT("FacePain"), EClipLayer::Face, TEXT("hurt")); }
 	UE_LOG(LogCrystal, Verbose, TEXT("Hero act %d for %.2fs (swing %.2f spin %.2f dodge %.2f)"), Kind, ActDuration, SwingTime, SpinTime, DodgeTime);
 }
 
@@ -2665,7 +2703,14 @@ float ACMHero::ActWeight() const
 void ACMHero::PoseRoll(float DeltaSeconds)
 {
 	const float Base = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	if (DodgeTime >= 0.f)
+	if (DodgeTime >= 0.f && bClipsEnabled && HasClip(TEXT("Dodge")))
+	{
+		// The Dodge clip poses the roll (ApplyClips); the body starts upright on its feet.
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		BodyRoot->SetRelativeLocation(FVector(0, 0, Base));
+		bRollPosed = true;
+	}
+	else if (DodgeTime >= 0.f)
 	{
 		// A forward roll round the tucked body's middle: one full turn over the dodge.
 		const float K = FMath::Clamp(DodgeTime / DodgeDuration, 0.f, 1.f);

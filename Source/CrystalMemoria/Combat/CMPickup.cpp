@@ -91,6 +91,7 @@ void ACMPickup::Tick(float DeltaSeconds)
 			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); CMSfx::Play(this, TEXT("Coin"), 0.45f, 1.f, 0.04f); }
 			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 0.85f, 0.f); }
 			else { Hero->Heal(Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 1.f, 0.02f); }
+			Hero->OnPickedUp();
 			Destroy();
 			return;
 		}

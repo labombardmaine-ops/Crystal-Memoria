@@ -98,3 +98,62 @@ Two notes from the game side:
 - `show` works on the gear parts. The body is one skinned mesh, so a body bone can't be hidden on
   its own; it can be scaled to 0 if ever needed.
 - `Hair` and `Hem` stay spring-driven. A track on them would be added on top of the spring.
+
+## Face rig (v0.8.0)
+
+- Source: `Tools/hero/FaceRig.json` (cm-face v1, from the Animation Studio). The game reads its copy, `Content/Models/HeroFace.cmface.json`.
+- `Tools/gen_hero_rigid.py` recolours the painted eyes, brows and mouth on the Head (`headCarve.cells`) to skin before it builds SK_Hero and SK_Hero_Leather. It exports the 21 face parts into `HeroRig.cmmodel.json` with `"face": true`. The palette gains 58 (blush) and 59 (tear).
+- In the game each face part is a voxel part, 1 voxel thick, attached to the Head part. Offsets are in 3 cm rig voxels from the Head pivot, so the face turns with the head.
+- At rest EyeL, EyeR, BrowL, BrowR and MouthNeutral are shown; the rest are hidden.
+- A clip can key any face part like any other part: `show`, `x y z`, `pitch yaw roll` and `sx sy sz`. A show key overrides the rest visibility while the clip drives the part.
+- Auto-blink: every 3 to 6 s EyeL and EyeR hide and EyeClosedL and EyeClosedR show for 0.1 s. There's no blink while any playing clip has a track on an `Eye*` or `Lid*` part, or while he is down.
+- The face only shows over the skinned body. With `cm.SkelBodies 0` the classic voxel head keeps its own painted face.
+- Pictures: `Docs/Images/v0.8.0/face_before_after.png` (the Stage, old painted face on the left), `face_game_camera.png`, `face_headturn.png` (head yaw ±45, pitch ±15) and `face_clips_smile_pain.png`.
+
+## Layers (v0.8.0)
+
+Later layers write over earlier ones, so for a face part the order is: face clip > overlay > base > blink and rest.
+
+- **base**: Idle, Walk or Run by speed. It plays Talk while a dialogue line shows. Dodge plays during the roll, stretched to the roll's time; the roll keeps its own movement and stamina cost. Death plays when he falls. It crossfades by the clip's `blendIn`.
+- **once** (on the base): a requested clip plays once and then goes back to where it came from. Moving cancels it.
+  - Fanfares hold their last pose until the boss chest comes, then moving cancels them.
+  - A roll, a swing or a fall ends it.
+- **overlay**: masked by the clip's own `mask`.
+  - It carries BowShot, Slash, SlashBack, ChargeUp and ChargeHold.
+  - It also carries the requested clips (Wave, PickUp, Nod, HeadShake, Hurt, Potion, Cast).
+  - It fades in, then fades out when the clip ends.
+- **face**: only the face parts, over everything. FaceTalk plays in a dialogue, FaceDetermined while charging, and FacePain with a hurt. Other face clips play only when asked.
+
+`CMAnimPlay <Clip>` plays a clip alone, as before. `CMAnimPlay <Rig> <Clip> base|overlay|face` plays it on that layer over the live game. `CMAnimPlay Hero None face` stops the face layer. `CMAnimPlay Puppy <Clip>` plays it on the puppy. In the Hero Animation Stage, **L** picks the layer and **Enter** plays the clip again.
+
+## Clips the game plays at its own moments (each only if the clip exists)
+
+If a clip doesn't exist, the moment behaves exactly as before. The log says `Clip trigger: <Clip> played|absent (<why>)` and `Puppy reaction: <Clip> played|absent (<why>)`.
+
+**Hero**
+
+- **Combat:**
+  - Hurt (overlay, with FacePain on the face), Potion and Cast (overlay). Each replaces the procedural move.
+  - Death (base): the fall.
+  - Dodge (base): the roll.
+- **Idle:** after 8 to 12 s standing out of a fight, one of IdleStretch, IdleYawn, IdleScratchHead, IdleKickDirt, IdleShiftWeight or LookAround plays, never the same twice in a row.
+- **Villagers:**
+  - Wave (overlay) when a villager is within 6 m in front of him. There's a 40% chance, once a minute per villager, at most every 15 s. Not in a fight, and not with the sword out or charging.
+  - Talk and FaceTalk in a dialogue.
+  - Nod or HeadShake (overlay) on the shop's Buy or Leave.
+- **Chests:** ChestOpenSmall, ChestOpenSmallSide, ChestOpenBig, ChestOpenBigSide and ChestOpenBigBack (base). The pick is by the side he stands on relative to the chest's lock (+X). It falls back Back → Side → front.
+- **Other moments:**
+  - DoorLocked (base): rattling a locked door at night.
+  - PickUp (overlay, masked clips only): gold, hearts, potions and stuck arrows.
+  - Fanfare1–4 (base, held): when the Snapper falls.
+  - Cheer (base): on level up.
+
+**Puppy** (on its reaction layer, one at a time, each with a cooldown; never while it waits outside the Snapper's clearing)
+
+- **Celebrations:** HappyHop when a chest opens or on level up. Celebrate when the Snapper falls.
+- **Near the hero:** PlayBow when he idles nearby or waves. HeadTilt when he talks or rattles a locked door. WatchArrow when he shoots. Sniff near a closed chest or an item.
+- **Long idle:** TailChase, Stretch or Yawn. Yawn or Stretch also play before it lies down.
+- **Fights:** BarkAlert when a fight starts. Growl at an enemy within 5 m, turning to face it.
+- **The hero hurt:** Cower when he takes a big hit, Whimper when he is low on HP or down.
+
+Stand-in clips for testing: `python Tools/anim/make_trigger_test_clips.py <dir>`, then point `cm.Anim.ExchangeDir` at `<dir>`. `CMTest071 8` (Tidewell) checks every hook with and without clips.

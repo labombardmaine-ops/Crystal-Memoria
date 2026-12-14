@@ -265,8 +265,26 @@ public:
 	UFUNCTION(Exec) void CMLockOn(int32 On);
 	/** Dev: sets the quiver count. */
 	UFUNCTION(Exec) void CMArrows(int32 N) { Arrows = FMath::Clamp(N, 0, MaxArrows); }
-	/** Dev: plays one clip on the hero until CMAnimPlay None. */
-	UFUNCTION(Exec) void CMAnimPlay(const FString& Clip);
+	/** Dev: CMAnimPlay <Clip> plays one clip alone on the hero until CMAnimPlay None.
+	 *  CMAnimPlay <Rig> <Clip> [base|overlay|face] plays it on that layer over the live game
+	 *  (base and overlay once, then back; face loops until CMAnimPlay <Rig> None face). Rig Puppy plays
+	 *  it on the puppy. */
+	UFUNCTION(Exec) void CMAnimPlay(const FString& A, const FString& B = TEXT(""), const FString& C = TEXT(""));
+	/** Clip layers for PlayClip: a base clip once (then back to the state it came from), a masked
+	 *  overlay once, or a face clip. */
+	enum class EClipLayer : uint8 { Base, Overlay, Face };
+	/** Plays a named Hero clip if it exists (built-in or Studio); returns false (and changes nothing) if
+	 *  not. Hold: keep the last pose that many seconds after the clip ends (fanfares). Every call is
+	 *  logged as "Clip trigger: <Clip> played|absent (<why>)". */
+	bool PlayClip(FName Clip, EClipLayer Layer, const TCHAR* Why, float Hold = 0.f);
+	bool HasClip(FName Clip) const;
+	/** Game hooks with clip-if-present behaviour. */
+	void OnPickedUp();
+	void OnDoorLocked();
+	void OnBossBeaten();
+	/** The face parts (Content/Models/HeroFace.cmface.json), children of Head; empty without the skinned body. */
+	const TArray<FName>& GetFaceNames() const { return FaceNames; }
+	bool IsFacePartShown(FName Part) const;
 	/** Dev: checks the Animation Studio clips in cm.Anim.ExchangeDir and copies the valid ones into
 	 *  Content/Anim/<Rig>/ (no arguments: all of them); lists anything rejected with the reason. */
 	UFUNCTION(Exec) void CMAnimAdopt(const FString& Rig = TEXT(""), const FString& Clip = TEXT(""));
@@ -491,7 +509,7 @@ protected:
 	void UpdateClipShows(const TMap<FName, CMAnim::FBonePose>& Pose);
 	/** Parts whose visibility a playing clip's show channel set this frame. */
 	TSet<FName> ClipShown;
-	float AnimLastActTime = -1.f, AnimLastSwingTime = -1.f;
+	float AnimLastActTime = -1.f, AnimLastSwingTime = -1.f, AnimLastDodgeTime = -1.f;
 	/** True while the BowShot clip drives the shot (its Release event fires the arrow). */
 	bool BowClipActive() const;
 	// CMAnimPreview: a frame sequence of one clip rendered to Saved/AnimPreview.
@@ -515,6 +533,37 @@ protected:
 	void EnsurePreviewCapture();
 	static FRotator ComposeRest(const FRotator& Rest, const FRotator& Clip);
 	bool bClipFootsteps = false;
+
+	// v0.8.0 face rig: parts over the carved face, shown/moved by clips, with an automatic blink.
+	struct FFacePart { FName Name; TWeakObjectPtr<UProceduralMeshComponent> Comp; bool bRestShown = false; };
+	TArray<FFacePart> FaceParts;
+	TArray<FName> FaceNames;
+	void BuildFace();
+	void ResetFaceToRest();
+	void ApplyFaceVisibility(const TMap<FName, CMAnim::FBonePose>& Pose);
+	bool ClipKeysEyes(const CMAnim::FLayer& L) const;
+	float NextBlink = 4.f, BlinkLeft = 0.f;
+	bool bFaceOn = false;
+
+	// v0.8.0 clip layers: a face layer over base and overlay, and requested ("once") clips.
+	CMAnim::FLayer AnimFace;
+	FName OnceBase; float OnceBaseHold = 0.f; bool bOnceBaseStarted = false; bool bOnceCancelOnMove = true;
+	FName ReqOver; bool bReqOverStarted = false;
+	FName ReqFace; bool bReqFaceLoop = false; bool bReqFaceStarted = false;
+	float IdleClock = 0.f, NextFidget = 10.f;
+	FName LastFidget;
+	TMap<TWeakObjectPtr<AActor>, double> WaveCooldown;
+	double NextWaveAllowed = 0.0, NextWaveScan = 0.0, NextPickUpClip = 0.0;
+	bool bWasInDialogue = false;
+	float PrevHealthForPup = -1.f;
+	int32 LevelSeen = -1;
+	bool bDeathClip = false, bDodgeClip = false;
+	bool bActClip = false;
+	bool NearEnemy(float Range) const;
+	void TickClipTriggers(float DeltaSeconds, float Speed);
+	bool OnceBlocksLoco() const;
+	FName ActClipName() const;
+	void OnDialogueChoice(int32 Choice);
 	FVector SwordInHandLoc() const;
 
 	// v0.8.0: the bow, drawn in the left hand only while shooting, with a real string and a

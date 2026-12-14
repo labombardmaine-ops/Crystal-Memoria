@@ -1,6 +1,7 @@
 // v0.8.0: the hero's bow (drawn, strung and released), the quiver, and projectile lock-on.
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
+#include "Characters/CMPuppy.h"
 #include "Combat/CMProjectile.h"
 #include "CrystalMemoria.h"
 #include "Game/CMGameInstance.h"
@@ -228,6 +229,7 @@ void ACMHero::ReleaseArrow()
 	BowSnapTime = 0.f;
 	if (NockArrow && !bAnimPreview && !ClipShown.Contains(TEXT("Arrow"))) { NockArrow->SetVisibility(false); }
 	CMSfx::Play(this, TEXT("BowRelease"), 0.7f);
+	if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("WatchArrow"), 8.f, TEXT("hero fires the bow"), true); }
 	if (bAnimPreview) return;
 	// The arrow leaves from where the nocked arrow is (the Arrow part), toward the target or
 	// straight ahead.

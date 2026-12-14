@@ -54,6 +54,10 @@ private:
 	int32 Index = 0;
 	int32 SpeedIdx = 0;      // 1, 0.5, 0.25, 0.1
 	bool bPaused = false, bTreadmill = false, bGear = true, bBow = false;
+	/** v0.8.0: where a Hero clip plays: 0 alone (the clip and nothing else), 1 base, 2 overlay, 3 face
+	 *  (on the live layers over his idle, as the game would play it). L cycles it, Enter replays. */
+	int32 LayerMode = 0;
+	static const TCHAR* LayerName(int32 M) { return M == 1 ? TEXT("base") : M == 2 ? TEXT("overlay") : M == 3 ? TEXT("face") : TEXT("alone"); }
 	float OrbitYaw = 35.f, OrbitPitch = 8.f, Dist = 950.f, LookZ = 105.f;
 	float Scroll = 0.f;
 	bool bPlaced = false;

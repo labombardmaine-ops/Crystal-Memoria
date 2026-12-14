@@ -62,6 +62,17 @@ public:
 	float StageRate = 1.f;
 	bool bStagePaused = false;
 
+	/** v0.8.0 reactions: plays a Puppy clip over what it is doing, if the clip exists, at most once per
+	 *  Cooldown seconds (and one reaction at a time). Never staged, never while waiting outside the
+	 *  Snapper's clearing. Logged as "Puppy reaction: <Clip> played|absent (<why>)". */
+	bool React(FName Clip, float Cooldown, const TCHAR* Why, bool bOnlyStill = false);
+	/** CMAnimPlay Puppy <Clip>: plays it now (staged: on the stage layer), cooldowns ignored. */
+	void ForceReact(FName Clip);
+	/** The clip on its reaction (overlay) layer while it plays, else None. */
+	FName CurrentReaction() const;
+	/** Test helper: forget the reaction cooldowns. */
+	void ResetReactions() { ReactNext.Reset(); ReactGlobalNext = 0.0; }
+
 	/** One line about what it is doing (logs and test runs). */
 	FString Describe() const;
 	/** Test helpers (console: cm.Puppy.*). */
@@ -175,4 +186,13 @@ private:
 
 	// --- Stage ---
 	bool bStaged = false;
+
+	// --- v0.8.0 reactions ---
+	TMap<FName, double> ReactNext;
+	double ReactGlobalNext = 0.0;
+	bool bWasFightNear = false;
+	float NearestEnemy = 1e9f;
+	FVector NearestEnemyAt = FVector::ZeroVector;
+	float FidgetClock = 0.f, NextFidget = 18.f;
+	void TickReactions(ACMHero* H, float Dt);
 };

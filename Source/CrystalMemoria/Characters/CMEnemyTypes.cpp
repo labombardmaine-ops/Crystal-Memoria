@@ -1974,7 +1974,7 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->DefeatedBosses.Add(BossFlag); }
 	// Slow motion and a shake, the body flashes, then it explodes and the crystals shatter into glowing shards.
 	UWorld* World = GetWorld();
-	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); Hero->LevelUpHoldUntil = World->GetTimeSeconds() + 7.f; }
+	if (Hero) { Hero->AddCameraShake(1.f, 0.9f); Hero->LevelUpHoldUntil = World->GetTimeSeconds() + 7.f; Hero->OnBossBeaten(); }
 	Flash(1.f, FLinearColor::White);
 	WaveAge = -1.f;
 	Shards.Reset();

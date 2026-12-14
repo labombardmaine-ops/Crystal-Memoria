@@ -1,5 +1,7 @@
 // v0.8.0: the hero's puppy (see CMPuppy.h).
 #include "Characters/CMPuppy.h"
+#include "World/CMChest.h"
+#include "Combat/CMPickup.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
 #include "Characters/CMEnemyTypes.h"
@@ -273,6 +275,7 @@ void ACMPuppy::Tick(float DeltaSeconds)
 	Follow(H, Dt);
 	const bool bMoving = Speed > 12.f || bHopping;
 	UpdateIdle(H, Dt, bMoving);
+	TickReactions(H, Dt);
 
 	// A little hop of joy coming out of a building.
 	if (const ACMArea* A = GetArea())
@@ -704,11 +707,14 @@ void ACMPuppy::ScanSurroundings(ACMHero* H)
 {
 	const FVector F = HeroFeet(H);
 	bFightNear = false;
+	NearestEnemy = 1e9f;
 	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead() || It->IsHidden()) continue;
 		if (It->IsA(ACMCrystalSnapper::StaticClass())) continue; // the clearing has its own rule
-		if (FVector::Dist2D(It->GetActorLocation(), F) < 900.f) { bFightNear = true; break; }
+		const float DP = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
+		if (DP < NearestEnemy) { NearestEnemy = DP; NearestEnemyAt = It->GetActorLocation(); }
+		if (FVector::Dist2D(It->GetActorLocation(), F) < 900.f) { bFightNear = true; }
 	}
 	// The Giant Crystal Snapper: wait outside its clearing until it's beaten.
 	ACMCrystalSnapper* S = nullptr;
@@ -819,7 +825,7 @@ void ACMPuppy::UpdateIdle(ACMHero* H, float Dt, bool bMoving)
 		// A minute of standing about: a good scratch, or a nap (and a nap after a scratch).
 		const bool bScratch = !bScratched && (ForcedIdle == 0 || (ForcedIdle < 0 && FMath::FRand() < 0.4f));
 		if (bScratch) { SetMode(EMode::Scratch); UE_LOG(LogCrystal, Log, TEXT("Puppy: scratches")); }
-		else if (!bScratched || HeroStill >= 95.f) { SetMode(EMode::LieDown); NextZ = GetWorld()->GetTimeSeconds() + 2.f; UE_LOG(LogCrystal, Log, TEXT("Puppy: lies down")); }
+		else if (!bScratched || HeroStill >= 95.f) { React(FMath::RandBool() ? FName(TEXT("Yawn")) : FName(TEXT("Stretch")), 0.f, TEXT("before lying down")); SetMode(EMode::LieDown); NextZ = GetWorld()->GetTimeSeconds() + 2.f; UE_LOG(LogCrystal, Log, TEXT("Puppy: lies down")); }
 		if (ForcedIdle >= 0 && Mode != EMode::Sit) { ForcedIdle = -1; }
 	}
 }
@@ -879,6 +885,93 @@ void ACMPuppy::Interact(ACMHero* H)
 		}
 	}
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.8.0 reactions (each only when its clip exists)
+// ---------------------------------------------------------------------------------------------
+
+bool ACMPuppy::React(FName Clip, float Cooldown, const TCHAR* Why, bool bOnlyStill)
+{
+	if (bStaged || !bPlaced || bHoldActive || Clip.IsNone()) return false;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (const double* N = ReactNext.Find(Clip); N && Now < *N) return false;
+	if (!CMAnim::FLibrary::Get().Find(PupRig, Clip))
+	{
+		ReactNext.Add(Clip, Now + FMath::Max(Cooldown, 10.f)); // say it once in a while, not every frame
+		UE_LOG(LogCrystal, Log, TEXT("Puppy reaction: %s absent (%s)"), *Clip.ToString(), Why);
+		return false;
+	}
+	if (Now < ReactGlobalNext) return false;
+	if (bOnlyStill && Mode == EMode::Move) return false;
+	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::GetUp)
+	{
+		// Only the big moments wake it.
+		if (Clip != TEXT("Celebrate") && Clip != TEXT("Whimper") && Clip != TEXT("BarkAlert")) return false;
+	}
+	AnimOver.Play(Clip, true);
+	ReactNext.Add(Clip, Now + Cooldown);
+	ReactGlobalNext = Now + 2.5;
+	UE_LOG(LogCrystal, Log, TEXT("Puppy reaction: %s played (%s)"), *Clip.ToString(), Why);
+	return true;
+}
+
+FName ACMPuppy::CurrentReaction() const
+{
+	return AnimOver.TargetWeight > 0.f ? AnimOver.Current : NAME_None;
+}
+
+void ACMPuppy::ForceReact(FName Clip)
+{
+	CMAnim::FLibrary::Get().Poll(true);
+	if (bStaged) { StagePlay(Clip); return; }
+	if (Clip.IsNone()) { AnimOver.Stop(0.15f); return; }
+	if (!CMAnim::FLibrary::Get().Find(PupRig, Clip)) { UE_LOG(LogCrystal, Warning, TEXT("CMAnimPlay: no clip Puppy/%s"), *Clip.ToString()); return; }
+	AnimOver.Play(Clip, true);
+	UE_LOG(LogCrystal, Log, TEXT("Puppy reaction: %s played (CMAnimPlay)"), *Clip.ToString());
+}
+
+void ACMPuppy::TickReactions(ACMHero* H, float Dt)
+{
+	if (!H || bHoldActive) { bWasFightNear = bFightNear; return; }
+	// A fight starts: a bark of alarm; an enemy close by: a growl, facing it.
+	if (bFightNear && !bWasFightNear) { React(TEXT("BarkAlert"), 30.f, TEXT("fight starts")); }
+	bWasFightNear = bFightNear;
+	if (bFightNear && NearestEnemy < 500.f && Mode != EMode::Move)
+	{
+		if (React(TEXT("Growl"), 12.f, TEXT("enemy close"), true))
+		{
+			Yaw = (NearestEnemyAt - GetActorLocation()).Rotation().Yaw;
+			SetActorRotation(FRotator(0, Yaw, 0));
+		}
+	}
+	if (!H->IsDead() && H->Health < H->MaxHealth * 0.25f) { React(TEXT("Whimper"), 25.f, TEXT("hero low on HP")); }
+	if (bFightNear || H->IsDead()) { FidgetClock = 0.f; return; }
+
+	const float Dist = FVector::Dist2D(HeroFeet(H), GetActorLocation());
+	// He stands near it a while: a play bow.
+	if (HeroStill > 6.f && HeroStill < 6.f + Dt * 1.5f && Dist < 300.f) { React(TEXT("PlayBow"), 90.f, TEXT("hero idles nearby"), true); }
+	// Long idle: a tail chase, a stretch or a yawn now and then.
+	if (Mode == EMode::Sit && HeroStill > 20.f)
+	{
+		FidgetClock += Dt;
+		if (FidgetClock >= NextFidget)
+		{
+			FidgetClock = 0.f;
+			NextFidget = FMath::FRandRange(15.f, 25.f);
+			static const TCHAR* Fidgets[] = { TEXT("TailChase"), TEXT("Stretch"), TEXT("Yawn") };
+			React(Fidgets[FMath::RandRange(0, 2)], 0.f, TEXT("long idle"), true);
+		}
+	}
+	else { FidgetClock = 0.f; }
+	// Standing about near a chest or something on the ground: a sniff.
+	if ((Mode == EMode::Stand || Mode == EMode::Sit) && GetWorld()->GetTimeSeconds() >= NextScan - 0.02f)
+	{
+		bool bNear = false;
+		for (TActorIterator<ACMChest> It(GetWorld()); It && !bNear; ++It) { bNear = !It->IsOpened() && FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 150.f; }
+		for (TActorIterator<ACMPickup> It(GetWorld()); It && !bNear; ++It) { bNear = FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 150.f; }
+		if (bNear) { React(TEXT("Sniff"), 25.f, TEXT("chest or item nearby"), true); }
+	}
 }
 
 // ---------------------------------------------------------------------------------------------
