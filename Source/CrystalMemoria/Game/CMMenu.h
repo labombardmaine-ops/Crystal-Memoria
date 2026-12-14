@@ -62,6 +62,7 @@ public:
 	/** Dev/test: fill every bag row to ten boxes with repeats; read the focus and the shop's note. */
 	int32 DevBagFill = 0;
 	FName DevGetFocus() const { return Focus; }
+	int32 DevGetTab() const { return Tab; }
 	FString DevGetShopNote() const { return ShopNote; }
 
 	/**
@@ -73,7 +74,7 @@ public:
 	bool IsTransitioning() const { return TransOut >= 0.f || TransIn >= 0.f; }
 	static constexpr float TransTime = 0.6f;
 
-	enum ETab { TabEquipment, TabMap, TabFiles, TabOptions, TabCount };
+	enum ETab { TabEquipment, TabItems, TabMap, TabFiles, TabOptions, TabCount };
 
 private:
 	enum class EAction : uint8 { None, Up, Down, Left, Right, Confirm, Back, PrevTab, NextTab, Menu, MapKey };

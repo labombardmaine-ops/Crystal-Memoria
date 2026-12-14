@@ -312,6 +312,13 @@ void ACMHero::RefreshEquipmentLook()
 	{
 		RebuildPart(Torso, MakeTorsoGrid(ArmorLook), nullptr);
 		BuiltArmorLook = ArmorLook;
+		// The skinned body has a variant per armor look.
+		if (SkelBody)
+		{
+			SkelBody->SwapMesh(ArmorLook == 1
+				? TEXT("/Game/Characters/Hero/SK_Hero_Leather/SkeletalMeshes/SK_Hero_Leather.SK_Hero_Leather")
+				: TEXT("/Game/Characters/Hero/SK_Hero/SkeletalMeshes/SK_Hero.SK_Hero"));
+		}
 	}
 	if (Sh && (Sh->Look != BuiltShieldLook || !bGearBuilt))
 	{
@@ -326,32 +333,103 @@ void ACMHero::RefreshEquipmentLook()
 // Gear meshes
 // ---------------------------------------------------------------------------------------------
 
+// Gear is built at half the body voxel size (3 cm) and the part scaled by GearScale, so swords
+// and shields show the same fine detail as the skinned hero.
+static constexpr float GearScale = 0.5f;
+// Where the sheathed sword and scabbard sit on the torso (body voxels) and how they lie: the
+// grip rises beside the head over the LEFT shoulder, the blade runs down the back to the right
+// hip, lying flat against it (thickness along the body's X).
+static const FVector SheathOffset(-5.67f, -7.67f, 17.33f);
+static const FRotator SheathRot(-52.7f, 91.6f, 90.f);
+// The grip sits in the new, wider-set fist.
+static const FVector SwordHandOffset(0.5f, 0.75f, -4.4f);
+
+namespace
+{
+	uint8 GearCol(uint8 R, uint8 G, uint8 B) { return CMPal::AddColor(FColor(R, G, B)); }
+}
+
 FCMVoxelGrid ACMHero::MakeWeaponGrid(const FCMItemDef* Def)
 {
 	using namespace CMPal;
-	// Grip (4) + guard (1) + blade + point, running along +X. Grip voxel 0 is the pommel.
-	const int32 Blade = Def ? Def->BladeLength : 15;
+	// Fine grid, the blade along +X: pommel (2), grip, guard (2), blade, point. Y is the blade's
+	// width (centred on 7), Z its thickness (centred on 2). The pivot sits in the grip.
+	const int32 Blade = 2 * (Def ? Def->BladeLength : 15);
 	const bool bCrystal = Def ? Def->bCrystalFuller : true;
-	const bool bDagger = Blade < 10;
-	FCMVoxelGrid S(5 + Blade + 1, 3, 3);
-	const int32 Grip = bDagger ? 3 : 4;
-	// Each blade has its own colors: the dagger is plain iron on a leather grip, the short sword
-	// steel with a bronze guard and a blue-wrapped grip, the Crystal Blade pale mithril with gold.
-	const uint8 GripCol = bCrystal ? ClothPurple : (bDagger ? Leather : ClothBlue);
-	const uint8 BladeCol = bCrystal ? Mithril : (bDagger ? SteelShade : Steel);
-	const uint8 EdgeCol = bCrystal ? MithrilShade : (bDagger ? Iron : SteelShade);
-	S.Box(0, 1, 1, Grip - 1, 1, 1, GripCol);
-	S.Set(0, 1, 1, bCrystal ? CMPal::Gold : (bDagger ? LeatherDark : Bronze));
-	const uint8 GuardCol = bCrystal ? CMPal::Gold : (bDagger ? LeatherDark : Bronze);
-	S.Box(Grip, 0, 1, Grip, 2, 1, GuardCol);
-	if (!bDagger) { S.Set(Grip, 1, 0, GuardCol); S.Set(Grip, 1, 2, GuardCol); }
-	const int32 B0 = Grip + 1, B1 = Grip + Blade;
-	S.Box(B0, 0, 1, B1, 2, 1, BladeCol);
-	S.Box(B0, 0, 1, B1, 0, 1, EdgeCol);
-	if (bCrystal) { S.Box(B0 + 1, 1, 1, B1 - 2, 1, 1, Crystal); S.Set(Grip, 1, 1, Crystal); }
-	else if (!bDagger) { S.Box(B0 + 1, 1, 1, B1 - 3, 1, 1, SteelShade); }
-	S.Set(B1 + 1, 1, 1, BladeCol);
-	if (bDagger) { S.Set(B1, 0, 1, 0); S.Set(B1, 2, 1, 0); S.Set(B1 + 1, 1, 1, Steel); }
+	const bool bDagger = Blade < 20;
+	const int32 Grip = bDagger ? 6 : 8;
+	const int32 G0 = 2, G1 = G0 + Grip - 1;          // grip
+	const int32 Q0 = G1 + 1, Q1 = Q0 + 1;             // guard
+	const int32 B0 = Q1 + 1, B1 = B0 + Blade - 1;      // blade
+	FCMVoxelGrid S(B1 + 3, 14, 4);
+	const uint8 Light = GearCol(226, 232, 238);
+	if (bCrystal)
+	{
+		// Crystal Blade: a faceted crystal blade, a gold square guard set with a crystal and
+		// crystal prongs, a teal-wrapped grip and a gold pommel.
+		const uint8 Teal = GearCol(84, 186, 190), TealDark = GearCol(52, 132, 146);
+		S.Box(0, 5, 0, 1, 8, 3, CMPal::Gold); S.Box(0, 6, 1, 0, 7, 2, Crystal);
+		for (int32 X = G0; X <= G1; ++X) { S.Box(X, 6, 1, X, 7, 2, (X % 2) ? Teal : TealDark); }
+		S.Box(Q0 - 1, 4, 0, Q1 + 1, 9, 3, CMPal::Gold);
+		S.Box(Q0 - 1, 4, 0, Q0 - 1, 9, 0, CMPal::GoldDark); S.Box(Q0 - 1, 4, 3, Q1 + 1, 4, 3, CMPal::GoldDark);
+		S.Box(Q0, 6, 0, Q1, 7, 0, Crystal); S.Box(Q0, 6, 3, Q1, 7, 3, CrystalGlow);
+		for (int32 K = 0; K < 4; ++K)
+		{
+			// The prongs sweep up towards the blade.
+			S.Box(Q0 + K / 2, 3 - K, 1, Q0 + K / 2 + 1, 3 - K, 2, K < 2 ? Crystal : CrystalGlow);
+			S.Box(Q0 + K / 2, 10 + K, 1, Q0 + K / 2 + 1, 10 + K, 2, K < 2 ? Crystal : CrystalGlow);
+		}
+		for (int32 X = B0; X <= B1 + 2; ++X)
+		{
+			const int32 Left = B1 + 2 - X;                // voxels left to the point
+			const int32 Half = FMath::Min(3, 1 + Left / 2);
+			for (int32 Y = 7 - Half; Y < 7 + Half; ++Y)
+				for (int32 Z = 1; Z <= 2; ++Z)
+				{
+					const int32 F = (X + (Y < 7 ? 7 - Y : Y - 6) * 2) % 7; // diagonal facets
+					uint8 C = F < 2 ? CrystalGlow : (F < 5 ? Crystal : Mithril);
+					if (Y == 6 || Y == 7) { C = Z == 2 ? CrystalGlow : Crystal; } // the ridge
+					S.Set(X, Y, Z, C);
+				}
+		}
+		return S;
+	}
+	if (bDagger)
+	{
+		// Dagger: a plain steel blade, a silver crossguard with knobbed ends, a brown wrapped grip
+		// and a bronze pommel.
+		S.Box(0, 5, 0, 1, 8, 3, Bronze); S.Box(0, 5, 0, 0, 8, 3, GearCol(160, 100, 52));
+		for (int32 X = G0; X <= G1; ++X) { S.Box(X, 6, 1, X, 7, 2, (X % 2) ? Leather : LeatherDark); }
+		S.Box(Q0, 3, 1, Q1, 10, 2, Steel);
+		S.Box(Q0, 2, 0, Q1 + 1, 3, 3, Steel); S.Box(Q0, 10, 0, Q1 + 1, 11, 3, Steel);
+		S.Box(Q0, 2, 0, Q0, 11, 0, SteelShade);
+		S.Box(Q0 - 1, 5, 0, Q1 + 1, 8, 3, Steel); S.Box(Q0 - 1, 5, 0, Q0 - 1, 8, 3, SteelShade);
+	}
+	else
+	{
+		// Short Sword: a steel blade with a fuller, a broad bronze T-guard with block ends, a
+		// ribbed dark grip and a heavy bronze pommel.
+		const uint8 Tan = GearCol(196, 142, 88), TanDark = GearCol(150, 102, 58);
+		S.Box(0, 5, 0, 1, 8, 3, Tan); S.Box(0, 5, 0, 0, 8, 3, TanDark);
+		for (int32 X = G0; X <= G1; ++X) { S.Box(X, 6, 1, X, 7, 2, (X % 2) ? ClothBrown : WoodDark); }
+		S.Box(Q0, 0, 1, Q1, 13, 2, Tan);
+		S.Box(Q0, 0, 0, Q1 + 1, 1, 3, Tan); S.Box(Q0, 12, 0, Q1 + 1, 13, 3, Tan);
+		S.Box(Q0, 0, 0, Q0, 13, 0, TanDark); S.Box(Q0, 0, 1, Q1, 0, 2, TanDark);
+	}
+	// Steel blade: a bright edge on one side, a shaded edge on the other, tapering to a point.
+	for (int32 X = B0; X <= B1 + 2; ++X)
+	{
+		const int32 Left = B1 + 2 - X;
+		const int32 Half = FMath::Min(2, 1 + Left / 2);
+		for (int32 Y = 7 - Half; Y < 7 + Half; ++Y)
+		{
+			uint8 C = Steel;
+			if (Y == 7 - Half) { C = Light; }
+			else if (Y == 6 + Half) { C = SteelShade; }
+			else if (!bDagger && X >= B0 + 2 && X <= B1 - 4) { C = SteelShade; } // fuller
+			S.Set(X, Y, 1, C); S.Set(X, Y, 2, C == Light ? Light : (C == SteelShade && Y != 6 + Half ? SteelShade : Steel));
+		}
+	}
 	return S;
 }
 
@@ -399,73 +477,104 @@ FCMVoxelGrid ACMHero::MakeTorsoGrid(int32 ArmorLook)
 FCMVoxelGrid ACMHero::MakeScabbardGrid(int32 BladeLength)
 {
 	using namespace CMPal;
-	// Brown leather with gold at the mouth and tip, sized to the blade.
-	const int32 L = FMath::Max(8, BladeLength + 2);
-	FCMVoxelGrid Sc(L, 5, 3);
-	Sc.Box(0, 0, 0, L - 1, 4, 2, Leather);
-	Sc.Box(0, 0, 0, L - 1, 0, 2, LeatherDark);
-	Sc.Box(0, 0, 0, 1, 4, 2, CMPal::Gold);                  // mouth
-	Sc.Box(L - 2, 0, 0, L - 1, 4, 2, CMPal::Gold);          // chape
-	Sc.Box(L - 1, 1, 0, L - 1, 3, 2, HeroBootLight);
-	Sc.Box(L / 2 - 1, 0, 0, L / 2 - 1, 4, 2, LeatherDark); // strap loop
+	// Fine grid: brown leather with darker edges, gold at the mouth and the chape, and two strap
+	// bands, sized to the blade.
+	const int32 L = FMath::Max(16, 2 * BladeLength + 4);
+	FCMVoxelGrid Sc(L, 8, 5);
+	for (int32 X = 0; X < L; ++X)
+	{
+		const int32 Taper = X > L - 4 ? 1 : 0;      // narrows a little at the tip
+		Sc.Box(X, 1 + Taper, 0, X, 6 - Taper, 4, Leather);
+		Sc.Box(X, 1 + Taper, 0, X, 1 + Taper, 4, LeatherDark);
+		Sc.Box(X, 1 + Taper, 4, X, 6 - Taper, 4, (X % 3) ? Leather : GearCol(146, 98, 60));
+	}
+	Sc.Box(0, 0, 0, 2, 7, 4, CMPal::Gold); Sc.Box(0, 0, 0, 2, 0, 4, CMPal::GoldDark); Sc.Box(0, 2, 1, 0, 5, 3, LeatherDark); // mouth
+	Sc.Box(L - 3, 1, 0, L - 1, 6, 4, CMPal::Gold); Sc.Box(L - 1, 2, 1, L - 1, 5, 3, CMPal::GoldDark);                     // chape
+	for (const int32 X : { L / 3, (2 * L) / 3 }) { Sc.Box(X, 0, 0, X + 1, 7, 4, LeatherDark); }             // strap bands
 	return Sc;
 }
 
 FCMVoxelGrid ACMHero::MakeShieldGrid(int32 Look)
 {
 	using namespace CMPal;
-	FCMVoxelGrid Sh(9, 2, 9);
+	// Fine grid 18 x 4 x 18: X across, Y from the back (0) to the face (3), Z up.
+	FCMVoxelGrid Sh(18, 4, 18);
 	if (Look == 1)
 	{
-		// Steel kite: polished plate with a bright diagonal sheen, a dark raised rim, rivets,
-		// a raised boss and a gold crest. Two layers so the rim stands proud of the face.
-		for (int32 Z = 0; Z < 9; ++Z)
-			for (int32 X = 0; X < 9; ++X)
+		// Steel Shield: a polished heater with a raised rim, a raised inner crest round a crystal
+		// shard emblem, a bright diagonal sheen and rivets.
+		const uint8 Light = GearCol(226, 232, 238);
+		auto HalfW = [](float Z) { return Z >= 9.f ? 8.6f : 1.2f + Z * 0.82f; };
+		for (int32 Z = 0; Z < 18; ++Z)
+			for (int32 X = 0; X < 18; ++X)
 			{
-				const float HalfW = Z >= 4 ? 4.4f : 0.9f + Z * 0.9f; // narrows to a point at the bottom
-				const float DX = FMath::Abs(X - 4.f);
-				if (DX > HalfW) continue;
-				const bool bRim = DX > HalfW - 1.f || Z == 8;
-				const int32 Diag = X + Z;                       // sheen runs corner to corner
-				uint8 C = SteelShade;
-				if (Diag == 9 || Diag == 10) C = EyeWhite;      // the bright streak
-				else if (Diag >= 8 && Diag <= 11) C = Steel;
-				else if (Diag <= 4) C = Iron;                   // the far corner falls into shadow
-				if (bRim) C = (Z == 8 || X < 4) ? Iron : SteelShade;
-				Sh.Set(X, 1, Z, C);
-				Sh.Set(X, 0, Z, bRim ? SteelShade : Iron);
+				const float DX = FMath::Abs(X - 8.5f);
+				const float W = HalfW(Z + 0.5f);
+				if (DX > W) continue;
+				const bool bRim = DX > W - 1.4f || Z == 17;
+				// The inner crest: the same outline at 55 %, centred a little high.
+				const float CZ = (Z + 0.5f - 5.f) / 0.55f;
+				const bool bInner = CZ >= 0.f && CZ < 18.f && FMath::Abs(DX / 0.55f) > HalfW(CZ) - 2.2f && FMath::Abs(DX / 0.55f) <= HalfW(CZ);
+				const int32 Diag = X + Z;
+				uint8 C = Steel;
+				if (Diag >= 17 && Diag <= 19) C = Light;
+				else if (Diag < 9) C = SteelShade;
+				Sh.Box(X, 0, Z, X, 1, Z, SteelShade);
+				Sh.Set(X, 2, Z, C);
+				if (bRim) { Sh.Set(X, 2, Z, SteelShade); Sh.Set(X, 3, Z, X < 9 ? Steel : Light); }
+				else if (bInner) { Sh.Set(X, 3, Z, Steel); }
 			}
-		// Rivets around the rim.
-		Sh.Set(1, 1, 7, Steel); Sh.Set(7, 1, 7, Steel); Sh.Set(1, 1, 5, Steel); Sh.Set(7, 1, 5, Steel); Sh.Set(4, 1, 1, Steel);
-		// The boss and a little gold crest above it.
-		Sh.Set(4, 1, 4, EyeWhite); Sh.Set(3, 1, 4, Steel); Sh.Set(5, 1, 4, Steel); Sh.Set(4, 1, 3, Steel);
-		Sh.Set(4, 1, 6, CMPal::Gold); Sh.Set(3, 1, 6, CMPal::GoldDark); Sh.Set(5, 1, 6, CMPal::GoldDark); Sh.Set(4, 1, 7, CMPal::GoldDark);
+		// The crystal shard emblem.
+		for (int32 Z = 7; Z <= 13; ++Z)
+		{
+			const int32 H = Z <= 10 ? (Z - 7) / 2 : (13 - Z) / 2 + 0;
+			Sh.Box(8 - H, 3, Z, 9 + H, 3, Z, Z >= 11 ? CrystalGlow : Crystal);
+		}
+		for (const FIntPoint P : { FIntPoint(2, 16), FIntPoint(15, 16), FIntPoint(2, 11), FIntPoint(15, 11), FIntPoint(8, 2) })
+		{
+			Sh.Set(P.X, 3, P.Y, Light);
+		}
 		return Sh;
 	}
 	if (Look == 2)
 	{
-		// Driftwood buckler: small, sea-grey wood with a rope rim and a crystal stud.
-		for (int32 Z = 1; Z < 8; ++Z)
-			for (int32 X = 1; X < 8; ++X)
+		// Driftwood Buckler: small and round, sea-grey wood, a rope rim and a crystal stud.
+		for (int32 Z = 2; Z < 16; ++Z)
+			for (int32 X = 2; X < 16; ++X)
 			{
-				const float D = FMath::Sqrt(FMath::Square(X - 4.f) + FMath::Square(Z - 4.f));
-				if (D > 3.6f) continue;
-				Sh.Set(X, 1, Z, D > 2.7f ? Rope : (((X + Z / 2) % 3) ? RuinStone1 : Stone2));
-				Sh.Set(X, 0, Z, WoodDark);
+				const float D = FMath::Sqrt(FMath::Square(X - 8.5f) + FMath::Square(Z - 8.5f));
+				if (D > 6.8f) continue;
+				Sh.Box(X, 0, Z, X, 1, Z, WoodDark);
+				if (D > 5.4f) { Sh.Set(X, 2, Z, Rope); Sh.Set(X, 3, Z, ((X + Z) % 2) ? Rope : Wood1); continue; }
+				Sh.Set(X, 2, Z, ((X / 2 + Z / 5) % 3) ? RuinStone1 : Stone2);
 			}
-		Sh.Set(4, 1, 4, Crystal); Sh.Set(4, 0, 4, CrystalGlow);
+		Sh.Box(8, 3, 8, 9, 3, 9, Crystal); Sh.Set(8, 3, 9, CrystalGlow);
 		return Sh;
 	}
-	// Round wooden shield: plank rim, violet face, gold ring and a steel boss.
-	for (int32 Z = 0; Z < 9; ++Z)
-		for (int32 X = 0; X < 9; ++X)
+	// Wooden Shield: round, vertical planks inside an iron rim with studs, an iron boss.
+	const uint8 IronLight = GearCol(112, 114, 122);
+	for (int32 Z = 0; Z < 18; ++Z)
+		for (int32 X = 0; X < 18; ++X)
 		{
-			const float D = FMath::Sqrt(FMath::Square(X - 4.f) + FMath::Square(Z - 4.f));
-			if (D > 4.6f) continue;
-			Sh.Set(X, 1, Z, D > 3.5f ? Wood0 : (D > 2.6f ? CMPal::Gold : HeroShieldFace));
-			if (D > 3.5f) { Sh.Set(X, 0, Z, WoodDark); }
+			const float DX = X - 8.5f, DZ = Z - 8.5f;
+			const float D = FMath::Sqrt(DX * DX + DZ * DZ);
+			if (D > 9.f) continue;
+			Sh.Box(X, 0, Z, X, 1, Z, WoodDark);
+			if (D > 7.4f)
+			{
+				// Iron rim with a stud every so often.
+				const float A = FMath::Atan2(DZ, DX) * 180.f / PI + 180.f;
+				const bool bStud = FMath::Fmod(A + 7.f, 30.f) < 9.f && D > 7.9f && D < 8.8f;
+				Sh.Set(X, 2, Z, Iron);
+				Sh.Set(X, 3, Z, bStud ? IronLight : Iron);
+				continue;
+			}
+			const int32 Plank = X / 3;
+			uint8 C = (Plank % 3 == 0) ? Wood0 : ((Plank % 3 == 1) ? Wood1 : ChestWood);
+			if (X % 3 == 0) { C = WoodDark; }      // seams
+			Sh.Set(X, 2, Z, C);
+			if (D < 3.2f) { Sh.Set(X, 3, Z, D < 1.6f ? IronLight : Iron); } // the boss
 		}
-	Sh.Set(4, 0, 4, Steel); Sh.Set(4, 1, 4, SteelShade);
 	return Sh;
 }
 
@@ -547,13 +656,19 @@ void ACMHero::BuildBody()
 	Head = AddPart(TEXT("Head"), H, FVector(5.5f, 5.5f, 0), Torso, FVector(0, 0, 12));
 
 	// Weapon, scabbard and shield meshes are rebuilt from the worn gear (RefreshEquipmentLook).
-	Sword = AddPart(TEXT("Sword"), MakeWeaponGrid(nullptr), FVector(1.5f, 1.5f, 1.5f), ForearmR, FVector(0.5f, 0, -5));
-	Scabbard = AddPart(TEXT("Scabbard"), MakeScabbardGrid(15), FVector(-3.5f, 2.5f, 1.5f), Torso, FVector(-6.2f, 4.5f, 12.5f));
-	Scabbard->SetRelativeRotation(FRotator(-73.f, -62.f, 90.f));
+	// Gear grids are fine (3 cm): pivots are in fine voxels and the parts are scaled by GearScale.
+	Sword = AddPart(TEXT("Sword"), MakeWeaponGrid(nullptr), FVector(3.f, 7.f, 2.f), ForearmR, SwordHandOffset);
+	Sword->SetRelativeScale3D(FVector(GearScale));
+	// The scabbard crosses the back with the hilt over the LEFT shoulder (the right hand draws
+	// across the body).
+	Scabbard = AddPart(TEXT("Scabbard"), MakeScabbardGrid(15), FVector(-7.f, 4.f, 2.5f), Torso, SheathOffset);
+	Scabbard->SetRelativeRotation(SheathRot);
+	Scabbard->SetRelativeScale3D(FVector(GearScale));
 	SetSwordSheathed(true);
 
 	FCMVoxelGrid Sh = MakeShieldGrid(0);
-	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(4.5f, 2.f, 4.5f), ForearmL, FVector(0.f, -1.3f, -1.f));
+	ShieldPart = AddPart(TEXT("Shield"), Sh, FVector(9.f, 4.f, 9.f), ForearmL, FVector(0.3f, -2.0f, -2.2f));
+	ShieldPart->SetRelativeScale3D(FVector(GearScale));
 	SetupSkelBody();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{
@@ -2198,12 +2313,12 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 	}
 	if (SheatheAnim >= 0.f)
 	{
-		// Reach up and back over the right shoulder, then drop the hand.
+		// Reach up and across to the hilt over the left shoulder, then drop the hand.
 		const float K = FMath::Sin(FMath::Clamp(SheatheAnim / 0.4f, 0.f, 1.f) * PI);
-		RightArm = FRotator(FMath::Lerp(RightArm.Pitch, 150.f, K), 0, FMath::Lerp(0.f, -20.f, K));
-		ElbowR = FMath::Lerp(ElbowR, 110.f, K); // the hand reaches over the shoulder
+		RightArm = FRotator(FMath::Lerp(RightArm.Pitch, 145.f, K), FMath::Lerp(0.f, -38.f, K), 0.f);
+		ElbowR = FMath::Lerp(ElbowR, 120.f, K); // the hand reaches over the far shoulder
 	}
-	if (bSwordSheathed) { SwordRot = FRotator(-73.f, -62.f, 90.f); }
+	if (bSwordSheathed) { SwordRot = SheathRot; }
 	if (DodgeTime >= 0.f) { ElbowL = 80.f; ElbowR = FMath::Max(ElbowR, 80.f); }
 	// Block: the shield arm comes up across the chest, the shield facing forward.
 	BlockPose = FMath::FInterpTo(BlockPose, IsBlocking() ? 1.f : 0.f, DeltaSeconds, 18.f);
@@ -2305,12 +2420,12 @@ void ACMHero::SetSwordSheathed(bool bSheathed)
 	{
 		// Grip sits above the right shoulder; the blade runs down inside the scabbard.
 		Sword->AttachToComponent(Torso, FAttachmentTransformRules::KeepRelativeTransform);
-		Sword->SetRelativeLocationAndRotation(FVector(-6.2f, 4.5f, 12.5f) * BodyVoxelSize, FRotator(-73.f, -62.f, 90.f));
+		Sword->SetRelativeLocationAndRotation(SheathOffset * BodyVoxelSize, SheathRot);
 	}
 	else
 	{
 		Sword->AttachToComponent(ForearmR, FAttachmentTransformRules::KeepRelativeTransform);
-		Sword->SetRelativeLocationAndRotation(FVector(0.5f, 0, -5) * BodyVoxelSize, FRotator(-10.f, 0, 0));
+		Sword->SetRelativeLocationAndRotation(SwordHandOffset * BodyVoxelSize, FRotator(-10.f, 0, 0));
 	}
 }
 

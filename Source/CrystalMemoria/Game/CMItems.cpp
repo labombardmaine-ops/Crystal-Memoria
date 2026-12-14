@@ -37,7 +37,7 @@ namespace CMItems
 			// --- Shields ---
 			{
 				FCMItemDef& D = Add(TEXT("WoodenShield"), NSLOCTEXT("CM", "ItemWoodShield", "Wooden Shield"), ECMEquipSlot::Shield, 0, 1,
-					NSLOCTEXT("CM", "ItemWoodShieldD", "Round planks bound with rope. Raise it to take only a third of a blow from the front."), TEXT("Shield"), 40);
+					NSLOCTEXT("CM", "ItemWoodShieldD", "Round planks in a studded iron rim. Raise it to take only a third of a blow from the front."), TEXT("Shield"), 40);
 				D.BlockPct = 0.67f;
 			}
 			{

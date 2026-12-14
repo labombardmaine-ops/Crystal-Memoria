@@ -143,46 +143,50 @@ void ACMHero::CMTest071(int32 Which)
 	}
 	else if (Which == 2)
 	{
-		// --- Bag rows of ten: d-pad and arrow keys, wrapping, binding from the tenth box. ---
+		// --- v0.8 bag tabs, rows of ten full-size boxes: d-pad and arrow keys, wrapping, binding a
+		// tool on the Equipment tab and an item on the Items tab from the tenth box. ---
 		auto FocusIs = [T, Menu](const TCHAR* Id, const FString& What) { T->Check(Menu->DevGetFocus() == FName(Id), FString::Printf(TEXT("%s (focus %s)"), *What, *Menu->DevGetFocus().ToString())); };
 		T->Steps.Add([this, Menu](float) { Potions = FMath::Max(Potions, 1); Herbs = FMath::Max(Herbs, 1); Shards = FMath::Max(Shards, 1); Menu->DevBagFill = 1; Menu->OpenPause(0); return true; });
 		T->Steps.Add(Wait(0.6f));
-		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("Bag4_0"); return true; });
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("Bag3_0"); return true; });
 		T->Steps.Add(Wait(0.3f));
 		TSharedRef<int32> N = MakeShared<int32>(0);
 		T->Steps.Add([Key, N](float In) -> bool { if (In < 0.15f * (*N + 1)) return false; Key(EKeys::Gamepad_DPad_Right); return ++*N >= 9; });
 		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag4_9"), TEXT("d-pad right x9 reaches the 10th box")); Key(EKeys::Gamepad_DPad_Right); return true; });
+		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag3_9"), TEXT("d-pad right x9 reaches the 10th tool box")); Key(EKeys::Gamepad_DPad_Right); return true; });
 		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag4_0"), TEXT("right past the end wraps to the 1st box")); Key(EKeys::Left); return true; });
-		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([T, Menu, Key](float) {
-			T->Check(Menu->DevGetFocus().ToString().StartsWith(TEXT("Equip")), FString::Printf(TEXT("left arrow from the 1st box steps out to the worn gear (focus %s)"), *Menu->DevGetFocus().ToString()));
-			Key(EKeys::Right); return true; });
+		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag3_0"), TEXT("right past the end wraps to the 1st box")); Key(EKeys::Up); return true; });
 		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([T, Menu, Key](float) {
-			T->Check(Menu->DevGetFocus().ToString().StartsWith(TEXT("Bag")), FString::Printf(TEXT("right arrow comes back into the bag (focus %s)"), *Menu->DevGetFocus().ToString()));
-			Menu->DevFocus = TEXT("Bag4_9"); return true; });
+			// Up crosses the TOOLS line to the nearest gear row that has boxes (shields, or armor
+			// when no shield is owned).
+			const FString F = Menu->DevGetFocus().ToString();
+			T->Check(F.StartsWith(TEXT("Bag2_")) || F.StartsWith(TEXT("Bag1_")), FString::Printf(TEXT("up arrow goes over the TOOLS line to the gear rows (focus %s)"), *F));
+			Key(EKeys::Gamepad_DPad_Down); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([FocusIs, Menu](float) { FocusIs(TEXT("Bag3_0"), TEXT("d-pad down comes back to the tools")); Menu->DevFocus = TEXT("Bag3_9"); return true; });
 		T->Steps.Add(Wait(0.3f));
-		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag4_9"), TEXT("back on the 10th item box")); Key(EKeys::Up); return true; });
-		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag3_9"), TEXT("up arrow goes to the 10th tool box")); Key(EKeys::Gamepad_DPad_Up); return true; });
-		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([FocusIs, Key](float) { FocusIs(TEXT("Bag2_9"), TEXT("d-pad up to the shields row")); Key(EKeys::Gamepad_DPad_Down); return true; });
-		T->Steps.Add(Wait(0.2f));
 		TSharedRef<FName> Before = MakeShared<FName>();
 		T->Steps.Add([this, Key, Before](float) { *Before = GetBinding(BindY); ClearBinding(BindY); Key(EKeys::Gamepad_FaceButton_Top); return true; });
 		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([this, T, Key](float) {
 			const FName B = GetBinding(BindY);
 			T->Check(B == TEXT("Bow") || B == TEXT("Fire") || B == TEXT("Boots"), FString::Printf(TEXT("Y binds the tool in the 10th box (%s)"), *B.ToString()));
-			Key(EKeys::Down); return true; });
-		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([this, Key](float) { ClearBinding(BindDUp); Key(EKeys::One); return true; });
+			Key(EKeys::Gamepad_RightShoulder); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([T, Menu](float) {
+			T->Check(Menu->DevGetTab() == 1, FString::Printf(TEXT("RB opens the Items tab (tab %d)"), Menu->DevGetTab()));
+			Menu->DevFocus = TEXT("Bag4_9"); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, FocusIs, Key](float) { FocusIs(TEXT("Bag4_9"), TEXT("on the 10th item box")); ClearBinding(BindDUp); Key(EKeys::One); return true; });
 		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([this, T, Key, Before, Menu](float) {
 			const FName B = GetBinding(BindDUp);
 			T->Check(!B.IsNone(), FString::Printf(TEXT("key 1 binds the item in the 10th box (%s)"), *B.ToString()));
+			Menu->DevFocus = TEXT("Bag5_0"); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Key, Before, Menu](float) {
+			T->Check(Menu->DevGetFocus() == FName(TEXT("Bag5_0")), FString::Printf(TEXT("a key item box is on the Items tab (focus %s)"), *Menu->DevGetFocus().ToString()));
 			if (!Before->IsNone()) { BindAbility(*Before, BindY); }
 			Menu->DevBagFill = 0; Key(EKeys::Escape); return true; });
 	}

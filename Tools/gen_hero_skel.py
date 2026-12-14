@@ -35,7 +35,7 @@ C = {
     'BootCuff': (172, 116, 65), 'Boot': (130, 76, 38), 'BootDark': (100, 58, 28), 'Sole': (74, 44, 26),
     'Bracer': (134, 78, 42), 'BracerDark': (94, 54, 28), 'BracerLight': (166, 104, 60),
     'Gold': (214, 160, 55),
-    # Leather Armor (look 1): a brown boiled-leather vest over the tunic.
+    # Leather Armor (look 1): a boiled-leather vest, laced up the front, with shoulder guards.
     'Vest': (120, 72, 40), 'VestDark': (86, 50, 26), 'VestLight': (150, 96, 56),
 }
 
@@ -182,6 +182,8 @@ def head(p):
     hy = 33 - jaw * 0.95
     hx = 30 - jaw * 0.35
     skull = z >= 167 and rbox(p, (HEAD_C[0] - jaw * 0.3, 0, 204), (hx, hy, 37), 4.5)
+    # A full jaw and chin under the face, so the lower face reads from the high game camera.
+    skull = skull or (z >= 167 and rbox(p, (11, 0, 178), (18, 24, 11.5), 3.0))
     # Hair: a rounded shell over the skull, fuller at the back and the crown, with the fringe
     # overhanging the brow.
     shell = rbox(p, (-1, 0, 209), (42, 39.5, 40), 3.6) and z >= 168
@@ -247,8 +249,8 @@ def head(p):
 
 
 def eye_colour(y, z):
-    """Big eyes, 5 x 5 voxels: dark lashes on top, white on the outer side, a black pupil with a
-    white glint, a purple iris below."""
+    """Big eyes, 5 x 5 voxels (3 cm): a dark lash line on top, a dark pupil with a white glint,
+    the purple iris in the lower half, lighter at the bottom; white down the outer side."""
     ay = abs(y)
     if not (9 <= ay < 24 and 184 <= z < 199):
         return None
@@ -257,14 +259,14 @@ def eye_colour(y, z):
     if v == 4:
         return 'Lash'
     if u == 4:
-        return 'EyeWhite' if v >= 1 else 'Skin'
+        return 'EyeWhite'
     if v == 3:
         return 'EyeWhite' if u == 1 else 'Pupil'
     if v == 2:
         return 'Pupil' if u >= 1 else 'Iris'
     if v == 1:
         return 'Iris'
-    return 'IrisLight' if u <= 2 else 'Skin'
+    return 'IrisLight' if 1 <= u <= 3 else 'Iris'
 
 
 # --- Body -------------------------------------------------------------------------------------
@@ -289,6 +291,12 @@ def body(p, look):
                 return ('SilverDark' if abs(y + 1) < 1 and abs(z - 133) < 1 else 'Silver'), 'Torso'
             return ('StrapDark' if (z % 6) < 1 else 'Strap'), 'Torso'
 
+    if look == 1:
+        # Leather Armor: a second strap crosses the first, from the left shoulder to the right hip.
+        for xs in (1, -1):
+            if capsule(p, (xs * 25.5, -22, 162), (xs * 28.5, 25, 107), 3.2) and xs * x > 21:
+                return ('StrapDark' if (z % 6) < 1 else 'Strap'), 'Torso'
+
     # Belt with a square silver buckle (a frame round a hole).
     if 100 <= z < 111.5 and rbox(p, (0, 0, 106), (28, 33.5, 30), 3):
         if x > 22 and ay <= 8.5:
@@ -297,7 +305,8 @@ def body(p, look):
         return ('BeltDark' if z < 102 or z >= 110 else 'Belt'), 'Torso'
 
     # Tunic body.
-    if 110 <= z < 167 and rbox(p, (0, 0, 136), (25, 31.5, 31), 3.2):
+    # (the upper chest slopes back under the chin so the neck and jaw stay clear from above)
+    if 110 <= z < 167 and rbox(p, (0, 0, 136), (25, 31.5, 31), 3.2) and not (z > 152 and x > 25 - (z - 152) * 1.4 and ay < 20 - max(0.0, 160 - z) * 0.5):
         col = 'Pink'
         if x < -14:
             col = 'PinkShade'
@@ -313,13 +322,21 @@ def body(p, look):
         if x > 16 and ay < (z - 141) * 0.55 and z > 141:
             col = 'Under' if ay < (z - 141) * 0.55 - 2 else 'UnderDark'
         rn = math.hypot(x * 1.1, y)
-        if z > 160 and rn < 15:
-            col = 'UnderDark'
+        if z > 161 and rn < 13.5:
+            return None            # the neck shows through an open collar
+        if z > 158 and rn < 16.5:
+            col = 'Under'
         if look == 1:
             # Leather Armor: a vest over the tunic, open at the front, laced at the sides.
-            vest = 116 <= z <= 160 and (x < 10 or ay > 9) and not (x > 16 and ay < (z - 141) * 0.55 + 2)
+            vest = 110 <= z <= 160 and not (x > 16 and ay < (z - 141) * 0.55 + 2)
             if vest:
-                col = 'VestDark' if (z < 119 or z > 157 or (ay > 27 and int(z) % 6 < 2)) else ('VestLight' if x > 18 and z > 140 else 'Vest')
+                col = 'VestDark' if (z < 113 or z > 157 or (ay > 27 and int(z) % 6 < 2)) else ('VestLight' if x > 18 and z > 140 else 'Vest')
+                if x > 18 and ay < 1.6 and z < 141:
+                    col = 'VestDark'      # the laced seam down the front
+                if x > 18 and 1.6 <= ay < 4.6 and z < 140 and int(z) % 6 < 2:
+                    col = 'Belt'          # laces
+                if x > 18 and 15 <= ay < 18 and int(z) % 9 < 3:
+                    col = 'Silver'
         return col, 'Torso'
 
     # Skirt: flares out below the belt, a purple slit at the front with lavender edges, a
@@ -340,8 +357,16 @@ def body(p, look):
             w = min(1.0, d / 22)
             return col, {'Torso': 1 - w, 'Hem': w}
 
-    # Sleeves: short, puffed, pink with a lavender cuff.
     sx = sy * 40.5
+    if look == 1 and z >= 150 and rbox(p, (0, sx, 158), (15, 13.5, 9.5), 2.6):
+        # Leather Armor: stitched shoulder guards over the sleeves, studded along the edge.
+        col = 'Vest' if z > 153 else 'VestDark'
+        if z > 162:
+            col = 'VestLight'
+        if 153 <= z < 156 and int((x + y + 90) // 4.5) % 3 == 0:
+            col = 'Silver'
+        return col, 'Arm' + side
+    # Sleeves: short, puffed, pink with a lavender cuff.
     if rbox(p, (0, sx, 153), (12, 10.5, 14), 2.6) and z >= 138:
         col = 'Trim' if z < 142 else ('PinkShade' if x < -6 else 'Pink')
         return col, 'Arm' + side
@@ -554,5 +579,7 @@ def write_glb(path, pos, nrm, col, jnt, wgt, idx, uvs, bones=None, name='SK_Hero
 
 
 if __name__ == '__main__':
+    # gen_hero_skel.py [out.glb] [look]: look 0 is the tunic, 1 the Leather Armor variant.
     out = sys.argv[1] if len(sys.argv) > 1 else 'SK_Hero.glb'
-    write_glb(out, *build())
+    look = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    write_glb(out, *build(look), name='SK_Hero' if look == 0 else 'SK_Hero_Leather')
