@@ -269,6 +269,8 @@ public:
 	UFUNCTION(Exec) void CMAnimAdopt(const FString& Rig = TEXT(""), const FString& Clip = TEXT(""));
 	/** Dev: lists every clip and where it is loaded from (Content/Anim or a Studio override). */
 	UFUNCTION(Exec) void CMAnimList();
+	/** Dev: writes every animated part's parent and rest transform to Saved/HeroRigParts.json. */
+	UFUNCTION(Exec) void CMAnimDumpRig();
 	/** The hero's size (v0.8.0: Matt found Hero Test 3 at 1.0 too big). */
 	float HeroScale = 0.85f;
 	void ApplyHeroScale(float S);

@@ -73,7 +73,16 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 {
 	FLibrary& Lib = FLibrary::Get();
 	Lib.Poll();
-	if (AnimBones.Num() == 0 || !AnimBones.Contains(TEXT("Lantern")) && LanternPivot) { BindAnimBones(); }
+	if (AnimBones.Num() == 0) { BindAnimBones(); }
+	else if (LanternPivot && !AnimBones.Contains(TEXT("Lantern")))
+	{
+		// The lantern arrives later (bought mid-game): bind just it, so the other parts keep the
+		// rests captured at build time rather than whatever pose they are in now.
+		AnimBones.Add(TEXT("Lantern"), LanternPivot.Get());
+		AnimRestLoc.Add(TEXT("Lantern"), LanternPivot->GetRelativeLocation());
+		AnimRestRot.Add(TEXT("Lantern"), LanternPivot->GetRelativeRotation());
+		AnimRestScale.Add(TEXT("Lantern"), LanternPivot->GetRelativeScale3D());
+	}
 
 	TMap<FName, FBonePose> Pose;
 	if (bAnimPreview)
@@ -491,4 +500,29 @@ void ACMHero::CMAnimAdopt(const FString& RigFilter, const FString& ClipFilter)
 	UE_LOG(LogCrystal, Log, TEXT("%s (report: Saved/AnimAdopt.txt)"), *Report[0]);
 	Lib.Poll(true);
 #endif
+}
+
+void ACMHero::CMAnimDumpRig()
+{
+	if (AnimBones.Num() == 0) { BindAnimBones(); }
+	TMap<const USceneComponent*, FName> Names;
+	for (const auto& It : AnimBones) { if (It.Value.IsValid()) { Names.Add(It.Value.Get(), It.Key); } }
+	FString J = TEXT("{\n \"units\": \"cm at 100% body scale, degrees; parent space\",\n \"bodyScale\": ") + FString::SanitizeFloat(HeroScale) + TEXT(",\n \"parts\": [\n");
+	TArray<FName> Keys; AnimBones.GetKeys(Keys);
+	for (int32 I = 0; I < Keys.Num(); ++I)
+	{
+		const FName K = Keys[I];
+		const USceneComponent* C = AnimBones[K].Get();
+		if (!C) continue;
+		const USceneComponent* P = C->GetAttachParent();
+		FString Parent = P ? (Names.Contains(P) ? Names[P].ToString() : P->GetName()) : TEXT("");
+		if (P == BodyRoot) { Parent = TEXT("_root"); }
+		const FVector L = AnimRestLoc[K]; const FRotator R = AnimRestRot[K]; const FVector S = AnimRestScale[K];
+		J += FString::Printf(TEXT("  {\"name\": \"%s\", \"parent\": \"%s\", \"restLoc\": [%.3f, %.3f, %.3f], \"restRot\": [%.3f, %.3f, %.3f], \"restScale\": [%.4f, %.4f, %.4f], \"visibleAtRest\": %s}%s\n"),
+			*K.ToString(), *Parent, L.X, L.Y, L.Z, R.Pitch, R.Yaw, R.Roll, S.X, S.Y, S.Z, C->IsVisible() ? TEXT("true") : TEXT("false"), I + 1 < Keys.Num() ? TEXT(",") : TEXT(""));
+	}
+	J += TEXT(" ]\n}\n");
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("HeroRigParts.json");
+	FFileHelper::SaveStringToFile(J, *Path);
+	UE_LOG(LogCrystal, Log, TEXT("CMAnimDumpRig: %d parts -> %s"), Keys.Num(), *Path);
 }
