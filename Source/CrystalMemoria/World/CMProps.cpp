@@ -107,7 +107,7 @@ void ACMLampPost::Tick(float DeltaSeconds)
 	const float Flicker = 0.82f + 0.1f * FMath::Sin(Time * 9.1f) + 0.06f * FMath::Sin(Time * 23.7f + 1.3f) + 0.04f * FMath::Sin(Time * 3.3f);
 	// Lit from dusk to dawn, each lamp a moment apart, as if a lamplighter walked the streets.
 	const float On = ACMDayNight::LampAmount(this, FMath::Frac(GetActorLocation().X * 0.0013f + GetActorLocation().Y * 0.0007f) * 0.4f);
-	Light->SetIntensity(18.f * Flicker * On);
+	Light->SetIntensity(18.f * 0.82f * On); // v0.8: steady light, flickering flame (a flickering light shimmered on everything nearby)
 	Light->SetVisibility(On > 0.01f);
 	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
 	Flame->SetRelativeScale3D(FVector(FMath::Max(0.01f, On), FMath::Max(0.01f, On), (0.9f + 0.15f * Flicker) * FMath::Max(0.01f, On)));
@@ -198,7 +198,7 @@ void ACMHouseLamp::Tick(float DeltaSeconds)
 	const bool bLit = bDark && (bShop ? ACMDayNight::AreShopsOpen(this) : (H >= 18.f && H < 21.f) || (H >= 5.5f && H < 6.5f));
 	On = FMath::FInterpConstantTo(On, bLit ? 1.f : 0.f, DeltaSeconds, 1.5f);
 	const float Flicker = 0.85f + 0.08f * FMath::Sin(Time * 8.3f) + 0.05f * FMath::Sin(Time * 21.1f + 0.7f);
-	Light->SetIntensity(12.f * Flicker * On);
+	Light->SetIntensity(12.f * 0.85f * On); // v0.8: steady light, flickering flame
 	Light->SetVisibility(On > 0.01f);
 	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
 	Flame->SetVisibility(On > 0.01f);
@@ -409,7 +409,7 @@ void ACMSignpost::Tick(float DeltaSeconds)
 	Lantern->SetRelativeRotation(FRotator(0, 0, 4.f * FMath::Sin(Phase * 1.7f)));
 	const float Flicker = 0.85f + 0.1f * FMath::Sin(Phase * 8.3f) + 0.05f * FMath::Sin(Phase * 21.f);
 	const float On = ACMDayNight::LampAmount(this, 0.2f);
-	Light->SetIntensity(7.f * Flicker * On);
+	Light->SetIntensity(7.f * 0.85f * On); // v0.8: steady light, flickering flame
 	Light->SetVisibility(On > 0.01f);
 	if (FlameMID) { FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f * Flicker * On); }
 }

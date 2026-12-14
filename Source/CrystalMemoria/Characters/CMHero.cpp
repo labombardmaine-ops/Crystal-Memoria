@@ -1504,13 +1504,12 @@ void ACMHero::TickLantern(float Dt)
 	// Undo the torso's own tilt so the lantern keeps hanging down.
 	const FRotator TorsoRel = Torso->GetRelativeRotation();
 	LanternPivot->SetRelativeRotation(FRotator(-TorsoRel.Pitch + LanternSwing.X, 0.f, -TorsoRel.Roll - LanternSwing.Y));
-	// Lit from dusk to dawn, with a gentle flicker.
+	// Lit from dusk to dawn. v0.8: a steady light (a flickering one pulsed the stone and grass all around the
+	// hero several times a second, which read as shimmer).
 	const float H = ACMDayNight::GetHour(this);
 	const bool bOn = H >= 18.5f || H < 5.75f || ACMTunnel::IsInside(this, GetActorLocation()); // and in the dark of the gate tunnel
 	LanternGlow = FMath::FInterpConstantTo(LanternGlow, bOn ? 1.f : 0.f, Dt, 0.8f);
-	LanternTime += Dt;
-	const float Flicker = 0.9f + 0.06f * FMath::Sin(LanternTime * 13.f) + 0.04f * FMath::Sin(LanternTime * 29.f + 1.3f);
-	LanternLight->SetIntensity(LanternGlow * 9.f * Flicker);
+	LanternLight->SetIntensity(LanternGlow * 9.f * 0.9f);
 	LanternLight->SetVisibility(LanternGlow > 0.01f);
 }
 
