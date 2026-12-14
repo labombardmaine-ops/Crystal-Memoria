@@ -64,6 +64,11 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 .ver{font:400 11px Silkscreen,monospace;color:var(--accent)}
 .msg button{min-height:30px;padding:2px 8px;font-size:12px}
 .msg .status{color:var(--accent);font-size:13px}
+#verBox{display:flex;gap:4px;align-items:center}
+#verBox button{min-height:34px;padding:4px 9px}
+#verSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;max-width:260px;color:inherit}
+#oldBanner{position:absolute;left:50%;transform:translateX(-50%);top:70px;display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;border-radius:10px;background:rgba(19,17,31,.9);border:1px solid var(--accent);font-size:14px;z-index:2}
+#oldBanner button{min-height:32px;padding:4px 10px}
 .vlabel{position:absolute;transform:translate(-50%,-100%);pointer-events:none;font-size:12px;padding:3px 8px;border-radius:7px;background:rgba(19,17,31,.8);border:1px solid var(--line);white-space:nowrap}
 .vlabel.cmp{border-color:#e8b04a;color:#ffd98a}
 #cmpTag{position:absolute;left:16px;top:84px;display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 6px 5px 10px;border-radius:9px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.55);color:#ffd98a}
@@ -115,8 +120,14 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
    <div id="hello"><div><h3>Pick a model</h3><p>Pull one in from the game, or choose one from the list.<br>Drag to turn it, scroll to zoom.</p></div></div>
    <div class="top">
     <div id="title"></div>
+    <div id="verBox" hidden title="Step through this model's versions">
+     <button id="verPrev" aria-label="Previous version">◀</button>
+     <select id="verSel" aria-label="Version"></select>
+     <button id="verNext" aria-label="Next version">▶</button>
+    </div>
     <button id="sendBtn" hidden>Send to game</button>
    </div>
+   <div id="oldBanner" hidden><span id="oldText"></span><button id="revertBtn" class="primary">Revert to this version</button><button id="latestBtn">Back to latest</button></div>
    <div id="legend"></div>
    <div class="vlabel" id="lblMain" hidden>Working model</div>
    <div class="vlabel cmp" id="lblCmp" hidden></div>
@@ -644,8 +655,35 @@ function renderTitle() {
   const head = meta.head || 0;
   d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${m.voxelSize} cm voxels`;
   el.append(h, d);
+  renderVersions(head);
   const [txt] = status(meta); $('sendBtn').textContent = txt === 'Sent to game' ? 'Sent to game ✓' : txt === 'In the game' ? 'In the game ✓' : 'Send to game';
 }
+// Version picker and the "older version" banner: step back, look, then revert.
+const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
+function verLabel(v) {
+  const what = v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
+  return 'v' + v.n + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
+}
+function renderVersions(head) {
+  const list = verList(), sel = $('verSel');
+  $('verBox').hidden = list.length < 2;
+  sel.replaceChildren(...list.slice().reverse().map(v => { const o = document.createElement('option'); o.value = v.n; o.textContent = verLabel(v) + (v.n === head ? ' (latest)' : ''); return o; }));
+  sel.value = S.viewN;
+  const i = list.findIndex(v => v.n === S.viewN);
+  $('verPrev').disabled = i <= 0; $('verNext').disabled = i < 0 || i >= list.length - 1;
+  const old = S.viewN !== head;
+  $('oldBanner').hidden = !old;
+  if (old) $('oldText').textContent = 'You are looking at version ' + S.viewN + '.';
+}
+function showVersion(n) {
+  const v = verList().find(x => x.n === n); if (!v) return;
+  setModel(C.decode(v.model), n, true); renderLog();
+}
+$('verSel').onchange = e => showVersion(+e.target.value);
+$('verPrev').onclick = () => { const l = verList(), i = l.findIndex(v => v.n === S.viewN); if (i > 0) showVersion(l[i - 1].n); };
+$('verNext').onclick = () => { const l = verList(), i = l.findIndex(v => v.n === S.viewN); if (i >= 0 && i < l.length - 1) showVersion(l[i + 1].n); };
+$('revertBtn').onclick = () => restore(S.viewN);
+$('latestBtn').onclick = () => showVersion((S.metas.get(S.cur) || {}).head || 0);
 function renderAnims() {
   const box = $('anims'); box.replaceChildren();
   const names = Object.keys(S.model.animations);
@@ -684,14 +722,14 @@ function addVersionButtons(el, n) {
   look.onclick = () => { const v = S.versions.find(x => x.n === n); setModel(C.decode(v.model), n, true); renderLog(); };
   meta.append(look);
   if (n !== head) {
-    const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Go back to this';
+    const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Revert to this version';
     back.onclick = () => restore(n); meta.append(back);
   }
 }
 async function restore(n) {
   if (S.busy) return;
   const v = S.versions.find(x => x.n === n), meta = S.metas.get(S.cur);
-  const nv = { n: nextN(), by: 'restore', prompt: null, reply: 'Went back to version ' + n + '.', edits: [], model: v.model, createdAt: new Date().toISOString() };
+  const nv = { n: nextN(), by: 'restore', prompt: null, reply: 'Reverted to version ' + n + '. New changes build on it.', edits: [], model: v.model, createdAt: new Date().toISOString() };
   await saveVersion(S.cur, nv); S.versions.push(nv);
   await saveMeta(S.cur, { head: nv.n, versions: nv.n + 1, updatedAt: nv.createdAt });
   setModel(C.decode(nv.model), nv.n, true); renderLog();
@@ -809,7 +847,7 @@ view.addEventListener('drop', async e => {
 // ---------------------------------------------------------------------------------------
 $('sendBtn').onclick = async () => {
   const meta = S.metas.get(S.cur); if (!meta) return;
-  if (S.viewN !== meta.head) { toast('Go back to this version first, or show the latest one, then send it.'); return; }
+  if (S.viewN !== meta.head) { toast('Revert to this version first, or go back to the latest one, then send it.'); return; }
   await saveMeta(S.cur, { exportRequested: meta.head, exportRequestedAt: new Date().toISOString() });
   renderTitle();
   addMsg('sys', `Version ${meta.head} is marked for the game. Ask Claude in the project to “export my Model Workshop changes” and it will put this version into the game and open a pull request.`);
@@ -901,7 +939,7 @@ $('ask').addEventListener('submit', async e => {
   const text = $('prompt').value.trim();
   if (!text || !S.model || S.busy || !S.sample) return;
   const meta = S.metas.get(S.cur);
-  if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Go back to this” first, or show the latest version.'); return; }
+  if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Revert to this version” to build on it, or “Back to latest”.'); return; }
   $('prompt').value = '';
   const myPics = pics.splice(0); renderPics();
   const hlText = hlSummary(), hlN = S.hl.size + S.hlc.size;
