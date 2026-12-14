@@ -1,6 +1,7 @@
 // v0.8.0: the hero's cm-anim clip player (see Characters/CMAnimClip.h and Docs/HeroRig.md).
 #include "Characters/CMHero.h"
 #include "Characters/CMSkelBody.h"
+#include "Characters/CMPuppy.h"
 #include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
 #include "Game/CMItems.h"
@@ -472,6 +473,7 @@ void ACMHero::CMAnimAdopt(const FString& RigFilter, const FString& ClipFilter)
 	TArray<FName>& Hero = Rigs.Add(TEXT("Hero"));
 	AnimBones.GetKeys(Hero);
 	for (const TCHAR* N : { TEXT("_root"), TEXT("Hem"), TEXT("Hair"), TEXT("Sword"), TEXT("Shield"), TEXT("Scabbard"), TEXT("Lantern"), TEXT("Bow"), TEXT("Arrow") }) { Hero.AddUnique(N); }
+	Rigs.Add(TEXT("Puppy"), ACMPuppy::RigBones());
 	TArray<FString> Files;
 	IFileManager::Get().FindFilesRecursive(Files, *Ex, TEXT("*.cmanim.json"), true, false);
 	Files.Sort();

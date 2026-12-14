@@ -41,6 +41,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Game/CMItems.h"
 #include "Game/CMAnimStage.h"
+#include "Characters/CMPuppy.h"
 #include "World/CMTunnel.h"
 #include "World/CMShardCluster.h"
 #include "World/CMDayNight.h"
@@ -125,6 +126,8 @@ void ACMHero::BeginPlay()
 	{
 		GetWorld()->SpawnActor<ACMAnimStage>(FVector(-400000.f, 400000.f, 20000.f), FRotator::ZeroRotator);
 	}
+	// v0.8.0: the hero's puppy comes along wherever he appears (new game, area change, loaded file).
+	ACMPuppy::SpawnFor(this);
 
 #if !UE_BUILD_SHIPPING
 	TripTestStep();
@@ -871,13 +874,17 @@ AActor* ACMHero::FindInteractTarget() const
 	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { Consider(*It, It->GetActorLocation(), 200.f); } }
 	for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { Consider(*It, It->GetActorLocation(), 300.f); }
 	for (TActorIterator<ACMChest> It(GetWorld()); It; ++It) { if (!It->IsOpened()) { Consider(*It, It->GetActorLocation(), 200.f); } }
+	ACMPuppy* Pup = nullptr;
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		if (const ICMInteractable* I = Cast<ICMInteractable>(*It))
 		{
+			if (ACMPuppy* P = Cast<ACMPuppy>(*It)) { Pup = P; continue; }
 			if (I->CanInteract(this)) { Consider(*It, I->GetInteractPoint(), I->GetInteractRange()); }
 		}
 	}
+	// Petting the puppy is the lowest priority: only when nothing else is in reach.
+	if (!Best && Pup && Pup->CanInteract(this)) { Consider(Pup, Pup->GetInteractPoint(), Pup->GetInteractRange()); }
 	return Best;
 }
 

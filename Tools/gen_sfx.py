@@ -423,6 +423,46 @@ S['Locked'] = finish(mix(osc(glide(300, 260, d), d, 'square') * env(int(SR * d),
 S['LevelChoice'] = finish(mix(*[at(bell(f, 0.6, decay=4), 0.06 * i) for i, f in enumerate([783.99, 987.77, 1174.66, 1567.98])]), 0.55)
 
 
+# v0.8 the hero's puppy -----------------------------------------------------------------------
+# (after the others so the earlier sounds keep their random seeds)
+def pup_voice(f, d, bright=1.0, rough=0.0):
+    """A small dog's voiced sound: a buzzy source with a pitch contour f (array), shaped by two
+    mouth formants that open as the pitch rises, plus a little breath."""
+    src = 0.6 * osc(f, d, 'saw') + 0.4 * osc(f * 2.0, d, 'tri')
+    if rough > 0:
+        src *= 1 + rough * lp(rng.uniform(-1, 1, len(src)), 90) * 4
+    v = 0.9 * bp(src, 900 * bright, 2600 * bright) + 0.5 * bp(src, 2600 * bright, 5200 * bright) + 0.25 * lp(src, 900)
+    return v + 0.12 * bp(noise(d), 1500, 6000) * np.linspace(1, 0.2, len(v))
+
+
+for k, (f0, f1, f2, d) in enumerate([(820, 1350, 760, 0.13), (900, 1500, 900, 0.11), (760, 1250, 640, 0.15)]):
+    # Yips: a quick rise and fall, very short, with a tiny click at the start.
+    n = int(SR * d)
+    f = np.interp(np.arange(n) / n, [0, 0.3, 1], [f0, f1, f2])
+    y = pup_voice(f, d, 1.1) * adsr(n, 0.008, 0.03, 0.75, d * 0.55)
+    y = mix(y, 0.25 * bp(noise(0.012), 2000, 7000) * env(int(SR * 0.012), 0.001, 0.008, 4))
+    S[f'PupYip_{k + 1}'] = finish(reverb(y, 0.12, 0.25), 0.5)
+
+# Panting: quick breathy in-out puffs with a faint voiced edge.
+d = 1.1
+pants = []
+for i in range(6):
+    dd = 0.085 if i % 2 == 0 else 0.11
+    n = int(SR * dd)
+    breath = lp(bp(noise(dd), 900 if i % 2 == 0 else 700, 3200), 2600) * np.sin(np.pi * np.arange(n) / n) ** 1.5
+    voice = 0.18 * bp(osc(glide(520, 430, dd), dd, 'saw'), 600, 2500) * np.sin(np.pi * np.arange(n) / n) ** 2
+    pants.append(at(breath * (1.0 if i % 2 == 0 else 0.75) + voice, 0.175 * i))
+S['PupPant'] = finish(mix(*pants) * np.linspace(1, 0.7, len(mix(*pants))), 0.4)
+
+# A sleepy whine: a soft rise into a wavering high note that sighs down at the end.
+d = 0.95
+n = int(SR * d)
+f = np.interp(np.arange(n) / n, [0, 0.25, 0.6, 1], [620, 1050, 980, 560]) * (1 + 0.025 * np.sin(2 * np.pi * 6.5 * t(d)))
+w = pup_voice(f, d, 0.9) * adsr(n, 0.12, 0.2, 0.7, 0.35)
+sigh = at(0.35 * lp(noise(0.35), 1400) * adsr(int(SR * 0.35), 0.05, 0.05, 0.6, 0.25), 0.62)
+S['PupWhine'] = finish(reverb(mix(w * 0.8, sigh), 0.15, 0.4), 0.45)
+
+
 def write(path, x):
     x = np.clip(x, -1, 1)
     with wave.open(path, 'wb') as w:

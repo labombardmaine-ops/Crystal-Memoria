@@ -13,6 +13,7 @@ class UCMUIKit;
 /**
  * v0.8.0 Hero Animation Stage (launch with -CMStage, development builds): the real hero on a plain
  * floor far from the play area, an orbiting camera, and keys to step through his cm-anim clips.
+ * His puppy stands beside him: Tab switches the subject between the Hero and the Puppy rig.
  * A clip the Animation Studio adds or changes in the exchange folder is switched to at once and a
  * contact sheet of it (8 frames, front and side) is written to <exchange>/_preview/Hero/<Clip>.jpg.
  * Saving is off while the stage runs.
@@ -38,8 +39,18 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Floor;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> Cam;
 	TWeakObjectPtr<ACMHero> Hero;
+	TWeakObjectPtr<class ACMPuppy> Puppy;
+	/** 0: the Hero rig, 1: the Puppy rig. */
+	int32 Subject = 0;
+	int32 SubjectIndex[2] = { 0, 0 };
+	FString SubjectRig() const { return Subject == 1 ? TEXT("Puppy") : TEXT("Hero"); }
+	TArray<FString> ListClips(const FString& Rig) const;
+	void SetSubject(int32 NewSubject);
+	void PlacePuppy();
+	/** The clip time of the subject's preview layer. */
+	float SubjectTime() const;
 
-	TArray<FString> Clips;   // clip names for the Hero rig
+	TArray<FString> Clips;   // clip names for the subject's rig
 	int32 Index = 0;
 	int32 SpeedIdx = 0;      // 1, 0.5, 0.25, 0.1
 	bool bPaused = false, bTreadmill = false, bGear = true, bBow = false;
