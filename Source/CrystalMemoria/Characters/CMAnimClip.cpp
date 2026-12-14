@@ -54,7 +54,7 @@ float Ease(EEase E, float U)
 	}
 }
 
-float EvalKeys(const TArray<FKey>& Keys, float T, float Dur, bool bLoop)
+float EvalKeys(const TArray<FAnimKey>& Keys, float T, float Dur, bool bLoop)
 {
 	const int32 N = Keys.Num();
 	if (N == 0) return 0.f;
@@ -164,13 +164,13 @@ bool ParseClip(const TSharedPtr<FJsonObject>& J, FClip& Out, FString* Error)
 				{
 					const TArray<TSharedPtr<FJsonValue>>* KA = nullptr;
 					if (!KV->TryGetArray(KA) || KA->Num() < 2) continue;
-					FKey K;
+					FAnimKey K;
 					if (!Num((*KA)[0], K.T) || !Num((*KA)[1], K.V)) continue;
 					FString ES;
 					if (KA->Num() >= 3 && (*KA)[2]->TryGetString(ES)) { K.Ease = ParseEase(ES); }
 					Tr.Channels[C].Add(K);
 				}
-				Tr.Channels[C].StableSort([](const FKey& A, const FKey& B) { return A.T < B.T; });
+				Tr.Channels[C].StableSort([](const FAnimKey& A, const FAnimKey& B) { return A.T < B.T; });
 			}
 			Out.Tracks.Add(FName(*TP.Key), MoveTemp(Tr));
 		}

@@ -18,12 +18,12 @@ namespace CMAnim
 
 	enum EChannel : uint8 { Pitch, Yaw, Roll, X, Y, Z, SX, SY, SZ, Show, NumChannels };
 
-	struct FKey { float T = 0.f; float V = 0.f; EEase Ease = EEase::Auto; };
+	struct FAnimKey { float T = 0.f; float V = 0.f; EEase Ease = EEase::Auto; };
 	struct FAnimEvent { float T = 0.f; FName Name; };
 
 	struct FTrack
 	{
-		TArray<FKey> Channels[NumChannels];
+		TArray<FAnimKey> Channels[NumChannels];
 		bool Has(int32 C) const { return Channels[C].Num() > 0; }
 	};
 
@@ -50,7 +50,7 @@ namespace CMAnim
 
 	float Ease(EEase E, float U);
 	/** The reference evaluator (anim-core.js evalKeys), t already wrapped. */
-	float EvalKeys(const TArray<FKey>& Keys, float T, float Dur, bool bLoop);
+	float EvalKeys(const TArray<FAnimKey>& Keys, float T, float Dur, bool bLoop);
 
 	/** Parses one clip from JSON; unknown fields are ignored. */
 	bool ParseClip(const TSharedPtr<FJsonObject>& J, FClip& Out, FString* Error = nullptr);

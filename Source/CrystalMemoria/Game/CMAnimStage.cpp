@@ -20,7 +20,7 @@
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInterface.h"
 
-using namespace CMAnim;
+
 
 namespace
 {
@@ -94,7 +94,7 @@ void ACMAnimStage::Say(const FString& S, float Seconds)
 
 FString ACMAnimStage::SheetPath(const FString& Clip) const
 {
-	const FString Ex = FLibrary::Get().ExchangeFolder();
+	const FString Ex = CMAnim::FLibrary::Get().ExchangeFolder();
 	const bool bEx = !Ex.IsEmpty() && IFileManager::Get().DirectoryExists(*Ex);
 	return (bEx ? Ex / TEXT("_preview") : FPaths::ProjectSavedDir() / TEXT("AnimPreview")) / TEXT("Hero") / Clip + TEXT(".jpg");
 }
@@ -120,7 +120,7 @@ void ACMAnimStage::PlaceHero()
 
 void ACMAnimStage::RefreshClips()
 {
-	FLibrary& Lib = FLibrary::Get();
+	CMAnim::FLibrary& Lib = CMAnim::FLibrary::Get();
 	const FString Cur = Clips.IsValidIndex(Index) ? Clips[Index] : FString();
 	TArray<FString> Names;
 	FString NewStudio;
@@ -129,7 +129,7 @@ void ACMAnimStage::RefreshClips()
 		FString Rig, Name;
 		if (!Key.Split(TEXT("/"), &Rig, &Name) || Rig != TEXT("Hero")) continue;
 		Names.Add(Name);
-		const FClip* C = Lib.Find(Rig, FName(*Name));
+		const CMAnim::FClip* C = Lib.Find(Rig, FName(*Name));
 		if (!C || !C->bStudio) { StudioStamps.Remove(Name); continue; }
 		const FDateTime* Old = StudioStamps.Find(Name);
 		if (!Old || *Old != C->Stamp)
@@ -211,13 +211,13 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	if (PC && !H->IsAnimPreviewBusy())
 	{
-		auto Pressed = [PC](const ::FKey& K) { return PC->WasInputKeyJustPressed(K); };
+		auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
 		if (Pressed(EKeys::Right) || Pressed(EKeys::Gamepad_DPad_Right)) { Select(Index + 1); }
 		if (Pressed(EKeys::Left) || Pressed(EKeys::Gamepad_DPad_Left)) { Select(Index - 1); }
 		if (Pressed(EKeys::SpaceBar) || Pressed(EKeys::Gamepad_FaceButton_Bottom)) { bPaused = !bPaused; H->bAnimPreviewPaused = bPaused; }
 		if (Pressed(EKeys::Period) || Pressed(EKeys::Gamepad_RightShoulder)) { StepFrames(1); }
 		if (Pressed(EKeys::Comma) || Pressed(EKeys::Gamepad_LeftShoulder)) { StepFrames(-1); }
-		const ::FKey SpeedKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+		const FKey SpeedKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 		for (int32 I = 0; I < 4; ++I) { if (Pressed(SpeedKeys[I])) { SpeedIdx = I; } }
 		if (Pressed(EKeys::Gamepad_FaceButton_Left)) { SpeedIdx = (SpeedIdx + 1) % 4; }
 		H->AnimPreviewRate = Speeds[SpeedIdx];
@@ -259,7 +259,7 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 	ApplyGear();
 
 	// Treadmill: the floor slides back under him at the clip's ground speed.
-	const FClip* C = Clips.IsValidIndex(Index) ? FLibrary::Get().Find(TEXT("Hero"), FName(*Clips[Index])) : nullptr;
+	const CMAnim::FClip* C = Clips.IsValidIndex(Index) ? CMAnim::FLibrary::Get().Find(TEXT("Hero"), FName(*Clips[Index])) : nullptr;
 	if (bTreadmill && C && C->MoveSpeed > 0.f && !H->bAnimPreviewPaused && !H->IsAnimPreviewBusy())
 	{
 		Scroll = FMath::Fmod(Scroll + C->MoveSpeed * H->HeroScale * H->AnimPreviewRate * DeltaSeconds, 100.f);
@@ -286,7 +286,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 	const float S = Kit->Scale();
 	const float Px = Kit->FontPx(2.f), Small = Kit->FontPx(2.f), Line = UCMUIKit::LineHeight(Px) + 4.f * S;
 	ACMHero* H = Hero.Get();
-	FLibrary& Lib = FLibrary::Get();
+	CMAnim::FLibrary& Lib = CMAnim::FLibrary::Get();
 
 	// Left: the clip list.
 	const float X0 = 24.f * S, Y0 = 24.f * S, PW = 430.f * S;
@@ -299,7 +299,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 	Y += Line;
 	for (int32 I = 0; I < Clips.Num(); ++I)
 	{
-		const FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[I]));
+		const CMAnim::FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[I]));
 		const bool bCur = I == Index;
 		const FString Tag = C && C->bStudio ? TEXT("Studio") : TEXT("built-in");
 		const FLinearColor Col = bCur ? UCMUIKit::Accent : UCMUIKit::TextColor;
@@ -311,7 +311,7 @@ void ACMAnimStage::DrawOverlay(UCanvas* Canvas, UCMUIKit* Kit)
 	// Right: what is playing.
 	if (H && Clips.IsValidIndex(Index))
 	{
-		const FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[Index]));
+		const CMAnim::FClip* C = Lib.Find(TEXT("Hero"), FName(*Clips[Index]));
 		const float RW = 470.f * S, RX = Canvas->ClipX - RW - 24.f * S;
 		Kit->Glass(RX, Y0, RW, Line * 5.4f, 0.85f);
 		float RY = Y0 + 12.f * S;
