@@ -646,6 +646,9 @@ namespace
 		case 'R': C = FLinearColor(0.66f, 0.48f, 0.32f); break;
 		case 'P': C = FLinearColor(0.72f, 0.74f, 0.78f); break;
 		case 'F': C = FLinearColor(0.42f, 0.27f, 0.13f); break;
+		case 'Q': C = FLinearColor(0.58f, 0.58f, 0.6f); break;  // v0.8: the town wall
+		case 'M': C = FLinearColor(0.5f, 0.45f, 0.42f); break;  // a scenery building
+		case 'V': C = FLinearColor(0.45f, 0.36f, 0.2f); break;  // vegetable plot
 		case 'C': C = FLinearColor(0.08f, 0.07f, 0.07f); break;
 		case 'Y': return FLinearColor(0.35f, 0.95f, 1.f);
 		default: C = FLinearColor(0.3f, 0.3f, 0.3f); break;

@@ -33,7 +33,13 @@ namespace CMWorld
 		int32 Shop = 0;         // 0 home, 1 item shop, 2 weapons and armor
 		FIntPoint KeeperVoxel = FIntPoint(-1, -1); // where a shop's keeper stands (world voxels)
 		bool bHiddenChest = false;  // a home with a treasure chest tucked behind a folding screen
+		/** v0.8: what the inside is (from the map's [props] Building kind=...). */
+		int32 Interior = 0;     // 0 home, 1 inn, 2 tavern & trading company, 3 the Hero's House
+		uint8 Roof0 = 0, Roof1 = 0; // roof shingle colors (palette indices); 0: by Style as before
+		int32 ForgeVX = -1;     // weapon shop: world voxel X of the forge on the north wall (-1: middle)
 	};
+	/** Interior kinds (FHouse::Interior). */
+	enum EHouseInterior : int32 { InteriorHome = 0, InteriorInn = 1, InteriorTavern = 2, InteriorHero = 3 };
 	/** Wall height of a house above its floor, in voxels (2.75 m). */
 	constexpr int32 HouseWallH = 22;
 	/** Upper house pieces that fade: roof, north / south / east / west walls, tall furniture. */

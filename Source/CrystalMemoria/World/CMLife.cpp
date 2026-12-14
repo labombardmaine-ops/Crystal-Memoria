@@ -27,7 +27,7 @@ namespace
 		return GM ? GM->GetArea() : nullptr;
 	}
 
-	bool Walkable(TCHAR T) { return T == 'G' || T == 'g' || T == 'S' || T == 'D' || T == 'P' || T == 'T' || T == 'K' || T == 'B'; }
+	bool Walkable(TCHAR T) { return T == 'G' || T == 'g' || T == 'S' || T == 'D' || T == 'P' || T == 'T' || T == 'K' || T == 'B' || T == 'V'; }
 
 	UProceduralMeshComponent* NewMesh(AActor* Owner, USceneComponent* Parent, FName Name)
 	{

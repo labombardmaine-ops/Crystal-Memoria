@@ -19,6 +19,7 @@
 #include "World/CMArena.h"
 #include "World/CMTunnel.h"
 #include "World/CMForge.h"
+#include "World/CMTownProps.h"
 #include "World/CMThicket.h"
 #include "World/CMSea.h"
 #include "World/CMWaterfall.h"
@@ -57,7 +58,7 @@ namespace
 
 	bool IsWalkableGround(TCHAR T)
 	{
-		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'N' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z';
+		return T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'N' || T == 'D' || T == 'X' || T == 'E' || T == 'O' || T == 'P' || T == 'K' || T == 'w' || T == 'U' || T == 'Z' || T == 'V';
 	}
 
 	/**
@@ -210,6 +211,12 @@ namespace
 
 	void DecorateInteriorPieces(const FWorldGrid& W, const FHouse& Hs);
 
+	/** v0.8: coursed stone for the stone stairs' parapets. */
+	uint8 StoneParapet(int32 WX, int32 WY, int32 Z)
+	{
+		return Z % 3 == 2 ? CMPal::Grout : (CMHash01((WX + WY) / 4, Z / 3, 0, 27) < 0.5f ? CMPal::Stone0 : CMPal::Stone1);
+	}
+
 	/**
 	 * Furnishes a house, then checks that the hero can walk from the door to the middle of the
 	 * room (homes) or to the front of the counter (shops), logging any house where it can't.
@@ -274,7 +281,8 @@ namespace
 		const int32 WallTop = Z0 + HouseWallH;
 		const bool bAlongX = (X1 - X0) >= (Y1 - Y0); // ridge runs along the longer side
 		static const uint8 Roofs[3][2] = { { CMPal::RoofRed0, CMPal::RoofRed1 }, { CMPal::RoofTeal0, CMPal::RoofTeal1 }, { CMPal::RoofSlate0, CMPal::RoofSlate1 } };
-		const uint8* Roof = Roofs[Hs.Style % 3];
+		const uint8 MapRoof[2] = { Hs.Roof0, Hs.Roof1 };
+		const uint8* Roof = Hs.Roof0 ? MapRoof : Roofs[Hs.Style % 3]; // v0.8: the map names the color
 
 		// Walls, timber frame and roof, column by column (roof overhangs the walls by one voxel).
 		for (int32 Y = Y0 - 1; Y <= Y1 + 1; ++Y)
@@ -1358,9 +1366,9 @@ namespace
 		FCMVoxelGrid WallGrid(G.SX, G.SY, G.SZ);
 		TArray<FCMVoxelGrid> PieceGrids;
 		for (int32 I = 0; I < HousePieces; ++I) { PieceGrids.Emplace(G.SX, G.SY, G.SZ); }
-		auto IsRoofColor = [](uint8 V)
+		auto IsRoofColor = [&Hs](uint8 V)
 		{
-			return V == CMPal::RoofRed0 || V == CMPal::RoofRed1 || V == CMPal::RoofTeal0 || V == CMPal::RoofTeal1 || V == CMPal::RoofSlate0 || V == CMPal::RoofSlate1;
+			return (Hs.Roof0 && (V == Hs.Roof0 || V == Hs.Roof1)) || V == CMPal::RoofRed0 || V == CMPal::RoofRed1 || V == CMPal::RoofTeal0 || V == CMPal::RoofTeal1 || V == CMPal::RoofSlate0 || V == CMPal::RoofSlate1;
 		};
 		for (int32 Z = 0; Z < G.SZ; ++Z)
 			for (int32 Y = 0; Y < G.SY; ++Y)
@@ -1437,6 +1445,20 @@ namespace
 				bHasTree |= Map.TerrainAt(TX, TY) == 'E';
 			}
 		int32 SZ = MaxTop + (bHasTree ? 30 : 14);
+		// v0.8: the town wall and the scenery props stand taller than trees.
+		for (int32 TY = C.ChunkTile.Y - 1; TY <= C.ChunkTile.Y + ChunkTiles; ++TY)
+			for (int32 TX = C.ChunkTile.X - 1; TX <= C.ChunkTile.X + ChunkTiles; ++TX)
+			{
+				if (Map.TerrainAt(TX, TY) == 'Q') { SZ = FMath::Max(SZ, BaseZ + Map.HeightAt(TX, TY) * LevelVoxels + 26); }
+			}
+		for (const FCMPropEntry& P : Map.Props)
+		{
+			const int32 PH = CMTownProps::Height(P.Type);
+			if (PH > 0 && P.Overlaps(FIntRect(C.ChunkTile - FIntPoint(2, 2), C.ChunkTile + FIntPoint(ChunkTiles + 2, ChunkTiles + 2))))
+			{
+				SZ = FMath::Max(SZ, BaseZ + Map.HeightAt((P.Min.X + P.Max.X) / 2, (P.Min.Y + P.Max.Y) / 2) * LevelVoxels + PH + 4);
+			}
+		}
 		const FIntRect ChunkRect(C.ChunkTile - FIntPoint(2, 2), C.ChunkTile + FIntPoint(ChunkTiles + 2, ChunkTiles + 2));
 		for (const FCMSpawnEntry& E : Map.Spawns)
 		{
@@ -1537,7 +1559,9 @@ namespace
 						// up over the water, highest in the middle of the span.
 						const bool bAlongX = Map.TerrainAt(TX - 1, TY) == 'B' || Map.TerrainAt(TX + 1, TY) == 'B';
 						const int32 Across = bAlongX ? WX : WY;
-						const uint8 Plank = (Across % 3 == 2) ? CMPal::WoodDark : ((Across / 3) % 2 ? CMPal::Wood0 : CMPal::Wood1);
+						const bool bStoneBridge = Map.FindPropAt(TEXT("ArchBridge"), FIntPoint(TX, TY)) != nullptr; // v0.8: the stone arch on the north road
+			const uint8 Plank = bStoneBridge ? (CMHash01(WX >> 1, WY >> 1, 0, 25) < 0.5f ? CMPal::Stone1 : CMPal::Stone0)
+				: (Across % 3 == 2) ? CMPal::WoodDark : ((Across / 3) % 2 ? CMPal::Wood0 : CMPal::Wood1);
 						const int32 Along = bAlongX ? WX : WY;
 						int32 T0 = bAlongX ? TX : TY, T1 = T0;
 						while (T0 - (bAlongX ? TX : TY) > -16 && Map.TerrainAt(bAlongX ? T0 - 1 : TX, bAlongX ? TY : T0 - 1) == 'B') { --T0; }
@@ -1547,7 +1571,7 @@ namespace
 						const int32 Arch = FMath::RoundToInt((Span >= 40.f ? 6.f : 3.f) * FMath::Sin(PI * Pos));
 						C.Solid.Set(VX, VY, BaseZ - 1 + Arch, Plank);
 						// A beam under the deck so the arch reads as solid from the side.
-						if (Arch > 0) { C.Solid.Box(VX, VY, BaseZ - 2 + Arch - FMath::Min(Arch, 2), VX, VY, BaseZ - 2 + Arch, CMPal::WoodDark); }
+						if (Arch > 0) { C.Solid.Box(VX, VY, BaseZ - 2 + Arch - FMath::Min(Arch, 2), VX, VY, BaseZ - 2 + Arch, bStoneBridge ? CMPal::Stone2 : CMPal::WoodDark); }
 						// Rails on the open sides.
 						const bool bRailSide = bAlongX
 							? ((LY == 0 && Map.TerrainAt(TX, TY - 1) != 'B') || (LY == TileVoxels - 1 && Map.TerrainAt(TX, TY + 1) != 'B'))
@@ -1558,13 +1582,19 @@ namespace
 							// a wooden handrail on top and a rope halfway down.
 							const int32 RailH = 6 + FMath::RoundToInt(2.f * FMath::Sin(PI * Pos));
 							const int32 RZ = BaseZ + Arch;
-							if (Along % 4 == 0) { C.Solid.Box(VX, VY, RZ, VX, VY, RZ + RailH, CMPal::WoodDark); }
+							if (bStoneBridge)
+							{
+								// A solid stone parapet with a capping course.
+								C.Solid.Box(VX, VY, RZ, VX, VY, RZ + 4, ((Along / 3) % 2) ? CMPal::Stone1 : CMPal::Stone0);
+								C.Solid.Set(VX, VY, RZ + 5, CMPal::Stone2);
+							}
+							else if (Along % 4 == 0) { C.Solid.Box(VX, VY, RZ, VX, VY, RZ + RailH, CMPal::WoodDark); }
 							else { C.Solid.Set(VX, VY, RZ + RailH / 2, CMPal::Rope); }
 							C.Solid.Set(VX, VY, RZ + RailH, CMPal::Wood0);
 							C.Block.Box(VX, VY, RZ, VX, VY, RZ + 14, 1);
 						}
 						// Posts under the deck.
-						if ((WX % 8 == 0) && (WY % 8 == 0)) { C.Solid.Box(VX, VY, BaseZ - 6, VX, VY, BaseZ - 2, CMPal::WoodDark); }
+						if (!bStoneBridge && (WX % 8 == 0) && (WY % 8 == 0)) { C.Solid.Box(VX, VY, BaseZ - 6, VX, VY, BaseZ - 2, CMPal::WoodDark); }
 					}
 					continue;
 				}
@@ -1643,6 +1673,10 @@ namespace
 							FRamp Rp; RampAt(Map, TX, TY, Rp);
 							const int32 Al = Rp.bNS ? WY : WX, Ac = Rp.bNS ? WX : WY;
 							Col = (Ac % 4 == 3) ? CMPal::WoodDark : ((Al / 2) % 2 ? CMPal::Wood0 : CMPal::Wood1);
+							if (const FCMPropEntry* St = Map.FindPropAt(TEXT("Stairs"), FIntPoint(TX, TY)); St && St->Get(TEXT("style")) == TEXT("stone"))
+							{
+								Col = (Al % 2 == 1) ? CMPal::Stone2 : (CMHash01(WX >> 1, WY >> 2, 0, 23) < 0.5f ? CMPal::Stone0 : CMPal::Stone1); // v0.8: stone steps
+							}
 							break;
 						}
 						case 'D': case 'U':
@@ -1663,6 +1697,17 @@ namespace
 							break;
 						case 'H':
 							Col = CMPal::Stone1;
+							break;
+						case 'V':
+						{
+							// v0.8 vegetable plot: tilled rows, dark furrows between them.
+							const int32 Row = WY % 3;
+							Col = Row == 0 ? CMPal::Dirt1 : (CMHash01(WX, WY, 0, 29) < 0.5f ? CMPal::Dirt0 : CMPal::Path1);
+							break;
+						}
+						case 'M': case 'Q':
+							// v0.8: packed stone under a scenery building or the town wall.
+							Col = ((WX >> 1) + (WY >> 1)) % 3 == 0 ? CMPal::Stone0 : (CMHash01(WX, WY, 0, 31) < 0.5f ? CMPal::Stone1 : CMPal::Pebble);
 							break;
 						default:
 						{
@@ -1721,9 +1766,18 @@ namespace
 					{
 						const int32 Al = Rp.bNS ? WY : WX;
 						const int32 Line = FMath::RoundToInt(Rp.At(Al + 0.5f));
-						C.Solid.Box(VX, VY, Top, VX, VY, Line + 1, CMPal::WoodDark); // stringer
-						if (Al % 6 == 0) { C.Solid.Box(VX, VY, Line + 2, VX, VY, Line + 8, CMPal::WoodDark); }
-						C.Solid.Set(VX, VY, Line + 9, CMPal::Wood0); // handrail
+						if (Map.FindPropAt(TEXT("Stairs"), FIntPoint(TX, TY)))
+						{
+							// v0.8 stone flight: a low stone parapet instead of the wooden rail.
+							C.Solid.Box(VX, VY, Top, VX, VY, Line + 4, StoneParapet(WX, WY, Line));
+							C.Solid.Set(VX, VY, Line + 5, CMPal::Stone2);
+						}
+						else
+						{
+							C.Solid.Box(VX, VY, Top, VX, VY, Line + 1, CMPal::WoodDark); // stringer
+							if (Al % 6 == 0) { C.Solid.Box(VX, VY, Line + 2, VX, VY, Line + 8, CMPal::WoodDark); }
+							C.Solid.Set(VX, VY, Line + 9, CMPal::Wood0); // handrail
+						}
 					}
 				}
 
@@ -1865,6 +1919,44 @@ namespace
 					if (bPost || bRail) { C.Block.Box(VX, VY, Top, VX, VY, Top + 7, 1); }
 				}
 
+				// v0.8: the stone town wall (Q): coursed blocks about 2.5 m high with merlons on top,
+				// six voxels thick across the run.
+				if (T == 'Q')
+				{
+					auto IsWall = [&Map](int32 X, int32 Y) { const TCHAR N = Map.TerrainAt(X, Y); return N == 'Q' || N == 'M'; };
+					const bool bNS = IsWall(TX, TY - 1) || IsWall(TX, TY + 1);
+					const int32 Ac = bNS ? LX : LY, Al = bNS ? WY : WX;
+					if (Ac >= 1 && Ac <= 6)
+					{
+						const int32 WallH = 18;
+						for (int32 Z = 0; Z < WallH; ++Z)
+						{
+							const int32 Course = Z / 3;
+							const bool bJoint = Z % 3 == 2 || ((Al + Course * 2) % 5 == 0);
+							const float R = CMHash01(Al / 5, Course, Ac, 337);
+							C.Solid.Set(VX, VY, Top + Z, bJoint ? CMPal::Grout : (R < 0.4f ? CMPal::Stone0 : R < 0.8f ? CMPal::Stone1 : CMPal::Stone2));
+						}
+						const bool bMerlon = (Al / 3) % 2 == 0;
+						if (Ac == 1 || Ac == 6) { if (bMerlon) { C.Solid.Box(VX, VY, Top + WallH, VX, VY, Top + WallH + 2, CMPal::Stone2); } }
+						else { C.Solid.Set(VX, VY, Top + WallH, CMPal::Stone2); } // walkway cap
+						C.Block.Box(VX, VY, Top, VX, VY, Top + WallH + 4, 1);
+					}
+				}
+				// v0.8: crops on the vegetable plots (no collision): leafy rows with the odd ripe vegetable.
+				if (T == 'V' && WY % 3 == 1)
+				{
+					const float R = CMHash01(WX, WY, 1, 341);
+					const int32 Bed = (TX * 7 + TY * 3) % 3;
+					if (R < 0.7f)
+					{
+						C.Decor.Set(VX, VY, Top, R < 0.35f ? CMPal::Leaf0 : CMPal::LeafDark);
+						if (Bed == 0 && R < 0.3f) { C.Decor.Set(VX, VY, Top + 1, CMPal::Leaf1); C.Decor.Set(VX, VY, Top + 2, CMPal::Leaf2); } // tall greens
+						else if (R < 0.08f) { C.Decor.Set(VX, VY, Top + 1, Bed == 1 ? CMPal::Apple : (Bed == 2 ? CMPal::Cheese : CMPal::Soup)); } // tomatoes, squash, carrots
+					}
+				}
+				// v0.8: a scenery building's footprint blocks (the building is a prop over it).
+				if (T == 'M') { C.Block.Box(VX, VY, Top, VX, VY, Top + 20, 1); }
+
 				// Decoration on walkable tiles.
 				if (T == 'T')
 				{
@@ -1983,6 +2075,14 @@ namespace
 			if (!ChunkRect.Contains(E.Tile)) continue;
 			BuildBoat(WG, E.Tile.X * TileVoxels + TileVoxels / 2, E.Tile.Y * TileVoxels + TileVoxels / 2, Type == TEXT("BoatEW"));
 		}
+
+		// Pass 4 (v0.8): the town's scenery props from the map's [props] section.
+		for (const FCMPropEntry& P : Map.Props)
+		{
+			if (CMTownProps::Height(P.Type) <= 0 || !P.Overlaps(ChunkRect)) continue;
+			const int32 Z0 = BaseZ + Map.HeightAt((P.Min.X + P.Max.X) / 2, (P.Min.Y + P.Max.Y) / 2) * LevelVoxels;
+			CMTownProps::Build(C.Solid, C.Decor, C.Block, OX, OY, Z0, P, Map);
+		}
 	}
 }
 
@@ -2091,6 +2191,21 @@ void ACMArea::FindHouses()
 			Hs.GroundZ = BaseZ + Map.HeightAt(Hs.Min.X, Hs.Min.Y) * LevelVoxels;
 			const int32 Span = (FMath::Min(W, H) * TileVoxels + 2) / 2;
 			Hs.TopZ = Hs.GroundZ + HouseWallH + Span + 1;
+			// v0.8: the map's [props] Building line over this house names its roof and its inside.
+			if (const FCMPropEntry* B = Map.Props.FindByPredicate([&Hs](const FCMPropEntry& P) { return P.Type == TEXT("Building") && P.Contains(Hs.Min); }))
+			{
+				const FString Roof = B->Get(TEXT("roof"));
+				static const TMap<FString, TPair<uint8, uint8>> RoofColors = {
+					{ TEXT("red"), { CMPal::RoofRed0, CMPal::RoofRed1 } },     { TEXT("teal"), { CMPal::RoofTeal0, CMPal::RoofTeal1 } },
+					{ TEXT("slate"), { CMPal::RoofSlate0, CMPal::RoofSlate1 } }, { TEXT("blue"), { CMPal::RugBlue, CMPal::BookBlue } },
+					{ TEXT("orange"), { CMPal::Clay, CMPal::ClayDark } },     { TEXT("dark"), { CMPal::Iron, CMPal::CliffCrack } },
+					{ TEXT("thatch"), { CMPal::Bread, CMPal::Apron } },        { TEXT("wood"), { CMPal::ChestWood, CMPal::ChestWoodDark } },
+				};
+				if (const TPair<uint8, uint8>* RC = RoofColors.Find(Roof)) { Hs.Roof0 = RC->Key; Hs.Roof1 = RC->Value; }
+				const FString Kind = B->Get(TEXT("kind"));
+				Hs.Interior = Kind == TEXT("inn") ? InteriorInn : Kind == TEXT("tavern") ? InteriorTavern : B->Has(TEXT("start")) ? InteriorHero : InteriorHome;
+				if (B->Has(TEXT("forge_x"))) { Hs.ForgeVX = FCString::Atoi(*B->Get(TEXT("forge_x"))) * TileVoxels + TileVoxels / 2; }
+			}
 			// A shopkeeper (items) or smith (weapons and armor) placed inside makes it a shop.
 			for (const FCMSpawnEntry& E : Map.Spawns)
 			{
@@ -3175,8 +3290,8 @@ void ACMArea::BuildSea()
 	const int32 TX1 = (FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 1) * ChunkTiles;
 	const int32 TY1 = (FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 1) * ChunkTiles;
 	const int32 DW = TX1 - TX0, DH = TY1 - TY0;
-	auto IsSea = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T == 'W' || T == 'w' || T == 'K'; };
-	auto IsShore = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T != 'W' && T != 'w' && T != 'K'; };
+	auto IsSea = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T == 'W' || T == 'w' || T == 'K' || T == 'B'; }; // v0.8: water under the stream's bridges too
+	auto IsShore = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T != 'W' && T != 'w' && T != 'K' && T != 'B'; };
 	// Signed distance (tiles) from each tile center to the shoreline: + over the sea, - on land.
 	TArray<float> Dist; Dist.SetNumUninitialized(DW * DH);
 	constexpr int32 R = 14;
@@ -3220,7 +3335,7 @@ void ACMArea::BuildSea()
 		const float D = DistAt(FX, FY);
 		// Under a dock the swell is gentle (it mustn't poke through the planks).
 		const int32 MX = FMath::FloorToInt(FMath::Clamp(FX, TX0 + 0.f, TX1 - 0.01f)), MY = FMath::FloorToInt(FMath::Clamp(FY, TY0 + 0.f, TY1 - 0.01f));
-		const bool bDock = Map.TerrainAt(MX, MY) == 'K' || Map.TerrainAt(FMath::FloorToInt(FX - 0.01f), MY) == 'K' || Map.TerrainAt(MX, FMath::FloorToInt(FY - 0.01f)) == 'K';
+		const bool bDock = Map.TerrainAt(MX, MY) == 'K' || Map.TerrainAt(MX, MY) == 'B' || Map.TerrainAt(FMath::FloorToInt(FX - 0.01f), MY) == 'K' || Map.TerrainAt(MX, FMath::FloorToInt(FY - 0.01f)) == 'K';
 		// Fade out toward the outer edge, where the flat far sea takes over.
 		const float Edge = FMath::Min(FMath::Min(FX - TX0, TX1 - FX), FMath::Min(FY - TY0, TY1 - FY));
 		const float Fade = FMath::Clamp(Edge / 3.f, 0.f, 1.f) * (bDock ? 0.25f : 1.f);
@@ -3280,6 +3395,28 @@ void ACMArea::BuildSea()
 		Bx->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		Bx->RegisterComponent();
 		Sea->AddRider(M, 1.f);
+	}
+	// v0.8: the cargo ship at anchor ([props] Ship), its own mesh rocking gently, with a blocker.
+	for (const FCMPropEntry& Pr : Map.Props)
+	{
+		if (Pr.Type != TEXT("Ship")) continue;
+		const int32 LenV = (Pr.Max.X - Pr.Min.X + 1) * TileVoxels, WidV = (Pr.Max.Y - Pr.Min.Y + 1) * TileVoxels;
+		const int32 CX = (Pr.Min.X + Pr.Max.X + 1) * TileVoxels / 2, CY = (Pr.Min.Y + Pr.Max.Y + 1) * TileVoxels / 2;
+		FCMVoxelGrid G(LenV + 24, WidV + 8, BaseZ + 96);
+		CMTownProps::BuildShip(G, BaseZ - 1, FCString::Atoi(*Pr.Get(TEXT("masts"), TEXT("3"))));
+		UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(Sea);
+		M->SetupAttachment(Sea->GetRootComponent());
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->RegisterComponent();
+		M->SetRelativeLocation(FVector(CX * VoxelSize, CY * VoxelSize, 0.f));
+		CMVoxelMesher::BuildSection(M, 0, G, VoxelSize, FVector(-G.SX * 0.5f * VoxelSize, -G.SY * 0.5f * VoxelSize, -BaseZ * VoxelSize), false, VoxelMaterial);
+		UBoxComponent* Bx = NewObject<UBoxComponent>(Sea);
+		Bx->SetupAttachment(Sea->GetRootComponent());
+		Bx->SetRelativeLocation(FVector(CX * VoxelSize, CY * VoxelSize, 100.f));
+		Bx->SetBoxExtent(FVector(LenV * VoxelSize * 0.5f, WidV * VoxelSize * 0.45f, 150.f));
+		Bx->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Bx->RegisterComponent();
+		Sea->AddRider(M, 0.35f);
 	}
 	UE_LOG(LogCrystal, Log, TEXT("Sea: %d vertices, %d triangles"), V.Num(), Tri.Num() / 3);
 }
