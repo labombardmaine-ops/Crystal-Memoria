@@ -387,6 +387,11 @@ private:
 	void AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase);
 public:
 	UFUNCTION(Exec) void CMSkelHero(int32 On);
+	/** Dev: hold the camera on the nearest actor whose class name contains Type, at Yaw degrees
+	 *  round from its face (0 = straight at its front, + = its left), Pitch and Distance. "None" stops. */
+	UFUNCTION(Exec) void CMWatch(FName Type, float Yaw = 40.f, float Pitch = -15.f, float Distance = 900.f);
+	TWeakObjectPtr<AActor> WatchActor;
+	float WatchYaw = 0.f, WatchPitch = 0.f, WatchDistance = 0.f;
 protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Head;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Torso;
