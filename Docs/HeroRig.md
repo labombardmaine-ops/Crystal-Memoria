@@ -28,6 +28,22 @@ This describes how the hero is built and animated now, for the Animation Studio 
   `Tools/hero/HeroRig.cmmodel.json`; gap test: `Tools/hero/gap_report.md`.
 - Gear is built from 3 cm grids at `GearScale` 0.5 on top of the 6 cm body-voxel units.
 
+## How a clip combines with a part's rest (v0.8.0)
+
+Code: `ACMHero::ApplyClipPose` in `Source/CrystalMemoria/Characters/CMHeroAnim.cpp`.
+
+- **Rotation is composed**: final relative rotation = `quat(restRot) * quat(clip pitch, yaw, roll)`
+  (`ACMHero::ComposeRest`). A clip value of 0, 0, 0 leaves the part at rest, and keys turn it
+  about its own rested local axes. This matters for gear with a rest rotation: the Bow rests at
+  pitch -90 in the left hand, the Sword at pitch -10. Body parts rest at 0, 0, 0, so for them the
+  clip value is the rotation.
+- **Location is added**: final relative location = `restLoc + (clip x, y, z)`, in cm on the 100%
+  rig, in the parent part's space (not turned by the part's own rest rotation). The body scale
+  (0.85) applies on its own because every part hangs under the scaled body root.
+- **Scale multiplies** the rest scale. **Show** sets visibility while the clip keys it.
+- `CMAnimTest` checks the rotation rule on the live Bow part (4 key sets) on top of the clip
+  test vectors.
+
 ## Bones (names are stable; please don't rename them)
 
 Joint positions are the **rest pivots in BodyRoot space** (cm), at 100 % scale.

@@ -510,6 +510,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> PreviewTarget;
 	void TickAnimPreview();
 	void EnsurePreviewCapture();
+	static FRotator ComposeRest(const FRotator& Rest, const FRotator& Clip);
 	bool bClipFootsteps = false;
 	FVector SwordInHandLoc() const;
 

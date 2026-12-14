@@ -2539,7 +2539,7 @@ void ACMHero::AnimateFollowThrough(float DeltaSeconds, float Moving, float Phase
 	float ActHeadPitch = 0.f;
 	if (AW > 0.f)
 	{
-		if (ActKind == ActBow) { TY += 28.f * AW; }                       // side-on to the target
+		if (ActKind == ActBow) { TY += 55.f * AW; }                       // side-on to the target, like an archer
 		else if (ActKind == ActCast) { TP += -8.f * AW; }                 // leaning into the spell
 		else if (ActKind == ActPotion) { TP += 6.f * AW; ActHeadPitch = 22.f * AW; } // head tipped back to drink
 		else if (ActKind == ActInteract) { TP += -10.f * AW; ActHeadPitch = -10.f * AW; }
