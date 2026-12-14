@@ -70,6 +70,8 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 #oldBanner{position:absolute;left:50%;transform:translateX(-50%);top:70px;display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;border-radius:10px;background:rgba(19,17,31,.9);border:1px solid var(--accent);font-size:14px;z-index:2}
 #oldBanner button{min-height:32px;padding:4px 10px}
 .chk{display:flex;align-items:center;gap:5px;font-size:13px;padding:0 6px;cursor:pointer}
+#panPad{position:absolute;right:16px;top:50%;transform:translateY(-50%);z-index:3;display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(3,38px);gap:3px;padding:5px;border-radius:12px;background:rgba(19,17,31,.78);border:1px solid var(--line)}
+#panPad button{min-height:0;padding:0;font-size:14px;width:38px;height:38px}
 .vlabel{position:absolute;transform:translate(-50%,-100%);pointer-events:none;font-size:12px;padding:3px 8px;border-radius:7px;background:rgba(19,17,31,.8);border:1px solid var(--line);white-space:nowrap}
 .vlabel.cmp{border-color:#e8b04a;color:#ffd98a}
 #cmpTag{position:absolute;left:16px;top:84px;display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 6px 5px 10px;border-radius:9px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.55);color:#ffd98a}
@@ -130,6 +132,13 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
    </div>
    <div id="oldBanner" hidden><span id="oldText"></span><button id="revertBtn" class="primary">Revert to this version</button><button id="latestBtn">Back to latest</button></div>
    <div id="legend"></div>
+   <div id="panPad" hidden aria-label="Move the view">
+    <button data-pan="up" style="grid-area:1/2" title="Move up" aria-label="Move up">▲</button>
+    <button data-pan="left" style="grid-area:2/1" title="Move left" aria-label="Move left">◀</button>
+    <button data-pan="center" style="grid-area:2/2" title="Centre the model again" aria-label="Centre">⟲</button>
+    <button data-pan="right" style="grid-area:2/3" title="Move right" aria-label="Move right">▶</button>
+    <button data-pan="down" style="grid-area:3/2" title="Move down" aria-label="Move down">▼</button>
+   </div>
    <div class="vlabel" id="lblMain" hidden>Working model</div>
    <div class="vlabel cmp" id="lblCmp" hidden></div>
    <div id="cmpTag" hidden><span id="cmpName"></span><button id="cmpRemove" title="Remove the comparison model">Remove</button></div>
@@ -652,7 +661,7 @@ function setModel(m, n, keepCamera) {
   if (!S.clip || !m.animations[S.clip]) S.clip = Object.keys(m.animations)[0] || null;
   showModel(m, keepCamera || sameModel);
   renderTitle(); renderAnims();
-  $('controls').hidden = false; $('sendBtn').hidden = false;
+  $('controls').hidden = false; $('sendBtn').hidden = false; $('panPad').hidden = false;
 }
 function renderTitle() {
   const meta = S.metas.get(S.cur) || {}, m = S.model, el = $('title');
@@ -1011,6 +1020,26 @@ $('stopBtn').onclick = () => S.busy && S.busy.ctl.abort();
 // ---------------------------------------------------------------------------------------
 $('playBtn').onclick = () => { S.playing = !S.playing; $('playBtn').textContent = S.playing ? 'Pause' : 'Play'; $('playBtn').classList.toggle('on', S.playing); };
 $('speed').onchange = e => { S.speed = +e.target.value; };
+// Arrow pad (and the keyboard arrows): slide the view up, down, left or right. Hold to keep moving.
+function pan(dir) {
+  if (dir === 'center') { frame(); return; }
+  const step = orbit.dist * 0.04, f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3();
+  camera.getWorldDirection(f); r.crossVectors(f, camera.up).normalize(); u.crossVectors(r, f).normalize();
+  // The arrows move the model on screen, so the camera goes the other way.
+  const v = dir === 'up' ? u.multiplyScalar(-step) : dir === 'down' ? u.multiplyScalar(step) : dir === 'left' ? r.multiplyScalar(step) : r.multiplyScalar(-step);
+  orbit.target.add(v);
+}
+let panT = null;
+$('panPad').querySelectorAll('button').forEach(b => {
+  const go = () => pan(b.dataset.pan);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); go(); if (b.dataset.pan !== 'center') { clearInterval(panT); panT = setInterval(go, 60); } });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearInterval(panT));
+});
+document.addEventListener('keydown', e => {
+  if (!rig || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  const d = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+  if (d) { e.preventDefault(); pan(d); }
+});
 $('floorChk').onchange = e => { S.floor = e.target.checked; };
 $('spinBtn').onclick = () => { S.spin = !S.spin; $('spinBtn').classList.toggle('on', S.spin); };
 $('partsBtn').onclick = () => setPartsMode(!S.partsMode);
