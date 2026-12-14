@@ -1017,6 +1017,9 @@ void ACMCrystalSnapper::BuildBody()
 		ShellPart = M[TEXT("Shell")]; NeckPart = M[TEXT("Neck")]; HeadPart = M[TEXT("Head")]; JawPart = M[TEXT("Jaw")]; TailPart = M[TEXT("Tail")];
 		FrontLegs = { M.FindRef(TEXT("LegFL")), M.FindRef(TEXT("LegFR")) };
 		BackLegs = { M.FindRef(TEXT("LegBL")), M.FindRef(TEXT("LegBR")) };
+		// The Workshop's knee split: each foot hangs from its leg (parented in the file); the
+		// BellyXX parts are parented to the shell and need nothing more.
+		FootParts = { M.FindRef(TEXT("FootFL")), M.FindRef(TEXT("FootFR")), M.FindRef(TEXT("FootBL")), M.FindRef(TEXT("FootBR")) };
 		for (int32 I = 0; M.Contains(*FString::Printf(TEXT("Crystal%d"), I)); ++I) { Crystals.Add(M[*FString::Printf(TEXT("Crystal%d"), I)]); }
 		HeadRest = HeadPart->GetRelativeLocation();
 		TailYaw = 0.f; TailPitch = 0.f;
@@ -2070,6 +2073,13 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 			Pitch(Legs[I], (I < 2 ? FrontLegPitch : 0.f) + Swing * Sign[I]);
 			const float Up = FMath::Max(0.f, Sign[I] * FMath::Cos(StepPhase)) * Lift;
 			Legs[I]->SetRelativeLocation(FMath::VInterpTo(Legs[I]->GetRelativeLocation(), LegRest[I] + FVector(0, 0, Up), DeltaSeconds, 20.f));
+			// The foot tips its toes down as its leg lifts, and plants flat again (Workshop walk: up to
+			// 18 degrees, same phase as the lift). Reared up, the front feet hang a little.
+			if (FootParts.IsValidIndex(I) && FootParts[I])
+			{
+				const float Tip = FMath::Max(0.f, Sign[I] * FMath::Cos(StepPhase)) * 18.f * Gait;
+				Pitch(FootParts[I], -Tip - (I < 2 ? FMath::Max(0.f, FrontLegPitch) * 0.3f : 0.f));
+			}
 		}
 	}
 	{

@@ -225,6 +225,8 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TailPart;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> FrontLegs;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> BackLegs;
+	/** Feet hinged under each leg (FL, FR, BL, BR), from the Model Workshop's knee split; may be null. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> FootParts;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Crystals;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> CrystalMaterial;
 	/** Glowing red eyes (their own glow material), shut while it sleeps. */

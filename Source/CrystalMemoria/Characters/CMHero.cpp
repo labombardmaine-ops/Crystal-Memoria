@@ -2063,6 +2063,14 @@ void ACMHero::Tick(float DeltaSeconds)
 		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
 	}
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
+	if (AActor* W = WatchActor.Get())
+	{
+		CameraArm->SetWorldLocation(W->GetActorLocation() + FVector(0, 0, 60.f));
+		CameraArm->SetWorldRotation(FRotator(WatchPitch, W->GetActorRotation().Yaw + 180.f - WatchYaw, 0));
+		CameraArm->TargetArmLength = WatchDistance;
+		Camera->PostProcessSettings.DepthOfFieldFstop = 32.f;
+	}
+	else if (WatchDistance > 0.f) { CameraArm->SetRelativeLocation(FVector(0, 0, 40)); WatchDistance = 0.f; }
 	if (ShakeTime > 0.f)
 	{
 		ShakeTime = FMath::Max(0.f, ShakeTime - FApp::GetDeltaTime());
@@ -2471,6 +2479,21 @@ void ACMHero::SetupSkelBody()
 	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, 3.2f, 0.3f, 18.f);
 	SkelBody->AddSpring(TEXT("Hem"), Torso, -30.f, 3.6f, 0.35f, 16.f);
 	SkelBody->Sync();
+}
+
+void ACMHero::CMWatch(FName Type, float Yaw, float Pitch, float Distance)
+{
+	WatchActor = nullptr;
+	if (Type == NAME_None || Type == TEXT("None")) { return; }
+	float Best = TNumericLimits<float>::Max();
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (*It == this || !It->GetClass()->GetName().Contains(Type.ToString())) continue;
+		const float D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+		if (D < Best) { Best = D; WatchActor = *It; }
+	}
+	WatchYaw = Yaw; WatchPitch = Pitch; WatchDistance = Distance;
+	UE_LOG(LogCrystal, Log, TEXT("CMWatch %s: %s"), *Type.ToString(), WatchActor.IsValid() ? *WatchActor->GetName() : TEXT("none found"));
 }
 
 void ACMHero::CMSkelHero(int32 On)
