@@ -94,6 +94,11 @@ input[type=text]{background:var(--bg);border:1px solid var(--line);border-radius
 .npin{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:99px;display:grid;place-items:center;font:400 11px Silkscreen,monospace;background:var(--gold);color:#2a1d00;border:2px solid #2a1d00;cursor:pointer;z-index:2;padding:0;min-height:0}
 .npin.done{background:#6b6488;color:#ddd}
 .npin.new{background:#ff3cc8;color:#fff}
+.arow{display:flex;gap:8px;align-items:flex-start;padding:6px 2px;border-bottom:1px solid #2a2648;font-size:13px}
+.arow .k{font:400 11px Silkscreen,monospace;color:var(--dim);flex:none;width:26px;padding-top:2px}
+.arow .tx{flex:1}.arow small{display:block;color:var(--dim);font-size:11px}
+.arow .res{flex:none;font-size:11px;padding:1px 7px;border-radius:99px}
+.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}
 #log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:#2f2a58}
@@ -211,7 +216,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
  </main>
  <section id="right">
   <div class="tabs" role="tablist">
-   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button>
+   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button><button data-tab="auto">Auto<span class="cnt" id="autoCnt" hidden>on</span></button>
   </div>
   <div class="pane" id="talk">
    <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
@@ -235,6 +240,19 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
    <div class="sect"><h4>AI art review</h4><div class="help">Claude looks at the model from four angles and critiques it like an art director: shape, proportions, colours and how it reads from the game camera. With a comparison model showing, it also checks against that.</div>
     <div class="row" style="margin-top:8px"><button id="reviewBtn" class="primary" disabled>Review this version</button><button id="reviewFix" hidden>Ask Claude to fix these</button></div><div id="review" class="rev" style="margin-top:8px"></div></div>
    <div class="sect"><h4>Measurements</h4><div class="metrics" id="metrics"></div></div>
+  </div>
+  <div class="pane" id="auto" hidden>
+   <div class="sect"><div class="row"><div class="grow"><b>Auto Iteration Refinement</b><div class="help">Claude makes one small change at a time, the Lab scores it, and it keeps the change only if the score goes up. Kept changes are saved as versions you can revert.</div></div></div>
+    <div class="row" style="margin-top:10px"><button id="autoBtn" class="primary" disabled>Turn on</button><span class="help grow" id="autoState">Off</span></div></div>
+   <div class="sect"><h4>Aim for</h4>
+    <div class="row"><select id="autoGoal" class="grow" aria-label="What to aim for"><option value="quality">Quality (the checks score)</option><option value="match">Match the reference picture</option><option value="both" selected>Both</option></select></div>
+    <div class="row" style="margin-top:8px"><input type="text" id="autoFocus" class="grow" placeholder="Focus on (optional), e.g. the face and hair" aria-label="Focus on"></div>
+    <div class="row" style="margin-top:8px"><label class="chk">Rounds <select id="autoRounds" aria-label="Rounds"><option>5</option><option selected>10</option><option>20</option><option>40</option></select></label><label class="chk" title="Stop when this many small changes in a row don't help"><input type="checkbox" id="autoMiss" checked> Stop after 4 misses in a row</label></div></div>
+   <div class="sect"><h4>Reference picture</h4>
+    <div class="row"><button id="refBtn">Upload picture</button><button id="refClear" hidden>Remove</button><input type="file" id="refInput" accept="image/png,image/jpeg,image/webp" hidden><span class="help grow">or paste one here</span></div>
+    <img id="refImg" alt="Reference picture" hidden style="margin-top:8px;max-width:100%;max-height:220px;border-radius:8px;border:1px solid var(--line);display:block">
+    <div class="row" style="margin-top:8px"><label class="chk">The picture shows the model from the <select id="refAngle" aria-label="Angle of the reference picture"><option value="front">front</option><option value="three" selected>front, three-quarter</option><option value="side">left side</option><option value="back">back</option></select></label></div></div>
+   <div class="sect"><h4>This run</h4><div id="autoLog"><div class="help">Nothing run yet.</div></div></div>
   </div>
   <div class="pane" id="notes" hidden>
    <div class="sect"><div class="help">Notes stay with the model until you tick them off. Pin one to a spot: press “Pin a note”, then click the model. Open notes go to Claude with every message.</div>
@@ -715,10 +733,10 @@ async function openModel(id, n) {
   S.versions = await loadVersions(id);
   if (!S.versions.length) { toast('This model has no saved versions yet.'); return; }
   const v = n != null ? S.versions.find(x => x.n === n) : S.versions[S.versions.length - 1];
-  S.review = null; S.notes = []; S.pendingPin = null; renderNotes();
+  S.review = null; S.notes = []; S.pendingPin = null; renderNotes(); loadRef(id);
   setModel(C.decode(v.model), v.n);
   renderLog(); loadNotes(id);
-  $('prompt').disabled = false; $('sendPrompt').disabled = !S.sample;
+  $('prompt').disabled = false; $('sendPrompt').disabled = !S.sample; autoUi();
   if (!S.sample) $('prompt').placeholder = 'Claude is not available in this view.';
 }
 function setModel(m, n, keepCamera) {
@@ -745,7 +763,7 @@ function renderTitle() {
 // Version picker and the "older version" banner: step back, look, then revert.
 const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
 function verLabel(v) {
-  const what = v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
+  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
   return 'v' + v.n + (v.score != null ? ' [' + v.score + ']' : '') + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
 }
 function renderVersions(head) {
@@ -760,6 +778,7 @@ function renderVersions(head) {
   if (old) $('oldText').textContent = 'You are looking at version ' + S.viewN + '.';
 }
 function showVersion(n) {
+  if (S.autoRun) { toast('Auto refinement is running. Turn it off first.'); return; }
   const v = verList().find(x => x.n === n); if (!v) return;
   setModel(C.decode(v.model), n, true); renderLog();
 }
@@ -1136,7 +1155,7 @@ function toast(t) { const el = $('toast'); el.textContent = t; el.style.display 
 document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
 function showTab(t) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-  for (const id of ['talk', 'checks', 'notes']) $(id).hidden = id !== t;
+  for (const id of ['talk', 'checks', 'notes', 'auto']) $(id).hidden = id !== t;
 }
 const scoreCls = s => s >= 85 ? 'g' : s >= 65 ? 'm' : 'b';
 let chkT = null;
@@ -1364,6 +1383,167 @@ function flashPin(n) {
   if (o) { o.el.animate([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.8)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 700, iterations: 2 }); }
   setTimeout(() => { n.flash = false; }, 1500);
 }
+
+// ---------------------------------------------------------------------------------------
+// Auto Iteration Refinement: one micro change at a time, scored, kept only if it helps.
+// ---------------------------------------------------------------------------------------
+const ANGLES = { front: [0, 0.08], three: [0.6, 0.2], side: [-Math.PI / 2, 0.06], back: [Math.PI, 0.12] };
+// One view of the working model in its rest pose, as a JPEG blob.
+async function shot(angle, size = 560) {
+  if (!rig) return null;
+  if (crig) crig.mesh.visible = false;
+  const keepHl = new Set(S.hl); if (keepHl.size) hlClear();
+  const out = document.createElement('canvas'); out.width = out.height = size;
+  const cam = new THREE.PerspectiveCamera(32, 1, 1, 20000);
+  const oldSize = renderer.getSize(new THREE.Vector2()), oldRatio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(size, size, false);
+  const [yaw, pitch] = ANGLES[angle] || ANGLES.three;
+  const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep;
+  placeCamera(cam, { yaw, pitch, dist: Math.max(rig.size.x, rig.size.y, rig.size.z) * 2.1 + 30, target: rig.center });
+  renderer.setClearColor(0x1d1a33, 1); renderer.render(scene, cam);
+  out.getContext('2d').drawImage(renderer.domElement, 0, 0, size, size);
+  renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(oldRatio); renderer.setSize(oldSize.x, oldSize.y, false);
+  if (crig) crig.mesh.visible = true;
+  for (const k of keepHl) { const e = rig.byKey.get(k); if (e) { S.hl.add(k); hlColor(e, true); } }
+  hlChip(); applyPose(S.t);
+  return new Promise(res => out.toBlob(res, 'image/jpeg', 0.85));
+}
+// The reference picture, kept per model (shrunk so it fits in one saved record).
+async function loadRef(id) {
+  S.ref = null; showRef();
+  if (!S.db) return;
+  try { const d = await S.db.doc('models/' + id + '/refs/main').get(); if (S.cur === id && d.exists) { S.ref = Object.assign({}, d.data()); showRef(); } } catch (e) {}
+}
+function showRef() {
+  const r = S.ref; $('refImg').hidden = !r; $('refClear').hidden = !r;
+  if (r) { $('refImg').src = r.dataUrl; $('refAngle').value = r.angle || 'three'; }
+}
+async function setRef(file) {
+  if (!file || !/^image\//.test(file.type) || !S.cur) return;
+  const img = await createImageBitmap(file), k = Math.min(1, 768 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  S.ref = { dataUrl: c.toDataURL('image/jpeg', 0.82), name: file.name || 'pasted picture', angle: $('refAngle').value, at: new Date().toISOString() };
+  showRef();
+  if ($('autoGoal').value === 'quality') $('autoGoal').value = 'both';
+  if (S.db) await S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => toast('The reference picture could not be saved; it will last until you close the page.'));
+}
+$('refBtn').onclick = () => $('refInput').click();
+$('refInput').onchange = e => { setRef(e.target.files[0]); e.target.value = ''; };
+$('auto').addEventListener('paste', e => { const f = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file'); if (f) { e.preventDefault(); setRef(f.getAsFile()); } });
+$('auto').addEventListener('dragover', e => e.preventDefault());
+$('auto').addEventListener('drop', e => { e.preventDefault(); setRef(e.dataTransfer.files[0]); });
+$('refAngle').onchange = () => { if (S.ref) { S.ref.angle = $('refAngle').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
+$('refClear').onclick = async () => { S.ref = null; showRef(); if (S.db && S.cur) await S.db.doc('models/' + S.cur + '/refs/main').delete().catch(() => {}); };
+const refBlob = () => fetch(S.ref.dataUrl).then(r => r.blob());
+
+// Quality as one number: the score, with fewer problem voxels breaking ties.
+function qualityOf(m) {
+  const q = window.CMChecks.check(m, C);
+  const bad = q.issues.filter(i => i.sev !== 'info').reduce((a, i) => a + i.keys.length, 0);
+  return { q, score: q.score, value: q.score - Math.min(0.9, bad / 2000) };
+}
+const JUDGE = `You compare a voxel model to a reference picture for the game Crystal Memoria. Image 1 is the reference. Image 2 is version A of the model and image 3 is version B, both rendered from about the same angle as the reference, in a plain rest pose. The model is chunky voxel art, so judge how well each one captures the reference's shapes, proportions, silhouette, colours and details at that level of detail, not photo realism. Small differences matter: A and B differ by one small change.
+Reply with JSON only: {"a": 0-100 match score for A, "b": 0-100 match score for B, "better": "A" | "B" | "same", "changed": one short sentence on what differs between A and B, "next": [up to 3 short strings: the biggest remaining differences between B and the reference, most important first, each saying where on the model]}`;
+async function judge(refB, aImg, bImg) {
+  const r = await S.sample([{ role: 'user', content: JUDGE }], { images: [refB, aImg, bImg], modelTier: $('careful').checked ? 'complex' : 'default', signal: S.autoRun && S.autoRun.ctl.signal });
+  const m = (r.text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : r.text);
+  j.a = +j.a || 0; j.b = +j.b || 0; return j;
+}
+const MICRO = `AUTO REFINEMENT ROUND. Matt has turned on automatic refinement and is not typing this. Make exactly ONE small, focused improvement to the model: at most 3 edits, touching one small area (a few to a few dozen voxels, or one colour), aimed at the most important item in the list below. Do not change part names, animations or joints, and do not redo a change that was already tried and undone. Look at the part with view_part first if you need to. Then reply with one short sentence in plain words saying what you changed and where.`;
+
+function autoRow(k, text, res, sub) {
+  const box = $('autoLog'); if (box.firstChild && box.firstChild.className === 'help') box.replaceChildren();
+  const r = document.createElement('div'); r.className = 'arow';
+  const kk = document.createElement('span'); kk.className = 'k'; kk.textContent = k;
+  const tx = document.createElement('div'); tx.className = 'tx'; const t = document.createElement('span'); t.textContent = text; const sm = document.createElement('small'); sm.textContent = sub || ''; tx.append(t, sm);
+  const rs = document.createElement('span'); rs.className = 'res ' + (res || 'run'); rs.textContent = { kept: 'kept', undone: 'undone', run: 'working', info: '' }[res || 'run'];
+  if (res === 'info') rs.hidden = true;
+  r.append(kk, tx, rs); box.append(r); box.parentElement.parentElement.scrollTop = 1e9;
+  return { set(text2, res2, sub2) { if (text2 != null) t.textContent = text2; rs.className = 'res ' + res2; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working' }[res2] || ''; if (sub2 != null) sm.textContent = sub2; } };
+}
+function autoUi() {
+  const on = !!S.autoRun;
+  $('autoBtn').textContent = on ? 'Turn off' : 'Turn on'; $('autoBtn').classList.toggle('primary', !on);
+  $('autoBtn').disabled = !S.model || !S.sample || (!!S.busy && !on);
+  $('autoCnt').hidden = !on;
+  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle']) $(id).disabled = on;
+  $('sendPrompt').disabled = on || !!S.busy || !S.sample;
+}
+$('autoBtn').onclick = () => { if (S.autoRun) { S.autoRun.stop = true; S.autoRun.ctl.abort(); $('autoState').textContent = 'Stopping after this step…'; } else autoRefine(); };
+
+async function autoRefine() {
+  if (!S.model || !S.sample || S.busy) return;
+  const meta = S.metas.get(S.cur);
+  if (S.viewN !== meta.head) { toast('You are looking at an older version. Revert to it or go back to the latest first.'); return; }
+  let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
+  const wantMatch = goal !== 'quality', wantQual = goal !== 'match';
+  if (wantMatch && !S.ref) { toast('Add a reference picture first, or aim for quality only.'); return; }
+  const lim = await S.sample.limits().catch(() => null);
+  if (wantMatch && !(lim && lim.images)) { toast('Pictures can\'t be sent to Claude from this view, so matching a reference is not possible here.'); return; }
+  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value;
+  const ctl = new AbortController();
+  S.autoRun = { ctl, stop: false }; S.busy = { ctl, status: { set textContent(t) { $('autoState').textContent = t; } } };
+  autoUi(); $('autoLog').replaceChildren();
+  if (S.hlMode) $('hlBtn').click(); if (S.pinMode) setPinMode(false);
+  let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0, kept = 0;
+  const startQ = curQ.score; let startAcc = null;
+  const refB = wantMatch ? await refBlob() : null;
+  autoRow('', 'Started from version ' + curN + '. Quality ' + curQ.score + '.', 'info', wantMatch ? 'Measuring the match to the reference with the first change.' : '');
+  try {
+    for (let k = 1; k <= rounds && !S.autoRun.stop; k++) {
+      if (miss >= maxMiss) { autoRow('', 'Stopped: ' + miss + ' small changes in a row did not help. Try a different focus, or ask Claude for a bigger change in the Claude tab.', 'info'); break; }
+      $('autoState').textContent = 'Round ' + k + ' of ' + rounds + ': Claude is choosing a small change…';
+      const row = autoRow(k, 'Choosing a small change…', 'run');
+      const before = wantMatch ? await shot(angle) : null;
+      // What to work on: the reference differences and the checks' problems.
+      const todo = [];
+      if (focus) todo.push('Matt wants the work focused on: ' + focus);
+      if (wantMatch) next.forEach(n => todo.push('Closer to the reference: ' + n));
+      if (wantQual) curQ.q.issues.filter(i => i.fix && i.sev !== 'info').slice(0, 4).forEach(i => todo.push('Quality: ' + i.fix + ' (' + i.title + '; ' + i.detail.replace(/\s*Click to highlight\./, '') + ')'));
+      if (!todo.length) todo.push(wantMatch ? 'Compare the model with the reference picture and fix the most visible difference.' : 'Tidy the most visible rough spot: stray colours, one-voxel tips, lumpy or noisy areas.');
+      S.work = C.clone(cur); S.done = [];
+      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(cur)) + '\n\n' + MICRO + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (wantMatch ? '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.' : '') + notesForClaude() }];
+      const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default' };
+      if (lim && lim.images) opts.images = wantMatch ? [refB, before] : [await snapshot()];
+      let said = '';
+      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { setModel(cur, curN, true); row.set('Stopped before this change was finished; nothing from it was kept.', 'undone'); break; } throw err; }
+      said = said.trim().split('\n').pop().slice(0, 240) || 'A small change.';
+      if (!S.done.length) { miss++; row.set(said, 'undone', 'Claude made no change this round.'); tried.push('(no change) ' + said); setModel(cur, curN, true); continue; }
+      const cand = S.work, candQ = qualityOf(cand);
+      setModel(cand, curN, true);
+      row.set(said, 'run', 'Scoring it…');
+      let j = null;
+      if (wantMatch) { $('autoState').textContent = 'Round ' + k + ': comparing with the reference…'; j = await judge(refB, before, await shot(angle)); if (curAcc == null) { curAcc = j.a; startAcc = j.a; } }
+      const dQ = candQ.value - curQ.value, dA = j ? j.b - j.a : 0;
+      const better = goal === 'quality' ? dQ > 0.0001
+        : goal === 'match' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
+        : ((j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 2) || (dQ > 0.0001 && j.better !== 'A' && dA >= -1));
+      const sub = 'Quality ' + curQ.score + ' → ' + candQ.score + (j ? ' · match ' + j.a + ' → ' + j.b : '');
+      if (j && j.next && j.next.length) next = j.next.slice(0, 3);
+      if (!better) { miss++; tried.push(said); row.set(said, 'undone', sub); setModel(cur, curN, true); continue; }
+      // Keep it: a new version, like a change Matt asked for.
+      miss = 0; kept++;
+      const now = new Date().toISOString(), acc = j ? j.b : curAcc;
+      const v = { n: nextN(), by: 'auto', prompt: null, change: said, reply: 'Auto refinement: ' + said + ' (' + sub + ')', edits: S.done, model: JSON.stringify(C.encode(cand)), createdAt: now, score: candQ.score, match: acc };
+      await saveVersion(S.cur, v); S.versions.push(v);
+      await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score: candQ.score });
+      cur = cand; curN = v.n; curQ = candQ; curAcc = acc;
+      setModel(cur, curN, true); renderLog();
+      row.set(said, 'kept', sub + ' · saved as version ' + v.n);
+    }
+  } catch (err) {
+    const msg = { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : 'Something went wrong: ' + (err.message || err.code));
+    autoRow('', 'Stopped. ' + msg + ' Everything kept so far is saved.', 'info');
+    setModel(cur, curN, true);
+  }
+  const stopped = S.autoRun.stop;
+  S.busy = null; S.work = null; S.autoRun = null;
+  const summary = (stopped ? 'Turned off. ' : '') + (kept ? 'Kept ' + kept + ' change' + (kept > 1 ? 's' : '') + ' (versions up to ' + curN + '). Quality ' + startQ + ' → ' + curQ.score + (startAcc != null ? ', match ' + startAcc + ' → ' + curAcc : '') + '.' : (stopped ? 'Nothing was kept from this run.' : 'No change helped, so the model is as it was.'));
+  autoRow('', 'Done. ' + summary, 'info');
+  $('autoState').textContent = 'Off. ' + summary;
+  autoUi(); renderLog(); renderTitle();
+}
 // ---------------------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------------------
@@ -1371,7 +1551,7 @@ function flashPin(n) {
   const use = n => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
   const [db, files, sample] = await Promise.all([use('db'), use('files'), use('sample')]);
   S.db = db; S.files = files; S.sample = sample;
-  if (S.cur) { $('sendPrompt').disabled = !S.sample; }
+  if (S.cur) { $('sendPrompt').disabled = !S.sample; autoUi(); }
   if (!db) {
     $('list').replaceChildren(); renderList();
     const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Saving is not available in this view, so models and versions last only until you close the page.'; $('list').append(d);
