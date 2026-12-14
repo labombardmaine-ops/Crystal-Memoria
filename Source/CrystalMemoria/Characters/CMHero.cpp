@@ -126,6 +126,10 @@ void ACMHero::BeginPlay()
 		GetWorld()->SpawnActor<ACMAnimStage>(FVector(-400000.f, 400000.f, 20000.f), FRotator::ZeroRotator);
 	}
 
+#if !UE_BUILD_SHIPPING
+	TripTestStep();
+#endif
+
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
 	CameraArm->TargetArmLength = CameraDistance;
 	CameraArm->SetRelativeLocation(FVector(0, 0, 40));
@@ -964,6 +968,49 @@ void ACMHero::CMGoto(int32 TileX, int32 TileY)
 	SetActorLocation(GM->GetArea()->TileToWorld(FIntPoint(TileX, TileY)) + FVector(0, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 	BodyYaw = -90.f; // face north, away from the camera
 	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+}
+
+void ACMHero::TripTestStep()
+{
+#if !UE_BUILD_SHIPPING
+	// -CMTripTest=N walks Tidewell -> Meadow -> Tidewell through the gate tunnel N times (2N legs),
+	// with -CMTripOverhead running the overhead capture in town before each leg. Logs "TripTest:".
+	UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	if (!GI || bPreviewModel) return;
+	if (GI->TripTestLeft < 0)
+	{
+		int32 N = 0;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-CMTripTest="), N) || N <= 0) { GI->TripTestLeft = 0; return; }
+		GI->TripTestLeft = N * 2; GI->TripTestDone = 0;
+		GI->bTripTestOverhead = FParse::Param(FCommandLine::Get(), TEXT("CMTripOverhead"));
+		UE_LOG(LogCrystal, Log, TEXT("TripTest: start, %d legs, overhead %d"), N * 2, GI->bTripTestOverhead ? 1 : 0);
+	}
+	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	const FString AreaName = GM && GM->GetArea() ? GM->GetArea()->MapName : FString(TEXT("?"));
+	if (GI->TripTestLeft == 0)
+	{
+		if (GI->TripTestDone > 0) { UE_LOG(LogCrystal, Log, TEXT("TripTest: done, %d legs, now in %s"), GI->TripTestDone, *AreaName); GI->TripTestDone = -1; }
+		return;
+	}
+	UE_LOG(LogCrystal, Log, TEXT("TripTest: arrived in %s after %d legs"), *AreaName, GI->TripTestDone);
+	const bool bTown = AreaName == TEXT("Tidewell");
+	const bool bOverhead = bTown && GI->bTripTestOverhead;
+	if (bOverhead)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->ConsoleCommand(TEXT("CMOverhead 1500 3 -0.7")); }
+	}
+	FTimerHandle H;
+	TWeakObjectPtr<ACMHero> Self(this);
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Self, bTown]()
+	{
+		ACMHero* Me = Self.Get();
+		UCMGameInstance* G = Me ? Me->GetGameInstance<UCMGameInstance>() : nullptr;
+		if (!G || G->TripTestLeft <= 0) return;
+		--G->TripTestLeft; ++G->TripTestDone;
+		UE_LOG(LogCrystal, Log, TEXT("TripTest: leg %d leaving %s"), G->TripTestDone, bTown ? TEXT("Tidewell") : TEXT("Meadow"));
+		if (bTown) { Me->CMGoto(79, 61); } else { Me->CMGoto(0, 40); }
+	}), bOverhead ? 9.f : 5.f, false);
+#endif
 }
 
 void ACMHero::CMInteract()

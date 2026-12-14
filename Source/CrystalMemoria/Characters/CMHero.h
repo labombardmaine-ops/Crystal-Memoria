@@ -214,6 +214,7 @@ public:
 	// --- Developer console commands (also usable via -ExecCmds="...") ---
 	/** Teleports to a tile of the current area. */
 	UFUNCTION(Exec) void CMGoto(int32 TileX, int32 TileY);
+	void TripTestStep();
 	/** Interacts with whatever is in reach (or advances the dialogue). */
 	UFUNCTION(Exec) void CMInteract();
 	UFUNCTION(Exec) void CMGiveXP(int32 Amount);
