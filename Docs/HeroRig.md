@@ -1,4 +1,4 @@
-# The hero's rig and animation (as of v0.7.5, branch v080)
+# The hero's rig and animation (as of v0.7.7, branch v080)
 
 This describes how the hero is built and animated now, for the Animation Studio and the
 `cm-anim v1` clip player that will replace the procedural poses.

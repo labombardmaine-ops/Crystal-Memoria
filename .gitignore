@@ -16,3 +16,5 @@ Plugins/*/Binaries/
 Plugins/*/Intermediate/
 
 __pycache__/
+Saved_*/
+Build/Windows/FileOpenOrder/

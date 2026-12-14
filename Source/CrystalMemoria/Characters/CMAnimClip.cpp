@@ -318,6 +318,7 @@ const FClip* FLibrary::Find(const FString& Rig, FName Clip)
 	if (Clip.IsNone()) return nullptr;
 	const FString Key = Rig + TEXT("/") + Clip.ToString();
 	if (const TSharedPtr<FClip>* S = Studio.Find(Key)) { return S->Get(); }
+	if (HiddenBuiltIn.Contains(Key)) return nullptr;
 	const TSharedPtr<FClip>* C = Clips.Find(Key);
 	return C ? C->Get() : nullptr;
 }

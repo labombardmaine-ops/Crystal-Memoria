@@ -1,0 +1,137 @@
+{
+ "format": "cm-anim",
+ "version": 1,
+ "rig": "Hero",
+ "name": "FaceBlink",
+ "duration": 0.2,
+ "loop": false,
+ "moveSpeed": 0,
+ "blendIn": 0.1,
+ "mask": [
+  "BrowL",
+  "BrowR",
+  "EyeClosedL",
+  "EyeClosedR",
+  "EyeL",
+  "EyeR"
+ ],
+ "events": [],
+ "tracks": {
+  "EyeL": {
+   "show": [
+    [
+     0,
+     1,
+     "step"
+    ],
+    [
+     0.04,
+     0,
+     "step"
+    ],
+    [
+     0.14,
+     1,
+     "step"
+    ]
+   ]
+  },
+  "EyeClosedL": {
+   "show": [
+    [
+     0,
+     0,
+     "step"
+    ],
+    [
+     0.04,
+     1,
+     "step"
+    ],
+    [
+     0.14,
+     0,
+     "step"
+    ]
+   ]
+  },
+  "EyeR": {
+   "show": [
+    [
+     0,
+     1,
+     "step"
+    ],
+    [
+     0.04,
+     0,
+     "step"
+    ],
+    [
+     0.14,
+     1,
+     "step"
+    ]
+   ]
+  },
+  "EyeClosedR": {
+   "show": [
+    [
+     0,
+     0,
+     "step"
+    ],
+    [
+     0.04,
+     1,
+     "step"
+    ],
+    [
+     0.14,
+     0,
+     "step"
+    ]
+   ]
+  },
+  "BrowL": {
+   "z": [
+    [
+     0,
+     0
+    ],
+    [
+     0.06,
+     -0.8
+    ],
+    [
+     0.14,
+     -0.4
+    ],
+    [
+     0.2,
+     0
+    ]
+   ]
+  },
+  "BrowR": {
+   "z": [
+    [
+     0,
+     0
+    ],
+    [
+     0.06,
+     -0.8
+    ],
+    [
+     0.14,
+     -0.4
+    ],
+    [
+     0.2,
+     0
+    ]
+   ]
+  }
+ }
+}

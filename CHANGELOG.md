@@ -6,9 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as pieces land).
+Work toward **0.8.0**: more refinement of the hero's model and moves, the puppy's moves, cutscenes
+and the story.
+
+## [0.7.7] - 2026-12-14
+
+The new Tidewell, a bow, a puppy, and the hero's first full set of animations. A snapshot on the
+way to 0.8.0.
 
 ### Added
+- **A face for the hero:** eyes, brows, lids and mouths over his carved face, with an automatic
+  blink, and expressions that come with his moves (a grimace when hurt, a grin at a fanfare, talking
+  in a dialogue).
+- **A full set of hero animations** made in the Animation Studio, each played at its own moment:
+  hurt, drinking a potion, casting, falling, the dodge roll, six idle fidgets when he stands still,
+  waving at villagers, talking, nodding or shaking his head in shops, rattling a locked door,
+  picking things up, four victory fanfares when the Snapper falls, and a cheer on level up.
+- **Opening chests:** a different animation for small and big chests and for opening from the
+  front, the side or behind. The lid opens and the loot comes at the right moment of the
+  animation, and the big chest spins round when opened from behind.
+- **Slipping on slime:** the watery puddles slimes leave behind are slippery. Walking or running
+  through one, he has a 1-in-4 chance to slip and land on his bottom, then gets back up (no
+  damage, at most once every 6 seconds).
+- **Puppy reactions:** it hops when a chest opens or you level up, celebrates when the Snapper
+  falls, barks and growls in fights, cowers or whimpers when you're hurt, tilts its head when you
+  talk, sniffs at chests and items, and chases its tail, stretches or yawns when idle.
 - **A brand-new Tidewell, four times the size,** laid out from the new town map: a winding stream
   with two waterfalls off the cliffs, Observatory Ridge with the Town Sage's house, the North
   Watchtower, a stable with horses, market stalls, a harbor with a crane, boat slips and a
@@ -42,6 +64,8 @@ Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as
 - **The hero's body is solid:** every part is a closed piece with ball joints, so nothing comes
   apart or shows through as he moves. His moves now come from clips that can be refined in the
   Animation Studio (idle, walk, run, charge-up and charge hold so far).
+- **Moves that turn or travel** (the roll, the chest openings, slipping) move and turn him in the
+  world, stopped by walls and ledges, so he ends exactly where the move takes him.
 
 ### Removed
 - **The little enemies hiding in the tall grass** are gone.
@@ -582,7 +606,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.5...v0.7.7
 [0.7.5]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...v0.7.5
 [0.7.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.6.1...v0.7.0

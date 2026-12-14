@@ -85,6 +85,8 @@ namespace CMAnim
 		TArray<FString> Keys() const;
 		/** Tests only: puts a made-up clip in the library (until the next full reload of that file). */
 		void AddForTest(const FString& Rig, const FClip& Clip);
+		/** Tests: built-in clips (Content/Anim) with these keys ("Rig/Clip") are treated as absent. */
+		TSet<FString> HiddenBuiltIn;
 		/** Bumped whenever any clip changes, so players can drop stale pointers. */
 		uint32 Generation = 0;
 	private:

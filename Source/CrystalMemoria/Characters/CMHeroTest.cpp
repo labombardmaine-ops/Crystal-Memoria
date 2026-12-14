@@ -562,7 +562,23 @@ void ACMHero::CMTest071(int32 Which)
 		};
 		const FString Empty = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TestClipsEmpty"));
 		IFileManager::Get().MakeDirectory(*Empty, true);
-		auto UseDir = [Ex](const FString& D) { Ex->Set(*D, ECVF_SetByConsole); CMAnim::FLibrary::Get().Poll(true); };
+		// The empty folder means "no clips": the clips packed into Content/Anim (v0.7.7) are hidden then too,
+		// all but the hero's and the puppy's base moves the game had before the trigger hooks.
+		auto UseDir = [Ex, Empty](const FString& D)
+		{
+			Ex->Set(*D, ECVF_SetByConsole);
+			CMAnim::FLibrary& Lib = CMAnim::FLibrary::Get();
+			Lib.Poll(true);
+			Lib.HiddenBuiltIn.Reset();
+			if (D == Empty)
+			{
+				static const TSet<FString> Base = { TEXT("Hero/Idle"), TEXT("Hero/Walk"), TEXT("Hero/Run"), TEXT("Hero/ChargeUp"), TEXT("Hero/ChargeHold"),
+					TEXT("Puppy/Bark"), TEXT("Puppy/GetUp"), TEXT("Puppy/Idle"), TEXT("Puppy/LieDown"), TEXT("Puppy/Run"), TEXT("Puppy/Scratch"),
+					TEXT("Puppy/Sit"), TEXT("Puppy/Sleep"), TEXT("Puppy/Walk") };
+				for (const FString& K : Lib.Keys()) { if (!Base.Contains(K)) { Lib.HiddenBuiltIn.Add(K); } }
+			}
+			++Lib.Generation;
+		};
 		auto Shown = [this](const TCHAR* P) { return IsFacePartShown(FName(P)); };
 		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
 		TSharedRef<bool> bSaw = MakeShared<bool>(false);
