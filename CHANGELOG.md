@@ -9,8 +9,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as pieces land).
 
 ### Added
-- **A real bow.** The hero draws a curved wooden bow from his left hand, the string pulls back
-  with the arrow nocked, and the arrow leaves the bow instead of his chest.
+- **A brand-new Tidewell, four times the size,** laid out from the new town map: a winding stream
+  with two waterfalls off the cliffs, Observatory Ridge with the Town Sage's house, the North
+  Watchtower, a stable with horses, market stalls, a harbor with a crane, boat slips and a
+  multi-masted cargo ship, yards with gardens and fences, and houses with varied roofs.
+- **Room to breathe:** shop keepers have space behind their counters, and the inn, the tavern
+  and trading company, and the Hero's House have interiors. A new game starts at home.
+- **The East Gate is the tunnel to Brackenfold Meadow;** a side gate leads to the Eastern Meadow
+  Trail, with a signpost and lamps.
+- **New townsfolk:** Pell the stablehand, Dockmaster Ondine and Corwick the Trader. The
+  innkeeper now works behind the bar.
+- **A puppy companion.** A little corgi follows you everywhere, keeps out of fights, sits when
+  you stop and after a minute scratches or curls up to sleep. It yips now and then, and you can
+  pet it.
+- **A real bow.** The hero draws a curved wooden bow, about half his height, from his left hand
+  and stands side-on like an archer; the string pulls back with the arrow nocked, and the arrow
+  leaves the bow instead of his chest.
 - **Wooden arrows** with a metal tip and fletching, in place of the white ones. They stay where
   they land for 15 to 30 seconds (three times as long), and you can walk over one to pick it up.
 - **Projectile auto lock-on:** arrows and fire magic aim at the closest target, which gets a gold
@@ -31,6 +45,8 @@ Work in progress for **0.8.0 BIG UPDATE** (still being built; this list grows as
 - **The little enemies hiding in the tall grass** are gone.
 
 ### Fixed
+- **Old saves** made in the old Tidewell load beside the Memory Crystal in the new town.
+- A rare crash when a forge's delayed clang sound played after the forge was gone.
 - **No more shimmering in the tunnel to town.** The lamp lights there flickered and made the
   walls, ground and shadows pulse; the lights are steady now (the flames still flicker).
 
