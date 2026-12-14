@@ -21,6 +21,7 @@
 #include "World/CMForge.h"
 #include "World/CMThicket.h"
 #include "World/CMSea.h"
+#include "World/CMWaterfall.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -172,10 +173,26 @@ namespace
 		return Best;
 	}
 
-	/** True for a rock tile at the head of a river: water flows out of its south face. */
+	/**
+	 * True for a rock tile at the head of a river: water flows out of its south face.
+	 * v0.8: a map that lists "Waterfall <x> <y>" spawns gets falls on exactly those rock tiles (so
+	 * a cliff that simply meets the sea stays rock); other maps find them as before.
+	 */
 	bool IsWaterfallSource(const FCMTileMap& Map, int32 TX, int32 TY)
 	{
+		if (!Map.InBounds(TX, TY)) return false;
 		if (Map.TerrainAt(TX, TY) != 'R' || (Map.TerrainAt(TX, TY + 1) != 'W' && Map.TerrainAt(TX, TY + 1) != 'w')) return false;
+		static const FName FallSpawn(TEXT("Waterfall"));
+		bool bListed = false;
+		for (const FCMSpawnEntry& E : Map.Spawns)
+		{
+			if (E.Type != FallSpawn) continue;
+			if (E.Tile == FIntPoint(TX, TY)) return true;
+			bListed = true;
+		}
+		if (bListed) return false;
+		// A bank beside a river that widens is not where it starts.
+		if (IsWaterish(Map.TerrainAt(TX - 1, TY)) || IsWaterish(Map.TerrainAt(TX + 1, TY))) return false;
 		for (int32 Y = TY; Y >= FMath::Min(TY, 0) - 1 && Y >= TY - 12; --Y)
 		{
 			if (IsWaterish(Map.TerrainAt(TX, Y))) return false;
@@ -1726,7 +1743,7 @@ namespace
 								if (CMHash01(WX >> 2, WY >> 2, Z, 271) < 0.78f) { C.Decor.Set(LipX, LipY, Z, CMHash01(WX, WY, Z, 277) < 0.7f ? CMPal::Rock1 : CMPal::Sand2); }
 							}
 						}
-						else if (Top - BelowTop >= 3)
+						else if (Top - BelowTop >= 3 && !(FaceDY == 1 && IsWaterfallSource(Map, TX, TY))) // no grass where the water pours over
 						{
 							// A grassy lip curling over the edge, with tufts and the odd hanging blade.
 							C.Decor.Set(LipX, LipY, Top - 1, PickGrass(WX, WY));
@@ -1761,18 +1778,33 @@ namespace
 					}
 				}
 
-				// Waterfall: the river pours out of the cliff it starts in. A curtain of light,
-				// streaked water voxels replaces the rock face (the water shader makes it shimmer).
-				if (T == 'R' && LY >= TileVoxels - 2 && IsWaterfallSource(Map, TX, TY))
+				// Waterfall: the river pours out of the cliff it starts in. v0.8: the rock face stays
+				// (dark and wet, with mossy patches and hollows), the falling water is a translucent
+				// animated sheet in front of it (ACMWaterfalls); here only a shallow channel of water
+				// runs over the top to the lip. The rock beside a fall frames it, so neighbouring falls
+				// read as separate ones.
+				if (T == 'R' && IsWaterfallSource(Map, TX, TY))
 				{
-					// Back layer: solid streaked water (opaque, so the cliff never shows through);
-					// front layer: the translucent shimmering sheet.
-					for (int32 Z = BaseZ - 1; Z < Top && Z < C.Solid.SZ; ++Z)
+					const bool bL = LX > 0 || IsWaterfallSource(Map, TX - 1, TY);
+					const bool bR = LX < TileVoxels - 1 || IsWaterfallSource(Map, TX + 1, TY);
+					if (LY >= 2 && bL && bR && Top - 1 >= 0 && Top - 1 < C.Solid.SZ)
 					{
-						C.Solid.Set(VX, VY, Z, CMPal::Empty);
-						const int32 Streak = (WX * 5 + (Z >> 1) * 3) % 7;
-						if (LY == TileVoxels - 2) { C.Decor.Set(VX, VY, Z, Streak < 2 ? CMPal::Fall0 : Streak < 5 ? CMPal::Fall1 : CMPal::WaterShallow); }
-						else { C.Water.Set(VX, VY, Z, Streak < 3 ? CMPal::Foam : CMPal::Fall0); }
+						C.Solid.Set(VX, VY, Top - 1, CMPal::Empty);
+						const float R = CMHash01(WX, WY, Top, 611);
+						C.Water.Set(VX, VY, Top - 1, LY >= TileVoxels - 2 && R < 0.6f ? CMPal::Foam : R < 0.5f ? CMPal::Fall0 : CMPal::WaterShallow);
+					}
+					if (LY >= TileVoxels - 2)
+					{
+						const int32 BelowTop = BaseZ + Map.HeightAt(TX, TY + 1) * LevelVoxels;
+						for (int32 Z = FMath::Max(BelowTop - 6, 0); Z < Top - 1 && Z < C.Solid.SZ; ++Z)
+						{
+							if (C.Solid.Get(VX, VY, Z) == CMPal::Empty) continue;
+							// Blocky hollows in the outer layer so the face has depth behind the water.
+							if (LY == TileVoxels - 1 && Z > BelowTop && CMHash01(WX >> 1, TY, Z >> 1, 613) < 0.24f) { C.Solid.Set(VX, VY, Z, CMPal::Empty); continue; }
+							const float R = CMHash01(WX, WY, Z, 617);
+							const float M = CMHash01(WX >> 2, TY, Z >> 2, 619);
+							C.Solid.Set(VX, VY, Z, M < 0.3f && R < 0.7f ? (R < 0.35f ? CMPal::Moss0 : CMPal::Moss1) : R < 0.55f ? CMPal::RockDark : R < 0.8f ? CMPal::Stone1 : CMPal::Rock0);
+						}
 					}
 				}
 
@@ -2183,6 +2215,7 @@ void ACMArea::BuildChunks()
 	BuildDeepWaterBlocker();
 	BuildFarSea();
 	BuildSea();
+	BuildWaterfalls();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
@@ -2962,8 +2995,8 @@ ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 
 void ACMArea::SpawnFoam()
 {
-	// Foam bits along every shore (water next to land, the dock posts included) and at the feet
-	// of waterfalls.
+	// Foam bits along every shore (water next to land, the dock posts included). The feet of
+	// waterfalls have their own splash and foam (ACMWaterfalls).
 	ACMFoam* Foam = GetWorld()->SpawnActor<ACMFoam>(ACMFoam::StaticClass(), FTransform::Identity);
 	if (!Foam) return;
 	const float Surface = -CMWorld::VoxelSize * 0.9f;
@@ -2971,11 +3004,6 @@ void ACMArea::SpawnFoam()
 		for (int32 TX = 0; TX < Map.Width; ++TX)
 		{
 			const TCHAR T = Map.TerrainAt(TX, TY);
-			if (IsWaterfallSource(Map, TX, TY))
-			{
-				Foam->FallPoints.Add(TileToWorld(FIntPoint(TX, TY + 1)) + FVector(0, -30.f, Surface));
-				continue;
-			}
 			if (T != 'W' && T != 'w') continue;
 			static const int32 N[4][2] = { {1,0},{-1,0},{0,1},{0,-1} };
 			for (const auto& D : N)
@@ -3102,6 +3130,39 @@ void ACMArea::BuildFarSea()
 	FarSea->SetMaterial(0, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
 	if (VoxelMaterial) { FarSea->SetMaterial(1, VoxelMaterial); }
 	UE_LOG(LogCrystal, Log, TEXT("Far sea: %d panels"), V.Num() / 4);
+}
+
+void ACMArea::BuildWaterfalls()
+{
+	if (Waterfalls) { Waterfalls->Destroy(); Waterfalls = nullptr; }
+	UWorld* World = GetWorld();
+	if (!World) return;
+	// One fall per run of side-by-side waterfall tiles at the same height. Where the rock beside a
+	// run is not a fall, the water stops a voxel short of it (the channel on top does too).
+	TArray<ACMWaterfalls::FFall> Falls;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			if (!IsWaterfallSource(Map, TX, TY)) continue;
+			const int32 H = Map.HeightAt(TX, TY);
+			int32 TX1 = TX;
+			while (IsWaterfallSource(Map, TX1 + 1, TY) && Map.HeightAt(TX1 + 1, TY) == H) { ++TX1; }
+			ACMWaterfalls::FFall F;
+			F.X0 = TX * TileSize + (IsWaterfallSource(Map, TX - 1, TY) ? 0.f : VoxelSize);
+			F.X1 = (TX1 + 1) * TileSize - (IsWaterfallSource(Map, TX1 + 1, TY) ? 0.f : VoxelSize);
+			F.FaceY = (TY + 1) * TileSize;
+			F.TopZ = H * LevelHeight;
+			F.PoolZ = Map.HeightAt(TX, TY + 1) * LevelHeight - VoxelSize * 0.9f;
+			Falls.Add(F);
+			TX = TX1;
+		}
+	if (Falls.Num() == 0) return;
+	FActorSpawnParameters P; P.Owner = this; P.ObjectFlags |= RF_Transient;
+	Waterfalls = World->SpawnActor<ACMWaterfalls>(ACMWaterfalls::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
+	if (!Waterfalls) return;
+	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Waterfall.M_Waterfall"));
+	Waterfalls->Build(Falls, Mat ? Mat : WaterMaterial.Get());
+	UE_LOG(LogCrystal, Log, TEXT("Waterfalls: %d in '%s'"), Falls.Num(), *MapName);
 }
 
 void ACMArea::BuildSea()
