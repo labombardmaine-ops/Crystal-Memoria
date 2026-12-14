@@ -53,6 +53,56 @@ private:
 };
 
 /**
+ * Lilytoad: a plump pond toad on the river banks, a harmless native animal (it was an enemy
+ * once). It hops about near home, sits puffing its throat and croaking, and now and then
+ * flicks its tongue at a passing fly. Come too close and it hops away, or plops into the water
+ * and comes up again a little later. Nothing hurts it: it has no collision, so swords, arrows
+ * and fire pass straight through. Look at it for a croak and a bubble.
+ */
+UCLASS()
+class CRYSTALMEMORIA_API ACMPondToad : public AActor, public ICMInteractable
+{
+	GENERATED_BODY()
+public:
+	ACMPondToad();
+	virtual FText GetInteractVerb() const override;
+	virtual FVector GetInteractPoint() const override { return GetActorLocation(); }
+	virtual float GetInteractRange() const override { return bUnder ? 0.f : 170.f; }
+	virtual void Interact(ACMHero* Hero) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> BodyRoot;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Body;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Throat;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Tongue;
+	void Build();
+	/** Where a toad can sit: 0 no, 1 land, 2 water. Z is the surface it sits on. */
+	int32 SpotAt(const FVector& P, float& Z) const;
+	bool StartHop(const FVector& Dir, float MinDist, float MaxDist, bool bAllowWater);
+	void Splash(const FVector& At, int32 Count) const;
+	FVector Home;
+	FVector HopFrom, HopTo;
+	float HopTime = -1.f, HopDur = 0.45f, HopHeight = 32.f;
+	bool bHopToWater = false;
+	bool bUnder = false;      // dived: hidden under the surface
+	float UnderTime = 0.f;
+	float Yaw = 0.f;
+	float Phase = 0.f;
+	float NextHop = 2.f;
+	float NextCroak = 3.f;
+	float NextFlick = 6.f;
+	float FlickTime = -1.f;
+	float CroakTime = -1.f;
+	float CalmTime = 0.f;     // after being looked at it stays put a moment
+	float V = 6.f;
+};
+
+/**
  * A few birds (gulls by the water, sparrows in town) pecking about on the ground. Come too close
  * and they burst up and fly off; a while after you've gone they glide back in and land.
  */

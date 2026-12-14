@@ -312,6 +312,294 @@ void ACMAnimal::Tick(float DeltaSeconds)
 }
 
 // =================================================================================================
+// Lilytoads
+// =================================================================================================
+
+ACMPondToad::ACMPondToad()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	BodyRoot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRoot"));
+	BodyRoot->SetupAttachment(Root);
+	Body = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(BodyRoot);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Throat = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Throat"));
+	Throat->SetupAttachment(Body);
+	Throat->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Tongue = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Tongue"));
+	Tongue->SetupAttachment(Body);
+	Tongue->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+FText ACMPondToad::GetInteractVerb() const { return NSLOCTEXT("CM", "VerbLook", "Look"); }
+
+void ACMPondToad::BeginPlay()
+{
+	Super::BeginPlay();
+	Build();
+	// Settle on the ground (map spawns come in at the tile's height).
+	float Z;
+	if (SpotAt(GetActorLocation(), Z) == 1) { SetActorLocation(FVector(GetActorLocation().X, GetActorLocation().Y, Z)); }
+	Home = GetActorLocation();
+	Yaw = FMath::FRandRange(0.f, 360.f);
+	Phase = FMath::FRandRange(0.f, 10.f);
+	NextHop = FMath::FRandRange(1.f, 4.f);
+	NextCroak = FMath::FRandRange(2.f, 8.f);
+	NextFlick = FMath::FRandRange(4.f, 12.f);
+}
+
+void ACMPondToad::Build()
+{
+	UMaterialInterface* Mat = LifeMat();
+	// Plump green body with darker spots and a cream belly; big eyes on top. Faces +X.
+	FCMVoxelGrid G(12, 12, 8);
+	G.Ellipsoid(6.f, 6.f, 3.f, 6.f, 6.f, 4.2f, Toad0);
+	for (int32 I = 0; I < 9; ++I)
+	{
+		const int32 X = 2 + (I * 5) % 8, Y = 2 + (I * 3) % 8;
+		if (G.Get(X, Y, 5) != Empty) { G.Set(X, Y, 5, Toad1); }
+		if (G.Get(X, Y, 6) != Empty) { G.Set(X, Y, 6, Toad1); }
+	}
+	G.Box(1, 2, 0, 10, 9, 1, ToadBelly);
+	G.Box(11, 3, 2, 11, 8, 2, Toad1);             // mouth line
+	G.Box(8, 1, 6, 10, 3, 7, Toad0);              // eye bumps
+	G.Box(8, 8, 6, 10, 10, 7, Toad0);
+	G.Set(10, 2, 7, EyeWhite); G.Set(10, 9, 7, EyeWhite);
+	G.Set(11, 2, 7, Eye); G.Set(11, 9, 7, Eye);
+	G.Box(1, 0, 0, 5, 0, 3, Toad1); G.Box(1, 11, 0, 5, 11, 3, Toad1); // folded back legs
+	G.Box(9, 2, 0, 10, 2, 0, Toad1); G.Box(9, 9, 0, 10, 9, 0, Toad1); // front feet
+	CMVoxelMesher::BuildSection(Body, 0, G, V, FVector(-6.f, -6.f, 0.f) * V, false, Mat);
+	// Throat sac under the chin: a slow pulse, a big swell when it croaks.
+	FCMVoxelGrid T(3, 6, 3);
+	T.Box(0, 0, 0, 2, 5, 2, ToadBelly);
+	CMVoxelMesher::BuildSection(Throat, 0, T, V, FVector(-1.5f, -3.f, -1.5f) * V, false, Mat);
+	Throat->SetRelativeLocation(FVector(4.5f, 0, 1.5f) * V);
+	Throat->SetRelativeScale3D(FVector(0.3f));
+	// Tongue: a pink strip scaled out along X for the fly flick.
+	FCMVoxelGrid Tg(20, 2, 1);
+	Tg.Box(0, 0, 0, 17, 1, 0, ToadTongue);
+	Tg.Box(18, 0, 0, 19, 1, 0, ToadTongue);
+	CMVoxelMesher::BuildSection(Tongue, 0, Tg, V * 0.6f, FVector(0.f, -1.f, 0.f) * V * 0.6f, false, Mat);
+	Tongue->SetRelativeLocation(FVector(5.5f, 0, 2.5f) * V);
+	Tongue->SetVisibility(false);
+}
+
+int32 ACMPondToad::SpotAt(const FVector& P, float& Z) const
+{
+	const ACMArea* A = AreaOf(this);
+	if (!A) { Z = P.Z; return 1; }
+	const FIntPoint T = A->WorldToTile(P);
+	const TCHAR C = A->GetMap().TerrainAt(T.X, T.Y);
+	if (C == 'W' || C == 'w') { Z = A->TileToWorld(T).Z - 12.5f; return 2; } // water surface
+	if (!Walkable(C) || A->HouseAt(P) != INDEX_NONE) return 0;
+	Z = A->TileToWorld(T).Z;
+	// A toad hops up or down one ledge at most.
+	if (FMath::Abs(Z - GetActorLocation().Z) > 30.f && HopTime < 0.f && !bUnder) return 0;
+	return 1;
+}
+
+bool ACMPondToad::StartHop(const FVector& Dir, float MinDist, float MaxDist, bool bAllowWater)
+{
+	const FVector From = GetActorLocation();
+	for (int32 Try = 0; Try < 10; ++Try)
+	{
+		const FVector D = Try == 0 ? Dir.GetSafeNormal2D() : FRotator(0, Dir.Rotation().Yaw + FMath::FRandRange(-70.f, 70.f), 0).Vector();
+		const FVector To = From + D * FMath::FRandRange(MinDist, MaxDist);
+		float Z;
+		const int32 Spot = SpotAt(To, Z);
+		if (Spot == 0 || (Spot == 2 && !bAllowWater)) continue;
+		if (Spot == 1 && FVector::Dist2D(To, Home) > 420.f) continue; // stays by its pond
+		HopFrom = From;
+		HopTo = FVector(To.X, To.Y, Z);
+		bHopToWater = Spot == 2;
+		HopTime = 0.f;
+		HopDur = bHopToWater ? 0.55f : 0.42f;
+		HopHeight = bHopToWater ? 45.f : 32.f;
+		Yaw = D.Rotation().Yaw;
+		return true;
+	}
+	return false;
+}
+
+void ACMPondToad::Splash(const FVector& At, int32 Count) const
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(const_cast<ACMPondToad*>(this));
+	if (!FX) return;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FCMVoxelParticle P;
+		const FVector2D D = FMath::RandPointInCircle(1.f);
+		P.Location = At + FVector(D.X * 14.f, D.Y * 14.f, 3.f);
+		P.Velocity = FVector(D.X, D.Y, 0.f) * 90.f + FVector(0, 0, FMath::FRandRange(110.f, 200.f));
+		P.Color = I % 3 ? FLinearColor(0.8f, 0.92f, 1.f) : FLinearColor(0.45f, 0.7f, 0.95f);
+		P.Size = FMath::FRandRange(2.5f, 4.5f);
+		P.Life = FMath::FRandRange(0.3f, 0.5f);
+		P.Gravity = 1300.f;
+		FX->Add(P);
+	}
+}
+
+void ACMPondToad::Interact(ACMHero* Hero)
+{
+	if (bUnder) return;
+	CalmTime = 4.f;
+	CroakTime = 0.f;
+	NextHop = FMath::Max(NextHop, 3.f);
+	if (Hero) { Yaw = (Hero->GetActorLocation() - GetActorLocation()).Rotation().Yaw; }
+	const int32 R = FMath::RandRange(0, 2);
+	const FText Say = R == 0 ? NSLOCTEXT("CM", "Td1", "Rrribbit!") : R == 1 ? NSLOCTEXT("CM", "Td2", "Croooak.") : NSLOCTEXT("CM", "Td3", "*blinks slowly* ...ribbit.");
+	CMSfx::PlayAt(this, TEXT("ToadCroak"), GetActorLocation(), 0.7f, FMath::FRandRange(0.95f, 1.05f), 0.05f);
+	UE_LOG(LogTemp, Log, TEXT("Lilytoad %s looked at: %s"), *GetName(), *Say.ToString());
+	if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowBubble(this, Say, 1.8f, 60.f); }
+}
+
+void ACMPondToad::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	Phase += Dt;
+	CalmTime -= Dt;
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+
+	// Under the water: wait, then come up again on a bank near home.
+	if (bUnder)
+	{
+		UnderTime -= Dt;
+		if (UnderTime <= 0.f && (!Hero || FVector::Dist2D(Hero->GetActorLocation(), Home) > 260.f))
+		{
+			for (int32 Try = 0; Try < 12; ++Try)
+			{
+				const FVector C = Home + FVector(FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(-160.f, 160.f), 0.f);
+				float Z;
+				bUnder = false; // SpotAt checks ledges only for a toad on the ground
+				const int32 Spot = SpotAt(C, Z);
+				bUnder = true;
+				if (Spot != 2) continue;
+				// Surface here and hop out onto the nearest bank.
+				SetActorLocation(FVector(C.X, C.Y, Z));
+				bUnder = false;
+				SetActorHiddenInGame(false);
+				Splash(GetActorLocation(), 6);
+				UE_LOG(LogTemp, Log, TEXT("Lilytoad %s surfaces"), *GetName());
+				const FVector ToHome = Home - C;
+				if (!StartHop(ToHome, 60.f, 140.f, false)) { HopTime = -1.f; }
+				break;
+			}
+		}
+		return;
+	}
+
+	// The hop: a little parabola from spot to spot.
+	if (HopTime >= 0.f)
+	{
+		HopTime += Dt;
+		const float A = FMath::Clamp(HopTime / HopDur, 0.f, 1.f);
+		FVector L = FMath::Lerp(HopFrom, HopTo, A);
+		L.Z += FMath::Sin(A * PI) * HopHeight;
+		SetActorLocation(L);
+		if (A >= 1.f)
+		{
+			HopTime = -1.f;
+			if (bHopToWater)
+			{
+				// Plop: gone under with a splash, back up in a few seconds.
+				Splash(HopTo, 14);
+				CMSfx::PlayAt(this, TEXT("Splash"), HopTo, 0.35f, 1.4f, 0.1f);
+				bUnder = true;
+				UnderTime = FMath::FRandRange(4.f, 8.f);
+				UE_LOG(LogTemp, Log, TEXT("Lilytoad %s plops into the water"), *GetName());
+				SetActorHiddenInGame(true);
+				return;
+			}
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(GetActorLocation(), 3, 30.f, 4.f, 0.4f); }
+			NextHop = FMath::FRandRange(1.8f, 4.5f);
+		}
+	}
+	else
+	{
+		// Startled by the hero coming close: hop away, into the water if it's near.
+		const float HD = Hero ? FVector::Dist2D(Hero->GetActorLocation(), GetActorLocation()) : 1e9f;
+		const float HSpeed = Hero ? Hero->GetVelocity().Size2D() : 0.f;
+		const bool bStartled = HD < 115.f || (HD < 220.f && HSpeed > 420.f && CalmTime <= 0.f);
+		if (bStartled && (CalmTime <= 0.f || HD < 70.f))
+		{
+			const FVector Away = GetActorLocation() - Hero->GetActorLocation();
+			// Water close by (not back past the hero)? Plop in. Otherwise hop away over the bank.
+			bool bHopped = false;
+			const FVector AwayN = Away.GetSafeNormal2D();
+			for (int32 K = 0; K < 12 && !bHopped; ++K)
+			{
+				const FVector D = FRotator(0, K * 30.f, 0).Vector();
+				if (FVector::DotProduct(D, AwayN) < -0.2f) continue;
+				for (float R : { 90.f, 150.f, 210.f })
+				{
+					float Z;
+					if (SpotAt(GetActorLocation() + D * R, Z) == 2) { bHopped = StartHop(D, R, R, true); break; }
+				}
+			}
+			if (!bHopped && !StartHop(Away, 120.f, 200.f, false)) { StartHop(-Away, 80.f, 150.f, false); }
+			UE_LOG(LogTemp, Log, TEXT("Lilytoad %s startled (%s)"), *GetName(), HopTime >= 0.f ? (bHopToWater ? TEXT("into the water") : TEXT("hops away")) : TEXT("nowhere to hop"));
+			CalmTime = 0.f;
+		}
+		else
+		{
+			NextHop -= Dt;
+			if (NextHop <= 0.f && CroakTime < 0.f && FlickTime < 0.f)
+			{
+				// A lazy hop around home, drifting back if it has wandered.
+				const FVector ToHome = Home - GetActorLocation();
+				const FVector Dir = ToHome.Size2D() > 220.f ? ToHome : FRotator(0, FMath::FRandRange(0.f, 360.f), 0).Vector();
+				if (!StartHop(Dir, 60.f, 130.f, false)) { NextHop = 1.f; }
+			}
+			NextCroak -= Dt;
+			if (NextCroak <= 0.f && HopTime < 0.f)
+			{
+				CroakTime = 0.f;
+				NextCroak = FMath::FRandRange(5.f, 12.f);
+				if (Hero && HD < 1400.f) { CMSfx::PlayAt(this, TEXT("ToadCroak"), GetActorLocation(), 0.35f, FMath::FRandRange(0.9f, 1.1f), 0.05f); }
+			}
+			NextFlick -= Dt;
+			if (NextFlick <= 0.f && HopTime < 0.f && CroakTime < 0.f)
+			{
+				// A fly buzzes by: turn a little and flick the tongue at it.
+				FlickTime = 0.f;
+				Yaw += FMath::FRandRange(-40.f, 40.f);
+				NextFlick = FMath::FRandRange(6.f, 14.f);
+			}
+		}
+	}
+
+	// Throat: slow breathing; a big swell and wobble while croaking.
+	float Puff = 0.35f + 0.08f * FMath::Sin(Phase * 3.f);
+	if (CroakTime >= 0.f)
+	{
+		CroakTime += Dt;
+		const float C = FMath::Clamp(CroakTime / 0.9f, 0.f, 1.f);
+		Puff = FMath::Lerp(0.35f, 1.15f, FMath::Sin(C * PI)) + 0.06f * FMath::Sin(CroakTime * 40.f);
+		if (CroakTime > 0.9f) { CroakTime = -1.f; }
+	}
+	Throat->SetRelativeScale3D(FVector(Puff));
+	// Tongue flick: out fast, back slower.
+	if (FlickTime >= 0.f)
+	{
+		FlickTime += Dt;
+		const float T = FMath::Clamp(FlickTime / 0.3f, 0.f, 1.f);
+		const float Reach = T < 0.4f ? T / 0.4f : 1.f - (T - 0.4f) / 0.6f;
+		Tongue->SetVisibility(true);
+		Tongue->SetRelativeScale3D(FVector(FMath::Max(0.05f, Reach), 1.f, 1.f));
+		Tongue->SetRelativeRotation(FRotator(18.f, 0, 0));
+		if (FlickTime > 0.3f) { FlickTime = -1.f; Tongue->SetVisibility(false); }
+	}
+	// Squash on the ground, stretch in the air.
+	const bool bAir = HopTime >= 0.f;
+	const FVector Scale = bAir ? FVector(1.12f, 0.92f, 1.08f) : (CroakTime >= 0.f ? FVector(1.f, 1.04f, 0.94f) : FVector(1.f));
+	Body->SetRelativeScale3D(FMath::VInterpTo(Body->GetRelativeScale3D(), Scale, Dt, 14.f));
+	BodyRoot->SetRelativeRotation(FRotator(bAir ? 12.f * FMath::Cos(FMath::Clamp(HopTime / HopDur, 0.f, 1.f) * PI) : 0.f, Yaw, 0));
+}
+
+// =================================================================================================
 // Birds
 // =================================================================================================
 

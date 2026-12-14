@@ -65,32 +65,6 @@ protected:
 };
 
 /**
- * Lilytoad: a plump pond toad that lives on the river banks. Hops toward the hero, puffs its
- * throat, then lashes out a long sticky tongue (about 2.6 m). Fragile: 14 HP.
- */
-UCLASS()
-class CRYSTALMEMORIA_API ACMLilytoad : public ACMEnemy
-{
-	GENERATED_BODY()
-public:
-	ACMLilytoad();
-protected:
-	virtual void BuildBody() override;
-	virtual void UpdateAI(float DeltaSeconds) override;
-	virtual void Tick(float DeltaSeconds) override;
-	enum class EToad : uint8 { Sit, Hop, Puff, Tongue, Recover };
-	EToad ToadState = EToad::Sit;
-	float ToadTime = 0.f;
-	float NextHop = 1.f;
-	bool bTongueHit = false;
-	FVector TongueDir = FVector::ForwardVector;
-	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Body;
-	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Throat;
-	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TonguePart;
-	void SetToad(EToad S) { ToadState = S; ToadTime = 0.f; }
-};
-
-/**
  * Tuskboar: a stocky wild boar. Paws the ground and snorts, then charges in a straight line at
  * where the hero stood and gores upward with its tusks. Charging into a tree, rock or wall
  * crashes it: it sits dazed under circling stars (double damage) and then shakes it off.

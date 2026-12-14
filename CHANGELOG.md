@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- **Lilytoads are harmless pond animals now**, not enemies. They hop about the Meadow's ponds and
+  river banks, puff their throats and croak, and flick their tongues at passing flies. Come too
+  close and they hop away or plop into the water, then surface again a little later. Nothing can
+  hurt them (no HP, XP, drops or lock-on), and you can **Look** at one for a croak. Old maps and
+  saves need nothing: Lilytoad spawns simply become the animal.
+
 ## [0.7.1] - 2026-12-13
 
 A polish pass from play-testing feedback.

@@ -1976,7 +1976,6 @@ ACMArea::ACMArea()
 	EnemyClasses.Add(TEXT("Slime"), ACMSlime::StaticClass());
 	EnemyClasses.Add(TEXT("Shoalcrab"), ACMSlime::StaticClass()); // old maps: crabs became slimes
 	EnemyClasses.Add(TEXT("Tuskboar"), ACMTuskboar::StaticClass());
-	EnemyClasses.Add(TEXT("Lilytoad"), ACMLilytoad::StaticClass());
 	EnemyClasses.Add(TEXT("Thornhorn"), ACMTuskboar::StaticClass()); // older map files
 	EnemyClasses.Add(TEXT("CrystalSnapper"), ACMCrystalSnapper::StaticClass());
 	EnemyClasses.Add(TEXT("Mossback"), ACMCrystalSnapper::StaticClass()); // older map files
@@ -2702,6 +2701,13 @@ void ACMArea::SpawnTownFolk()
 				An->Variant = AnimalIndex++;
 				An->FinishSpawning(T);
 			}
+			continue;
+		}
+		if (Type == TEXT("Lilytoad"))
+		{
+			// A harmless pond toad now (it was an enemy before 0.7.2): ambient life, not a spawn slot.
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			World->SpawnActor<ACMPondToad>(ACMPondToad::StaticClass(), T, Params);
 			continue;
 		}
 		if (Type == TEXT("Birds") || Type == TEXT("Gulls"))
