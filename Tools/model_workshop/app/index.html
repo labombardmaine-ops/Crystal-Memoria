@@ -69,6 +69,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;overflow:hi
 #verSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;max-width:260px;color:inherit}
 #oldBanner{position:absolute;left:50%;transform:translateX(-50%);top:70px;display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;border-radius:10px;background:rgba(19,17,31,.9);border:1px solid var(--accent);font-size:14px;z-index:2}
 #oldBanner button{min-height:32px;padding:4px 10px}
+.chk{display:flex;align-items:center;gap:5px;font-size:13px;padding:0 6px;cursor:pointer}
 .vlabel{position:absolute;transform:translate(-50%,-100%);pointer-events:none;font-size:12px;padding:3px 8px;border-radius:7px;background:rgba(19,17,31,.8);border:1px solid var(--line);white-space:nowrap}
 .vlabel.cmp{border-color:#e8b04a;color:#ffd98a}
 #cmpTag{position:absolute;left:16px;top:84px;display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 6px 5px 10px;border-radius:9px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.55);color:#ffd98a}
@@ -139,6 +140,7 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
      <button id="playBtn" class="on" title="Play or pause">Pause</button>
      <select id="speed" aria-label="Speed" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
      <button id="spinBtn">Turntable</button>
+     <label class="chk" title="Show or hide the round floor under the model"><input type="checkbox" id="floorChk" checked> Floor</label>
      <button id="partsBtn">Show parts</button>
      <button id="cmpBtn" title="Show a second model beside this one, to compare. It can be turned and highlighted but not changed.">Compare with…</button>
      <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
@@ -150,7 +152,7 @@ textarea{flex:1;resize:none;height:56px;border-radius:10px;border:1px solid var(
      <button id="hlClear">Clear all</button>
     </div>
     <div class="bar" id="views">
-     <button data-v="front">Front</button><button data-v="side">Side</button><button data-v="back">Back</button><button data-v="top">Top</button><button data-v="three">¾</button>
+     <button data-v="front">Front</button><button data-v="side">Side</button><button data-v="back">Back</button><button data-v="top">Top</button><button data-v="under">Under</button><button data-v="three">¾</button>
     </div>
    </div>
   </section>
@@ -185,7 +187,7 @@ const $ = id => document.getElementById(id);
 const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
 const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses' };
-const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true };
 
 // ---------------------------------------------------------------------------------------
 // 3D view
@@ -204,6 +206,7 @@ const sun = new THREE.DirectionalLight(0xfff1d6, 0.95);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 scene.add(sun); scene.add(sun.target);
 const fill = new THREE.DirectionalLight(0x9fd8ff, 0.25); fill.position.set(-300, 200, -400); scene.add(fill);
+const under = new THREE.DirectionalLight(0xcfd8ff, 0); under.position.set(100, -500, 150); scene.add(under); // lights the underside when looking from below
 const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshLambertMaterial({ color: 0x161c30 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 const ring = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), new THREE.MeshBasicMaterial({ color: 0x45e0e8, transparent: true, opacity: 0.3 }));
@@ -237,7 +240,7 @@ function placeCamera(cam, o) {
     if (painting) { paintAt(e); return; }
     if (!drag) return;
     orbit.yaw += (e.clientX - drag.x) * 0.01;
-    orbit.pitch = Math.max(-0.2, Math.min(1.45, orbit.pitch + (e.clientY - drag.y) * 0.01));
+    orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + (e.clientY - drag.y) * 0.01));
     drag = { x: e.clientX, y: e.clientY };
   });
   el.addEventListener('pointerup', () => { drag = null; painting = false; });
@@ -402,7 +405,7 @@ function frame(v) {
   const U = unionBox(), us = U.getSize(new THREE.Vector3());
   U.getCenter(orbit.target);
   orbit.dist = Math.max(us.x, us.y, us.z) * (crig ? 1.9 : 2.4) + 40;
-  const views = { front: [0, 0.08], side: [-Math.PI / 2, 0.08], back: [Math.PI, 0.08], top: [0.0001, 1.45], three: [0.7, 0.28] };
+  const views = { front: [0, 0.08], side: [-Math.PI / 2, 0.08], back: [Math.PI, 0.08], top: [0.0001, 1.45], three: [0.7, 0.28], under: [0.0001, -1.45] };
   const [y, p] = views[v || 'three']; orbit.yaw = y; orbit.pitch = p;
 }
 function setPartsMode(on) {
@@ -430,6 +433,9 @@ function loop(now) {
   if (S.spin) orbit.yaw += dt * 0.6;
   if (S.hlMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
   placeCamera(camera, orbit);
+  // The floor hides when Matt turns it off, or when the camera looks from below it.
+  ground.visible = ring.visible = S.floor && camera.position.y > ground.position.y + 1;
+  under.intensity = camera.position.y < ground.position.y + 1 ? 0.6 : 0;
   renderer.render(scene, camera);
   placeLabels();
   requestAnimationFrame(loop);
@@ -556,6 +562,7 @@ async function snapshot(which) {
   const R = which === 'cmp' ? crig : rig, other = which === 'cmp' ? rig : crig;
   if (!R) return null;
   if (other) other.mesh.visible = false;
+  ground.visible = ring.visible = S.floor;
   const pre = which === 'cmp' ? 'Comparison model: ' : '';
   const W = 640, H = 480, out = document.createElement('canvas'); out.width = W * 2; out.height = H * 2;
   const g = out.getContext('2d');
@@ -1004,6 +1011,7 @@ $('stopBtn').onclick = () => S.busy && S.busy.ctl.abort();
 // ---------------------------------------------------------------------------------------
 $('playBtn').onclick = () => { S.playing = !S.playing; $('playBtn').textContent = S.playing ? 'Pause' : 'Play'; $('playBtn').classList.toggle('on', S.playing); };
 $('speed').onchange = e => { S.speed = +e.target.value; };
+$('floorChk').onchange = e => { S.floor = e.target.checked; };
 $('spinBtn').onclick = () => { S.spin = !S.spin; $('spinBtn').classList.toggle('on', S.spin); };
 $('partsBtn').onclick = () => setPartsMode(!S.partsMode);
 $('views').querySelectorAll('button').forEach(b => { b.onclick = () => { S.spin = false; $('spinBtn').classList.remove('on'); frame(b.dataset.v); }; });
