@@ -39,6 +39,12 @@ import shallows  # noqa: E402
 
 W, H = 100, 100
 
+# Where the timber tunnel to Brackenfold Meadow is (same 5 x 3 tunnel and mid-tunnel wipe either way):
+#   True:  in the East Gate itself (Matt's Tidewell.jpg: "East gate tunnel to the Meadow").
+#   False: the v0.8 draft: a real gate, the road on across the trail to a tunnel in the east ridge.
+GATE_TUNNEL = True
+TUNNEL_X0 = 75 if GATE_TUNNEL else 95   # first tunnel floor column; the exit column is TUNNEL_X0 + 4
+
 terrain = [["G"] * W for _ in range(H)]
 height = [[0] * W for _ in range(H)]
 
@@ -208,7 +214,6 @@ path([(61, 18), (61, 20)], 2.2)                        # to the watchtower stair
 path([(81, 22), (81.5, 10), (81.5, 0)], 2.6)            # north trail (closed by a rockslide)
 TRAIL = [(80, 22), (80, 34), (80.5, 46), (84.5, 52), (85, 64), (84.5, 76), (82, 86), (80.5, 93)]
 path(TRAIL, 3)                                         # Eastern Meadow Trail -> south-east beach
-path([(76, 61), (95, 61)], 3)                          # east gate -> across the trail -> tunnel
 
 # The Arch Bridge is the N-S road's crossing; the Footbridge the E-W path's (both B tiles).
 
@@ -219,18 +224,12 @@ for y in range(16, 25):
             setc(x, y, "W", 0)
 
 # =============================================================================================
-# The east ridge with the tunnel to the Meadow (the tunnel keeps its v0.7 size: 5 x 3 tiles).
+# The east ridge (scenery). v0.8 (Matt): the Meadow is reached through the East Gate tunnel,
+# built further down with the gatehouse.
 # =============================================================================================
 for y in range(46, 77):
     for x in range(91, W):
         setc(x, y, "R", 6 + int(smooth_noise(x, y, 4, 9) * 3))
-rect(91, 60, 94, 62, "D", 0)        # a rock cut from the trail to the tunnel mouth
-rect(95, 60, 98, 62, "N", 0)        # tunnel floor
-rect(99, 60, 99, 62, "X", 0)        # exit to Brackenfold Meadow
-for y in range(63, 69):             # low rock south of the cut and tunnel: never hides the hero
-    for x in range(91, W):
-        if terrain[y][x] == "R":
-            height[y][x] = 2
 
 # =============================================================================================
 # The town core.
@@ -256,6 +255,7 @@ rect(26, 52, 63, 53, "P")           # street B (south of row 3)
 rect(47, 42, 49, 53, "P")           # between Home 5 and Home 3
 rect(61, 42, 63, 60, "P")           # east street down to the main road
 rect(39, 32, 63, 33, "D")           # lane in front of Home 7 and the Northern Homestead
+rect(64, 32, 79, 33, "D")           # ...and on east, outside the wall's north end, to the Eastern Meadow Trail
 rect(50, 22, 51, 31, "D")           # Homestead lane up to the Footbridge path
 rect(54, 67, 56, 76, "D")           # between the Tavern and the Inn, down to the beach
 rect(22, 60, 25, 62, "S")           # the main road meets the beach
@@ -268,7 +268,21 @@ rect(48, 63, 55, 66, "P")
 # Gatehouse: two towers either side of the road (props on M), the road through it.
 rect(74, 57, 76, 59, "M")
 rect(74, 63, 76, 65, "M")
-rect(74, 60, 76, 62, "P")
+if GATE_TUNNEL:
+    rect(74, 60, 74, 62, "P")       # the gate's arch, in front of the tunnel mouth
+    # The tunnel's mouth is between the towers; it runs east into a rocky knoll so its far end is
+    # never seen from the trail.
+    rect(77, 56, 81, 66, "R", 6)
+else:
+    rect(74, 60, 76, 62, "P")       # the road through the gate
+    path([(76, 61), (TUNNEL_X0, 61)], 3)   # east gate -> across the trail -> tunnel
+    rect(91, 60, 94, 62, "D", 0)    # a rock cut from the trail to the tunnel mouth
+    for y in range(63, 69):         # low rock south of the cut and tunnel: never hides the hero
+        for x in range(91, W):
+            if terrain[y][x] == "R":
+                height[y][x] = 2
+rect(TUNNEL_X0, 60, TUNNEL_X0 + 3, 62, "N", 0)   # tunnel floor
+rect(TUNNEL_X0 + 4, 60, TUNNEL_X0 + 4, 62, "X", 0)  # exit to Brackenfold Meadow
 
 # Paddock, stable and vegetable plots.
 rect(64, 44, 73, 53, "F")
@@ -428,8 +442,8 @@ spawns = [
     ("Waterfall", 46, 0), ("Waterfall", 47, 0), ("Waterfall", 48, 0),
     ("Waterfall", 1, 0), ("Waterfall", 2, 0),
     ("Start", 22, 39),                 # New Game: inside the Hero's House, on the clear way in from its door
-    ("Entry_Meadow", 97, 61),          # inside the tunnel
-    ("Tunnel", 95, 60), ("Tunnel", 99, 62),
+    ("Entry_Meadow", TUNNEL_X0 + 1, 61),   # arriving from the Meadow: the town end of the tunnel
+    ("Tunnel", TUNNEL_X0, 60), ("Tunnel", TUNNEL_X0 + 4, 62),
     ("NPC_Elder", 41, 56),             # the plaza, by the Memory Crystal
     ("NPC_Guard", 73, 59),
     ("NPC_Shopkeeper", 31, 56),
@@ -445,10 +459,11 @@ spawns = [
     ("CargoDeck", 49, 78),             # raised 4 x 5 deck at the east end of the cargo dock
     ("ChestHidden", 28, 69),           # Home 4 (keeps chest id Tidewell_36_34)
     ("Lamp", 39, 55), ("Lamp", 47, 55), ("Lamp", 39, 65), ("Lamp", 47, 65),
-    ("Lamp", 73, 63), ("Lamp", 25, 59), ("Lamp", 36, 41), ("Lamp", 60, 44),
+    ("Lamp", 73, 63), ("Lamp", 73, 59), ("Lamp", 25, 59), ("Lamp", 36, 41), ("Lamp", 60, 44),
     ("Lamp", 26, 54), ("Lamp", 53, 66), ("Lamp", 39, 76), ("Lamp", 57, 76),
     ("Sign", 72, 63),                  # by the east gate (text: [props] SignText)
     ("Sign", 42, 3), ("Sign", 79, 3), ("Sign", 25, 63), ("Sign", 39, 18),
+    ("Sign", 65, 31),                  # where the town's north lane heads out to the Eastern Meadow Trail
     ("NPC_Fisher", 49, 90),            # the fishing boy at the end of the pier's east leg
     ("NPC_Fisher", 35, 85),            # his sister on the south leg, over the boat slips
     ("DockCleatN", 18, 60), ("DockBarrels", 20, 62), ("DockCrates", 16, 62),
@@ -468,7 +483,7 @@ props = [
     ("Stable", 67, 45, 72, 48, 'name="Horse Stable" kind=scenery'),
     ("GatehouseTower", 74, 57, 76, 59, 'gate="East Gate"'),
     ("GatehouseTower", 74, 63, 76, 65, 'gate="East Gate"'),
-    ("GateArch", 74, 60, 76, 62, 'note="walk-through arch between the towers, open by day"'),
+    ("GateArch", 74, 60, 74 if GATE_TUNNEL else 76, 62, 'note="the gate arch"'),
     ("Wall", 74, 34, 74, 56, 'tile=Q'), ("Wall", 74, 66, 74, 76, 'tile=Q'),
     ("Stairs", 27, 13, 29, 16, 'style=stone'), ("Stairs", 60, 14, 62, 17, 'style=stone'),
     ("ArchBridge", 35, 21, 39, 25, 'note="restyle the B tiles of the N-S road as a stone arch"'),
@@ -486,10 +501,13 @@ props = [
     ("Hedge", 44, 23, 53, 23, 'note="short hedge north of the lane"'),
     ("FallenTree", 39, 1, 42, 2, 'reason="A storm-felled oak blocks the old stream path. The woodcutters are on it."'),
     ("Rockslide", 80, 1, 83, 2, 'reason="Rockslide! The north road is buried until the miners clear it."'),
-    ("SignText", 72, 63, 72, 63, 'yaw=0 text="East: the gate and the tunnel to Brackenfold Meadow.|West: the plaza and the harbor."'),
+    ("SignText", 72, 63, 72, 63, ('yaw=0 text="East: the East Gate tunnel to Brackenfold Meadow.|North lane: the Eastern Meadow Trail.|West: the plaza and the harbor."' if GATE_TUNNEL else
+                                  'yaw=0 text="East: the gate and the tunnel to Brackenfold Meadow.|West: the plaza and the harbor."')),
     ("SignText", 42, 3, 42, 3, 'yaw=0 text="Path closed: a storm-felled oak lies across it."'),
     ("SignText", 79, 3, 79, 3, 'yaw=0 text="North road closed: rockslide."'),
     ("SignText", 25, 63, 25, 63, 'yaw=180 text="West dock.|East: the Crystal Plaza."'),
+    ("SignText", 65, 31, 65, 31, ('yaw=0 text="West: Tidewell.|East: the Eastern Meadow Trail.|Brackenfold Meadow: ' + ('through the East Gate, south of here."' if GATE_TUNNEL else 'by the trail, then east through the ridge tunnel."'))),
+    ("Arrival", TUNNEL_X0 + 1, 61, TUNNEL_X0 + 1, 61, 'from=Meadow yaw=180 note="out of the tunnel, facing west into town"'),
     ("SignText", 39, 18, 39, 18, 'yaw=0 text="West: Observatory Ridge.|East: the Eastern Meadow Trail.|South: Tidewell."'),
     ("NPCPlanned", 66, 51, 66, 51, 'role=Stablehand'),
     ("NPCPlanned", 33, 80, 33, 80, 'role=Dockmaster'),
@@ -517,7 +535,7 @@ for name, x, y in spawns:
             name in ("NPC_Shopkeeper", "NPC_Smith", "ChestHidden", "Start") and t == "H")
     if not ok:
         raise SystemExit(f"{name} at {x},{y} is on '{t}'")
-for x in range(95, 99):
+for x in range(TUNNEL_X0, TUNNEL_X0 + 4):   # the tunnel floor
     for y in range(60, 63):
         assert terrain[y][x] == "N"
 # CargoDeck: its 4 x 5 tiles must be planks.

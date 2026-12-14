@@ -2818,6 +2818,20 @@ FVector ACMArea::SnapToCrystal(const FVector& Respawn) const
 	return Best;
 }
 
+bool ACMArea::GetArrivalYaw(FName FromArea, float& OutYaw) const
+{
+	if (FromArea.IsNone()) return false;
+	for (const FCMPropEntry& P : Map.Props)
+	{
+		if (P.Type == TEXT("Arrival") && P.Get(TEXT("from")) == FromArea.ToString())
+		{
+			OutYaw = FCString::Atof(*P.Get(TEXT("yaw"), TEXT("90")));
+			return true;
+		}
+	}
+	return false;
+}
+
 FVector ACMArea::GetPlayerStart(FName FromArea) const
 {
 	if (!FromArea.IsNone())

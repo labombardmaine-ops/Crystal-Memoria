@@ -103,6 +103,8 @@ public:
 	void SpawnFoam();
 	/** Where the hero appears: the "Entry_<FromArea>" spawn if the map has one, else "Start". */
 	FVector GetPlayerStart(FName FromArea = NAME_None) const;
+	/** v0.8: the facing for arriving from an area, from a [props] "Arrival ... from=<Area> yaw=<deg>" line; false if none. */
+	bool GetArrivalYaw(FName FromArea, float& OutYaw) const;
 	/**
 	 * v0.8: a crystal respawn point from a save, kept if it lies by one of this map's Memory
 	 * Crystals, else moved beside the nearest one (saves made before the area's layout changed).

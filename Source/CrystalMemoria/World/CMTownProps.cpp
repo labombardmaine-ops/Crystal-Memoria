@@ -311,13 +311,14 @@ namespace CMTownProps { namespace
 	void BuildGateArch(const FPW& S, int32 X0, int32 Y0, int32 X1, int32 Y1, int32 Z0)
 	{
 		// The arch spans between the two towers (north to south); the road runs west-east under it.
-		const int32 Top = 38;
+		// One tile thick, so the hero is out of sight under it only for a step.
+		const int32 Top = 34, AX0 = (X0 + X1) / 2 - 4, AX1 = AX0 + 7;
 		const float Span = float(Y1 - Y0 + 1);
 		for (int32 Y = Y0; Y <= Y1; ++Y)
 		{
 			const float T = (Y + 0.5f - Y0) / Span;
-			const int32 Open = 22 + FMath::RoundToInt(6.f * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(2.f * T - 1.f))));
-			for (int32 X = X0 + 1; X <= X1 - 1; ++X)
+			const int32 Open = 24 + FMath::RoundToInt(6.f * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(2.f * T - 1.f))));
+			for (int32 X = AX0; X <= AX1; ++X)
 			{
 				for (int32 Z = Open; Z < Top; ++Z)
 				{
@@ -327,15 +328,15 @@ namespace CMTownProps { namespace
 				// The raised portcullis: its iron teeth just show under the arch.
 				if (X == (X0 + X1) / 2 && Y % 3 == 1) { S.Set(X, Y, Z0 + Open - 1, CMPal::Iron); S.Set(X, Y, Z0 + Open - 2, CMPal::Iron); }
 				// Crenellated walkway on top.
-				const bool bEdge = X == X0 + 1 || X == X1 - 1;
+				const bool bEdge = X == AX0 || X == AX1;
 				S.Set(X, Y, Z0 + Top, CMPal::Stone2);
 				if (bEdge && (Y / 3) % 2 == 0) { S.Box(X, Y, Z0 + Top + 1, X, Y, Z0 + Top + 3, CMPal::Stone1); }
 			}
 		}
 		// A keystone with the town crest over the arch, both faces.
 		const int32 MY = (Y0 + Y1) / 2;
-		for (const int32 X : { X0 + 1, X1 - 1 })
-			for (int32 Z = 28; Z < 34; ++Z) for (int32 Y = MY - 2; Y <= MY + 3; ++Y) { S.Set(X + (X == X0 + 1 ? -1 : 1), Y, Z0 + Z, (FMath::Abs(Y * 2 - 2 * MY - 1) + FMath::Abs(Z * 2 - 61)) <= 5 ? CMPal::Crystal : CMPal::Stone2); }
+		for (const int32 X : { AX0 - 1, AX1 + 1 })
+			for (int32 Z = 27; Z < 33; ++Z) for (int32 Y = MY - 2; Y <= MY + 3; ++Y) { S.Set(X, Y, Z0 + Z, (FMath::Abs(Y * 2 - 2 * MY - 1) + FMath::Abs(Z * 2 - 59)) <= 5 ? CMPal::Crystal : CMPal::Stone2); }
 		// Open gate leaves folded against the towers, on the town side.
 		for (int32 Z = 0; Z < 20; ++Z)
 			for (int32 I = 0; I < 8; ++I)
