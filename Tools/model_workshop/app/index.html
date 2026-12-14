@@ -791,7 +791,7 @@ async function openPanel(mode) {
     const rows = entries.map(e => {
       const id = e.path.split('/').pop().replace('.cmmodel.json', '');
       const kind = id.startsWith('hero') ? 'hero' : id === 'snapper' ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
-      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id === 'hero-test' ? 'Hero Test (model card)' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
+      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id === 'hero-test' ? 'Hero Test (model card)' : id === 'hero-test-3' ? 'Hero Test 3' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
       return { id, kind, name, path: e.path };
     });
     for (const k of ['hero', 'boss', 'enemy', 'npc']) {
