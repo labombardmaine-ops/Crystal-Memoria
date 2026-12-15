@@ -6,11 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [0.7.8] - in progress
+## [0.7.8] - 2026-12-15
 
-The next step after 0.7.7 (the dev test build says 0.7.8-dev). Still to come on the way to
-**0.8.0**: the final town layout and the open world (no more loading between town and meadow),
-more refinement of the hero's and the puppy's moves, cutscenes and the story.
+The puppy wheel, the Behemoth Crystal Snapper and a full options pass. Still to come on the way to
+**0.8.0**: the open world (no more loading between town and meadow), the final town layout, Matt's
+refined Snapper, more refinement of the hero's and the puppy's moves, cutscenes and the story.
 
 ### Added
 - **Lock-on choice (Options):** *Off*, *Auto* (the default, as before) or *Hold L1 / Alt*: shots lock
@@ -91,11 +91,16 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
 - **The Behemoth Crystal Snapper** replaces the old Snapper's body: Matt's new model with finer
   voxels, knees that bend as each leg lifts, claws that curl, a five-piece tail the sway runs down,
   a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
-  builds in under 0.2 s when the Meadow loads. Its sounds and the boss music now load with the
+  builds in about a quarter of a second when the Meadow loads. Its sounds and the boss music now load with the
   Meadow rather than on first play.
 - **The Snapper's joints no longer split open:** each bending part of the Behemoth (hips, knees, feet,
   tail, neck and head) carries a plug of its parent's body around its pivot, so a lifted leg or a
   raised neck shows solid body at the bend instead of an open cut (the Model Lab's close_joints).
+  The plugs are sized to how far each joint really turns and slides in a fight (each step lifts a
+  leg into the shell, the bite pushes the head out), measured in the game; the back hips' widest crack
+  went from 10.7 to 6.2 voxels and the head's from 7.2 to 5; the widest left (9, the front hips when
+  it rears up) is under the shell. Tools/model_workshop/joint_gaps.mjs
+  measures it and fails if a new model makes any joint worse. The Snapper builds in about 0.25 s.
 - **The hero's bangs sway:** his front fringe is three locks on bones of their own (BangL, BangC, BangR,
   from the Animation Studio's HeroBangs rig), swaying gently all the time under every other clip
   (BangsSway); a clip that keys the bangs takes them over.
@@ -103,6 +108,9 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   over it as a gold figure with a bright rim, and the Snapper itself stays fully solid. Works
   whatever the "Show hero behind objects" option is set to (`cm.SeeThrough.Outline`; `cm.SeeThrough`
   can also thin the covering parts, off by default).
+- **The Animation Studio's clips are packed into the game again** (114: 77 hero, 37 puppy, 27 of
+  them new since 0.7.7), so a Shipping build plays the new puppy tricks, games and naps, and the
+  hero's sleeping, petting, treat, ball and whistle moves.
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
 

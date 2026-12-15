@@ -28,7 +28,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 
 ![The Equipment tab of the pause menu](Docs/Images/menu_equipment.jpg)
 
-*Status: early prototype (v0.7.7). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with houses to walk into, an item shop, a weapon shop, villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. A stone tunnel through the east gate leads to Brackenfold Meadow, the first combat area, where the Giant Crystal Snapper waits in its arena.*
+*Status: early prototype (v0.7.8). Tidewell and Brackenfold Meadow are playable: the game starts at a title screen, then in Tidewell, a fishing village with houses to walk into, an item shop, a weapon shop, villagers to talk to and a Memory Crystal that restores you and saves your journey to one of 3 files. A stone tunnel through the east gate leads to Brackenfold Meadow, the first combat area, where the Giant Crystal Snapper waits in its arena.*
 
 ## First-time setup (Windows)
 1. Right-click `CrystalMemoria.uproject` > Generate Visual Studio project files.
