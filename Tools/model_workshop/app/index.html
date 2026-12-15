@@ -107,7 +107,7 @@ input[type=text]{background:var(--bg);border:1px solid var(--line);border-radius
 .arow .k{font:400 11px Silkscreen,monospace;color:var(--dim);flex:none;width:26px;padding-top:2px}
 .arow .tx{flex:1}.arow small{display:block;color:var(--dim);font-size:11px}
 .arow .res{flex:none;font-size:11px;padding:1px 7px;border-radius:99px}
-.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}
+.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}.arow .res.trial{background:#3b3417;color:#f0d27a}.vbar{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}.vbar button{padding:2px 8px;font-size:12px;border-radius:7px}.vbar button.on{background:var(--accent);color:#0d0b1c;border-color:var(--accent)}.vbar small{color:var(--dim)}
 #log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:#2f2a58}
@@ -283,7 +283,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
    <div class="sect"><h4>Aim for</h4>
     <div class="row"><select id="autoGoal" class="grow" aria-label="What to aim for"><option value="quality">Quality (the checks score)</option><option value="match">Match the reference picture</option><option value="both" selected>Both</option></select></div>
     <div class="row" style="margin-top:8px"><input type="text" id="autoFocus" class="grow" placeholder="Focus on (optional), e.g. the face and hair" aria-label="Focus on"></div>
-    <div class="row" style="margin-top:8px"><label class="chk">Rounds <select id="autoRounds" aria-label="Rounds"><option>5</option><option selected>10</option><option>20</option><option>40</option></select></label><label class="chk" title="Stop when this many small changes in a row don't help"><input type="checkbox" id="autoMiss" checked> Stop after 4 misses in a row</label></div></div>
+    <div class="row" style="margin-top:8px"><label class="chk">Rounds <select id="autoRounds" aria-label="Rounds"><option>5</option><option selected>10</option><option>20</option><option>40</option></select></label><label class="chk" title="Stop when this many small changes in a row don't help"><input type="checkbox" id="autoMiss" checked> Stop after 4 misses in a row</label></div><div class="row" style="margin-top:6px"><label class="chk" title="Instead of undoing a small change as soon as the score does not go up, keep it on trial and let Claude stack up to 5 small changes. The moment the stack scores better, all of it is kept. If 5 changes together still do not help, all 5 are undone. A change that makes things clearly worse is still undone straight away."><input type="checkbox" id="autoChance"> Give Me a Chance: let up to 5 small changes add up before judging</label></div></div>
    <div class="sect"><h4>Strict focus</h4>
     <div class="row"><select id="autoStrict" class="grow" aria-label="Strict focus"><option value="none" selected>None: any kind of small change</option><option value="structure">Model structure: shape only, no recolouring</option><option value="color">Colour matching: colours only, no shape changes</option><option value="quality">Quality matching: judged only on the quality score</option></select></div>
     <div class="help" id="strictHelp" style="margin-top:6px"></div></div>
@@ -875,7 +875,7 @@ function renderTitle() {
 // Version picker and the "older version" banner: step back, look, then revert.
 const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
 function verLabel(v) {
-  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
+  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'vote' ? 'your call: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
   return 'v' + v.n + (v.score != null ? ' [' + v.score + ']' : '') + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
 }
 function renderVersions(head) {
@@ -913,7 +913,7 @@ function renderLog() {
   log.append(intro);
   for (const v of S.versions) {
     if (v.prompt) addMsg('me', v.prompt);
-    const el = addMsg(v.by === 'import' || v.by === 'restore' ? 'sys' : 'claude', v.reply || '', v.by === 'chat' ? null : v.n);
+    const el = addMsg(v.by === 'import' || v.by === 'restore' || v.by === 'vote' ? 'sys' : 'claude', v.reply || '', v.by === 'chat' ? null : v.n);
     if (v.by !== 'chat') addVersionButtons(el, v.n);
   }
   log.scrollTop = log.scrollHeight;
@@ -1625,12 +1625,63 @@ function trySub(t) {
   if (t.why) p.push(t.why);
   return p.join(' · ');
 }
-function logRow(box, k, text, res, sub) {
+// Matt's own call on each change: agree or disagree. A thumbs up on an undone change can put it
+// back; a thumbs down on a kept change can take it out. Votes also steer later runs.
+function voteBar(t, run) {
+  const bar = document.createElement('div'); bar.className = 'vbar';
+  const mk = (val, label, title) => { const b = document.createElement('button'); b.textContent = label; b.title = title; b.setAttribute('aria-pressed', t.vote === val ? 'true' : 'false'); if (t.vote === val) b.classList.add('on');
+    b.onclick = () => { t.vote = t.vote === val ? null : val; saveRun(run); renderRun(run); }; return b; };
+  bar.append(mk('up', '👍', 'Good change: I agree with it'), mk('down', '👎', 'Bad change: I disagree with it'));
+  if (t.applied) { const n = document.createElement('small'); n.textContent = t.applied; bar.append(n); }
+  else if (t.vote === 'up' && t.res === 'undone' && t.ops && t.ops.length) { const b = document.createElement('button'); b.textContent = 'Put it back'; b.title = 'Add this change to the latest version of the model'; b.onclick = () => putBack(t, run); bar.append(b); }
+  else if (t.vote === 'down' && t.res === 'kept') { const b = document.createElement('button'); b.textContent = 'Take it out'; b.title = 'Rebuild the latest version without this change'; b.onclick = () => takeOut(t, run); bar.append(b); }
+  return bar;
+}
+async function voteVersion(m, change, sub) {
+  const now = new Date().toISOString(), q = qualityOf(m);
+  const v = { n: nextN(), by: 'vote', prompt: null, change, reply: change + (sub ? ' (' + sub + ')' : ''), edits: [], model: JSON.stringify(C.encode(m)), createdAt: now, score: q.score };
+  await saveVersion(S.cur, v); S.versions.push(v);
+  await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score: q.score });
+  setModel(m, v.n, true); renderLog(); renderTitle(); return v;
+}
+async function putBack(t, run) {
+  if (S.busy) { toast('Wait for Claude to finish first.'); return; }
+  if (S.cur !== run.model) { toast('Open this model first.'); return; }
+  const meta = S.metas.get(S.cur), head = S.versions.find(v => v.n === meta.head && v.model); if (!head) return;
+  const m = C.decode(head.model); let ok = 0;
+  for (const e of t.ops) { try { C.applyEdit(m, e); ok++; } catch (err) {} }
+  if (!ok) { toast('That change no longer fits the latest version, so it could not be put back.'); return; }
+  const v = await voteVersion(m, 'Put back the change from round ' + t.k + ': ' + t.change, ok < t.ops.length ? ok + ' of ' + t.ops.length + ' edits still fitted' : '');
+  t.applied = 'Put back as version ' + v.n; t.putBack = true; t.appliedN = v.n; saveRun(run); renderRun(run); toast('Put back. Saved as version ' + v.n + '.');
+}
+async function takeOut(t, run) {
+  if (S.busy) { toast('Wait for Claude to finish first.'); return; }
+  if (S.cur !== run.model) { toast('Open this model first.'); return; }
+  const meta = S.metas.get(S.cur), kept = run.tries.filter(x => x.res === 'kept');
+  const last = Math.max(run.endN != null ? run.endN : -1, ...kept.map(x => x.n || 0), ...run.tries.filter(x => x.appliedN != null).map(x => x.appliedN));
+  if (meta.head !== last) { toast('The model has changed since this run, so this change can\'t be taken out by itself. Use the version list to go back instead.'); return; }
+  if (run.tries.some(x => (x.res === 'kept' || x.putBack) && !x.ops)) { toast('This run was made before changes were recorded one by one. Use the version list to go back instead.'); return; }
+  const start = S.versions.find(v => v.n === run.startN && v.model); if (!start) { toast('The version this run started from could not be found.'); return; }
+  const m = C.decode(start.model); let skipped = 0;
+  for (const x of run.tries) { if (!(x.res === 'kept' || x.putBack) || x === t || x.takenOut) continue; for (const e of x.ops) { try { C.applyEdit(m, e); } catch (err) { skipped++; } } }
+  t.takenOut = true;
+  const v = await voteVersion(m, 'Took out the change from round ' + t.k + ': ' + t.change, skipped ? skipped + ' later edits no longer fitted' : '');
+  t.applied = 'Taken out in version ' + v.n; t.appliedN = v.n; saveRun(run); renderRun(run); toast('Taken out. Saved as version ' + v.n + '.');
+}
+// What Matt thought of earlier changes on this model, for Claude.
+function votesForClaude() {
+  const up = [], down = [];
+  const runs = (liveRun() ? [liveRun()] : []).concat((S.runs || []).filter(r => r !== liveRun()));
+  for (const r of runs) for (const t of r.tries || []) { if (t.vote === 'up') up.push(t.change); if (t.vote === 'down') down.push(t.change); }
+  return (up.length ? '\n\nMATT LIKED THESE CHANGES (do more like them)\n- ' + up.slice(0, 6).join('\n- ') : '') + (down.length ? '\n\nMATT DISLIKED THESE CHANGES (do not repeat them)\n- ' + down.slice(0, 6).join('\n- ') : '');
+}
+function logRow(box, k, text, res, sub, tr, run) {
   const r = document.createElement('div'); r.className = 'arow';
   const kk = document.createElement('span'); kk.className = 'k'; kk.textContent = k;
   const tx = document.createElement('div'); tx.className = 'tx'; const t = document.createElement('span'); t.textContent = text; const sm = document.createElement('small'); sm.textContent = sub || ''; tx.append(t, sm);
   r.append(kk, tx);
-  if (res && res !== 'info') { const rs = document.createElement('span'); rs.className = 'res ' + res; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working…' }[res]; r.append(rs); }
+  if (res && res !== 'info') { const rs = document.createElement('span'); rs.className = 'res ' + res; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working…', trial: 'on trial' }[res]; r.append(rs); }
+  if (tr && run && (res === 'kept' || res === 'undone') && !tr.aborted && tr.change && !/^Stopped/.test(tr.change)) tx.append(voteBar(tr, run));
   box.append(r);
 }
 function renderRun(run) {
@@ -1640,8 +1691,8 @@ function renderRun(run) {
   const box = $('autoLog'); box.replaceChildren();
   document.querySelectorAll('.past').forEach(b => b.classList.toggle('on', !!run && b.dataset.id === run.id));
   if (!run) { const h = document.createElement('div'); h.className = 'help'; h.textContent = 'Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.'; box.append(h); $('chartBox').hidden = true; $('autoSum').hidden = true; return; }
-  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', 'Aiming for ' + GOAL_TXT[run.goal] + (run.strict && run.strict !== 'none' ? ', strict focus on ' + { structure: 'model structure', color: 'colour matching', quality: 'quality' }[run.strict] : '') + (run.refKind === 'card' ? ', using a Front | Side | Back model card' : '') + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
-  for (const t of run.tries) logRow(box, t.k, t.change || 'Choosing a small change…', t.res, trySub(t));
+  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', (run.chance ? 'Give Me a Chance is on: up to 5 changes add up before judging. ' : '') + 'Aiming for ' + GOAL_TXT[run.goal] + (run.strict && run.strict !== 'none' ? ', strict focus on ' + { structure: 'model structure', color: 'colour matching', quality: 'quality' }[run.strict] : '') + (run.refKind === 'card' ? ', using a Front | Side | Back model card' : '') + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
+  for (const t of run.tries) logRow(box, t.k, t.change || 'Choosing a small change…', t.res, trySub(t), t, run);
   if (run.end) logRow(box, '', run.end, 'info');
   drawChart(run); renderSum(run);
   if (live) { const pane = $('auto'); pane.scrollTop = pane.scrollHeight; }
@@ -1778,12 +1829,15 @@ async function autoRefine() {
   let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
   const wantMatch = goal !== 'quality', wantQual = goal !== 'match';
   if (wantMatch && !S.ref) { toast('Add a reference picture first, or aim for quality only.'); return; }
-  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value, strict = $('autoStrict').value, card = $('refKind').value === 'card';
+  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value, strict = $('autoStrict').value, card = $('refKind').value === 'card', chance = $('autoChance').checked;
   const view = () => card ? sheet() : shot(angle);
   const ctl = new AbortController();
   const startedAt = new Date().toISOString();
   let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0;
-  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, strict, refKind: wantMatch ? (card ? 'card' : 'single') : null, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
+  // Give Me a Chance: changes that did not help yet stay on trial (pending), stacked on top of cur, up to 5.
+  let stack = cur, pending = [], baseImg = null;
+  const dropPending = why => { for (const p of pending) { p.res = 'undone'; p.why = why; tried.push(p.change); } pending = []; stack = cur; };
+  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, strict, refKind: wantMatch ? (card ? 'card' : 'single') : null, chance, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
   S.autoRun = { ctl, stop: false, run, k: 1, rounds, step: 'Starting…', stepAt: Date.now(), phase: 0 };
   S.busy = { ctl, status: { set textContent(t) { setStep(t, S.autoRun && S.autoRun.phaseName, S.autoRun && S.autoRun.phase); } } };
   S.autoDone = null;
@@ -1805,26 +1859,28 @@ async function autoRefine() {
       run.tries.push(t); renderRun(run);
       setStep('Claude is choosing a small change', 'claude', 0.1);
       const before = wantMatch ? await view() : null;
+      if (!pending.length) baseImg = before;
       const todo = [];
       if (focus) todo.push('Matt wants the work focused on: ' + focus);
       if (wantMatch) next.forEach(n => todo.push('Closer to the reference: ' + n));
       if (wantQual || strict === 'quality') curQ.q.issues.filter(i => i.fix && i.sev !== 'info' && (strict === 'color' ? /colou?r/i.test(i.title + i.fix) : strict === 'structure' ? !/colou?r/i.test(i.title) : true)).slice(0, 4).forEach(i => todo.push('Quality: ' + i.fix + ' (' + i.title + '; ' + i.detail.replace(/\s*Click to highlight\./, '') + ')'));
       if (!todo.length) todo.push(wantMatch ? 'Compare the model with the reference picture and fix the most visible difference.' : 'Tidy the most visible rough spot: stray colours, one-voxel tips, lumpy or noisy areas.');
-      S.work = C.clone(cur); S.done = [];
-      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(cur)) + '\n\n' + MICRO + (MICRO_STRICT[strict] || '') + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (wantMatch ? (card ? '\n\nThe first image is Matt\'s model card: front, left side and back views side by side. The second shows the model now from the same three angles, in the same order.' : '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.') : '') + notesForClaude() }];
+      S.work = C.clone(stack); S.done = [];
+      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(stack)) + '\n\n' + MICRO + (MICRO_STRICT[strict] || '') + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (pending.length ? '\n\nON TRIAL: the last ' + pending.length + ' small change' + (pending.length > 1 ? 's are' : ' is') + ' kept for now to see if they add up: ' + pending.map(p => p.change).join(' / ') + '. Build on them in the same direction.' : '') + votesForClaude() + (wantMatch ? (card ? '\n\nThe first image is Matt\'s model card: front, left side and back views side by side. The second shows the model now from the same three angles, in the same order.' : '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.') : '') + notesForClaude() }];
       const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default' };
       if (lim && lim.images) opts.images = wantMatch ? [refB, before] : [await snapshot()];
       let said = '';
-      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { setModel(cur, curN, true); t.change = 'Stopped before this change was finished.'; t.res = 'undone'; t.why = 'nothing from it was kept'; t.aborted = true; break; } throw err; }
+      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { dropPending('the run was turned off before these changes paid off'); setModel(cur, curN, true); t.change = 'Stopped before this change was finished.'; t.res = 'undone'; t.why = 'nothing from it was kept'; t.aborted = true; break; } throw err; }
       said = said.trim().split('\n').pop().slice(0, 240) || 'A small change.';
       t.change = said;
-      if (!S.done.length) { miss++; t.res = 'undone'; t.why = 'Claude made no change this round'; tried.push('(no change) ' + said); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
+      if (!S.done.length) { miss++; t.res = 'undone'; t.why = 'Claude made no change this round'; tried.push('(no change) ' + said); setModel(stack, curN, true); renderRun(run); saveRun(run); continue; }
+      t.ops = JSON.stringify(S.done).length < 20000 ? S.done.slice() : null;
       const cand = S.work;
       if (strict === 'structure' || strict === 'color') {
         const d = changeKind(cur, cand); t.shape = d.shape; t.recolor = d.recolor;
         const bad = strict === 'structure' ? (d.recolor > 0 || d.palette ? 'it recoloured ' + (d.palette ? 'the palette' : d.recolor + ' voxel' + (d.recolor > 1 ? 's' : '')) + ', and Strict focus is on structure' : null)
           : (d.shape > 0 ? 'it changed the shape (' + d.shape + ' voxel' + (d.shape > 1 ? 's' : '') + '), and Strict focus is on colour' : null);
-        if (bad) { miss++; t.res = 'undone'; t.why = bad; tried.push(said + ' (broke the strict focus: ' + bad + ')'); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
+        if (bad) { miss++; t.res = 'undone'; t.why = bad; tried.push(said + ' (broke the strict focus: ' + bad + ')'); setModel(stack, curN, true); renderRun(run); saveRun(run); continue; }
       }
       const candQ = qualityOf(cand);
       setModel(cand, curN, true);
@@ -1833,7 +1889,7 @@ async function autoRefine() {
       let j = null;
       if (wantMatch) {
         setStep('Comparing with the reference picture', 'judge', 0.75);
-        j = await judge(refB, before, await view(), { card, strict });
+        j = await judge(refB, chance && baseImg ? baseImg : before, await view(), { card, strict });
         if (curAcc == null) { curAcc = j.a; run.startA = j.a; t.a0 = j.a; }
         t.a1 = j.b;
       }
@@ -1844,29 +1900,43 @@ async function autoRefine() {
         : goal === 'match' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
         : ((j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 2) || (dQ > 0.0001 && j.better !== 'A' && dA >= -1));
       if (j && j.next && j.next.length) next = j.next.slice(0, 3);
+      const clearlyWorse = candQ.score < curQ.score - 6 || (j && j.better === 'A' && dA <= -6);
+      if (!better && chance && !clearlyWorse && pending.length < 4 && k < rounds) {
+        t.res = 'trial'; pending.push(t); stack = cand;
+        t.why = 'on trial (' + pending.length + ' of 5): not better yet, so the next change builds on it';
+        setModel(cand, curN, true); renderRun(run); saveRun(run); continue;
+      }
       if (!better) {
+        if (pending.length) dropPending(pending.length + 1 + ' changes together still did not ' + (wantMatch ? 'improve the score' : 'raise quality'));
         miss++; tried.push(said); t.res = 'undone';
         t.why = strict === 'quality' ? (dQ <= 0.0001 ? (dQ < 0 ? 'quality went down' : 'quality did not go up') : 'the picture match got worse')
           : strict === 'color' && goal !== 'quality' ? (j.better === 'A' ? 'the colours matched the picture less well' : 'the colour match did not improve enough')
           : goal === 'quality' ? (dQ < 0 ? 'quality went down' : 'quality did not go up')
           : j.better === 'A' ? 'the picture match got worse' : dA < 2 && candQ.score < curQ.score ? 'quality went down and the match did not improve enough' : candQ.score < curQ.score - 2 ? 'quality dropped too much' : 'the match did not improve enough';
+        if (chance) t.why = (clearlyWorse ? 'clearly worse, undone straight away: ' : '') + t.why;
         setModel(cur, curN, true); renderRun(run); saveRun(run); continue;
       }
       setStep('Saving the kept change', 'save', 0.9);
       miss = 0; run.kept++;
       const now = new Date().toISOString(), acc = j ? j.b : curAcc;
       const sub = 'Quality ' + curQ.score + ' → ' + candQ.score + (j ? ' · match ' + j.a + ' → ' + j.b : '');
-      const v = { n: nextN(), by: 'auto', prompt: null, change: said, reply: 'Auto refinement: ' + said + ' (' + sub + ')', edits: S.done, model: JSON.stringify(C.encode(cand)), createdAt: now, score: candQ.score, match: acc };
+      const allEdits = pending.flatMap(p => p.ops || []).concat(S.done), allSaid = pending.map(p => p.change).concat([said]).join(' + ');
+      const v = { n: nextN(), by: 'auto', prompt: null, change: allSaid, reply: 'Auto refinement: ' + allSaid + ' (' + sub + ')', edits: allEdits, model: JSON.stringify(C.encode(cand)), createdAt: now, score: candQ.score, match: acc };
       await saveVersion(S.cur, v); S.versions.push(v);
       await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score: candQ.score });
-      cur = cand; curN = v.n; curQ = candQ; curAcc = acc;
+      cur = cand; curN = v.n; curQ = candQ; curAcc = acc; stack = cur;
       t.res = 'kept'; t.n = v.n;
+      for (const p of pending) { p.res = 'kept'; p.n = v.n; p.why = 'kept together with round ' + k; }
+      if (pending.length) t.why = 'kept together with the ' + pending.length + ' change' + (pending.length > 1 ? 's' : '') + ' on trial before it';
+      pending = []; stack = cur;
       setModel(cur, curN, true); renderLog(); renderRun(run); saveRun(run);
     }
+    if (pending.length) { dropPending('the run ended before these changes paid off'); setModel(cur, curN, true); }
     if (!run.endWhy && !S.autoRun.stop) run.endWhy = run.tries.length >= rounds ? 'All ' + rounds + ' rounds are done.' : '';
   } catch (err) {
     const msg = err.code === 'noimages' ? err.message : { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : /fetch/i.test(err.message || '') ? 'The page could not reach Claude or load a picture (' + err.message + ').' : 'Something went wrong: ' + (err.message || err.code));
     const t = run.tries[run.tries.length - 1]; if (t && t.res === 'run') { t.res = 'undone'; t.why = 'stopped before it was scored'; t.aborted = true; }
+    if (pending.length) dropPending('the run stopped before these changes paid off');
     if (err.code !== 'cancelled') run.failed = true;
     run.endWhy = msg + (run.kept ? ' Everything kept so far is saved.' : '');
     setModel(cur, curN, true);
