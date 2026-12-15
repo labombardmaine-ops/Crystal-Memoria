@@ -31,6 +31,15 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   where. A newly put item **flies to its slot**: a quick zoom in from the box you picked it in, with
   after-images, a small overshoot, a flash ring and sparkles as it lands and a soft click; whatever
   was there drops out and fades. A swap flies both.
+- **Houses open up only while you are inside.** Step through a door and the whole roof, the gable
+  ends and the upper walls facing the camera fade away (about 0.3 s); they stay gone however the
+  camera turns or zooms, and fade back when you walk out. Walking behind a house outside no longer
+  lifts its roof. A New Game (or a load) inside a house starts already opened.
+- **The camera keeps the hero in view.** When a cliff, rock wall, stone wall, building or the tunnel
+  would come between the camera and the hero, the camera first tilts up over it (a more top-down
+  look), and only pulls in closer if tilting is not enough; it eases back out when the way is clear.
+  Grass, fences, posts, trees, villagers, enemies and the puppy never move it. Console:
+  `cm.Camera.Collide 0` turns it off.
 - **Waterfalls have a source now**, each to suit its spot:
   - Tidewell's north fall is a **cascade**: water wells out of a dark mouth in a set-back upper
     face, drops into a plunge pool on a ledge and spills over the ledge into the stream.

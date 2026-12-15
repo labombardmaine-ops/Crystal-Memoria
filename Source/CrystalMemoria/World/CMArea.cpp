@@ -2851,6 +2851,7 @@ void ACMArea::BuildHouseMeshes()
 		return Mesh;
 	};
 	PieceFade.Init(0.f, Builds.Num() * HousePieces);
+	bHouseFadesPrimed = false;
 	PieceTarget.Init(0.f, Builds.Num() * HousePieces);
 	PieceMIDs.Init(nullptr, Builds.Num() * HousePieces);
 	for (int32 I = 0; I < Builds.Num(); ++I)
@@ -3122,9 +3123,8 @@ void ACMArea::UpdateRoofCutaway()
 		// Inside this house: the roof, tall furniture stays, and the walls facing the camera fade.
 		const bool bInside = HeroLoc.X >= A.X + Hs.Min.X * TileSize && HeroLoc.X <= A.X + (Hs.Max.X + 1) * TileSize
 			&& HeroLoc.Y >= A.Y + Hs.Min.Y * TileSize && HeroLoc.Y <= A.Y + (Hs.Max.Y + 1) * TileSize;
-		const bool bBehind = Map.Props.Num() > 0 // the v0.8 maps (with [props]) only
-			&& HeroLoc.Y < A.Y + Hs.Min.Y * TileSize && HeroLoc.Y > A.Y + (Hs.Min.Y - 4) * TileSize
-			&& HeroLoc.X > A.X + (Hs.Min.X - 0.5f) * TileSize && HeroLoc.X < A.X + (Hs.Max.X + 1.5f) * TileSize;
+		// v0.7.8: nothing lifts for a hero merely behind a house (the "Show hero behind objects"
+		// silhouette covers that); only being inside opens it up.
 		static const FVector2D Normals[HousePieces] = { FVector2D::ZeroVector, FVector2D(0, -1), FVector2D(0, 1), FVector2D(1, 0), FVector2D(-1, 0), FVector2D::ZeroVector };
 		for (int32 P = 0; P < HousePieces; ++P)
 		{
@@ -3133,16 +3133,18 @@ void ACMArea::UpdateRoofCutaway()
 			float T = 0.f;
 			if (bInside)
 			{
-				T = (P == 0) ? 1.f : (P == 5 ? 0.f : (FVector2D::DotProduct(Normals[P], FVector2D(ToCam2D)) > 0.3f ? 1.f : 0.f));
-			}
-			else if (P == 0 && bBehind)
-			{
-				T = 1.f; // v0.8 pass 2: the hero just behind (north of) the house: its roof lifts so they stay in view
+				// Roof and gables stay gone the whole time; of the upper walls, those between the camera
+				// and the room. Hysteresis keeps a wall from flickering as the camera turns past it.
+				const float Dot = FVector2D::DotProduct(Normals[P], FVector2D(ToCam2D));
+				T = (P == 0) ? 1.f : (P == 5 ? 0.f : (Dot > (PieceTarget[K] > 0.5f ? 0.1f : 0.35f) ? 1.f : 0.f));
 			}
 			PieceTarget[K] = T;
 		}
 	}
-	UpdateHouseFades(GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.033f);
+	// The first frame after the town is built (a New Game starts inside the Hero's House, a load
+	// may too): already open, no fade.
+	UpdateHouseFades(bHouseFadesPrimed ? (GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.033f) : 10.f);
+	bHouseFadesPrimed = true;
 }
 
 void ACMArea::BuildBounds()

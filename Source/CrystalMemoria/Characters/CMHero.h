@@ -766,6 +766,15 @@ protected:
 	int32 ZoomLevel = 1;
 	float PitchOffset = 0.f;
 	float CurPitch = -44.f, CurFOV = 35.f;
+	/** v0.7.8 camera collision: the zoom's arm length, and how far the camera may be right now. */
+	float ZoomArmLen = -1.f, CollideArmLen = -1.f, CamLift = 0.f;
+	/** Pulls the camera in front of walls, cliffs and buildings between it and the hero. */
+	void UpdateCameraCollision(float DeltaSeconds);
+public:
+	/** For tests: how much the camera is pulled in (1 = not at all). */
+	float GetCameraLift() const { return CamLift; }
+	float GetCameraPullIn() const { return ZoomArmLen > 0.f && CollideArmLen > 0.f ? FMath::Min(1.f, CollideArmLen / ZoomArmLen) : 1.f; }
+protected:
 	float LandSquash = 0.f;
 	float FallSpeed = 0.f;
 	float LastStepSign = 0.f;

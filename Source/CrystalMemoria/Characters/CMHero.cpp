@@ -2104,6 +2104,84 @@ int32 ACMHero::FindBinding(FName Ability) const
 	return -1;
 }
 
+static TAutoConsoleVariable<int32> CVarCameraCollide(TEXT("cm.Camera.Collide"), 1, TEXT("v0.7.8: pull the camera in front of walls, cliffs and buildings that would hide the hero (0 = off)."));
+
+void ACMHero::UpdateCameraCollision(float DeltaSeconds)
+{
+	const float Want = ZoomArmLen > 0.f ? ZoomArmLen : CameraArm->TargetArmLength;
+	if (CollideArmLen < 0.f) { CollideArmLen = Want; }
+	float Clear = Want, Lift = 0.f;
+	const ACMArea* Area = nullptr;
+	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	if (CVarCameraCollide.GetValueOnGameThread() != 0 && Area)
+	{
+		const FVector Pivot = CameraArm->GetComponentLocation();
+		const float Radius = 16.f, Start = 40.f;
+		const int32 InHouse = Area->HouseAt(GetActorLocation());
+		const FCMTileMap& Map = Area->GetMap();
+		// How far the camera can be along the arm at this pitch: a sphere swept from just behind
+		// the hero's head out to where the camera wants to be; the first wall, cliff, big rock,
+		// building or tunnel in the way decides.
+		auto ClearAt = [&](float Pitch) -> float
+		{
+			const FVector Back = -FRotator(Pitch, CameraYaw, 0.f).Vector();
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(CMCameraCollide), false, this);
+			TArray<FHitResult> Hits;
+			GetWorld()->SweepMultiByObjectType(Hits, Pivot + Back * Start, Pivot + Back * Want, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Radius), Q);
+			for (const FHitResult& H : Hits)
+			{
+				if (!H.bBlockingHit || H.bStartPenetrating) continue;
+				const AActor* HitOwner = H.GetActor();
+				bool bSolid = false;
+				if (HitOwner && HitOwner != Area && HitOwner->GetClass()->GetName().Contains(TEXT("Tunnel"))) { bSolid = true; }
+				else if (HitOwner == Area)
+				{
+					// Judged by the tile just inside the surface: cliffs, rock, town walls and houses
+					// count; fences, posts, trees and the like don't.
+					const FVector In = H.ImpactPoint - H.ImpactNormal * 12.f;
+					const FIntPoint T = Area->WorldToTile(In);
+					const int32 House = Area->HouseAt(In);
+					if (House >= 0) { bSolid = House != InHouse; } // the house he is inside opens up instead
+					else
+					{
+						const TCHAR C = Map.TerrainAt(T.X, T.Y);
+						bSolid = C == 'R' || C == 'C' || C == 'Q' || C == 'M' || C == 'N';
+						// Raised ground above his level (a step he stands below) counts too.
+						const float GroundZ = Area->GetActorLocation().Z + Map.HeightAt(T.X, T.Y) * CMWorld::LevelHeight;
+						bSolid |= C != 'F' && C != 'T' && C != 'E' && In.Z < GroundZ - 5.f && GroundZ > GetActorLocation().Z;
+					}
+				}
+				if (bSolid) { return FMath::Max(Start, H.Distance + Start - 4.f); } // hits come sorted
+			}
+			return Want;
+		};
+		// First try tilting the camera up over the obstacle (a steeper, more top-down look keeps
+		// most of the distance); only what tilting can't clear pulls the camera in.
+		Clear = ClearAt(CameraPitch);
+		if (Clear < Want * 0.7f)
+		{
+			float BestClear = Clear;
+			for (float L = 10.f; L <= 58.f; L += 8.f)
+			{
+				const float Pt = FMath::Max(-87.f, CameraPitch - L);
+				const float C = ClearAt(Pt);
+				if (C > BestClear + 20.f) { BestClear = C; Lift = CameraPitch - Pt; }
+				if (C >= Want * 0.7f) break;
+			}
+			Clear = BestClear;
+		}
+		Clear = FMath::Max(Clear, 90.f); // never into the hero himself
+	}
+	// Tilt and pull in fast, ease back out slowly; hysteresis against jitter when skimming a wall.
+	CamLift = Lift > CamLift ? FMath::FInterpTo(CamLift, Lift, DeltaSeconds, 14.f) : FMath::FInterpTo(CamLift, Lift, DeltaSeconds, 4.f);
+	if (CamLift > 0.05f) { CameraArm->SetRelativeRotation(FRotator(CameraPitch - CamLift, CameraYaw, 0)); }
+	// In fast (never behind the wall), out slowly; a little hysteresis against skimming jitter.
+	if (Clear < CollideArmLen) { CollideArmLen = Clear; }
+	else if (Clear > CollideArmLen + 12.f) { CollideArmLen = FMath::FInterpTo(CollideArmLen, Clear, DeltaSeconds, 5.f); }
+	CollideArmLen = FMath::Min(CollideArmLen, Want);
+	CameraArm->TargetArmLength = CollideArmLen;
+}
+
 void ACMHero::BindAbility(FName Ability, int32 Slot)
 {
 	if (Slot < 0 || Slot >= NumBinds) return;
@@ -2250,11 +2328,14 @@ void ACMHero::Tick(float DeltaSeconds)
 		CurFOV = FMath::FInterpTo(CurFOV, Z.FOV, DeltaSeconds, 5.f);
 		CameraPitch = CurPitch;
 		Camera->SetFieldOfView(CurFOV);
-		CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, CameraDistance * Z.DistMul * CineDistMul, DeltaSeconds, 3.f);
+		if (ZoomArmLen < 0.f) { ZoomArmLen = CameraArm->TargetArmLength; }
+		ZoomArmLen = FMath::FInterpTo(ZoomArmLen, CameraDistance * Z.DistMul * CineDistMul, DeltaSeconds, 3.f);
+		CameraArm->TargetArmLength = ZoomArmLen;
 		Camera->PostProcessSettings.DepthOfFieldFstop = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldFstop, Z.Fstop, DeltaSeconds, 5.f);
 		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
 	}
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, CameraYaw, 0));
+	if (!WatchActor.IsValid()) { UpdateCameraCollision(DeltaSeconds); }
 	if (AActor* W = WatchActor.Get())
 	{
 		CameraArm->SetWorldLocation(W->GetActorLocation() + FVector(0, 0, 60.f));

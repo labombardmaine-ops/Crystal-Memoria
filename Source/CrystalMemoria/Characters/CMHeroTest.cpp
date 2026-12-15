@@ -1934,6 +1934,67 @@ void ACMHero::CMTest071(int32 Which)
 			}
 		}
 	}
+	else if (Which == 21)
+	{
+		// --- v0.7.8 (Tidewell): a house opens up only with him inside, stays open however the camera
+		// turns; the camera pulls in front of a cliff and eases back out. ---
+		ACMArea* A = nullptr;
+		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { A = *It; break; }
+		if (!A || A->GetHouses().Num() == 0) { T->Check(false, TEXT("no houses here")); }
+		else
+		{
+			// The largest house (most room to look in).
+			int32 HI = 0, Best = 0;
+			for (int32 I = 0; I < A->GetHouses().Num(); ++I)
+			{
+				const CMWorld::FHouse& Hs = A->GetHouses()[I];
+				const int32 Ar = (Hs.Max.X - Hs.Min.X + 1) * (Hs.Max.Y - Hs.Min.Y + 1);
+				if (Ar > Best) { Best = Ar; HI = I; }
+			}
+			const CMWorld::FHouse Hs = A->GetHouses()[HI];
+			const FIntPoint In((Hs.Min.X + Hs.Max.X) / 2, (Hs.Min.Y + Hs.Max.Y) / 2);
+			auto Shot21 = [](const FString& N) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T21") / (N + TEXT(".png"))), false, false); };
+			// Behind it (north), outside: the roof stays.
+			T->Steps.Add([this, Hs](float) { CMGoto((Hs.Min.X + Hs.Max.X) / 2, Hs.Min.Y - 2); CameraYaw = -90.f; ZoomLevel = 1; return true; });
+			T->Steps.Add(Wait(1.5f));
+			T->Steps.Add([this, T, A, HI, Shot21](float) { T->Check(A->GetHousePieceFade(HI, 0) < 0.01f, FString::Printf(TEXT("behind the house, outside: the roof stays (%.2f); camera tilt %.0f, pull %.2f"), A->GetHousePieceFade(HI, 0), GetCameraLift(), GetCameraPullIn())); Shot21(TEXT("behind_outside")); return true; });
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([this, In](float) { CMGoto(In.X, In.Y); return true; });
+			T->Steps.Add(Wait(1.0f));
+			for (const float Yaw : { -90.f, 0.f, 90.f, 180.f, -45.f })
+			{
+				T->Steps.Add([this, Yaw](float) { CameraYaw = Yaw; return true; });
+				T->Steps.Add(Wait(0.9f));
+				T->Steps.Add([T, A, HI, Yaw, Shot21](float) {
+					T->Check(A->GetHousePieceFade(HI, 0) > 0.99f, FString::Printf(TEXT("inside, camera at %.0f: roof and gables gone (%.2f)"), Yaw, A->GetHousePieceFade(HI, 0)));
+					Shot21(FString::Printf(TEXT("inside_yaw_%d"), (int32)Yaw)); return true; });
+				T->Steps.Add(Wait(0.4f));
+			}
+			// Night inside, roof gone.
+			T->Steps.Add([this](float) { CameraYaw = -90.f; if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->ConsoleCommand(TEXT("CMHour 22")); } return true; });
+			T->Steps.Add(Wait(2.f));
+			T->Steps.Add([Shot21](float) { Shot21(TEXT("inside_night")); return true; });
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([this](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->ConsoleCommand(TEXT("CMHour 12")); } return true; });
+			// Out the door: it closes up again.
+			T->Steps.Add([this, Hs](float) { CMGoto((Hs.Min.X + Hs.Max.X) / 2, Hs.Door == 1 ? Hs.Min.Y - 2 : Hs.Max.Y + 2); return true; });
+			T->Steps.Add(Wait(1.f));
+			T->Steps.Add([T, A, HI](float) { T->Check(A->GetHousePieceFade(HI, 0) < 0.01f, FString::Printf(TEXT("outside again: the roof is back (%.2f)"), A->GetHousePieceFade(HI, 0))); return true; });
+		}
+		// The camera and the cliff by the east waterfall: turned so the cliff is between them.
+		T->Steps.Add([this](float) { CMGoto(54, 16); CameraYaw = -90.f; ZoomLevel = 1; return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this, T](float) { T->Check(GetCameraPullIn() > 0.95f, FString::Printf(TEXT("camera south of him, open ground: not pulled in (%.2f)"), GetCameraPullIn())); CameraYaw = 90.f; return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([this, T](float) {
+			T->Check(GetCameraPullIn() < 0.8f || GetCameraLift() > 5.f, FString::Printf(TEXT("camera turned behind the cliff: tilted up %.0f deg and pulled in to %.2f"), GetCameraLift(), GetCameraPullIn()));
+			FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T21") / TEXT("camera_cliff.png")), false, false);
+			return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this](float) { CameraYaw = -90.f; return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([this, T](float) { T->Check(GetCameraPullIn() > 0.95f && GetCameraLift() < 1.f, FString::Printf(TEXT("turned back: eased out again (%.2f, tilt %.1f)"), GetCameraPullIn(), GetCameraLift())); return true; });
+	}
 	else if (Which == 19)
 	{
 		// --- v0.7.8: the HUD behind the menu, items flying to their buttons, the bag's empty rows. ---

@@ -123,6 +123,8 @@ public:
 	/** v0.7.8: the Town Layout Editor's suggestion boxes for this area (dev and test builds). */
 	TArray<CMLayout::FSuggestion> LayoutSuggestions;
 	const TArray<CMWorld::FHouse>& GetHouses() const { return Houses; }
+	/** For tests: how far piece P (0 roof and gables, 1-4 upper walls N S E W) of house I has faded. */
+	float GetHousePieceFade(int32 I, int32 P) const { const int32 K = I * 6 + P; return PieceFade.IsValidIndex(K) ? PieceFade[K] : -1.f; }
 
 	/** Builds the terrain once (safe to call repeatedly). */
 	void EnsureBuilt() { if (!bBuilt) { Rebuild(); } }
@@ -181,6 +183,7 @@ private:
 
 	FTimerHandle RoofTimer;
 	int32 HeroHouse = -1;
+	bool bHouseFadesPrimed = false;
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> WaterSound;
 	FTimerHandle WaterSoundTimer;
 	float WaterVolume = 0.f;
