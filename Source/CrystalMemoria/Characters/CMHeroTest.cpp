@@ -2140,6 +2140,22 @@ void ACMHero::CMTest071(int32 Which)
 		auto Shot = [](const FString& N) { IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")); FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T27") / (N + TEXT("_") + (Tg ? Tg->GetString() : FString()) + TEXT(".png"))), false, false); };
 		TSharedRef<TWeakObjectPtr<ACMCrystalSnapper>> Boss = MakeShared<TWeakObjectPtr<ACMCrystalSnapper>>();
 		TSharedRef<TWeakObjectPtr<ACameraActor>> Cam = MakeShared<TWeakObjectPtr<ACameraActor>>();
+		// Joint ranges for the gap check: per joint, the frames where each turn axis (as a rotation
+		// vector in the parent's frame) is at its most, the largest turn, and the largest shift.
+		struct FJointRec { FTransform Pose[8]; float Score[8] = { -1, -1, -1, -1, -1, -1, -1, -1 }; };
+		TSharedRef<TMap<FName, FJointRec>> Recs = MakeShared<TMap<FName, FJointRec>>();
+		auto Rec = [Recs, Boss]() {
+			const ACMCrystalSnapper* B = Boss->Get();
+			if (!B || B->IsDead()) return;
+			TArray<TPair<FName, FTransform>> D; B->JointDeltasForTest(D);
+			for (const auto& J : D)
+			{
+				FJointRec& R = Recs->FindOrAdd(J.Key);
+				const FVector V = J.Value.GetRotation().ToRotationVector() * (180.f / PI);
+				const float S[8] = { V.X, -V.X, V.Y, -V.Y, V.Z, -V.Z, V.Size(), (float)J.Value.GetTranslation().Size() };
+				for (int32 K = 0; K < 8; ++K) { if (S[K] > R.Score[K]) { R.Score[K] = S[K]; R.Pose[K] = J.Value; } }
+			}
+		};
 		T->Steps.Add([this, T, Boss](float) {
 			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
 			T->Check(Boss->IsValid(), TEXT("the Snapper is here"));
@@ -2147,8 +2163,8 @@ void ACMHero::CMTest071(int32 Which)
 			CMGoto(128, 25); return true; });
 		T->Steps.Add(Wait(1.0f));
 		// Wake it and keep him in its face so it walks, lunges, bites and roars.
-		auto Follow = [this, Boss, Cam, Shot](int32 What, float Secs) { return [this, Boss, Cam, Shot, What, Secs](float In) -> bool {
-			Health = MaxHealth;
+		auto Follow = [this, Boss, Cam, Shot, Rec](int32 What, float Secs) { return [this, Boss, Cam, Shot, What, Secs, Rec](float In) -> bool {
+			Health = MaxHealth; Rec();
 			ACMCrystalSnapper* B = Boss->Get();
 			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (!B || !PC) return true;
@@ -2176,7 +2192,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Follow(0, 14.f));
 		T->Steps.Add(Follow(1, 14.f));
 		T->Steps.Add([this, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } return true; });
-		T->Steps.Add([this, Boss](float In) { Health = MaxHealth; if (ACMCrystalSnapper* B = Boss->Get()) { if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f) { const FVector To = B->GetActorLocation() + FRotator(0, B->GetFacingYawForTest(), 0).Vector() * 450.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } }
+		T->Steps.Add([this, Boss, Rec](float In) { Health = MaxHealth; Rec(); if (ACMCrystalSnapper* B = Boss->Get()) { if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f) { const FVector To = B->GetActorLocation() + FRotator(0, B->GetFacingYawForTest(), 0).Vector() * 450.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } }
 			if (In < 0.01f) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(4.f, TEXT("snapper_joints")); } }
 			return In > 4.5f; });
 		T->Steps.Add([this](float) { CMKillNear(4000.f, 99999.f); return true; });
@@ -2195,7 +2211,26 @@ void ACMHero::CMTest071(int32 Which)
 			static float NextShot = 0.f; if (In < 0.01f) { NextShot = 0.2f; }
 			if (In >= NextShot) { NextShot += 0.4f; Shot(FString::Printf(TEXT("death_%02d"), FMath::RoundToInt(In / 0.4f))); }
 			return In > 4.f; });
-		T->Steps.Add([this, T, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } if (Cam->IsValid()) { (*Cam)->Destroy(); } T->Check(true, TEXT("joint pictures taken")); return true; });
+		T->Steps.Add([this, T, Cam, Recs](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } if (Cam->IsValid()) { (*Cam)->Destroy(); } T->Check(true, TEXT("joint pictures taken"));
+			// For Tools/model_workshop/joint_gaps.mjs: the poses each joint reached in this fight.
+			static const TCHAR* Why[8] = { TEXT("+x turn"), TEXT("-x turn"), TEXT("+y turn"), TEXT("-y turn"), TEXT("+z turn"), TEXT("-z turn"), TEXT("largest turn"), TEXT("largest shift") };
+			FString J = TEXT("{\n");
+			int32 N = 0;
+			for (const auto& It : *Recs)
+			{
+				J += FString::Printf(TEXT("%s \"%s\": ["), N++ ? TEXT(",\n") : TEXT(""), *It.Key.ToString());
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const FQuat Q = It.Value.Pose[K].GetRotation(); const FVector O = It.Value.Pose[K].GetTranslation();
+					J += FString::Printf(TEXT("%s{\"why\": \"%s\", \"q\": [%.6f, %.6f, %.6f, %.6f], \"off\": [%.4f, %.4f, %.4f], \"deg\": %.2f}"), K ? TEXT(", ") : TEXT(""), Why[K], Q.X, Q.Y, Q.Z, Q.W, O.X, O.Y, O.Z, FMath::RadiansToDegrees(Q.GetAngle()));
+				}
+				J += TEXT("]");
+			}
+			J += TEXT("\n}\n");
+			const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("snapper_joint_ranges.json"));
+			FFileHelper::SaveStringToFile(J, *Path);
+			UE_LOG(LogCrystal, Log, TEXT("T071   joint ranges for %d joints -> %s"), Recs->Num(), *Path);
+			return true; });
 	}
 	else if (Which == 26)
 	{

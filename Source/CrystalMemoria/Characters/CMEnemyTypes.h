@@ -146,6 +146,8 @@ public:
 	/** For tests: which way it faces (world yaw). */
 	float GetFacingYawForTest() const { return BodyYaw + GetActorRotation().Yaw; }
 	class USceneComponent* HeadForTest() const;
+	/** Tests (joint-gap check): each bending part's turn and shift from its rest, in its parent's frame. */
+	void JointDeltasForTest(TArray<TPair<FName, FTransform>>& Out) const;
 	class USceneComponent* KneeForTest(int32 I) const;
 	class USceneComponent* NeckForTest(int32 I) const;
 	float JawForTest() const;
@@ -222,7 +224,8 @@ protected:
 	bool bBehemoth = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> NeckChain;   // Neck2..Neck4
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> TailChain;   // Tail2..Tail5
-	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> KneeParts;   // FL FR BL BR
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> KneeParts;
+	TMap<FName, TPair<TWeakObjectPtr<USceneComponent>, FTransform>> JointRest;   // FL FR BL BR
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> ClawParts;   // every claw
 	TArray<int32> ClawLeg;                                                         // which leg each claw is on
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TonguePart;

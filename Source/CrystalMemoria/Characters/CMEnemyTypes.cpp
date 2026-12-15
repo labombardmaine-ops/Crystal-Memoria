@@ -857,6 +857,23 @@ static TAutoConsoleVariable<int32> CVarSnapperPreload(TEXT("cm.Snapper.Preload")
 USceneComponent* ACMCrystalSnapper::HeadForTest() const { return HeadPart; }
 USceneComponent* ACMCrystalSnapper::KneeForTest(int32 I) const { return KneeParts.IsValidIndex(I) ? KneeParts[I].Get() : nullptr; }
 USceneComponent* ACMCrystalSnapper::NeckForTest(int32 I) const { return NeckChain.IsValidIndex(I) ? NeckChain[I].Get() : nullptr; }
+void ACMCrystalSnapper::JointDeltasForTest(TArray<TPair<FName, FTransform>>& Out) const
+{
+	Out.Reset();
+	for (const auto& It : JointRest)
+	{
+		const USceneComponent* C = It.Value.Key.Get();
+		if (!C) continue;
+		const FTransform& R = It.Value.Value;
+		const FTransform Cur = C->GetRelativeTransform();
+		// In the parent's frame: the turn about the part's own pivot, and how far the pivot moved (voxels).
+		FTransform D;
+		D.SetRotation(Cur.GetRotation() * R.GetRotation().Inverse());
+		D.SetTranslation((Cur.GetLocation() - R.GetLocation()) / FMath::Max(0.01f, BodyVoxelSize));
+		Out.Add({ It.Key, D });
+	}
+}
+
 float ACMCrystalSnapper::JawForTest() const { return JawPart ? -JawPart->GetRelativeRotation().Pitch : 0.f; }
 
 bool ACMCrystalSnapper::BuildBehemoth()
@@ -898,6 +915,14 @@ bool ACMCrystalSnapper::BuildBehemoth()
 	}
 	Crystals.Add(Get(TEXT("ShellCrystals")));
 	HeadRest = HeadPart->GetRelativeLocation();
+	for (const auto& It : M)
+	{
+		const FString N = It.Key.ToString();
+		if (It.Value && (N.StartsWith(TEXT("Hip")) || N.StartsWith(TEXT("Knee")) || N.StartsWith(TEXT("Foot")) || N.StartsWith(TEXT("Tail")) || N.StartsWith(TEXT("Neck")) || N == TEXT("Head")))
+		{
+			JointRest.Add(It.Key, { It.Value, It.Value->GetRelativeTransform() });
+		}
+	}
 	TailYaw = 0.f; TailPitch = 0.f;
 	AddCrystalLights();
 	int32 Vox = 0; for (const FCMVoxelGrid& G : PartGrids) { for (const uint8 V : G.Data) { Vox += V != 0; } }
