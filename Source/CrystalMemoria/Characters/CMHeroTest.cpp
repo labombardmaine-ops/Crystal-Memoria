@@ -2315,21 +2315,22 @@ void ACMHero::CMTest071(int32 Which)
 		// Behind it from the game camera: the parts in the way fade so he can be seen (three spots).
 		for (int32 K = 0; K < 3; ++K)
 		{
-			T->Steps.Add([this, Boss, K](float) {
+			T->Steps.Add([this, Boss, K](float In) {
 				if (ACMCrystalSnapper* B = Boss->Get())
 				{
 					const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0);
 					const FVector F = Cm ? Cm->GetCameraRotation().Vector().GetSafeNormal2D() : FVector(1, 0, 0);
 					const FVector Side = FVector::CrossProduct(FVector::UpVector, F);
-					const FVector To = B->GetActorLocation() + F * 330.f + Side * (K - 1) * 150.f;
+					const FVector To = B->GetActorLocation() + F * (190.f + K * 35.f) + Side * (K - 1) * 60.f;
 					SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 				}
-				Health = MaxHealth; return true; });
-			T->Steps.Add([this](float In) { Health = MaxHealth; return In > 0.8f; });
+				Health = MaxHealth; return In > 0.8f; }); // held behind it while it turns
+			
 			T->Steps.Add([this, T, Boss, Shot23, K](float) {
 				const ACMCrystalSnapper* B = Boss->Get();
 				const float F = B ? B->SeeThroughForTest() : 0.f;
-				T->Check(F > 0.3f, FString::Printf(TEXT("behind it (spot %d) the parts in the way fade (%.2f)"), K, F));
+				int32 NF = 0, NP = 0; if (B) { for (const float X : B->SeeFadesForTest()) { ++NP; NF += X > 0.05f ? 1 : 0; } }
+				T->Check(F > 0.2f && NF * 3 < NP && IsOutlineShownForTest(), FString::Printf(TEXT("behind it (spot %d) only the parts in the way fade (%.2f, %d of %d parts)"), K, F, NF, NP));
 				Shot23(FString::Printf(TEXT("behind_%d"), K)); return true; });
 			T->Steps.Add(Wait(0.3f));
 		}

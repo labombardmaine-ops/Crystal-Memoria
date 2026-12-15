@@ -185,8 +185,13 @@ public:
 	void MarkOutlineParts();
 	/** Applies the "Show hero behind objects" option. */
 	void ApplyHeroOutline();
+	/** v0.7.8: a big creature (the Snapper) hides him: show his silhouette through it even with the
+	 *  "Show hero behind objects" option off. Each caller passes its own on/off; any on wins. */
+	void SetHiddenByBig(const UObject* By, bool bNowHidden);
+	bool IsOutlineShownForTest() const { return bOutlineOn; }
 	UPROPERTY(Transient) TObjectPtr<UObject> OutlineMaterial;
 	bool bOutlineOn = false;
+	TSet<TWeakObjectPtr<const UObject>> HiddenBy;
 	/** Turns the tilt-shift depth of field on or off (Options). */
 	void ApplyDepthOfField();
 

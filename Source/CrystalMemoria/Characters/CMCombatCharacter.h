@@ -129,6 +129,7 @@ protected:
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> SeeMID;
 public:
 	/** Tests: the most any part is faded now (0 solid .. 1). */
+	const TArray<float>& SeeFadesForTest() const { return SeeFade; }
 	float SeeThroughForTest() const { float M = 0.f; for (const float F : SeeFade) { M = FMath::Max(M, F); } return M; }
 protected:
 

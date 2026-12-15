@@ -14,8 +14,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Characters/CMHero.h"
 
-static TAutoConsoleVariable<float> CVarSeeThrough(TEXT("cm.SeeThrough"), 0.65f,
+static TAutoConsoleVariable<float> CVarSeeThrough(TEXT("cm.SeeThrough"), 0.3f,
 	TEXT("v0.7.8: how far a big creature's parts fade when they hide the hero from the camera (0 off, 1 gone)."));
 
 void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
@@ -30,6 +31,7 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 	const FVector Mid = Hero->GetActorLocation();
 	const FVector Pts[3] = { Mid - FVector(0, 0, 70.f), Mid, Mid + FVector(0, 0, 60.f) };
 	const float Want = bDead ? 0.f : FMath::Clamp(CVarSeeThrough.GetValueOnGameThread(), 0.f, 0.95f);
+	bool bAnyHides = false;
 	for (int32 I = 0; I < Parts.Num(); ++I)
 	{
 		UProceduralMeshComponent* P = Parts[I];
@@ -37,15 +39,24 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 		bool bHides = false;
 		if (Want > 0.f)
 		{
-			const FBox B = P->Bounds.GetBox().ExpandBy(10.f);
-			for (const FVector& Pt : Pts)
+			// The part's own (turned) box, a little shrunk, in its own space: only a part that really
+			// stands between the camera and his body or head counts, not everything whose world box
+			// happens to span the line.
+			const FTransform Xf = P->GetComponentTransform();
+			const FBox Lb = P->CalcBounds(FTransform::Identity).GetBox();
+			if (Lb.IsValid)
 			{
-				// Only what is in front of him, seen from the camera.
-				if (B.IsInside(Eye)) { bHides = true; break; }
-				FVector HitL, HitN; float HitT;
-				if (FMath::LineExtentBoxIntersection(B, Eye, Pt, FVector::ZeroVector, HitL, HitN, HitT) && HitT < 0.97f) { bHides = true; break; }
+				const FBox B = Lb.ExpandBy(-Lb.GetExtent() * 0.12f);
+				const FVector E = Xf.InverseTransformPosition(Eye);
+				for (int32 K = 1; K < 3 && !bHides; ++K)
+				{
+					FVector HitL, HitN; float HitT;
+					const FVector Pt = Xf.InverseTransformPosition(Pts[K]);
+					bHides = B.IsInside(E) || (FMath::LineExtentBoxIntersection(B, E, Pt, FVector::ZeroVector, HitL, HitN, HitT) && HitT < 0.95f);
+				}
 			}
 		}
+		bAnyHides |= bHides;
 		const float Old = SeeFade[I];
 		const float New = FMath::FInterpConstantTo(Old, bHides ? Want : 0.f, DeltaSeconds, bHides ? 4.f : 2.5f);
 		SeeFade[I] = New;
@@ -59,6 +70,8 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 		// (Re-taken each time: a part rebuilt with its own material, the phase-3 crystals say, keeps it.)
 		if (P->GetMaterial(0) != SeeMID[I]) { SeeOrigMat[I] = P->GetMaterial(0); P->SetMaterial(0, SeeMID[I]); }
 	}
+	// And his silhouette drawn over it, so both read: the creature stays mostly solid.
+	if (ACMHero* H = Cast<ACMHero>(const_cast<APawn*>(Hero))) { H->SetHiddenByBig(this, bAnyHides); }
 }
 
 ACMCombatCharacter::ACMCombatCharacter()

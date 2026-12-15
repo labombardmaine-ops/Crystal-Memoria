@@ -151,8 +151,11 @@ void ACMHero::BeginPlay()
 	// v0.7: the hero's silhouette shows through houses, cliffs and trees that hide him.
 	if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_HeroOutline.M_HeroOutline")))
 	{
-		OutlineMaterial = Outline;
-		PP.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, Outline));
+		// (A dynamic copy: behind a big creature the silhouette turns gold, to stand out from its
+		// blue crystals.)
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Outline, this);
+		OutlineMaterial = MID ? static_cast<UObject*>(MID) : static_cast<UObject*>(Outline);
+		PP.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, OutlineMaterial));
 	}
 	ApplyHeroOutline();
 	// Water reflects the world: Lumen reflections on the front translucent layer (just the water
@@ -168,12 +171,24 @@ void ACMHero::BeginPlay()
 void ACMHero::ApplyHeroOutline()
 {
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
-	bOutlineOn = GI && GI->bHeroOutline;
+	HiddenBy.Remove(nullptr);
+	bOutlineOn = (GI && GI->bHeroOutline) || HiddenBy.Num() > 0;
+	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(OutlineMaterial))
+	{
+		MID->SetVectorParameterValue(TEXT("Tint"), HiddenBy.Num() > 0 ? FLinearColor(1.f, 0.72f, 0.18f) : FLinearColor(0.45f, 0.85f, 1.f));
+	}
 	for (FWeightedBlendable& B : Camera->PostProcessSettings.WeightedBlendables.Array)
 	{
 		if (B.Object == OutlineMaterial) { B.Weight = bOutlineOn ? 1.f : 0.f; }
 	}
 	MarkOutlineParts();
+}
+
+void ACMHero::SetHiddenByBig(const UObject* By, bool bNowHidden)
+{
+	const int32 Before = HiddenBy.Num();
+	if (bNowHidden) { HiddenBy.Add(By); } else { HiddenBy.Remove(By); }
+	if (HiddenBy.Num() != Before) { ApplyHeroOutline(); }
 }
 
 void ACMHero::ApplyDepthOfField()
