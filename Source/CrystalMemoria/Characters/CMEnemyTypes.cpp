@@ -411,7 +411,7 @@ void ACMTuskboar::BuildBody()
 		Stars.Add(P);
 	}
 
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	Area = ACMArea::Current(this);
 }
 
 float ACMTuskboar::ModifyDamage(const FCMHit& Hit, float Damage) const

@@ -805,10 +805,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	if (bShadowPass) { DrawDisc(C, R + 3.f * UI, FLinearColor::Black, 48); return; }
 	DrawDisc(C, R + 1.f, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f), 48);
 
-	if (!Area.IsValid())
-	{
-		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
-	}
+	Area = ACMArea::Current(this); // v0.7.9: the region the hero is in
 
 	// The map turns with the camera: screen-up is the direction the camera looks.
 	const float Yaw = FMath::DegreesToRadians(Hero->GetCameraYaw());

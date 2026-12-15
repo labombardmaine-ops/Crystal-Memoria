@@ -6,6 +6,8 @@
 
 class ACMArea;
 class ACMHero;
+class ACharacter;
+struct FCMWorldData;
 
 /**
  * Sets up a playable area: makes sure lighting and the voxel area exist, spawns the hero at the
@@ -70,7 +72,11 @@ public:
 	static constexpr float TypeSpeed = 60.f;
 	/** Seconds since the current page appeared (for the typewriter effect). */
 	float GetDialoguePageAge() const;
-	ACMArea* GetArea() const { return Area; }
+	/** The area the hero is in. v0.7.9: in the open world, the region he stands in. */
+	ACMArea* GetArea() const;
+	/** v0.7.9: every region of the open world (one area when the world is off). */
+	const TArray<TObjectPtr<ACMArea>>& GetAreas() const { return Areas; }
+	ACMArea* AreaNamed(const FString& MapName) const;
 
 protected:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
@@ -83,6 +89,14 @@ private:
 	void EnsureLighting();
 
 	UPROPERTY(Transient) TObjectPtr<ACMArea> Area;
+	UPROPERTY(Transient) TArray<TObjectPtr<ACMArea>> Areas;
+	TSharedPtr<FCMWorldData> WorldData;
+	TWeakObjectPtr<ACMArea> LastArea;
+	/** Characters standing where the ground is not built: held still until it is. */
+	TSet<TWeakObjectPtr<ACharacter>> Asleep;
+	FTimerHandle WorldTimer;
+	/** v0.7.9: region changes (banner, music, enemies) and holding far characters still. */
+	void UpdateWorld();
 	FText Message;
 	float MessageEnd = 0.f;
 	float MessageStart = 0.f;

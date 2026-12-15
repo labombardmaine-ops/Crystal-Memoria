@@ -1303,7 +1303,7 @@ void ACMHero::WaterSplash(const FVector& At, int32 Count, float Speed)
 bool ACMHero::UpdateWater(float DeltaSeconds)
 {
 	const ACMArea* Area = nullptr;
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	Area = ACMArea::Current(this);
 	if (!Area) return false;
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const FVector Feet = FeetLocation();
@@ -2139,7 +2139,7 @@ void ACMHero::UpdateCameraCollision(float DeltaSeconds)
 	if (CollideArmLen < 0.f) { CollideArmLen = Want; }
 	float Clear = Want, Lift = 0.f;
 	const ACMArea* Area = nullptr;
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	Area = ACMArea::Current(this);
 	if (CVarCameraCollide.GetValueOnGameThread() != 0 && Area)
 	{
 		const FVector Pivot = CameraArm->GetComponentLocation();

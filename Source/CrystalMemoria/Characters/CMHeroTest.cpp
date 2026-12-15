@@ -1972,7 +1972,7 @@ void ACMHero::CMTest071(int32 Which)
 		// --- v0.7.8: photos of every waterfall in this area (for before / after), two zooms each,
 		// day; with cm.Test.Night 1 at night. The tag in the file names comes from cm.Test.Tag. ---
 		const ACMArea* A = nullptr;
-		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { A = *It; break; }
+		A = ACMArea::Current(this);
 		TArray<FIntPoint> Spots;
 		if (A) { Spots = A->GetWaterfallTiles(); }
 		UE_LOG(LogCrystal, Log, TEXT("T071   %d waterfalls here"), Spots.Num());
@@ -2003,7 +2003,7 @@ void ACMHero::CMTest071(int32 Which)
 		// --- v0.7.8 (Tidewell): a house opens up only with him inside, stays open however the camera
 		// turns; the camera pulls in front of a cliff and eases back out. ---
 		ACMArea* A = nullptr;
-		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { A = *It; break; }
+		A = ACMArea::Current(this);
 		if (!A || A->GetHouses().Num() == 0) { T->Check(false, TEXT("no houses here")); }
 		else
 		{

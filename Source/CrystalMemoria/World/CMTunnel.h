@@ -28,6 +28,8 @@ public:
 	int32 MouthSide = -1;
 	/** v0.8 pass 2: tiles of arched opening in the south wall just inside the mouth (0: none, the Meadow's). */
 	int32 SideOpenTiles = 0;
+	/** v0.7.9 (open world): the tunnel is walked through; its far end is open, not a dark wall. */
+	bool bThrough = false;
 	/** Carved on the board over the mouth. */
 	FString BoardText = TEXT("MEADOW");
 	UPROPERTY() TObjectPtr<UMaterialInterface> VoxelMat;

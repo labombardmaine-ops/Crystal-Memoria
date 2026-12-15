@@ -59,9 +59,27 @@ struct CRYSTALMEMORIA_API FCMTileMap
 	bool LoadFromFile(const FString& Path, FString& OutError);
 	bool LoadFromString(const FString& Text, FString& OutError);
 
+	/**
+	 * v0.7.9 (open world): the stitched map of every region. A tile outside this map reads from it
+	 * (at this map's tile + OuterShift), so a region sees its neighbors' ground past its own edge.
+	 * Null for a map on its own; outside Outer too, the margin below applies as before.
+	 */
+	const FCMTileMap* Outer = nullptr;
+	FIntPoint OuterShift = FIntPoint::ZeroValue;
+
 	bool InBounds(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < Width && Y < Height; }
-	TCHAR TerrainAt(int32 X, int32 Y) const { return InBounds(X, Y) ? Terrain[Y * Width + X] : MarginTerrain[MarginSide(X, Y)]; }
-	int32 HeightAt(int32 X, int32 Y) const { return InBounds(X, Y) ? Heights[Y * Width + X] : MarginMountain(X, Y); }
+	TCHAR TerrainAt(int32 X, int32 Y) const
+	{
+		if (InBounds(X, Y)) return Terrain[Y * Width + X];
+		if (Outer && Outer->InBounds(X + OuterShift.X, Y + OuterShift.Y)) return Outer->Terrain[(Y + OuterShift.Y) * Outer->Width + X + OuterShift.X];
+		return MarginTerrain[MarginSide(X, Y)];
+	}
+	int32 HeightAt(int32 X, int32 Y) const
+	{
+		if (InBounds(X, Y)) return Heights[Y * Width + X];
+		if (Outer && Outer->InBounds(X + OuterShift.X, Y + OuterShift.Y)) return Outer->Heights[(Y + OuterShift.Y) * Outer->Width + X + OuterShift.X];
+		return MarginMountain(X, Y);
+	}
 
 	/**
 	 * v0.7.1: rock margins (except the south one, on the camera's side) rise into tall mountains

@@ -71,7 +71,8 @@ void ACMTunnel::Build()
 	using namespace CMPal;
 	// Along X: from the mouth to three tiles past the map edge (the dark far end).
 	const int32 Len = LenTiles * TV;
-	if (MouthSide < 0) { XA = 0; XB = Len + 3 * TV; } else { XA = -3 * TV; XB = Len; }
+	const int32 Past = bThrough ? 0 : 3 * TV;
+	if (MouthSide < 0) { XA = 0; XB = Len + Past; } else { XA = -Past; XB = Len; }
 	const int32 W = WidthTiles * TV;                      // floor width in voxels
 	const int32 Mouth = MouthSide < 0 ? XA : XB - 1;      // the mouth's first column
 	const int32 Far = MouthSide < 0 ? XB - 1 : XA;        // the far end column
@@ -154,7 +155,7 @@ void ACMTunnel::Build()
 		G.Set(Gx, Yo - 1, Hc + 1, Trunk);
 	}
 	// The dark far end: a black wall past the map edge so the tunnel seems to go on into the dark.
-	for (int32 Y = -Wall; Y < W + Wall; ++Y) for (int32 Z = 0; Z < Hc + 2; ++Z) { G.Set(GX(Far), OY + Y, Z, Black); }
+	if (!bThrough) { for (int32 Y = -Wall; Y < W + Wall; ++Y) for (int32 Z = 0; Z < Hc + 2; ++Z) { G.Set(GX(Far), OY + Y, Z, Black); } }
 	// The rock face over the mouth (one voxel out from the cliffs), and vines trailing down from it.
 	const int32 Out = MouthSide < 0 ? -1 : 1;
 	const int32 FaceX = Mouth + Out;
@@ -245,7 +246,7 @@ void ACMTunnel::Build()
 	const float CX = (XA + XB) * 0.5f * VS, HX = (XB - XA) * 0.5f * VS;
 	AddBox(FVector(CX, (1.f - Wall * 0.5f) * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
 	AddBox(FVector(CX, (W - 1 + Wall * 0.5f) * VS, 300.f), FVector(HX, Wall * 0.5f * VS, 300.f), false);
-	AddBox(FVector((Far + 0.5f) * VS, W * 0.5f * VS, 300.f), FVector(VS, W * 0.5f * VS, 300.f), false);
+	if (!bThrough) { AddBox(FVector((Far + 0.5f) * VS, W * 0.5f * VS, 300.f), FVector(VS, W * 0.5f * VS, 300.f), false); }
 	AddBox(FVector((Mouth + (MouthSide < 0 ? 2.f : -1.f)) * VS, W * 0.5f * VS, 150.f), FVector(VS * 0.5f, W * 0.5f * VS, 150.f), true);
 
 	// Two lanterns hanging from the frames, lit at night.

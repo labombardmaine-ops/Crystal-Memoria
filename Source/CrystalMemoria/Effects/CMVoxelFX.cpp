@@ -14,10 +14,7 @@ UCMVoxelFX* UCMVoxelFX::Get(const UObject* WorldContext)
 
 ACMArea* UCMVoxelFX::GetArea() const
 {
-	if (!CachedArea.IsValid())
-	{
-		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { CachedArea = *It; break; }
-	}
+	CachedArea = ACMArea::Current(this); // v0.7.9: the region the hero is in
 	return CachedArea.Get();
 }
 

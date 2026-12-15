@@ -27,6 +27,10 @@ static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEX
 #include "World/CMTownProps.h"
 #include "World/CMThicket.h"
 #include "World/CMSea.h"
+#include "World/CMWorldMap.h"
+#include "Async/Async.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "HAL/IConsoleManager.h"
 #include "World/CMWaterfall.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
@@ -47,6 +51,10 @@ static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEX
 #include "UObject/ConstructorHelpers.h"
 
 using namespace CMWorld;
+
+static TAutoConsoleVariable<int32> CVarStreamRadius(TEXT("cm.Stream.Radius"), 4, TEXT("v0.7.9: terrain chunks (16 m each) kept built around the hero, in every direction."));
+static TAutoConsoleVariable<float> CVarStreamBudget(TEXT("cm.Stream.BudgetMs"), 2.f, TEXT("v0.7.9: game-thread milliseconds a frame spent putting newly built chunks into the world."));
+static TAutoConsoleVariable<int32> CVarStreamLog(TEXT("cm.Stream.Log"), 0, TEXT("v0.7.9: 1 logs the chunk streaming totals every few seconds."));
 
 namespace
 {
@@ -2593,14 +2601,24 @@ ACMArea::ACMArea()
 bool ACMArea::LoadMap()
 {
 	Map = FCMTileMap();
-	FString Error;
-	if (!Map.LoadFromFile(FCMTileMap::MapDataPath(MapName), Error))
+	LayoutSuggestions.Reset();
+	if (WorldData.IsValid() && WorldData->Regions.IsValidIndex(RegionIndex))
 	{
-		UE_LOG(LogCrystal, Error, TEXT("ACMArea: %s"), *Error);
-		return false;
+		// v0.7.9: a region of the world (layout edits and the world's carves are already in).
+		Map = WorldData->Regions[RegionIndex].Map;
+		LayoutSuggestions = WorldData->Regions[RegionIndex].Suggestions;
 	}
-	// v0.7.8 (dev and test builds): the Town Layout Editor's edits, before anything is built.
-	CMLayout::Apply(Map, MapName, &LayoutSuggestions, true);
+	else
+	{
+		FString Error;
+		if (!Map.LoadFromFile(FCMTileMap::MapDataPath(MapName), Error))
+		{
+			UE_LOG(LogCrystal, Error, TEXT("ACMArea: %s"), *Error);
+			return false;
+		}
+		// v0.7.8 (dev and test builds): the Town Layout Editor's edits, before anything is built.
+		CMLayout::Apply(Map, MapName, &LayoutSuggestions, true);
+	}
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		if (E.Type == TEXT("Start")) { StartTile = E.Tile; }
@@ -2736,47 +2754,220 @@ void ACMArea::Rebuild()
 	bBuilt = true;
 }
 
-void ACMArea::BuildChunks()
+// ---------------------------------------------------------------------------------------------
+// v0.7.9: chunk streaming. Chunk data is built on worker threads; the game thread only puts a
+// finished chunk into the world, a little each frame, and cooks its collision in the background.
+// ---------------------------------------------------------------------------------------------
+
+struct ACMArea::FStreamState
 {
-	for (UProceduralMeshComponent* C : ChunkMeshes)
+	enum EStep : uint8 { Data, Sections, Collision, Cooking, Done };
+	struct FSlot
 	{
-		if (C) { C->DestroyComponent(); }
-	}
-	ChunkMeshes.Reset();
+		TSharedPtr<FChunkBuild, ESPMode::ThreadSafe> Build;
+		TFuture<void> Task;
+		UProceduralMeshComponent* Mesh = nullptr; // kept alive by ACMArea::ChunkMeshes
+		EStep Step = Data;
+		bool bReady = false;                      // collision is in place
+		UBodySetup* SetupBefore = nullptr;
+		double CookStart = 0.0;
+	};
+	TMap<FIntPoint, FSlot> Slots; // by chunk coordinate (first tile / 16, this area's frame)
+	TArray<TFuture<void>> Orphans; // builds of chunks no longer wanted, still running
+	mutable TMap<FIntPoint, uint8> Ownership;
+	FIntPoint Focus = FIntPoint(MIN_int32, MIN_int32);
+	bool bAll = false;
+	int32 Built = 0;
+	double WorstStepMs = 0.0, LastLog = 0.0;
+};
 
-	// One extra ring of chunks on every side renders a rock margin so no void shows past the map edge.
-	const int32 Margin = 1;
-	const int32 CX = FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 2 * Margin;
-	const int32 CY = FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 2 * Margin;
-	TArray<FChunkBuild> Builds;
-	Builds.SetNum(CX * CY);
-	for (int32 Y = 0; Y < CY; ++Y)
-		for (int32 X = 0; X < CX; ++X)
-			Builds[Y * CX + X].ChunkTile = FIntPoint((X - Margin) * ChunkTiles, (Y - Margin) * ChunkTiles);
-
-	const double T0 = FPlatformTime::Seconds();
-	const FCMTileMap& MapRef = Map;
-	const TArray<FHouse>& HousesRef = Houses;
-	const bool bFreshwater = MapName != TEXT("Tidewell"); // lily pads in rivers and ponds, not the sea
-	ParallelFor(Builds.Num(), [&Builds, &MapRef, &HousesRef, bFreshwater](int32 I)
+namespace
+{
+	/** Everything about one chunk that needs no game thread. Mask: 16 x 16, false where another region owns the tile. */
+	void BuildChunkData(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& B, bool bFreshwater, const TArray<bool>* Mask)
 	{
-		FChunkBuild& B = Builds[I];
-		BuildChunkGrids(MapRef, HousesRef, B, bFreshwater);
+		BuildChunkGrids(Map, Houses, B, bFreshwater);
+		if (Mask)
+		{
+			// The neighbor region builds these tiles (in its own frame); leave them empty here.
+			FCMVoxelGrid* Grids[4] = { &B.Solid, &B.Decor, &B.Block, &B.Water };
+			for (int32 TY = 0; TY < ChunkTiles; ++TY)
+				for (int32 TX = 0; TX < ChunkTiles; ++TX)
+				{
+					if ((*Mask)[TY * ChunkTiles + TX]) continue;
+					for (FCMVoxelGrid* G : Grids)
+					{
+						for (int32 Z = 0; Z < G->SZ; ++Z)
+							for (int32 Y = TY * TileVoxels; Y < (TY + 1) * TileVoxels; ++Y)
+							{
+								FMemory::Memzero(&G->Data[(Z * G->SY + Y) * G->SX + TX * TileVoxels], TileVoxels);
+							}
+					}
+				}
+		}
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
 		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh);
 		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh);
 		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh);
 		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh);
 		CollisionBoxesFor(B.Solid, B.Block, VoxelSize, Origin, B.CollisionBoxes);
-		AddRampHulls(MapRef, B, Origin);
+		AddRampHulls(Map, B, Origin);
 		B.Solid.Data.Empty(); B.Decor.Data.Empty(); B.Block.Data.Empty(); B.Water.Data.Empty();
-	});
+	}
 
-	TArray<FProcMeshTangent> NoTangents;
-	for (FChunkBuild& B : Builds)
+	int32 Cheb(FIntPoint A, FIntPoint B) { return FMath::Max(FMath::Abs(A.X - B.X), FMath::Abs(A.Y - B.Y)); }
+	FIntPoint ChunkOfTile(FIntPoint T) { return FIntPoint(FMath::FloorToInt((float)T.X / ChunkTiles), FMath::FloorToInt((float)T.Y / ChunkTiles)); }
+}
+
+void ACMArea::SetWorld(const TSharedPtr<FCMWorldData>& InWorld, int32 InRegion)
+{
+	WorldData = InWorld;
+	RegionIndex = InRegion;
+	if (WorldData.IsValid() && WorldData->Regions.IsValidIndex(RegionIndex))
+	{
+		const FCMRegion& R = WorldData->Regions[RegionIndex];
+		MapName = R.Name;
+		DisplayName = FText::FromString(R.Label);
+		SetActorLocation(FVector(R.Offset.X * TileSize, R.Offset.Y * TileSize, 0.f));
+	}
+	bBuilt = false;
+}
+
+bool ACMArea::OwnsTile(FIntPoint Tile) const
+{
+	if (!WorldData.IsValid() || !WorldData->Regions.IsValidIndex(RegionIndex)) return true;
+	return WorldData->Owner(Tile + WorldData->Regions[RegionIndex].Offset) == RegionIndex;
+}
+
+ACMArea* ACMArea::Current(const UObject* WorldContext)
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!W) return nullptr;
+	if (const ACMGameMode* GM = W->GetAuthGameMode<ACMGameMode>()) { if (ACMArea* A = GM->GetArea()) return A; }
+	for (TActorIterator<ACMArea> It(W); It; ++It) { return *It; }
+	return nullptr;
+}
+
+bool ACMArea::ChunkInRange(FIntPoint C) const
+{
+	// The map's chunks and one ring around them (the margin: cliffs or sea), as always.
+	return C.X >= -1 && C.Y >= -1 && C.X <= FMath::DivideAndRoundUp(Map.Width, ChunkTiles) && C.Y <= FMath::DivideAndRoundUp(Map.Height, ChunkTiles);
+}
+
+int32 ACMArea::ChunkOwnership(FIntPoint C) const
+{
+	if (!WorldData.IsValid()) return 2;
+	if (const uint8* Known = Stream->Ownership.Find(C)) return *Known;
+	int32 N = 0;
+	for (int32 TY = 0; TY < ChunkTiles; ++TY)
+		for (int32 TX = 0; TX < ChunkTiles; ++TX) { N += OwnsTile(FIntPoint(C.X * ChunkTiles + TX, C.Y * ChunkTiles + TY)) ? 1 : 0; }
+	const uint8 O = N == 0 ? 0 : N == ChunkTiles * ChunkTiles ? 2 : 1;
+	Stream->Ownership.Add(C, O);
+	return O;
+}
+
+void ACMArea::ClearChunks()
+{
+	if (Stream.IsValid())
+	{
+		// Worker threads read Map and Houses: let every build finish before those can change.
+		for (auto& Pair : Stream->Slots) { if (Pair.Value.Task.IsValid()) { Pair.Value.Task.Wait(); } }
+		for (TFuture<void>& F : Stream->Orphans) { if (F.IsValid()) { F.Wait(); } }
+		Stream.Reset();
+	}
+	for (UProceduralMeshComponent* C : ChunkMeshes)
+	{
+		if (C) { C->DestroyComponent(); }
+	}
+	ChunkMeshes.Reset();
+}
+
+void ACMArea::EndPlay(const EEndPlayReason::Type Reason)
+{
+	ClearChunks();
+	Super::EndPlay(Reason);
+}
+
+void ACMArea::ForceLoadAll()
+{
+	if (!Stream.IsValid()) return;
+	Stream->bAll = true;
+	PrimeStreaming(GetActorLocation());
+}
+
+void ACMArea::PrimeStreaming(const FVector& FocusLoc)
+{
+	if (!Stream.IsValid()) return;
+	FStreamState& St = *Stream;
+	const double T0 = FPlatformTime::Seconds();
+	const FIntPoint FC = ChunkOfTile(WorldToTile(FocusLoc));
+	St.Focus = FC;
+	// What must stand at once: everything (bAll), else the chunks right around the point.
+	constexpr int32 SyncR = 2;
+	const int32 X0 = St.bAll ? -1 : FC.X - SyncR, X1 = St.bAll ? FMath::DivideAndRoundUp(Map.Width, ChunkTiles) : FC.X + SyncR;
+	const int32 Y0 = St.bAll ? -1 : FC.Y - SyncR, Y1 = St.bAll ? FMath::DivideAndRoundUp(Map.Height, ChunkTiles) : FC.Y + SyncR;
+	TArray<FIntPoint> Need;
+	for (int32 Y = Y0; Y <= Y1; ++Y)
+		for (int32 X = X0; X <= X1; ++X)
+		{
+			const FIntPoint C(X, Y);
+			if (!ChunkInRange(C) || ChunkOwnership(C) == 0) continue;
+			if (const FStreamState::FSlot* S = St.Slots.Find(C); S && S->bReady) continue;
+			Need.Add(C);
+		}
+	if (Need.Num() == 0) return;
+	// Data: wait for builds already running, build the rest now on every core.
+	TArray<FIntPoint> Fresh;
+	TArray<TArray<bool>> Masks;
+	for (const FIntPoint& C : Need)
+	{
+		FStreamState::FSlot& S = St.Slots.FindOrAdd(C);
+		if (S.Task.IsValid()) { S.Task.Wait(); S.Task = TFuture<void>(); }
+		if (S.Step == FStreamState::Data && !S.Build.IsValid())
+		{
+			S.Build = MakeShared<FChunkBuild, ESPMode::ThreadSafe>();
+			S.Build->ChunkTile = C * ChunkTiles;
+			Fresh.Add(C);
+			TArray<bool>& M = Masks.AddDefaulted_GetRef();
+			if (ChunkOwnership(C) == 1)
+			{
+				M.SetNumUninitialized(ChunkTiles * ChunkTiles);
+				for (int32 TY = 0; TY < ChunkTiles; ++TY)
+					for (int32 TX = 0; TX < ChunkTiles; ++TX) { M[TY * ChunkTiles + TX] = OwnsTile(FIntPoint(C.X * ChunkTiles + TX, C.Y * ChunkTiles + TY)); }
+			}
+		}
+	}
+	const bool bFreshwater = MapName != TEXT("Tidewell"); // lily pads in rivers and ponds, not the sea
+	ParallelFor(Fresh.Num(), [this, &St, &Fresh, &Masks, bFreshwater](int32 I)
+	{
+		BuildChunkData(Map, Houses, *St.Slots.FindChecked(Fresh[I]).Build, bFreshwater, Masks[I].Num() ? &Masks[I] : nullptr);
+	});
+	// Into the world, collision cooked here and now.
+	for (const FIntPoint& C : Need)
+	{
+		FStreamState::FSlot& S = St.Slots[C];
+		if (S.Step == FStreamState::Data) { S.Step = FStreamState::Sections; }
+		if (S.Step == FStreamState::Cooking && S.Mesh && S.Build.IsValid())
+		{
+			// Its background cook is still running: cook it again here instead.
+			S.Step = FStreamState::Collision;
+		}
+		while (S.Step != FStreamState::Done && S.Step != FStreamState::Cooking) { StepChunk(C, true); }
+		if (S.Step == FStreamState::Cooking) { S.bReady = true; S.Step = FStreamState::Done; S.Build.Reset(); }
+	}
+	UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' built %d chunks at once around chunk %d,%d in %.2fs"), *MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0);
+}
+
+void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
+{
+	FStreamState::FSlot& S = Stream->Slots.FindChecked(C);
+	if (!S.Build.IsValid()) { S.Step = FStreamState::Done; return; }
+	FChunkBuild& B = *S.Build;
+	static const TArray<FProcMeshTangent> NoTangents;
+	if (S.Step == FStreamState::Sections)
 	{
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
-		Mesh->bUseAsyncCooking = false; // collision must exist before the hero lands
+		Mesh->bUseAsyncCooking = !bSyncCook;
 		Mesh->SetupAttachment(Root);
 		Mesh->SetRelativeLocation(FVector(B.ChunkTile.X * TileSize, B.ChunkTile.Y * TileSize, 0));
 		Mesh->RegisterComponent();
@@ -2785,7 +2976,6 @@ void ACMArea::BuildChunks()
 		// characters sank through the surface and stood about a meter inside the ground.
 		Mesh->bUseComplexAsSimpleCollision = false;
 		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-
 		if (!B.SolidMesh.IsEmpty())
 		{
 			Mesh->CreateMeshSection_LinearColor(SecSolid, B.SolidMesh.Vertices, B.SolidMesh.Triangles, B.SolidMesh.Normals,
@@ -2798,7 +2988,7 @@ void ACMArea::BuildChunks()
 		}
 		if (VoxelMaterial)
 		{
-			for (int32 S = 0; S < Mesh->GetNumSections(); ++S) { Mesh->SetMaterial(S, VoxelMaterial); }
+			for (int32 Sec = 0; Sec < Mesh->GetNumSections(); ++Sec) { Mesh->SetMaterial(Sec, VoxelMaterial); }
 		}
 		if (!B.WaterMesh.IsEmpty())
 		{
@@ -2806,17 +2996,154 @@ void ACMArea::BuildChunks()
 				B.WaterMesh.UVs, B.WaterMesh.Colors, NoTangents, false);
 			Mesh->SetMaterial(SecWater, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
 		}
-		Mesh->SetCollisionConvexMeshes(B.CollisionBoxes);
 		Mesh->SetCastShadow(true);
 		ChunkMeshes.Add(Mesh);
+		S.Mesh = Mesh;
+		S.Step = FStreamState::Collision;
 	}
+	else if (S.Step == FStreamState::Collision)
+	{
+		S.Mesh->bUseAsyncCooking = !bSyncCook;
+		S.SetupBefore = S.Mesh->ProcMeshBodySetup;
+		S.CookStart = FPlatformTime::Seconds();
+		S.Mesh->SetCollisionConvexMeshes(B.CollisionBoxes);
+		S.Step = FStreamState::Cooking;
+		++Stream->Built;
+	}
+}
+
+void ACMArea::UpdateStreaming(const FVector& FocusLoc)
+{
+	if (!Stream.IsValid() || Stream->bAll) return;
+	FStreamState& St = *Stream;
+	const FIntPoint FC = ChunkOfTile(WorldToTile(FocusLoc));
+	St.Focus = FC;
+	const int32 R = FMath::Clamp(CVarStreamRadius.GetValueOnGameThread(), 2, 12);
+
+	// Put away what is far behind (one ring of slack, so pacing back and forth builds nothing).
+	int32 Removed = 0;
+	for (auto It = St.Slots.CreateIterator(); It; ++It)
+	{
+		if (Cheb(It.Key(), FC) <= R + 1) continue;
+		FStreamState::FSlot& S = It.Value();
+		if (S.Mesh && Removed >= 2) continue; // a couple a frame
+		if (S.Task.IsValid() && !S.Task.IsReady()) { St.Orphans.Add(MoveTemp(S.Task)); }
+		if (S.Mesh) { ChunkMeshes.RemoveSingleSwap(S.Mesh); S.Mesh->DestroyComponent(); ++Removed; }
+		It.RemoveCurrent();
+	}
+	St.Orphans.RemoveAllSwap([](const TFuture<void>& F) { return !F.IsValid() || F.IsReady(); });
+
+	// Start building what has come into range, nearest first, a few at a time.
+	int32 InFlight = St.Orphans.Num();
+	for (const auto& Pair : St.Slots) { InFlight += (Pair.Value.Step == FStreamState::Data && Pair.Value.Task.IsValid() && !Pair.Value.Task.IsReady()) ? 1 : 0; }
+	if (InFlight < 6)
+	{
+		TArray<FIntPoint> Want;
+		for (int32 Y = FC.Y - R; Y <= FC.Y + R; ++Y)
+			for (int32 X = FC.X - R; X <= FC.X + R; ++X)
+			{
+				const FIntPoint C(X, Y);
+				if (St.Slots.Contains(C) || !ChunkInRange(C) || ChunkOwnership(C) == 0) continue;
+				Want.Add(C);
+			}
+		Want.Sort([FC](const FIntPoint& A, const FIntPoint& B) { return Cheb(A, FC) < Cheb(B, FC); });
+		const bool bFreshwater = MapName != TEXT("Tidewell");
+		for (const FIntPoint& C : Want)
+		{
+			if (InFlight >= 6) break;
+			FStreamState::FSlot& S = St.Slots.Add(C);
+			S.Build = MakeShared<FChunkBuild, ESPMode::ThreadSafe>();
+			S.Build->ChunkTile = C * ChunkTiles;
+			TArray<bool> Mask;
+			if (ChunkOwnership(C) == 1)
+			{
+				Mask.SetNumUninitialized(ChunkTiles * ChunkTiles);
+				for (int32 TY = 0; TY < ChunkTiles; ++TY)
+					for (int32 TX = 0; TX < ChunkTiles; ++TX) { Mask[TY * ChunkTiles + TX] = OwnsTile(FIntPoint(C.X * ChunkTiles + TX, C.Y * ChunkTiles + TY)); }
+			}
+			// Map and Houses do not change while a build runs (ClearChunks waits for every build).
+			const FCMTileMap* MapPtr = &Map;
+			const TArray<FHouse>* HousesPtr = &Houses;
+			S.Task = Async(EAsyncExecution::ThreadPool, [Build = S.Build, MapPtr, HousesPtr, bFreshwater, Mask = MoveTemp(Mask)]()
+			{
+				BuildChunkData(*MapPtr, *HousesPtr, *Build, bFreshwater, Mask.Num() ? &Mask : nullptr);
+			});
+			++InFlight;
+		}
+	}
+
+	// Put finished chunks into the world, nearest first, within the frame's budget.
+	const double Budget = FMath::Max(0.2, (double)CVarStreamBudget.GetValueOnGameThread()) / 1000.0;
+	const double T0 = FPlatformTime::Seconds();
+	for (;;)
+	{
+		FIntPoint BestC(0, 0);
+		FStreamState::FSlot* Best = nullptr;
+		for (auto& Pair : St.Slots)
+		{
+			FStreamState::FSlot& S = Pair.Value;
+			if (S.Step == FStreamState::Data)
+			{
+				if (!S.Task.IsValid() || !S.Task.IsReady()) continue;
+				S.Task = TFuture<void>();
+				S.Step = FStreamState::Sections;
+			}
+			if (S.Step == FStreamState::Cooking)
+			{
+				// The background cook swaps in a new body setup when it is done.
+				if ((S.Mesh && S.Mesh->ProcMeshBodySetup && S.Mesh->ProcMeshBodySetup != S.SetupBefore) || FPlatformTime::Seconds() - S.CookStart > 3.0)
+				{
+					S.bReady = true;
+					S.Step = FStreamState::Done;
+					S.Build.Reset();
+				}
+				continue;
+			}
+			if (S.Step == FStreamState::Done) continue;
+			if (!Best || Cheb(Pair.Key, FC) < Cheb(BestC, FC)) { Best = &S; BestC = Pair.Key; }
+		}
+		if (!Best) break;
+		const double S0 = FPlatformTime::Seconds();
+		StepChunk(BestC, false);
+		const double Now = FPlatformTime::Seconds();
+		St.WorstStepMs = FMath::Max(St.WorstStepMs, (Now - S0) * 1000.0);
+		if (Now - T0 >= Budget) break;
+	}
+	if (CVarStreamLog.GetValueOnGameThread() != 0 && FPlatformTime::Seconds() - St.LastLog > 5.0)
+	{
+		St.LastLog = FPlatformTime::Seconds();
+		UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' holds %d chunks (%d meshes), %d put in so far, worst single step %.1f ms"), *MapName, St.Slots.Num(), ChunkMeshes.Num(), St.Built, St.WorstStepMs);
+		St.WorstStepMs = 0.0;
+	}
+}
+
+bool ACMArea::IsGroundLive(const FVector& World) const
+{
+	if (!Stream.IsValid()) return true;
+	if (Stream->bAll) return true;
+	const FIntPoint C = ChunkOfTile(WorldToTile(World));
+	const FStreamState::FSlot* S = Stream->Slots.Find(C);
+	if (!S || !S->bReady) return false;
+	const int32 R = FMath::Clamp(CVarStreamRadius.GetValueOnGameThread(), 2, 12);
+	return Cheb(C, Stream->Focus) <= R - 1;
+}
+
+
+void ACMArea::BuildChunks()
+{
+	const double T0 = FPlatformTime::Seconds();
+	ClearChunks();
+	Stream = MakeShared<FStreamState>();
+	// In a game the chunks come and go around the hero (PrimeStreaming, UpdateStreaming). The
+	// editor's preview builds the whole map at once, as before.
+	if (!GetWorld() || !GetWorld()->IsGameWorld()) { ForceLoadAll(); }
 	BuildHouseMeshes();
 	BuildGrass();
 	BuildDeepWaterBlocker();
 	BuildFarSea();
 	BuildSea();
 	BuildWaterfalls();
-	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), Builds.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
+	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), ChunkMeshes.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
 }
 
 void ACMArea::BuildHouseMeshes()
@@ -3092,7 +3419,8 @@ void ACMArea::UpdateWaterSound()
 			const int32 D = DX * DX + DY * DY;
 			if (D < Best) { Best = D; BestT = FIntPoint(X, Y); }
 		}
-	const float Target = Best == MAX_int32 ? 0.f : 0.45f;
+	// v0.7.9: one area's water at a time (they all hear the same water through the world map).
+	const float Target = Best == MAX_int32 || (WorldData.IsValid() && Current(this) != this) ? 0.f : 0.45f;
 	if (Best != MAX_int32) { WaterSound->SetWorldLocation(TileToWorld(BestT)); }
 	WaterVolume = FMath::FInterpConstantTo(WaterVolume, Target, 0.25f, 0.8f);
 	WaterSound->SetVolumeMultiplier(FMath::Max(0.001f, WaterVolume));
@@ -3166,10 +3494,46 @@ void ACMArea::BuildBounds()
 		Box->RegisterComponent();
 		BoundsBoxes.Add(Box);
 	};
-	AddWall(FVector(-50, H / 2, 500), FVector(50, H / 2 + 100, 1000));
-	AddWall(FVector(W + 50, H / 2, 500), FVector(50, H / 2 + 100, 1000));
-	AddWall(FVector(W / 2, -50, 500), FVector(W / 2 + 100, 50, 1000));
-	AddWall(FVector(W / 2, H + 50, 500), FVector(W / 2 + 100, 50, 1000));
+	if (!WorldData.IsValid())
+	{
+		AddWall(FVector(-50, H / 2, 500), FVector(50, H / 2 + 100, 1000));
+		AddWall(FVector(W + 50, H / 2, 500), FVector(50, H / 2 + 100, 1000));
+		AddWall(FVector(W / 2, -50, 500), FVector(W / 2 + 100, 50, 1000));
+		AddWall(FVector(W / 2, H + 50, 500), FVector(W / 2 + 100, 50, 1000));
+	}
+	else
+	{
+		// v0.7.9: no wall where another region lies right across the edge (the ground there decides).
+		const FIntPoint Off = WorldData->Regions[RegionIndex].Offset;
+		auto Open = [this, Off](int32 TX, int32 TY)
+		{
+			for (int32 I = 0; I < WorldData->Regions.Num(); ++I)
+			{
+				if (I != RegionIndex && WorldData->Regions[I].Contains(FIntPoint(TX, TY) + Off)) return true;
+			}
+			return false;
+		};
+		// Side 0 north, 1 east, 2 south, 3 west; runs of closed edge become one wall each.
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const bool bAlongX = Side == 0 || Side == 2;
+			const int32 Len = bAlongX ? Map.Width : Map.Height;
+			int32 Run = -1;
+			for (int32 T = 0; T <= Len; ++T)
+			{
+				const bool bClosed = T < Len && !(bAlongX ? Open(T, Side == 0 ? -1 : Map.Height) : Open(Side == 3 ? -1 : Map.Width, T));
+				if (bClosed && Run < 0) { Run = T; }
+				if (!bClosed && Run >= 0)
+				{
+					const float A = Run * TileSize - (Run == 0 ? 100.f : 0.f), B = T * TileSize + (T == Len ? 100.f : 0.f);
+					const float Mid = (A + B) * 0.5f, Half = (B - A) * 0.5f;
+					if (bAlongX) { AddWall(FVector(Mid, Side == 0 ? -50.f : H + 50.f, 500), FVector(Half, 50, 1000)); }
+					else { AddWall(FVector(Side == 3 ? -50.f : W + 50.f, Mid, 500), FVector(50, Half, 1000)); }
+					Run = -1;
+				}
+			}
+		}
+	}
 
 	// Exit triggers.
 	for (int32 Y = 0; Y < Map.Height; ++Y)
@@ -3178,6 +3542,8 @@ void ACMArea::BuildBounds()
 			const TCHAR T = Map.TerrainAt(X, Y);
 			if (const FName* Target = Map.Exits.Find(T))
 			{
+				// v0.7.9: a region of the same world is walked into, not travelled to.
+				if (WorldData.IsValid() && WorldData->Find(Target->ToString()) != INDEX_NONE) continue;
 				UBoxComponent* Box = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
 				Box->SetupAttachment(Root);
 				Box->SetBoxExtent(FVector(40, 40, 120));
@@ -3268,9 +3634,10 @@ void ACMArea::BeginPlay()
 		if (ACMLayoutBox* B = GetWorld()->SpawnActor<ACMLayoutBox>(ACMLayoutBox::StaticClass(), FTransform(Ground), P)) { B->Setup(S, Ground); }
 	}
 #endif
-	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
+	SetActorTickInterval(0.f); // v0.7.9: chunk streaming works every frame
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>(); GI && !WorldData.IsValid())
 	{
-		if (GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(MapName), 1.5f); }
+		if (GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(MapName), 1.5f); } // in the open world the game mode plays the region's music
 	}
 	// Water ambience: one looping sound that follows the water nearest the hero.
 	WaterSound = CMSfx::Loop(RootComponent, TEXT("AmbWater"), 0.0f, 900.f);
@@ -3531,14 +3898,26 @@ void ACMArea::SpawnTownFolk()
 	// The gate tunnel (v0.7), from its two floor corners.
 	if (TunnelCorners.Num() >= 2)
 	{
-		const FIntPoint A(FMath::Min(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Min(TunnelCorners[0].Y, TunnelCorners[1].Y));
-		const FIntPoint B(FMath::Max(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Max(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		FIntPoint A(FMath::Min(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Min(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		FIntPoint B(FMath::Max(TunnelCorners[0].X, TunnelCorners[1].X), FMath::Max(TunnelCorners[0].Y, TunnelCorners[1].Y));
+		const int32 TunnelMouth = A.X == 0 ? 1 : -1; // the map edge end ran on into the dark
+		if (WorldData.IsValid())
+		{
+			// v0.7.9: the world carves the tunnel on through the rock; follow its floor to the open end.
+			auto FloorAt = [&](int32 X) { for (int32 Y = A.Y; Y <= B.Y; ++Y) { if (Map.TerrainAt(X, Y) != 'N') return false; } return true; };
+			for (int32 I = 0; I < 64; ++I)
+			{
+				if (TunnelMouth < 0) { if (!FloorAt(B.X + 1)) break; ++B.X; }
+				else { if (!FloorAt(A.X - 1)) break; --A.X; }
+			}
+		}
 		const FTransform T(FRotator::ZeroRotator, TileToWorld(A) - FVector(TileSize * 0.5f, TileSize * 0.5f, 0.f));
 		if (ACMTunnel* Tn = World->SpawnActorDeferred<ACMTunnel>(ACMTunnel::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
 			Tn->LenTiles = B.X - A.X + 1;
 			Tn->WidthTiles = B.Y - A.Y + 1;
-			Tn->MouthSide = A.X == 0 ? 1 : -1; // the map edge end runs on into the dark
+			Tn->MouthSide = TunnelMouth;
+			Tn->bThrough = WorldData.IsValid();
 			Tn->BoardText = FString(); // v0.7.1: no name boards
 			Tn->SideOpenTiles = Map.Props.Num() > 0 ? 3 : 0; // v0.8 pass 2: Tidewell v2's gate tunnel shows its inside to the camera
 			Tn->VoxelMat = VoxelMaterial;
@@ -3685,6 +4064,18 @@ void ACMArea::SpawnAll()
 	}
 }
 
+void ACMArea::ResetEnemies()
+{
+	int32 N = 0;
+	for (FSpawnSlot& Slot : Slots)
+	{
+		if (Slot.Enemy.IsValid()) continue;
+		Slot.Enemy = SpawnEnemy(Slot.Entry);
+		N += Slot.Enemy.IsValid() ? 1 : 0;
+	}
+	if (N > 0) { UE_LOG(LogCrystal, Log, TEXT("ACMArea: %d enemies back in '%s'"), N, *MapName); }
+}
+
 ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 {
 	// Mini-bosses stay beaten, also after loading a file.
@@ -3752,9 +4143,30 @@ void ACMArea::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const UWorld* World = GetWorld();
 	if (!World) return;
-	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	// v0.7.9: the terrain follows the hero.
+	if (Player && Stream.IsValid() && !Stream->bAll)
+	{
+		const FVector At = Player->GetActorLocation();
+		const FIntPoint C = ChunkOfTile(WorldToTile(At));
+		if (ChunkInRange(C) && ChunkOwnership(C) != 0)
+		{
+			// He was moved far (a respawn, a test's jump): the ground must be there now.
+			const FStreamState::FSlot* S = Stream->Slots.Find(C);
+			if (!S || !S->bReady)
+			{
+				PrimeStreaming(At);
+				const float Ground = TileToWorld(WorldToTile(At)).Z;
+				if (At.Z < Ground - 60.f) { Player->SetActorLocation(FVector(At.X, At.Y, Ground + 100.f), false, nullptr, ETeleportType::TeleportPhysics); }
+			}
+		}
+		UpdateStreaming(At);
+	}
+	SecretCheckTime -= DeltaSeconds;
+	const bool bSecretCheck = SecretCheckTime <= 0.f;
+	if (bSecretCheck) { SecretCheckTime = 1.f; }
 	// Standing on a secret shelf puts it on the map.
-	if (Player && Secrets.Num() > 0)
+	if (Player && Secrets.Num() > 0 && bSecretCheck)
 	{
 		const FIntPoint PT = WorldToTile(Player->GetActorLocation());
 		for (const FIntPoint& S : Secrets)
@@ -3908,7 +4320,7 @@ void ACMArea::BuildSea()
 	const int32 TX1 = (FMath::DivideAndRoundUp(Map.Width, ChunkTiles) + 1) * ChunkTiles;
 	const int32 TY1 = (FMath::DivideAndRoundUp(Map.Height, ChunkTiles) + 1) * ChunkTiles;
 	const int32 DW = TX1 - TX0, DH = TY1 - TY0;
-	auto IsSea = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T == 'W' || T == 'w' || T == 'K' || T == 'B'; }; // v0.8: water under the stream's bridges too
+	auto IsSea = [&](int32 X, int32 Y) { if (!OwnsTile(FIntPoint(X, Y))) return false; /* v0.7.9: a neighbor region's rivers are not the sea */ const TCHAR T = Map.TerrainAt(X, Y); return T == 'W' || T == 'w' || T == 'K' || T == 'B'; }; // v0.8: water under the stream's bridges too
 	auto IsShore = [&](int32 X, int32 Y) { const TCHAR T = Map.TerrainAt(X, Y); return T != 'W' && T != 'w' && T != 'K' && T != 'B'; };
 	// Signed distance (tiles) from each tile center to the shoreline: + over the sea, - on land.
 	TArray<float> Dist; Dist.SetNumUninitialized(DW * DH);
