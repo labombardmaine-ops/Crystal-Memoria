@@ -241,6 +241,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
      <label class="chk" title="The active colour for adding and painting">Colour <input type="color" id="editColor" value="#4fd8e8" aria-label="Active colour"></label>
      <div id="editPal" aria-label="Colours in this model"></div>
      <button id="editUndo" title="Undo your last edit (Ctrl+Z)">Undo</button>
+     <button id="editJoints" title="Give every bending joint (legs, neck, tail) a plug so it stays closed when it bends, and make the skin there stretch further">Close joint gaps</button>
      <span class="hlhint" id="editHint">Drag to highlight, then press <b>D</b> to delete. Hold <b>A</b> and click to add a voxel, <b>C</b> and click to paint, <b>P</b> and click to pick a colour.</span>
      <span class="hlhint" id="editState"></span>
     </div>
@@ -481,6 +482,11 @@ function editUndo() {
   S._editing = true; try { setModel(m, S.viewN, true); } finally { S._editing = false; } editPalette(); editSaveSoon();
 }
 $('editUndo').onclick = editUndo;
+$('editJoints').onclick = () => {
+  let said = '';
+  editApply('closed the joint gaps', m => { said = C.applyEdit(m, { op: 'close_joints' }); return /plugs added/.test(said) ? 1 : 0; });
+  toast(/plugs added/.test(said) ? 'Joint plugs added, so the legs, neck and tail stay closed when they bend. Undo if you don\'t like it.' : /already/.test(said) ? 'This model\'s joints already have plugs.' : 'No bending joints with soft skin were found on this model.');
+};
 let editT = null;
 function editSaveSoon() { clearTimeout(editT); $('editState').textContent = 'Unsaved edits…'; editT = setTimeout(editSave, 1500); }
 async function editSave() {
@@ -1233,6 +1239,7 @@ Voxels (coordinates are the part's grid coordinates; color is a palette index or
  {op:"recolor", from_color, to_color, part (optional, else every part), box:[[x,y,z],[x,y,z]] (optional)}
  {op:"mirror", part, axis:"y", at (plane position, default the pivot), keep:"high"|"low"}   copy one side onto the other
  {op:"shift_voxels", part, by:[dx,dy,dz]}
+ {op:"close_joints", parts (optional list; default every bending part with a soft joint, not jaws, tongues or claws)}   adds a plug of the parent's voxels around each joint so it does not crack open when it bends, and widens the soft skin there
 Colours: {op:"set_color", index or name, rgb:[r,g,b]} changes an existing colour everywhere it is used, or adds a new one (give a new name).
 Parts: {op:"add_part", name, parent, offset, pivot, size} {op:"copy_part", from, name, mirror_y, offset, parent} {op:"remove_part", part} {op:"set_part", part, offset, pivot, scale, hidden, glow, parent, rename}
 Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel:"formula"}}} replaces a whole clip; {op:"set_track", animation, part, channel, formula, duration} changes one channel ("" removes it); {op:"rename_animation", animation, name}; {op:"delete_animation", animation}.
