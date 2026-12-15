@@ -15,6 +15,7 @@ account, so there is nothing to install and no API key.
 | File | What it does |
 | --- | --- |
 | `import_models.py` | Builds `<id>.cmmodel.json` for every model from the game's own definitions: C++ enemies by compiling their real `BuildBody()` against `harness_mock.h`, the Snapper from `Content/Models/Snapper.cmvox`, the hero and villagers from `gen_hero_skel.py` / `gen_npc_skel.py` (each voxel goes to its main bone, with the same soft joints). |
+| `behemoth.py` | Builds the Behemoth Crystal Snapper (`models/behemoth-snapper.cmmodel.json`) from its Tripo `.glb`: 200-voxel-long textured voxelization, filled solid, then split into a 40-part rig (Hip/Knee/Foot per leg, one part per claw, Tail1-5, Neck1-4, Head, Jaw, Tongue, glowing ShellCrystals) with soft joints and Walk, Roar, Idle and Joint test clips. |
 | `anims.json` | The animations the viewer plays, as small formulas approximating each model's procedural animation code. |
 | `app/model-core.js` | The model format, the edit operations Claude uses, the formula language, and `.cmvox` export. Shared by the app and the export script. |
 | `app/index.html` | The app. |

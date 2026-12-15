@@ -986,8 +986,8 @@ async function openPanel(mode) {
     if (!entries.length) { note.textContent = 'No models found in the game library yet. Ask Claude in the project to refresh the Model Workshop library.'; lib.append(note); return; }
     const rows = entries.map(e => {
       const id = e.path.split('/').pop().replace('.cmmodel.json', '');
-      const kind = id.startsWith('hero') ? 'hero' : id === 'snapper' ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
-      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id === 'hero-test' ? 'Hero Test (model card)' : id === 'hero-test-3' ? 'Hero Test 3' : id === 'hero-boy' ? 'Hero Boy' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
+      const kind = id.startsWith('hero') ? 'hero' : (id === 'snapper' || id === 'behemoth-snapper') ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
+      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'behemoth-snapper' ? 'Behemoth Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id === 'hero-test' ? 'Hero Test (model card)' : id === 'hero-test-3' ? 'Hero Test 3' : id === 'hero-boy' ? 'Hero Boy' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
       return { id, kind, name, path: e.path };
     });
     for (const k of ['hero', 'boss', 'enemy', 'npc']) {
