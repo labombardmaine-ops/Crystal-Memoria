@@ -1288,6 +1288,8 @@ void ACMPuppy::UpdateFetchArrow()
 	FetchArrow->SetVisibility(true);
 }
 
+static TAutoConsoleVariable<float> CVarPupJawTest(TEXT("cm.Pup.JawTest"), 0.f, TEXT("Dev: hold the puppy's jaw at this pitch (minus opens; 0 = off) with the tongue out."));
+
 void ACMPuppy::ApplyPose(const TMap<FName, CMAnim::FBonePose>& Pose)
 {
 	using CMAnim::FBonePose;
@@ -1312,6 +1314,12 @@ void ACMPuppy::ApplyPose(const TMap<FName, CMAnim::FBonePose>& Pose)
 		C->SetRelativeTransform(FTransform(R, L, S));
 		if (P && P->W[CMAnim::Show] > 0.f) { C->SetVisibility(P->V[CMAnim::Show] > 0.5f, false); }
 		else if (RestHidden.Contains(It.Key)) { C->SetVisibility(false, false); } // the tongue stays in unless a clip shows it
+	}
+	// Dev: hold the mouth open at a set angle (cm.Pup.JawTest -40), the tongue out over the lip.
+	if (const float JT = CVarPupJawTest.GetValueOnGameThread(); JT != 0.f)
+	{
+		if (UProceduralMeshComponent* J = Parts.FindRef(FName(TEXT("Jaw")))) { J->SetRelativeRotation(FRotator(JT, 0.f, 0.f)); }
+		if (UProceduralMeshComponent* Tg = Parts.FindRef(FName(TEXT("Tongue")))) { Tg->SetVisibility(true, false); Tg->SetRelativeRotation(FRotator(-15.f, 0.f, 0.f)); Tg->SetRelativeScale3D(FVector(1.25f, 1.f, 1.f)); }
 	}
 	const FBonePose* RP = Pose.Find(PupRoot);
 	BodyRoot->SetRelativeLocationAndRotation(FVector(Val(RP, CMAnim::X, 0.f), Val(RP, CMAnim::Y, 0.f), Val(RP, CMAnim::Z, 0.f)) * BodyScale,

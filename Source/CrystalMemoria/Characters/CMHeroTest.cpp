@@ -2027,6 +2027,19 @@ void ACMHero::CMTest071(int32 Which)
 			T->Steps.Add(Wait(2.f));
 		}
 		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && !P->IsPartShown(Tongue), TEXT("clips over: the tongue is in again")); return true; });
+		// The jaw held wide open (-40) from three sides, for the pictures.
+		for (const float Side : { 0.f, 40.f, -55.f })
+		{
+			T->Steps.Add([this, Pup, Side](float) {
+				IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.JawTest"))->Set(-40.f);
+				if (ACMPuppy* P = Pup()) { const float ArmYaw = P->GetHeadYaw() + 180.f + Side; WatchYaw = P->GetActorRotation().Yaw + 180.f - ArmYaw; WatchPitch = -22.f; WatchDistance = 190.f; }
+				return true; });
+			T->Steps.Add(Wait(0.8f));
+			T->Steps.Add([Shot22, Side](float) { Shot22(FString::Printf(TEXT("jaw40_side%d"), (int32)Side)); return true; });
+			T->Steps.Add(Wait(0.3f));
+		}
+		T->Steps.Add([](float) { IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.JawTest"))->Set(0.f); return true; });
+		T->Steps.Add(Wait(0.5f));
 		// A long run, then a stop: it pants.
 		T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->TestLongRun(6.f); } return true; });
 		T->Steps.Add(Wait(0.6f));
