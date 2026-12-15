@@ -2778,7 +2778,7 @@ struct ACMArea::FStreamState
 	FIntPoint Focus = FIntPoint(MIN_int32, MIN_int32);
 	bool bAll = false;
 	int32 Built = 0;
-	double WorstStepMs = 0.0, LastLog = 0.0;
+	double WorstStepMs = 0.0, WorstMeshMs = 0.0, WorstCollisionMs = 0.0, LastLog = 0.0;
 };
 
 namespace
@@ -3104,16 +3104,19 @@ void ACMArea::UpdateStreaming(const FVector& FocusLoc)
 		}
 		if (!Best) break;
 		const double S0 = FPlatformTime::Seconds();
+		const bool bMeshStep = Best->Step == FStreamState::Sections;
 		StepChunk(BestC, false);
 		const double Now = FPlatformTime::Seconds();
 		St.WorstStepMs = FMath::Max(St.WorstStepMs, (Now - S0) * 1000.0);
+		double& Worst = bMeshStep ? St.WorstMeshMs : St.WorstCollisionMs;
+		Worst = FMath::Max(Worst, (Now - S0) * 1000.0);
 		if (Now - T0 >= Budget) break;
 	}
 	if (CVarStreamLog.GetValueOnGameThread() != 0 && FPlatformTime::Seconds() - St.LastLog > 5.0)
 	{
 		St.LastLog = FPlatformTime::Seconds();
-		UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' holds %d chunks (%d meshes), %d put in so far, worst single step %.1f ms"), *MapName, St.Slots.Num(), ChunkMeshes.Num(), St.Built, St.WorstStepMs);
-		St.WorstStepMs = 0.0;
+		UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' holds %d chunks (%d meshes), %d put in so far, worst single step %.1f ms (mesh %.1f, collision %.1f)"), *MapName, St.Slots.Num(), ChunkMeshes.Num(), St.Built, St.WorstStepMs, St.WorstMeshMs, St.WorstCollisionMs);
+		St.WorstStepMs = St.WorstMeshMs = St.WorstCollisionMs = 0.0;
 	}
 }
 
