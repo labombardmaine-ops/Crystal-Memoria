@@ -418,7 +418,10 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	if (DrownTime < 0.f && !(DodgeTime >= 0.f && !bDodgeClip) && !(bDead && !bDeathClip) && FlounderTime < 0.f)
 	{
 		const FRotator R0 = BodyRoot->GetRelativeRotation();
-		if (!FMath::IsNearlyZero(R0.Pitch, 0.01f) || !FMath::IsNearlyZero(R0.Roll, 0.01f)) { BodyRoot->SetRelativeRotation(FRotator(0.f, R0.Yaw, 0.f)); }
+		if (!FMath::IsNearlyZero(R0.Pitch, 0.01f) || !FMath::IsNearlyZero(R0.Roll, 0.01f)) { // A rotation read back past 90 deg of pitch comes as (180-p, yaw+180, roll+180):
+			// undo that flip, or he would stand up facing backwards.
+			const float Yaw = FMath::Abs(FRotator::NormalizeAxis(R0.Roll)) > 90.f ? FRotator::NormalizeAxis(R0.Yaw + 180.f) : R0.Yaw;
+			BodyRoot->SetRelativeRotation(FRotator(0.f, Yaw, 0.f)); }
 	}
 	const bool bUpperBusy = !OnceC && !DeathC && !DodgeC && (BlockPose > 0.05f || (ActWeight() > 0.f && !bActClip) || (bCharging && !bChargeClip) || SheatheAnim >= 0.f);
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);

@@ -146,6 +146,8 @@ public:
 	int32 CurrentSlot = -1;
 	/** Set by LoadFromSlot: the next hero appears at the saved crystal. */
 	bool bSpawnAtCrystal = false;
+	/** v0.7.8 (dev): CMLayoutReload puts the hero back here after rebuilding the area. */
+	bool bDevReload = false; FVector DevReloadAt = FVector::ZeroVector; float DevReloadYaw = 0.f;
 	/** The title screen shows once, at startup. */
 	bool bTitleDone = false;
 	/** Set by Return to Title: the title opens on the next level even when -NoTitle was given. */

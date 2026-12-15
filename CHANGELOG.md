@@ -6,8 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Work toward **0.8.0**: more refinement of the hero's model and moves, the puppy's moves, cutscenes
-and the story.
+## [0.7.8] - in progress
+
+The next step after 0.7.7 (the dev test build says 0.7.8-dev). Still to come on the way to
+**0.8.0**: the final town layout and the open world (no more loading between town and meadow),
+more refinement of the hero's and the puppy's moves, cutscenes and the story.
 
 ### Added
 - **The puppy wheel:** Interact by the puppy opens a ring of seven choices over the running game
@@ -43,6 +46,21 @@ and the story.
 ### Changed
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
+
+- **Leafy trees rustle**: the round broadleaf trees' crowns are now their own meshes. They shiver
+  in the wind (more in the gusts), drop a leaf now and then, and shake a few leaves loose when the
+  hero, the puppy or an enemy pushes past (`cm.Tree.Crowns 0` builds them the old way).
+- **Grass blade tufts**: little patches of 3 or 4 single blades, short ones a bit taller than the
+  one-block tufts and tall ones a bit taller than the tall grass, along the edges of tall grass,
+  trees, rocks, fences and paths, and now and then in the open (`cm.Grass.Tufts 0` turns them off).
+- **Town Layout Editor hook** (development and test builds only): the game reads
+  `<Region>.cmlayout.json` (format cm-layout v1) from `cm.Layout.ExchangeDir` (default
+  `F:/Crystal Memoria Claude/layout`) when a map loads and applies it before anything is built:
+  objects moved, turned or deleted (a building's footprint is lifted out, the ground round it filled
+  in, and it is set down level at its new place, with the people inside), and the editor's
+  suggestion boxes drawn as translucent coloured boxes with their labels (`cm.Layout.ShowSuggestions
+  0` hides them). `CMLayoutReload` re-reads the file and rebuilds the area where you stand,
+  `CMLayoutInfo` lists what was applied. The town map in the pause menu shows the layout too.
 
 ### Fixed
 - After waking up he could stay lying flat (or tipped back) while walking and fighting: a clip that

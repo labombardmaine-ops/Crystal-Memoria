@@ -1,4 +1,5 @@
 #include "Game/CMMenu.h"
+#include "World/CMLayout.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
@@ -1550,6 +1551,7 @@ void UCMMenu::LoadWorld()
 				UE_LOG(LogCrystal, Warning, TEXT("Menu: world region %s: %s"), *P[0], *Err);
 				continue;
 			}
+			CMLayout::Apply(R.Tiles, P[0], nullptr, false); // the map shows the layout editor's town too
 			// Memory Crystals: one marker per cluster of 'Y' tiles.
 			for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
 				for (int32 TX = 0; TX < R.Tiles.Width; ++TX)

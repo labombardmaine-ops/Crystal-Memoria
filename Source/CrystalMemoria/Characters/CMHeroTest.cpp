@@ -21,6 +21,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "World/CMLayout.h"
+#include "World/CMLife.h"
 #include "Misc/Paths.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
@@ -1567,6 +1570,112 @@ void ACMHero::CMTest071(int32 Which)
 			T->Steps.Add(Wait(2.5f));
 		}
 		T->Steps.Add([SleepAfter, SnugAfter](float) { if (SleepAfter) { SleepAfter->Set(30.f, ECVF_SetByConsole); } if (SnugAfter) { SnugAfter->Set(10.f, ECVF_SetByConsole); } return true; });
+	}
+	else if (Which == 17)
+	{
+		// --- Leafy trees: round crowns of their own that rustle, drop a leaf now and then, and a few
+		// more when someone pushes past. Run in the Meadow. ---
+		ACMTreeSway* Sway = nullptr;
+		for (TActorIterator<ACMTreeSway> It(GetWorld()); It; ++It) { Sway = *It; }
+		TSharedRef<FVector> Tree = MakeShared<FVector>(FVector::ZeroVector);
+		TSharedRef<FRotator> Rot0 = MakeShared<FRotator>();
+		TSharedRef<int32> Brushed0 = MakeShared<int32>(0), Wind0 = MakeShared<int32>(0);
+		TWeakObjectPtr<ACMTreeSway> WSway(Sway);
+		T->Steps.Add([this, T, WSway, Tree, Wind0](float) {
+			T->Check(WSway.IsValid() && WSway->NumBroadleaf() > 20, FString::Printf(TEXT("broadleaf crowns are their own meshes (%d of %d trees)"), WSway.IsValid() ? WSway->NumBroadleaf() : 0, WSway.IsValid() ? WSway->Num() : 0));
+			if (!WSway.IsValid() || !WSway->NearestBroadleaf(GetActorLocation(), *Tree)) return true;
+			*Wind0 = WSway->LeavesWind;
+			// Stand back from it, looking at it.
+			const FVector Back = (GetActorLocation() - *Tree).GetSafeNormal2D();
+			SetActorLocation(FVector(Tree->X, Tree->Y, GetActorLocation().Z) + (Back.IsNearlyZero() ? FVector(-1, 0, 0) : Back) * 320.f + FVector(0, 0, 200.f), false, nullptr, ETeleportType::TeleportPhysics);
+			CMZoom(1);
+			return true; });
+		T->Steps.Add(Wait(1.0f));
+		T->Steps.Add([this, T, WSway, Tree, Rot0](float Tm) {
+			// Does the crown move by itself? Sample its turn over a second.
+			UProceduralMeshComponent* M = nullptr; float Best = MAX_flt;
+			if (WSway.IsValid()) { for (UActorComponent* C : WSway->GetComponents()) { if (UProceduralMeshComponent* P = Cast<UProceduralMeshComponent>(C)) { const float D = FVector::DistSquared2D(P->GetComponentLocation(), *Tree); if (D < Best) { Best = D; M = P; } } } }
+			if (!M) { T->Check(false, TEXT("the crown's mesh")); return true; }
+			if (Tm < 0.01f)
+			{
+				*Rot0 = M->GetRelativeRotation();
+				const FVector O = M->Bounds.Origin - *Tree;
+				UE_LOG(LogCrystal, Log, TEXT("T071   crown pivot %s, bounds centre offset %s, extent %s, hero %s"), *Tree->ToString(), *O.ToString(), *M->Bounds.BoxExtent.ToString(), *(GetActorLocation() - *Tree).ToString());
+				return false;
+			}
+			if (Tm < 0.6f) return false;
+			const float Moved = FMath::Abs(M->GetRelativeRotation().Pitch - Rot0->Pitch) + FMath::Abs(M->GetRelativeRotation().Roll - Rot0->Roll) + FMath::Abs(M->GetRelativeRotation().Yaw - Rot0->Yaw);
+			T->Check(Moved > 0.05f && Moved < 4.f, FString::Printf(TEXT("the crown rustles a little in the wind (%.2f deg in 0.6 s)"), Moved));
+			return true; });
+		// Brush past it, close by the trunk, at a run.
+		T->Steps.Add([this, WSway, Tree, Brushed0](float) {
+			*Brushed0 = WSway.IsValid() ? WSway->LeavesBrushed : 0;
+			const FVector Dir(1, 0, 0);
+			SetActorLocation(FVector(Tree->X, Tree->Y, GetActorLocation().Z) - Dir * 260.f + FVector(0, 70.f, 150.f), false, nullptr, ETeleportType::TeleportPhysics);
+			return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this](float Tm) {
+			GetCharacterMovement()->Velocity = FVector(420.f, 0, GetCharacterMovement()->Velocity.Z);
+			AddMovementInput(FVector(1, 0, 0), 1.f);
+			if (Tm > 0.35f && Tm < 0.45f) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T17") / TEXT("brush_0.png")), false, false); }
+			return Tm > 1.3f; });
+		for (int32 K = 1; K <= 3; ++K)
+		{
+			T->Steps.Add(Wait(0.35f));
+			T->Steps.Add([K](float) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T17") / FString::Printf(TEXT("brush_%d.png"), K)), false, false); return true; });
+		}
+		T->Steps.Add([T, WSway, Brushed0](float) {
+			const int32 N = WSway.IsValid() ? WSway->LeavesBrushed - *Brushed0 : 0;
+			T->Check(N > 0, FString::Printf(TEXT("brushing past shakes leaves loose (%d times)"), N)); return true; });
+		// Leaves fall on their own too: give the wood half a minute.
+		T->Steps.Add([WSway, Wind0](float Tm) { return (WSway.IsValid() && WSway->LeavesWind > *Wind0) || Tm > 30.f; });
+		T->Steps.Add([T, WSway, Wind0](float) {
+			const int32 N = WSway.IsValid() ? WSway->LeavesWind - *Wind0 : 0;
+			T->Check(N > 0, FString::Printf(TEXT("a leaf falls on its own now and then (%d so far)"), N)); return true; });
+	}
+	else if (Which == 16)
+	{
+		// --- The Town Layout Editor's file (cm-layout v1), applied to a fresh copy of the town map:
+		// a building moved and turned, a lamp deleted, a sign moved with its text, a stale ref
+		// skipped, a suggestion read, and a fingerprint from another map file still applies. ---
+		T->Steps.Add([T](float) {
+			const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("LayoutTest"));
+			const FString Json = TEXT(R"({"format":"cm-layout","version":1,"tool":"test","savedAt":"now","region":"Tidewell",
+				"baseMap":{"file":"Tidewell.txt","size":[100,100],"fingerprint":"deadbeef"},"frame":{"units":"tile","tileSize_cm":100,"origin":[0,0],"axes":"x east, y south"},
+				"changes":[
+				 {"op":"move","name":"Home 1","ref":{"section":"props","type":"Building","rect":[40,36,46,40]},"to":{"rect":[80,80,84,86],"turn":90}},
+				 {"op":"delete","name":"a lamp","ref":{"section":"spawns","type":"Lamp","tile":[39,55]}},
+				 {"op":"move","name":"gate sign","ref":{"section":"spawns","type":"Sign","tile":[72,63]},"also":[{"section":"props","type":"SignText","rect":[72,63,72,63]}],"to":{"tile":[73,63],"turn":45}},
+				 {"op":"delete","name":"ghost","ref":{"section":"spawns","type":"Lamp","tile":[1,1]}}],
+				"suggestions":[{"id":"s1","label":"Fountain","note":"here?","center":[47.5,60.5],"size":[3,3],"turn":0,"color":"#33aaff"}]})");
+			FFileHelper::SaveStringToFile(Json, *(Dir / TEXT("Tidewell.cmlayout.json")));
+			IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Layout.ExchangeDir"));
+			const FString Was = V->GetString();
+			V->Set(*Dir, ECVF_SetByConsole);
+			FCMTileMap M0, M; FString Err;
+			M0.LoadFromFile(FCMTileMap::MapDataPath(TEXT("Tidewell")), Err); M.LoadFromFile(FCMTileMap::MapDataPath(TEXT("Tidewell")), Err);
+			TArray<CMLayout::FSuggestion> Sug;
+			const bool bOk = CMLayout::Apply(M, TEXT("Tidewell"), &Sug, true);
+			V->Set(*Was, ECVF_SetByConsole);
+			T->Check(bOk, TEXT("the layout file is read"));
+			auto CountH = [](const FCMTileMap& Mp, FIntPoint A, FIntPoint B) { int32 N = 0; for (int32 Y = A.Y; Y <= B.Y; ++Y) for (int32 X = A.X; X <= B.X; ++X) { N += Mp.TerrainAt(X, Y) == 'H'; } return N; };
+			const int32 Old = CountH(M0, { 40, 36 }, { 46, 40 });
+			const FCMPropEntry* B = M.Props.FindByPredicate([](const FCMPropEntry& P) { return P.Get(TEXT("name")) == TEXT("Home 1"); });
+			T->Check(B && B->Min == FIntPoint(80, 80) && B->Max == FIntPoint(84, 86), TEXT("Home 1's props line has its new, turned rect"));
+			T->Check(CountH(M, { 40, 36 }, { 46, 40 }) == 0 && CountH(M, { 80, 80 }, { 84, 86 }) == Old && Old > 0, FString::Printf(TEXT("its footprint moved: %d house tiles at the new place, none left at the old"), CountH(M, { 80, 80 }, { 84, 86 })));
+			bool bGround = true; for (int32 Y = 36; Y <= 40; ++Y) for (int32 X = 40; X <= 46; ++X) { const TCHAR C = M.TerrainAt(X, Y); bGround &= C == 'G' || C == 'g' || C == 'T' || C == 'P' || C == 'D' || C == 'S' || C == 'V'; }
+			T->Check(bGround, TEXT("the old footprint is ground again"));
+			T->Check(!M.Spawns.ContainsByPredicate([](const FCMSpawnEntry& E) { return E.Type == TEXT("Lamp") && E.Tile == FIntPoint(39, 55); }) && M.Spawns.Num() == M0.Spawns.Num() - 1, TEXT("the lamp is deleted (and nothing else)"));
+			const FCMSpawnEntry* S = M.Spawns.FindByPredicate([](const FCMSpawnEntry& E) { return E.Type == TEXT("Sign") && E.Tile == FIntPoint(73, 63); });
+			T->Check(S && FMath::IsNearlyEqual(S->Turn, 45.f), TEXT("the sign moved one tile east and turned 45"));
+			T->Check(M.FindPropAt(TEXT("SignText"), FIntPoint(73, 63)) != nullptr && M.FindPropAt(TEXT("SignText"), FIntPoint(72, 63)) == nullptr, TEXT("its text went with it"));
+			T->Check(Sug.Num() == 1 && Sug[0].Label == TEXT("Fountain") && Sug[0].Size == FVector2D(3, 3), TEXT("the suggestion box is read"));
+			const TArray<FString>& R = CMLayout::LastReport();
+			T->Check(R.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("skipped 'ghost'")); }), TEXT("a ref that is not in the map is skipped and reported"));
+			T->Check(R.ContainsByPredicate([](const FString& L) { return L.StartsWith(TEXT("WARNING")); }), TEXT("a different fingerprint warns but still applies"));
+			FString Text; FFileHelper::LoadFileToString(Text, *FCMTileMap::MapDataPath(TEXT("Tidewell")));
+			UE_LOG(LogCrystal, Log, TEXT("T071   Tidewell.txt fingerprint %s"), *CMLayout::Fingerprint(Text));
+			return true; });
 	}
 	else if (Which == 15)
 	{

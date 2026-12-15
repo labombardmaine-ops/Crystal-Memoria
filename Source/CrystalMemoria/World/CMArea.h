@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "World/CMTileMap.h"
+#include "World/CMLayout.h"
 #include "CMArea.generated.h"
 
 class UProceduralMeshComponent;
@@ -116,6 +117,8 @@ public:
 	 */
 	FVector SnapToCrystal(const FVector& Respawn) const;
 	const FCMTileMap& GetMap() const { return Map; }
+	/** v0.7.8: the Town Layout Editor's suggestion boxes for this area (dev and test builds). */
+	TArray<CMLayout::FSuggestion> LayoutSuggestions;
 	const TArray<CMWorld::FHouse>& GetHouses() const { return Houses; }
 
 	/** Builds the terrain once (safe to call repeatedly). */

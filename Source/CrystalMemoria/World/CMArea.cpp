@@ -1,4 +1,8 @@
 #include "World/CMArea.h"
+#include "World/CMLayout.h"
+
+static TAutoConsoleVariable<int32> CVarTreeCrowns(TEXT("cm.Tree.Crowns"), 1, TEXT("v0.7.8: broadleaf crowns as their own rustling meshes (0 = built into the terrain as before, for comparisons). Read when an area loads."));
+static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEXT("v0.7.8: little patches of single grass blades on the grass (0 = off, for before/after pictures)."));
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
 #include "Game/CMGameInstance.h"
@@ -1433,10 +1437,15 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 		G.Box(CX - 1, CY - 1, Z, CX, CY, Z + 1, CMPal::Pine1);
 	}
 
-	/** A round broadleaf tree: a thick trunk with two branches and a lumpy canopy of leaf blobs. */
-	void BuildBroadleaf(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed)
+	/**
+	 * A round broadleaf tree: a thick trunk with two branches and a lumpy canopy of leaf blobs.
+	 * v0.7.8: bTrunk / bCanopy build either part on its own (the canopy rustles as its own mesh).
+	 */
+	void BuildBroadleaf(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed, bool bTrunk = true, bool bCanopy = true)
 	{
 		const int32 TrunkH = 7 + (Seed % 3);
+		if (bTrunk)
+		{
 		G.Box(CX - 1, CY - 1, Z0, CX, CY, Z0 + TrunkH, CMPal::Trunk);
 		G.Box(CX - 2, CY - 1, Z0, CX + 1, CY, Z0, CMPal::Trunk); // root flare
 		G.Box(CX - 1, CY - 2, Z0, CX, CY + 1, Z0, CMPal::Trunk);
@@ -1446,6 +1455,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 			G.Set(CX + 1 + I, CY, Z0 + TrunkH - 3 + I, CMPal::BarkLight);
 			G.Set(CX - 2 - I, CY - 1, Z0 + TrunkH - 2 + I, CMPal::BarkLight);
 		}
+		}
+		if (!bCanopy) return;
 		const int32 CZ = Z0 + TrunkH + 2;
 		const float Blobs[5][4] = { { 0, 0, 1.5f, 5.8f }, { 3.5f, 1, 0, 4.2f }, { -3.5f, -1, 0.5f, 4.4f }, { 0.5f, 3.5f, -0.5f, 4.f }, { -0.5f, -3.5f, 0, 4.f } };
 		for (const auto& B : Blobs)
@@ -1462,6 +1473,27 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						const uint8 Col = Z < BZ - R * 0.4f ? CMPal::LeafDark : N < 0.45f ? CMPal::Leaf0 : N < 0.8f ? CMPal::Leaf1 : CMPal::Leaf2;
 						G.Set(X, Y, Z, Col);
 					}
+		}
+	}
+
+	/**
+	 * v0.7.8: a little patch of 3 or 4 single grass blades, to soften edges: short ones a bit taller
+	 * than the one-block tufts, tall ones a bit taller than the tall grass.
+	 */
+	void BuildBladeTuft(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed, bool bTall)
+	{
+		static const int32 Spots[6][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { -1, 1 }, { 1, -1 }, { -1, 0 } };
+		const int32 N = 3 + (int32)(Seed % 2);
+		const int32 First = (Seed >> 2) % 6;
+		for (int32 I = 0; I < N; ++I)
+		{
+			const int32* S = Spots[(First + I * 2) % 6];
+			const uint32 H = CMHash(CX + S[0], CY + S[1], 7, Seed);
+			const int32 BladeH = bTall ? 6 + (int32)(H % 2) - (I == N - 1 ? 1 : 0) : 2 + (int32)((H >> 3) % 2 == 0 && I == 0);
+			for (int32 Z = 0; Z < BladeH; ++Z)
+			{
+				G.Set(CX + S[0], CY + S[1], Z0 + Z, Z == BladeH - 1 ? CMPal::GrassTip : (Z < BladeH / 2 ? CMPal::GrassDark0 : CMPal::GrassDark1));
+			}
 		}
 	}
 
@@ -2204,6 +2236,27 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					if ((bNearCliff && R < 0.06f) || (bFreshwater && !bNearWater && R < 0.014f)) { /* a gatherable crystal cluster (ACMShardCluster) */ }
 					else if (!bNearWater && R > 0.06f && R < 0.095f) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
 					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
+					else
+					{
+						// v0.7.8: blade tufts where grass meets something: tall ones by the tall grass, short
+						// ones by trees, rocks, fences, walls and path edges, now and then out in the open.
+						bool bByTall = false, bByEdge = false;
+						for (int32 D = 0; D < 8; ++D)
+						{
+							static const int32 N8[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 } };
+							const TCHAR NT = Map.TerrainAt(TX + N8[D][0], TY + N8[D][1]);
+							bByTall |= NT == 'T';
+							bByEdge |= NT == 'E' || NT == 'O' || NT == 'F' || NT == 'H' || NT == 'Q' || NT == 'M' || NT == 'D' || NT == 'P' || NT == 'R';
+						}
+						const float RT = CMHash01(TX, TY, 11, 151);
+						const bool bTall = bByTall && RT < 0.45f;
+						static IConsoleVariable* Tufts = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Grass.Tufts"));
+						if ((!Tufts || Tufts->GetInt() != 0) && (bTall || (bByTall && RT < 0.7f) || (bByEdge && RT < 0.22f) || RT < 0.025f))
+						{
+							const uint32 TS = CMHash(TX, TY, 12, 157);
+							BuildBladeTuft(C.Decor, TX * TileVoxels + 1 + (int32)(TS % 6) - OX, TY * TileVoxels + 1 + (int32)((TS >> 4) % 6) - OY, SZ0, TS, bTall);
+						}
+					}
 					continue;
 				}
 				if (T != 'E' && T != 'O') continue;
@@ -2214,7 +2267,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 				if (T == 'E')
 				{
 					const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
-					if ((Seed >> 8) % 5 < 2) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed); }
+					// v0.7.8: only the trunk is terrain; the leafy crown rustles on its own (SpawnSwayTrees).
+					if ((Seed >> 8) % 5 < 2) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed, true, CVarTreeCrowns.GetValueOnAnyThread() == 0); }
 					else
 					{
 						// Only the trunk is terrain; the canopy sways on its own (SpawnSwayTrees).
@@ -2321,6 +2375,8 @@ bool ACMArea::LoadMap()
 		UE_LOG(LogCrystal, Error, TEXT("ACMArea: %s"), *Error);
 		return false;
 	}
+	// v0.7.8 (dev and test builds): the Town Layout Editor's edits, before anything is built.
+	CMLayout::Apply(Map, MapName, &LayoutSuggestions, true);
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		if (E.Type == TEXT("Start")) { StartTile = E.Tile; }
@@ -2976,6 +3032,16 @@ void ACMArea::BeginPlay()
 	Super::BeginPlay();
 	EnsureBuilt();
 	SpawnAll();
+#if !UE_BUILD_SHIPPING
+	// The layout editor's suggestion boxes.
+	for (const CMLayout::FSuggestion& S : LayoutSuggestions)
+	{
+		const FIntPoint T(FMath::FloorToInt(S.Center.X), FMath::FloorToInt(S.Center.Y));
+		const FVector Ground = GetActorLocation() + FVector(S.Center.X * TileSize, S.Center.Y * TileSize, Map.HeightAt(T.X, T.Y) * LevelHeight);
+		FActorSpawnParameters P; P.Owner = this;
+		if (ACMLayoutBox* B = GetWorld()->SpawnActor<ACMLayoutBox>(ACMLayoutBox::StaticClass(), FTransform(Ground), P)) { B->Setup(S, Ground); }
+	}
+#endif
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 	{
 		if (GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(MapName), 1.5f); }
@@ -3007,6 +3073,23 @@ void ACMArea::SpawnTownFolk()
 	SpawnSwayTrees();
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
+		// v0.7.8: a spawn the layout editor turned: whatever this line spawns turns about its tile.
+		struct FTurnSpawned
+		{
+			UWorld* W; float Turn; FVector Pivot; FDelegateHandle H; TArray<TWeakObjectPtr<AActor>> Got;
+			~FTurnSpawned()
+			{
+				if (!H.IsValid()) return;
+				W->RemoveOnActorSpawnedHandler(H);
+				const FQuat Q = FRotator(0.f, Turn, 0.f).Quaternion();
+				for (const TWeakObjectPtr<AActor>& A : Got)
+				{
+					if (!A.IsValid() || A->GetAttachParentActor()) continue;
+					A->SetActorLocationAndRotation(Pivot + Q.RotateVector(A->GetActorLocation() - Pivot), Q * A->GetActorQuat());
+				}
+			}
+		} TurnSpawned{ World, E.Turn, TileToWorld(E.Tile) };
+		if (E.Turn != 0.f) { TurnSpawned.H = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([&TurnSpawned](AActor* A) { TurnSpawned.Got.Add(A); })); }
 		const FString Type = E.Type.ToString();
 		if (Type == TEXT("Sign"))
 		{
@@ -3742,14 +3825,26 @@ void ACMArea::SpawnSwayTrees()
 		{
 			if (Map.TerrainAt(TX, TY) != 'E') continue;
 			const uint32 Seed = CMHash(TX, TY, 0, 53);
-			if ((Seed >> 8) % 5 < 2) continue; // a broadleaf
 			const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
 			const int32 Z0 = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
+			if ((Seed >> 8) % 5 < 2 && CVarTreeCrowns.GetValueOnAnyThread() == 0) continue;
+			if ((Seed >> 8) % 5 < 2)
+			{
+				// v0.7.8: a broadleaf's crown, pivoting where the branches leave the trunk.
+				const int32 TrunkH = 7 + (Seed % 3);
+				FCMVoxelGrid G(26, 26, 18);
+				// Built with its crown centre (Z0 + TrunkH + 2 in the tree's own frame) at grid z 7, so the
+				// whole crown (about 6 below to 7 above it) fits; it pivots at grid z 4, among the branches.
+				BuildBroadleaf(G, 13, 13, 5 - TrunkH, Seed, false, true);
+				const FVector Loc = GetActorLocation() + FVector((TX * TileVoxels + TileVoxels / 2 + JX) * VoxelSize, (TY * TileVoxels + TileVoxels / 2 + JY) * VoxelSize, (Z0 + TrunkH - 1 - BaseZ) * VoxelSize);
+				Sway->AddTree(G, FVector(13.f, 13.f, 4.f), Loc, VoxelSize, VoxelMaterial, true);
+				continue;
+			}
 			FCMVoxelGrid G(14, 14, 26);
 			BuildTree(G, 7, 7, 0, Seed);
 			for (int32 Z = 0; Z < 3; ++Z) for (int32 Y = 0; Y < 14; ++Y) for (int32 X = 0; X < 14; ++X) { G.Set(X, Y, Z, CMPal::Empty); }
 			const FVector Loc = GetActorLocation() + FVector((TX * TileVoxels + TileVoxels / 2 + JX) * VoxelSize, (TY * TileVoxels + TileVoxels / 2 + JY) * VoxelSize, (Z0 + 3 - BaseZ) * VoxelSize);
 			Sway->AddTree(G, FVector(7.f, 7.f, 3.f), Loc, VoxelSize, VoxelMaterial);
 		}
-	UE_LOG(LogCrystal, Log, TEXT("Swaying evergreens: %d"), Sway->Num());
+	UE_LOG(LogCrystal, Log, TEXT("Swaying trees: %d (%d broadleaf crowns)"), Sway->Num(), Sway->NumBroadleaf());
 }

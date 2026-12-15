@@ -7,6 +7,8 @@ struct FCMSpawnEntry
 {
 	FName Type;
 	FIntPoint Tile;
+	/** v0.7.8: extra turn in degrees, clockwise from above (only the Town Layout Editor sets it). */
+	float Turn = 0.f;
 };
 
 /**

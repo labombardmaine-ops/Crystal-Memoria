@@ -1,4 +1,6 @@
 #include "Game/CMPlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "World/CMLayout.h"
 #include "RHIStats.h"
 #include "Components/LightComponent.h"
 #include "DynamicRHI.h"
@@ -61,6 +63,35 @@ bool ACMPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		}
 	}
 	return Super::InputKey(Params);
+}
+
+void ACMPlayerController::CMLayoutReload()
+{
+#if !UE_BUILD_SHIPPING
+	UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	ACMHero* Hero = Cast<ACMHero>(GetPawn());
+	if (!GI || !GM || !GM->GetArea() || !Hero) return;
+	Hero->SaveState(GI->HeroState);
+	GI->bDevReload = true;
+	GI->DevReloadAt = Hero->GetActorLocation();
+	GI->DevReloadYaw = Hero->GetActorRotation().Yaw;
+	GI->CameFromArea = NAME_None;
+	UE_LOG(LogCrystal, Log, TEXT("Layout: reloading %s"), *GM->GetArea()->MapName);
+	UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("L_%s"), *GM->GetArea()->MapName)));
+#endif
+}
+
+void ACMPlayerController::CMLayoutInfo()
+{
+	const TArray<FString>& R = CMLayout::LastReport();
+	if (R.Num() == 0) { UE_LOG(LogCrystal, Log, TEXT("Layout: no layout file applied (folder %s)"), *CMLayout::ExchangeDir()); }
+	for (const FString& L : R) { UE_LOG(LogCrystal, Log, TEXT("Layout info: %s"), *L); }
+	if (GEngine)
+	{
+		for (int32 I = R.Num() - 1; I >= 0; --I) { GEngine->AddOnScreenDebugMessage(-1, 15.f, FColor::Cyan, R[I]); }
+		if (R.Num() == 0) { GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Cyan, FString::Printf(TEXT("No layout file applied (folder %s)"), *CMLayout::ExchangeDir())); }
+	}
 }
 
 void ACMPlayerController::CMMenu(int32 Tab) { if (UCMMenu* M = GetMenu()) { M->OpenPause(Tab); } }

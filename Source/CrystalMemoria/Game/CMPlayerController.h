@@ -27,6 +27,10 @@ public:
 	// --- Developer console commands for test runs (also usable via -ExecCmds="...") ---
 	/** Opens the pause menu on a tab: 0 Equipment, 1 Map, 2 Files, 3 Options. */
 	UFUNCTION(Exec) void CMMenu(int32 Tab = 0);
+	/** v0.7.8 (dev): re-read the Town Layout Editor's file and rebuild this area, keeping the hero where he is. */
+	UFUNCTION(Exec) void CMLayoutReload();
+	/** v0.7.8 (dev): list what the layout file changed in this area. */
+	UFUNCTION(Exec) void CMLayoutInfo();
 	/** Sends a key press to the open menu, e.g. CMMenuKey Down. */
 	UFUNCTION(Exec) void CMMenuKey(FName Key);
 	UFUNCTION(Exec) void CMUpdates(int32 View = 0);

@@ -199,8 +199,18 @@ class CRYSTALMEMORIA_API ACMTreeSway : public AActor
 public:
 	ACMTreeSway();
 	/** Adds a canopy (grid pivot at its trunk's centre, canopy base) at a world location. */
-	void AddTree(const struct FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, class UMaterialInterface* Mat);
+	void AddTree(const struct FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VoxelSize, class UMaterialInterface* Mat, bool bBroadleaf = false);
 	int32 Num() const { return Trees.Num(); }
+	int32 NumBroadleaf() const { return Trees.FilterByPredicate([](const FTree& T) { return T.bBroadleaf; }).Num(); }
+	/** Leaves fallen so far (for tests): from the wind, and from someone brushing past. */
+	int32 LeavesWind = 0, LeavesBrushed = 0;
+	/** The broadleaf crown nearest a point (its pivot), for tests. */
+	bool NearestBroadleaf(const FVector& P, FVector& Out) const
+	{
+		float Best = MAX_flt;
+		for (const FTree& T : Trees) { const float D = FVector::DistSquared2D(T.Loc, P); if (T.bBroadleaf && D < Best) { Best = D; Out = T.Loc; } }
+		return Best < MAX_flt;
+	}
 protected:
 	virtual void Tick(float DeltaSeconds) override;
 private:
@@ -210,7 +220,11 @@ private:
 		FVector Loc;
 		float Phase = 0.f, Rate = 1.f;
 		FVector2D Lean = FVector2D::ZeroVector, LeanVel = FVector2D::ZeroVector; // degrees (pitch-ish, roll-ish)
+		/** v0.7.8: a round leafy crown: it rustles, drops a leaf now and then, and more when brushed. */
+		bool bBroadleaf = false;
+		float NextLeaf = 0.f, BrushCool = 0.f;
 	};
+	void DropLeaves(const FTree& T, int32 Count, const FVector2D& Push);
 	TArray<FTree> Trees;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;

@@ -131,7 +131,11 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 			T.SetLocation(GI->CrystalRespawn);
 		}
 	}
+	// v0.7.8 (dev): CMLayoutReload rebuilt the area; put the hero back where he stood.
+	const bool bDevReload = GI && GI->bDevReload;
+	if (bDevReload) { GI->bDevReload = false; T = FTransform(FRotator::ZeroRotator, GI->DevReloadAt); }
 	APawn* Pawn = SpawnDefaultPawnAtTransform(NewPlayer, T);
+	if (ACMHero* Hero = Cast<ACMHero>(Pawn); Hero && bDevReload) { Hero->SetFacingYaw(GI->DevReloadYaw); return Pawn; }
 	// v0.8: arriving from another area may face a set way (Tidewell: west, out of the gate tunnel into town).
 	float Yaw = 0.f;
 	if (ACMHero* Hero = Cast<ACMHero>(Pawn); Hero && GI && !bFromSave && A->GetArrivalYaw(GI->CameFromArea, Yaw)) 

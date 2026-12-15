@@ -950,7 +950,7 @@ ACMTreeSway::ACMTreeSway()
 	RootComponent = Root;
 }
 
-void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VSize, UMaterialInterface* Mat)
+void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, const FVector& Location, float VSize, UMaterialInterface* Mat, bool bBroadleaf)
 {
 	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Canopy%d"), Trees.Num()));
 	M->SetupAttachment(Root);
@@ -964,8 +964,31 @@ void ACMTreeSway::AddTree(const FCMVoxelGrid& Grid, const FVector& PivotVoxel, c
 	T.Loc = Location;
 	T.Phase = FMath::Frac(Location.X * 0.00137f + Location.Y * 0.00071f) * 2.f * PI * 3.f;
 	T.Rate = 0.8f + 0.4f * FMath::Frac(Location.X * 0.0031f - Location.Y * 0.0027f);
+	T.bBroadleaf = bBroadleaf;
+	T.NextLeaf = FMath::FRandRange(2.f, 40.f);
 	Trees.Add(T);
 	Meshes.Add(M);
+}
+
+void ACMTreeSway::DropLeaves(const FTree& T, int32 Count, const FVector2D& Push)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	static const uint8 Leaves[4] = { CMPal::Leaf0, CMPal::Leaf1, CMPal::Leaf2, CMPal::LeafDark };
+	for (int32 I = 0; I < Count; ++I)
+	{
+		// From the underside of the crown, drifting down slowly and tumbling as they go.
+		const float A = FMath::FRandRange(0.f, 2.f * PI), R = FMath::FRandRange(20.f, 105.f);
+		FCMVoxelParticle P;
+		P.Location = T.Loc + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, FMath::FRandRange(-10.f, 40.f));
+		P.Velocity = FVector(Push.X + FMath::FRandRange(-30.f, 30.f), Push.Y + FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-10.f, 25.f));
+		P.Color = Pal[Leaves[FMath::RandRange(0, 3)]];
+		P.Size = FMath::FRandRange(5.f, 7.5f);
+		P.Life = FMath::FRandRange(4.f, 6.f); P.FadeStart = 0.8f;
+		P.Gravity = 70.f; P.Drag = 1.1f; P.SpinSpeed = FMath::FRandRange(120.f, 320.f); P.bBounce = false;
+		FX->Add(P);
+	}
 }
 
 void ACMTreeSway::Tick(float DeltaSeconds)
@@ -992,13 +1015,27 @@ void ACMTreeSway::Tick(float DeltaSeconds)
 		{
 			const FVector D = C->GetActorLocation() - T.Loc;
 			const float R = FVector(D.X, D.Y, 0.f).Size();
-			const float Reach = 85.f + C->GetSimpleCollisionRadius();
+			const float Reach = (T.bBroadleaf ? 110.f : 85.f) + C->GetSimpleCollisionRadius();
 			if (R > Reach || R < 1.f) continue;
 			const float Speed = C->GetVelocity().Size2D();
 			if (Speed < 20.f) continue;
 			const FVector2D Away(-D.X / R, -D.Y / R);
 			const float Push = (1.f - R / Reach) * FMath::Min(Speed, 600.f) * 0.09f;
 			T.LeanVel += Away * Push * Dt * 60.f;
+			// Pushing through a leafy crown shakes a few leaves loose.
+			if (T.bBroadleaf && T.BrushCool <= 0.f && Push > 1.5f)
+			{
+				DropLeaves(T, 2 + FMath::RandRange(0, 2) + (Speed > 400.f ? 2 : 0), Away * 60.f);
+				LeavesBrushed++;
+				T.BrushCool = 0.5f;
+			}
+		}
+		T.BrushCool -= Dt;
+		// Now and then a single leaf lets go on its own.
+		if (T.bBroadleaf && (T.NextLeaf -= Dt) <= 0.f)
+		{
+			if (FVector::DistSquared2D(T.Loc, HL) < FMath::Square(2200.f)) { DropLeaves(T, 1, FVector2D(Gust * 25.f, Gust * 10.f)); LeavesWind++; }
+			T.NextLeaf = FMath::FRandRange(14.f, 45.f);
 		}
 		// Spring back to upright with a little wobble.
 		const FVector2D Acc = -T.Lean * 55.f - T.LeanVel * 4.f;
@@ -1009,7 +1046,15 @@ void ACMTreeSway::Tick(float DeltaSeconds)
 		const float W = Gust * (1.1f * FMath::Sin(Time * 0.9f * T.Rate + T.Phase) + 0.35f * FMath::Sin(Time * 2.3f * T.Rate + T.Phase * 1.7f));
 		const float Wy = Gust * 0.5f * FMath::Sin(Time * 0.7f * T.Rate + T.Phase * 0.6f);
 		// Lean.X tilts toward +X (pitch about Y), Lean.Y toward +Y (roll about X).
-		const float TiltX = T.Lean.X + W, TiltY = T.Lean.Y + Wy;
-		T.Mesh->SetRelativeRotation(FRotator(-TiltX, 0.f, TiltY));
+		float TiltX = T.Lean.X + W, TiltY = T.Lean.Y + Wy, Twist = 0.f;
+		if (T.bBroadleaf)
+		{
+			// A round crown on a thick trunk hardly leans in the wind, but its leaves rustle: a quick,
+			// small, uneven shiver, stronger in the gusts.
+			TiltX = T.Lean.X + W * 0.4f + Gust * 0.22f * (FMath::Sin(Time * 7.1f * T.Rate + T.Phase * 2.3f) + 0.6f * FMath::Sin(Time * 11.3f + T.Phase * 3.1f));
+			TiltY = T.Lean.Y + Wy * 0.4f + Gust * 0.18f * FMath::Sin(Time * 8.7f * T.Rate + T.Phase * 1.3f);
+			Twist = Gust * 0.35f * FMath::Sin(Time * 5.3f * T.Rate + T.Phase);
+		}
+		T.Mesh->SetRelativeRotation(FRotator(-TiltX, Twist, TiltY));
 	}
 }
