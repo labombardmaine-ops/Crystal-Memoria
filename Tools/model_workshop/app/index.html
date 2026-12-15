@@ -729,9 +729,29 @@ async function snapshot(which) {
 // ---------------------------------------------------------------------------------------
 const vid = n => 'v' + String(n).padStart(4, '0');
 const nextN = () => S.versions.reduce((a, v) => Math.max(a, v.n), -1) + 1;
+// A db document holds at most 256 KB, so a big model (like the Behemoth) is gzipped and
+// stored in pieces under the version: versions/vNNNN/chunks/cK, put back together on load.
+const CHUNK = 180000, BIG = 200000;
+async function packModel(text) {
+  if (typeof CompressionStream === 'undefined') return { enc: 'raw', s: text };
+  const u = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return { enc: 'gz64', s: btoa(bin) };
+}
+async function unpackModel(enc, s) {
+  if (enc !== 'gz64') return s;
+  const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
 async function saveVersion(id, v) {
-  if (S.db) await S.db.doc('models/' + id + '/versions/' + vid(v.n)).set(v);
-  else { (S.local.get(id) || S.local.set(id, []).get(id)).push(v); }
+  if (!S.db) { (S.local.get(id) || S.local.set(id, []).get(id)).push(v); return; }
+  const path = 'models/' + id + '/versions/' + vid(v.n), body = Object.assign({}, v); delete body.local;
+  if (typeof v.model === 'string' && v.model.length > BIG) {
+    const { enc, s } = await packModel(v.model), n = Math.ceil(s.length / CHUNK);
+    for (let k = 0; k < n; k++) await S.db.doc(path + '/chunks/c' + k).set({ k, s: s.slice(k * CHUNK, (k + 1) * CHUNK) });
+    body.model = null; body.modelChunks = n; body.modelEnc = enc;
+  }
+  await S.db.doc(path).set(body);
 }
 async function saveMeta(id, meta) {
   S.metas.set(id, Object.assign({}, S.metas.get(id) || {}, meta));
@@ -741,7 +761,16 @@ async function saveMeta(id, meta) {
 async function loadVersions(id) {
   if (!S.db) return (S.local.get(id) || []).slice();
   const snap = await S.db.collection('models/' + id + '/versions').orderBy('n').get();
-  return snap.docs.map(d => d.data());
+  return Promise.all(snap.docs.map(async d => {
+    const v = Object.assign({}, d.data());
+    if (v.modelChunks) {
+      const cs = await S.db.collection('models/' + id + '/versions/' + vid(v.n) + '/chunks').get();
+      const parts = cs.docs.map(c => c.data()).sort((a, b) => a.k - b.k);
+      if (parts.length === v.modelChunks) v.model = await unpackModel(v.modelEnc, parts.map(c => c.s).join(''));
+      else v.model = null; // pieces still arriving or lost: this version is skipped
+    }
+    return v;
+  }));
 }
 
 function status(meta) {
@@ -813,7 +842,8 @@ async function openModel(id, n) {
   S.cur = id; renderList();
   S.versions = await loadVersions(id);
   if (!S.versions.length) { toast('This model has no saved versions yet.'); return; }
-  const v = n != null ? S.versions.find(x => x.n === n) : S.versions[S.versions.length - 1];
+  const v = (n != null && S.versions.find(x => x.n === n && x.model)) || [...S.versions].reverse().find(x => x.model);
+  if (!v) { toast('This model\'s saved versions could not be read. Try again in a moment.'); return; }
   S.review = null; S.notes = []; S.pendingPin = null; renderNotes(); loadRef(id); loadRuns(id);
   setModel(C.decode(v.model), v.n);
   renderLog(); loadNotes(id);
@@ -1331,7 +1361,7 @@ $('reviewBtn').onclick = async () => {
     rev.n = S.viewN; rev.at = new Date().toISOString(); rev.cmp = S.cmp ? S.cmp.name : null;
     S.review = rev; renderReview();
     const v = S.versions.find(x => x.n === S.viewN && x.by !== 'chat');
-    if (v && S.db) { v.review = rev; const copy = Object.assign({}, v); delete copy.local; await S.db.doc('models/' + S.cur + '/versions/' + vid(v.n)).set(copy).catch(() => {}); }
+    if (v && S.db) { v.review = rev; await S.db.doc('models/' + S.cur + '/versions/' + vid(v.n)).update({ review: rev }).catch(() => {}); }
   } catch (err) {
     out.replaceChildren(); const d = document.createElement('div'); d.className = 'help';
     d.textContent = err.code === 'noimg' ? err.message : err.code === 'rate_limited' ? 'Claude is busy or your usage limit was reached. Try again in a little while.' : err.code === 'not_granted' ? 'Claude was not allowed for this page.' : err instanceof SyntaxError ? 'The review came back in a form the page could not read. Try again.' : 'Something went wrong. Try again.';
