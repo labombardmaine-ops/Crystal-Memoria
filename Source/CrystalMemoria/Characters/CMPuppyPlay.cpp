@@ -1090,8 +1090,10 @@ float ACMPuppy::BedYawFacing() const
 
 void ACMPuppy::SetupHome()
 {
-	const ACMArea* A = GetArea();
-	if (!A || A->MapName != TEXT("Tidewell")) { bHaveBed = false; return; }
+	// v0.7.9: home is in Tidewell wherever in the world the hero is.
+	const ACMGameMode* HomeGM = GetWorld() ? GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr;
+	const ACMArea* A = HomeGM ? HomeGM->AreaNamed(TEXT("Tidewell")) : nullptr;
+	if (!A) { bHaveBed = false; return; }
 	const CMWorld::FHouse* HH = A->GetHouses().FindByPredicate([](const CMWorld::FHouse& Hs) { return Hs.Interior == CMWorld::InteriorHero; });
 	if (!HH) { bHaveBed = false; return; }
 	// Just outside the door, a couple of tiles to its side.

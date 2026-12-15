@@ -2121,8 +2121,10 @@ void ACMCrystalSnapper::DeathBurst(const FCMHit& Hit)
 	FVector ChestAt = GetActorLocation() + FVector(0, 500.f, 0);
 	if (const ACMGameMode* GM = World->GetAuthGameMode<ACMGameMode>())
 	{
-		if (const ACMArea* Area = GM->GetArea())
+		// v0.7.9: the chest spot is in the boss's own region, wherever the hero is right now.
+		for (const ACMArea* Area : GM->GetAreas())
 		{
+			if (!Area || !Area->OwnsPoint(GetActorLocation())) continue;
 			if (const FCMSpawnEntry* E = Area->GetMap().FindSpawn(TEXT("BossChest"))) { ChestAt = Area->TileToWorld(E->Tile); }
 		}
 	}
