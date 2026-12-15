@@ -995,6 +995,10 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 		}
 		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HappyHop"), 10.f, TEXT("chest opened")); }
 	}
+	else if (ACMPuppy* Pup = Cast<ACMPuppy>(InteractTarget.Get()); Pup && PetWithClip(Pup))
+	{
+		// Petting with the PetaDog clip (without it, the plain reach below as before).
+	}
 	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
 	{
 		BodyYaw = (I->GetInteractPoint() - GetActorLocation()).Rotation().Yaw;

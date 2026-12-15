@@ -126,6 +126,10 @@ Later layers write over earlier ones, so for a face part the order is: face clip
 
 `CMAnimPlay <Clip>` plays a clip alone, as before. `CMAnimPlay <Rig> <Clip> base|overlay|face` plays it on that layer over the live game. `CMAnimPlay Hero None face` stops the face layer. `CMAnimPlay Puppy <Clip>` plays it on the puppy. In the Hero Animation Stage, **L** picks the layer and **Enter** plays the clip again.
 
+## Clip names come from the file name
+
+`Hero/Wave.cmanim.json` plays as the clip `Wave`, whatever `"name"` says inside the file. If the two differ, the log warns once: `cm-anim: <file> says its name is "<inside>"; it plays as Hero/<file name>`. To rename a move, rename its file.
+
 ## Clips the game plays at its own moments (each only if the clip exists)
 
 If a clip doesn't exist, the moment behaves exactly as before. The log says `Clip trigger: <Clip> played|absent (<why>)` and `Puppy reaction: <Clip> played|absent (<why>)`.
@@ -147,6 +151,8 @@ If a clip doesn't exist, the moment behaves exactly as before. The log says `Cli
   - PickUp (overlay, masked clips only): gold, hearts, potions and stuck arrows.
   - Fanfare1–4 (base, held): when the Snapper falls.
   - Cheer (base): on level up.
+- **Falling asleep:** after `cm.Sleep.After` seconds (default 30) of standing idle with no input, out of a fight (no enemy within 12 m), not in a dialogue, FallAsleep (base) plays and then Sleeping loops. Idle fidgets still play before that. Any input wakes him. Only Sleeping is needed; FallAsleep is skipped if it's missing. The puppy lies down for a nap beside him. Events: `Zzz` floats a little voxel "z" up from his face, `BubbleStart` grows a nose bubble that lasts until the clip's next `BubblePop`, which pops it.
+- **Petting the puppy:** with PetaDog (base), "Pet" kneels him facing the puppy, about 45 cm away (the clip's reach), and the puppy sits and stays for the clip's length. `Heart` events float a small voxel heart from the puppy's head. `StandUp` gives the puppy's HappyHop. Without the clip, petting is the quick reach it always was.
 
 **Puppy** (on its reaction layer, one at a time, each with a cooldown; never while it waits outside the Snapper's clearing)
 

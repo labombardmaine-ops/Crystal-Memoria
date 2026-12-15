@@ -580,7 +580,22 @@ protected:
 	double NextSlipAllowed = 0.0;
 	TArray<TWeakObjectPtr<class UCMSlipperyComponent>> InsideSlippery;
 	void TickSlip(float DeltaSeconds, float Speed);
+	// Falling asleep (after cm.Sleep.After s of standing idle; FallAsleep, then Sleeping until any input)
+	// and petting the puppy with the PetaDog clip. Each only when its clip exists.
+	int32 SleepStage = 0;          // 0 awake, 1 FallAsleep, 2 Sleeping
+	float SleepClock = 0.f;
+	bool bSleepAbsentLogged = false;
+	void TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActing, bool bDialogue);
+	TWeakObjectPtr<class ACMPuppy> PettingPup;
+	float BubbleLife = 1.2f;
+	FVector FaceFront() const;     // just in front of his nose, in the world
+	void SleepZ();
+	void NoseBubble(bool bPop);
 public:
+	bool IsAsleep() const { return SleepStage > 0; }
+	int32 SleepStageForTest() const { return SleepStage; }
+	/** Pets the puppy: with the PetaDog clip he kneels to it at the clip's reach; false when there is no clip. */
+	bool PetWithClip(class ACMPuppy* Pup);
 	bool IsSlipping() const { return SlipStage > 0; }
 	/** Starts a slip now (tests and CMSlip); false without the Slip clip or when he can't. */
 	UFUNCTION(Exec) void CMSlip();

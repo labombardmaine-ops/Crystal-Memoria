@@ -688,7 +688,8 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.6f));
 		T->Steps.Add([this, T](float) {
 			static const TSet<FName> Fidgets = { TEXT("IdleStretch"), TEXT("IdleYawn"), TEXT("IdleScratchHead"), TEXT("IdleKickDirt"), TEXT("IdleShiftWeight"), TEXT("LookAround") };
-			T->Check(Fidgets.Contains(AnimBase.Current) || Fidgets.Contains(OnceBase), FString::Printf(TEXT("standing about plays an idle fidget (%s)"), *OnceBase.ToString()));
+			// A short one (IdleKickDirt) may be over already: LastFidget says which one played.
+			T->Check(Fidgets.Contains(AnimBase.Current) || Fidgets.Contains(OnceBase) || Fidgets.Contains(LastFidget), FString::Printf(TEXT("standing about plays an idle fidget (%s, last %s)"), *OnceBase.ToString(), *LastFidget.ToString()));
 			InputUp = 1.f;
 			return true; });
 		T->Steps.Add(Wait(0.2f));
@@ -837,6 +838,57 @@ void ACMHero::CMTest071(int32 Which)
 			T->Check(FMath::Abs(FMath::FindDeltaAngleDegrees(BodyYaw, ToChest)) < 25.f, FString::Printf(TEXT("he ends facing the chest (%.0f deg off), no pop back"), FMath::FindDeltaAngleDegrees(BodyYaw, ToChest)));
 			return true; });
 		T->Steps.Add(Wait(0.5f));
+		// Falling asleep: idle (cm.Sleep.After 3 s for the test) -> FallAsleep -> Sleeping; input wakes him.
+		IConsoleVariable* SleepAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"));
+		const float OldSleepAfter = SleepAfter ? SleepAfter->GetFloat() : 30.f;
+		T->Steps.Add([this, SleepAfter](float) {
+			if (SleepAfter) { SleepAfter->Set(3.f, ECVF_SetByConsole); }
+			OnceBase = NAME_None; InputUp = 0.f; InputRight = 0.f; CMGoto(38, 60);
+			return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			if (!HasClip(TEXT("Sleeping"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no Sleeping clip here: sleep checks skipped")); return true; }
+			if (SleepStageForTest() == 0 && In < 20.f) return false;
+			T->Check(SleepStageForTest() > 0 && (OnceBase == TEXT("FallAsleep") || OnceBase == TEXT("Sleeping")),
+				FString::Printf(TEXT("standing idle a while: he falls asleep (%s, after %.1f s)"), *OnceBase.ToString(), In));
+			return true; });
+		T->Steps.Add([this, T](float In) -> bool {
+			if (!HasClip(TEXT("Sleeping"))) return true;
+			if (OnceBase != TEXT("Sleeping") && In < 8.f) return false;
+			T->Check(OnceBase == TEXT("Sleeping") && AnimBase.Current == TEXT("Sleeping"), FString::Printf(TEXT("then the Sleeping loop (%s)"), *AnimBase.Current.ToString()));
+			return true; });
+		T->Steps.Add(Wait(3.5f)); // a Zzz and the nose bubble (frames for the pictures)
+		T->Steps.Add([this](float) { InputUp = 1.f; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, SleepAfter, OldSleepAfter](float) {
+			InputUp = 0.f;
+			if (SleepAfter) { SleepAfter->Set(OldSleepAfter, ECVF_SetByConsole); }
+			if (!HasClip(TEXT("Sleeping"))) return true;
+			T->Check(!IsAsleep() && OnceBase.IsNone(), FString::Printf(TEXT("any input wakes him (%s)"), *OnceBase.ToString()));
+			return true; });
+		T->Steps.Add(Wait(0.6f));
+		// Petting the puppy with PetaDog: he kneels to it, it stays and sits, hearts on the Heart events.
+		TSharedRef<int32> Hearts0 = MakeShared<int32>(0);
+		T->Steps.Add([this, T, Pup, Hearts0](float) {
+			ACMPuppy* P = Pup();
+			if (!HasClip(TEXT("PetaDog")) || !P) { UE_LOG(LogCrystal, Log, TEXT("T071   no PetaDog clip here: petting checks skipped")); return true; }
+			P->SetActorLocation(GetActorLocation() + GetFacing().GetSafeNormal2D() * 90.f + FVector(0, 0, P->GetActorLocation().Z - GetActorLocation().Z));
+			*Hearts0 = P->HeartsForTest;
+			T->Check(PetWithClip(P) && OnceBase == TEXT("PetaDog") && P->IsBeingPetted(), TEXT("petting the puppy plays PetaDog, and it stays to be petted"));
+			const float D = FVector::Dist2D(FeetLocation(), P->GetActorLocation());
+			T->Check(D > 30.f && D < 60.f, FString::Printf(TEXT("he kneels at the clip's reach (%.0f cm from it)"), D));
+			return true; });
+		T->Steps.Add(Wait(2.8f));
+		T->Steps.Add([this, T, Pup, Hearts0](float) {
+			ACMPuppy* P = Pup();
+			if (!HasClip(TEXT("PetaDog")) || !P) return true;
+			T->Check(P->HeartsForTest - *Hearts0 >= 3, FString::Printf(TEXT("hearts on the clip's Heart events (%d)"), P->HeartsForTest - *Hearts0));
+			T->Check(P->IsBeingPetted(), TEXT("the puppy is still there being petted"));
+			return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([this, T, Pup](float) {
+			if (!HasClip(TEXT("PetaDog")) || !Pup()) return true;
+			T->Check(OnceBase.IsNone(), FString::Printf(TEXT("he stands up again after PetaDog (%s)"), *OnceBase.ToString()));
+			return true; });
 		T->Steps.Add([this, T](float) { CMDie(); return true; });
 		T->Steps.Add(Wait(0.5f));
 		T->Steps.Add([this, T](float) { T->Check(bDead && AnimBase.Current == TEXT("Death"), FString::Printf(TEXT("falling plays the Death clip (%s)"), *AnimBase.Current.ToString())); return true; });
@@ -933,6 +985,25 @@ void ACMHero::CMTest071(int32 Which)
 				bCutsceneLock = false; Home(); return true; });
 			T->Steps.Add(Wait(0.6f));
 		}
+		// Falling asleep and sleeping (Matt's clips), then petting the puppy with PetaDog.
+		T->Steps.Add([Home](float) { Home(); return true; });
+		T->Steps.Add(Wait(0.8f));
+		Burst(TEXT("FallAsleep"), 10, 0.45f, [this] { PlayClip(TEXT("FallAsleep"), EClipLayer::Base, TEXT("play pass")); });
+		Burst(TEXT("Sleeping"), 10, 0.6f, [this] { PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("play pass")); });
+		T->Steps.Add([this](float) { InputUp = 1.f; return true; });
+		T->Steps.Add(Wait(0.15f));
+		T->Steps.Add([this, Home](float) { InputUp = 0.f; Home(); return true; });
+		T->Steps.Add(Wait(1.f));
+		Burst(TEXT("PetaDog"), 10, 0.36f, [this] {
+			if (ACMPuppy* P = ACMPuppy::Get(GetWorld()))
+			{
+				// To his side as the camera sees it, so the picture shows him kneeling side-on.
+				const FVector Side = CameraRelative(1.f, 0.f).GetSafeNormal2D();
+				P->SetActorLocation(GetActorLocation() + Side * 90.f + FVector(0, 0, P->GetActorLocation().Z - GetActorLocation().Z));
+				PetWithClip(P);
+			}
+		});
+		T->Steps.Add(Wait(0.6f));
 		Burst(TEXT("Death"), 6, 0.4f, [this] { CMDie(); });
 		T->Steps.Add(Wait(3.f));
 		T->Steps.Add([Home](float) { Home(); return true; });

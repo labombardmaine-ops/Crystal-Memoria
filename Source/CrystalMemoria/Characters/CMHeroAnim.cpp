@@ -33,6 +33,7 @@ using namespace CMAnim;
 
 namespace
 {
+	TAutoConsoleVariable<float> CVarSleepAfter(TEXT("cm.Sleep.After"), 30.f, TEXT("Seconds of standing idle (no input, out of a fight) before he falls asleep (FallAsleep, then Sleeping), when those clips exist."));
 	TAutoConsoleVariable<int32> CVarSlipAlways(TEXT("cm.Slip.Always"), 0, TEXT("1: every slippery patch he walks into makes him slip (test helper; normally the patch's chance)."));
 	TAutoConsoleVariable<int32> CVarWaveAlways(TEXT("cm.Anim.WaveAlways"), 0, TEXT("1: the hero always waves at a villager in front (test helper; normally 40%)."));
 	const FName RootTrack(TEXT("_root"));
@@ -569,6 +570,14 @@ void ACMHero::OnClipEvent(FName Event)
 	{
 		ReleaseArrow();
 	}
+	else if (Event == TEXT("Zzz")) { SleepZ(); }
+	else if (Event == TEXT("BubbleStart")) { NoseBubble(false); }
+	else if (Event == TEXT("BubblePop")) { NoseBubble(true); }
+	else if (Event == TEXT("Heart")) { if (ACMPuppy* P = PettingPup.Get()) { P->SpawnHeart(); } }
+	else if (Event == TEXT("StandUp"))
+	{
+		if (ACMPuppy* P = PettingPup.Get()) { P->React(TEXT("HappyHop"), 4.f, TEXT("petted")); }
+	}
 	UE_LOG(LogCrystal, Verbose, TEXT("Clip event %s"), *E);
 }
 
@@ -707,6 +716,8 @@ void ACMHero::TickClipTriggers(float DeltaSeconds, float Speed)
 		else if ((bOnceCancelOnMove || bInHold) && !bOnceNoCancel && !bCutsceneLock) { OnceBase = NAME_None; }
 	}
 	TickSlip(DeltaSeconds, Speed);
+	TickSleep(DeltaSeconds, Speed, bInput, bActing, bDialogue);
+	if (PettingPup.IsValid() && OnceBase != TEXT("PetaDog")) { PettingPup.Reset(); }
 	if (bActClip && ActTime < 0.f) { bActClip = false; }
 
 	// Idle fidgets: after 8 to 12 s standing about out of a fight.
@@ -897,6 +908,145 @@ void ACMHero::TickSlip(float DeltaSeconds, float Speed)
 		break; // one roll of the dice per step
 	}
 	InsideSlippery = MoveTemp(Inside);
+}
+
+void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActing, bool bDialogue)
+{
+	if (!bClipsEnabled) { SleepStage = 0; SleepClock = 0.f; return; }
+	FLibrary& Lib = FLibrary::Get();
+	const bool bQuiet = !bInput && Speed < 30.f && !bDead && !bDialogue && !bActing && !bCutsceneLock && SlipStage == 0 && DrownTime < 0.f
+		&& ReqOver.IsNone() && GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround();
+	if (SleepStage == 0)
+	{
+		SleepClock = bQuiet ? SleepClock + DeltaSeconds : 0.f;
+		// Only once nothing else plays on the base (an idle fidget finishes first), and never near a fight.
+		if (SleepClock >= CVarSleepAfter.GetValueOnGameThread() && OnceBase.IsNone())
+		{
+			if (NearEnemy(1200.f)) { SleepClock = 0.f; return; }
+			if (!Lib.Find(TEXT("Hero"), TEXT("Sleeping")))
+			{
+				if (!bSleepAbsentLogged) { UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Sleeping absent (idle %.0f s)"), SleepClock); bSleepAbsentLogged = true; }
+				SleepClock = 0.f;
+				return;
+			}
+			SleepClock = 0.f;
+			if (PlayClip(TEXT("FallAsleep"), EClipLayer::Base, TEXT("idle a long while"))) { SleepStage = 1; }
+			else if (PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("idle a long while"))) { SleepStage = 2; }
+		}
+		return;
+	}
+	if (SleepStage == 1)
+	{
+		const FClip* C = Lib.Find(TEXT("Hero"), TEXT("FallAsleep"));
+		if (OnceBase != TEXT("FallAsleep") || !C) { SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: woken while dozing off")); return; }
+		// Straight into the sleeping loop as the doze ends (no step back through the idle).
+		if (bOnceBaseStarted && AnimBase.Current == OnceBase && AnimBase.Time >= C->Duration - 0.05f && bQuiet)
+		{
+			if (PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("fell asleep"))) { SleepStage = 2; }
+		}
+		return;
+	}
+	if (OnceBase != TEXT("Sleeping")) { SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: woken up")); }
+}
+
+FVector ACMHero::FaceFront() const
+{
+	// Between the eyes and the mouth of the face rig, a little in front; the head bone otherwise.
+	FVector Sum = FVector::ZeroVector; int32 N = 0;
+	for (const FFacePart& F : FaceParts)
+	{
+		if ((F.Name == TEXT("EyeL") || F.Name == TEXT("EyeR") || F.Name == TEXT("MouthNeutral")) && F.Comp.IsValid()) { Sum += F.Comp->Bounds.Origin; ++N; }
+	}
+	const TWeakObjectPtr<USceneComponent>* HeadB = AnimBones.Find(TEXT("Head"));
+	const USceneComponent* HeadC = HeadB ? HeadB->Get() : nullptr;
+	if (N > 0)
+	{
+		const FVector Mid = Sum / N;
+		const FVector Out = HeadC ? (Mid - HeadC->GetComponentLocation()).GetSafeNormal() : FVector::UpVector;
+		return Mid + Out * 4.f;
+	}
+	return HeadC ? HeadC->GetComponentLocation() + FVector(0, 0, 10.f) : GetActorLocation() + FVector(0, 0, 60.f);
+}
+
+void ACMHero::SleepZ()
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!FX || !PC || !PC->PlayerCameraManager) return;
+	const FRotator CamRot = PC->PlayerCameraManager->GetCameraRotation();
+	const FVector Right = FRotationMatrix(FRotator(0, CamRot.Yaw, 0)).GetUnitAxis(EAxis::Y);
+	const FVector Up = FVector::UpVector;
+	// A little voxel "Z" (the same look as the puppy's), a bit bigger, drifting up and sideways.
+	const FVector Base = FaceFront() + FVector(0, 0, 26.f) + Right * 10.f;
+	const float S = 4.6f;
+	const int32 Cells[7][2] = { {0, 2}, {1, 2}, {2, 2}, {1, 1}, {0, 0}, {1, 0}, {2, 0} };
+	for (const auto& C : Cells)
+	{
+		FCMVoxelParticle P;
+		P.Location = Base + Right * (C[0] - 1) * S + Up * (C[1] - 1) * S;
+		P.Velocity = FVector(0, 0, 22.f) + Right * 9.f;
+		P.Color = FLinearColor(0.82f, 0.9f, 1.f);
+		P.Size = S * 0.9f; P.Life = 2.6f; P.FadeStart = 0.55f; P.Gravity = 0.f;
+		P.Glow = 0.35f; P.GlowDecay = 0.3f; P.MinGlow = 0.15f;
+		FX->Add(P);
+	}
+}
+
+void ACMHero::NoseBubble(bool bPop)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const FVector At = FaceFront();
+	if (!bPop)
+	{
+		// It grows until the clip's BubblePop: its life runs to the next pop in the playing clip.
+		float Life = 1.2f;
+		if (const FClip* C = AnimBase.CurrentClip())
+		{
+			const float T = AnimBase.Time;
+			for (const FAnimEvent& E : C->Events) { if (E.Name == TEXT("BubblePop") && E.T > T) { Life = E.T - T; break; } }
+		}
+		BubbleLife = Life;
+		FCMVoxelParticle P;
+		P.Location = At; P.Velocity = FVector::ZeroVector;
+		P.Color = FLinearColor(0.7f, 0.88f, 1.f);
+		P.Size = 2.f; P.Grow = 11.f / FMath::Max(0.3f, Life); P.Life = Life; P.FadeStart = 0.97f; P.Gravity = 0.f;
+		P.Glow = 0.5f; P.GlowDecay = 0.f; P.MinGlow = 0.5f;
+		FX->Add(P);
+		return;
+	}
+	// Pop: a few droplets.
+	for (int32 I = 0; I < 6; ++I)
+	{
+		FCMVoxelParticle P;
+		P.Location = At + FMath::VRand() * 3.f;
+		P.Velocity = FMath::VRand() * 45.f + FVector(0, 0, 20.f);
+		P.Color = FLinearColor(0.75f, 0.9f, 1.f);
+		P.Size = 1.6f; P.Life = 0.4f; P.FadeStart = 0.3f; P.Gravity = 300.f;
+		P.Glow = 0.4f; P.GlowDecay = 2.f;
+		FX->Add(P);
+	}
+}
+
+bool ACMHero::PetWithClip(ACMPuppy* Pup)
+{
+	const FClip* C = bClipsEnabled ? FLibrary::Get().Find(TEXT("Hero"), TEXT("PetaDog")) : nullptr;
+	if (!Pup || !C) return false;
+	// Kneel facing it, with it at the clip's reach (the hand ends about 45 cm in front of his feet).
+	const FVector To = (Pup->GetActorLocation() - FeetLocation()) * FVector(1, 1, 0);
+	const FVector Dir = To.IsNearlyZero() ? GetFacing().GetSafeNormal2D() : To.GetSafeNormal();
+	const float Reach = 45.f * HeroScale / 0.85f;
+	const FVector Want = Pup->GetActorLocation() - Dir * Reach;
+	const FVector Move = (Want - FeetLocation()) * FVector(1, 1, 0);
+	if (Move.Size2D() < 80.f) { AddActorWorldOffset(Move, true); }
+	BodyYaw = Dir.Rotation().Yaw;
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+	if (!PlayClip(TEXT("PetaDog"), EClipLayer::Base, TEXT("petting the puppy"))) return false;
+	PettingPup = Pup;
+	// Something in his way stopped him short: the puppy steps up to the clip's reach instead.
+	const FVector PupAt = FeetLocation() + Dir * Reach;
+	Pup->BeginPet(this, C->Duration, &PupAt);
+	return true;
 }
 
 bool ACMHero::TryStartSlip(const TCHAR* Why)

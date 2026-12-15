@@ -286,7 +286,7 @@ void ACMPuppy::Tick(float DeltaSeconds)
 		LastHouse = House;
 	}
 	if (JoyHop >= 0.f) { JoyHop += Dt; if (JoyHop > 0.42f) { JoyHop = -1.f; } }
-	if (PetTime >= 0.f) { PetTime += Dt; if (PetTime > 1.4f) { PetTime = -1.f; } }
+	if (PetTime >= 0.f) { PetTime += Dt; if (PetTime > PetLength) { PetTime = -1.f; PetLength = 1.4f; } }
 
 	// Sounds: now and then while trotting along, never in a dialogue or a cutscene.
 	RunTime = Speed > RunFrom ? RunTime + Dt : 0.f;
@@ -528,6 +528,22 @@ bool ACMPuppy::PlaceNear(ACMHero* H)
 	Speed = 0.f;
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: placed %s the hero (%.0f cm away)"), bFound ? TEXT("beside") : TEXT("at the feet of"), Len);
 	return true;
+}
+
+void ACMPuppy::RejoinTrail(ACMHero* H)
+{
+	if (!H) return;
+	const FVector F = HeroFeet(H);
+	const FVector Spot = GetActorLocation();
+	Trail.Reset();
+	const float Len = FVector::Dist(Spot, F);
+	const int32 N = FMath::Max(1, FMath::CeilToInt(Len / 12.f));
+	for (int32 I = 0; I <= N; ++I) { AddCrumb(FMath::Lerp(Spot, F, (float)I / N), 0); }
+	HeroD = Trail.Last().D;
+	PathD = 0.0;
+	LastHeroFeet = F;
+	bHaveHero = true;
+	bPlaced = true;
 }
 
 bool ACMPuppy::PopIn(ACMHero* H, bool bAllowOnScreen)
@@ -821,12 +837,14 @@ void ACMPuppy::UpdateIdle(ACMHero* H, float Dt, bool bMoving)
 	if (Mode == EMode::Move) { SetMode(EMode::Stand); }
 	if (Mode == EMode::Stand && StopTime > 0.8f && !H->IsDead()) { SetMode(EMode::Sit); }
 	if (Mode == EMode::Scratch && (HeroStill <= 0.f || ModeTime > 4.5f)) { SetMode(EMode::Sit); bScratched = true; }
-	if (Mode == EMode::Sit && HeroStill >= 60.f && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 600.f)
+	const bool bHeroNaps = H->IsAsleep() && HeroStill >= 3.f;
+	if (Mode == EMode::Sit && (HeroStill >= 60.f || bHeroNaps) && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 600.f)
 	{
-		// A minute of standing about: a good scratch, or a nap (and a nap after a scratch).
-		const bool bScratch = !bScratched && (ForcedIdle == 0 || (ForcedIdle < 0 && FMath::FRand() < 0.4f));
+		// A minute of standing about: a good scratch, or a nap (and a nap after a scratch). When he
+		// has fallen asleep, it lies down for a nap too.
+		const bool bScratch = !bHeroNaps && !bScratched && (ForcedIdle == 0 || (ForcedIdle < 0 && FMath::FRand() < 0.4f));
 		if (bScratch) { SetMode(EMode::Scratch); UE_LOG(LogCrystal, Log, TEXT("Puppy: scratches")); }
-		else if (!bScratched || HeroStill >= 95.f) { React(FMath::RandBool() ? FName(TEXT("Yawn")) : FName(TEXT("Stretch")), 0.f, TEXT("before lying down")); SetMode(EMode::LieDown); NextZ = GetWorld()->GetTimeSeconds() + 2.f; UE_LOG(LogCrystal, Log, TEXT("Puppy: lies down")); }
+		else if (bHeroNaps || !bScratched || HeroStill >= 95.f) { React(FMath::RandBool() ? FName(TEXT("Yawn")) : FName(TEXT("Stretch")), 0.f, TEXT("before lying down")); SetMode(EMode::LieDown); NextZ = GetWorld()->GetTimeSeconds() + 2.f; UE_LOG(LogCrystal, Log, TEXT("Puppy: lies down")); }
 		if (ForcedIdle >= 0 && Mode != EMode::Sit) { ForcedIdle = -1; }
 	}
 }
@@ -886,6 +904,55 @@ void ACMPuppy::Interact(ACMHero* H)
 		}
 	}
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted"));
+}
+
+void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
+{
+	if (StandAt && FVector::Dist2D(*StandAt, GetActorLocation()) > 4.f)
+	{
+		float Z;
+		const FVector P(StandAt->X, StandAt->Y, GetActorLocation().Z);
+		if (GroundAt(P, Z) && FMath::Abs(Z - GetActorLocation().Z) < 30.f && !IsDeepAt(FVector(P.X, P.Y, Z))) { SetActorLocation(FVector(P.X, P.Y, Z)); RejoinTrail(H); }
+	}
+	PetTime = 0.f;
+	PetLength = FMath::Max(1.4f, Duration);
+	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::Scratch || Mode == EMode::Move || Mode == EMode::Stand) { SetMode(EMode::Sit); }
+	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
+	if (CanMakeSound(H)) { Yip(); }
+	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted (PetaDog, %.1f s)"), PetLength);
+}
+
+void ACMPuppy::SpawnHeart()
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!FX) return;
+	++HeartsForTest;
+	const FRotator CamRot = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation() : FRotator::ZeroRotator;
+	const FVector Right = FRotationMatrix(FRotator(0, CamRot.Yaw, 0)).GetUnitAxis(EAxis::Y);
+	const UProceduralMeshComponent* HeadPart = Parts.FindRef(PHead);
+	const FVector Base = (HeadPart ? HeadPart->GetComponentLocation() : GetActorLocation() + FVector(0, 0, 30.f)) + FVector(0, 0, 26.f)
+		+ Right * FMath::FRandRange(-8.f, 8.f);
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	const FLinearColor Col = Pal.IsValidIndex(CMPal::Heart) ? Pal[CMPal::Heart] : FLinearColor(1.f, 0.2f, 0.3f);
+	// A 5 x 4 pixel heart, facing the camera, drifting up.
+	static const TCHAR* Rows[4] = { TEXT(".X.X."), TEXT("XXXXX"), TEXT(".XXX."), TEXT("..X..") };
+	const float S = 1.8f;
+	const FVector Drift = FVector(0, 0, 32.f) + Right * FMath::FRandRange(-6.f, 6.f);
+	for (int32 R = 0; R < 4; ++R)
+	{
+		for (int32 C = 0; C < 5; ++C)
+		{
+			if (Rows[R][C] != TEXT('X')) continue;
+			FCMVoxelParticle P;
+			P.Location = Base + Right * (C - 2) * S + FVector(0, 0, (3 - R) * S);
+			P.Velocity = Drift;
+			P.Color = Col;
+			P.Size = S * 0.95f; P.Life = 1.3f; P.FadeStart = 0.6f; P.Gravity = 0.f;
+			P.Glow = 0.6f; P.GlowDecay = 0.8f; P.MinGlow = 0.2f;
+			FX->Add(P);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------------------------

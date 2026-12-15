@@ -51,6 +51,13 @@ public:
 	virtual FVector GetInteractPoint() const override { return GetActorLocation(); }
 	virtual bool CanInteract(const ACMHero* Hero) const override;
 	virtual void Interact(ACMHero* Hero) override;
+	/** Petting with the hero's PetaDog clip: it sits and stays turned to him for Duration s; the
+	 *  hearts come from the clip's Heart events (SpawnHeart). */
+	void BeginPet(ACMHero* Hero, float Duration, const FVector* StandAt = nullptr);
+	/** One little voxel heart floating up from its head. */
+	void SpawnHeart();
+	int32 HeartsForTest = 0;
+	bool IsBeingPetted() const { return PetTime >= 0.f; }
 
 	// --- The Hero Animation Stage drives the puppy directly (no following) ---
 	void SetStaged(bool bOn);
@@ -145,6 +152,8 @@ private:
 	/** Puts the puppy on the trail just off-screen behind the hero (or beside him if there is no trail). */
 	bool PopIn(ACMHero* H, bool bAllowOnScreen);
 	bool PlaceNear(ACMHero* H);
+	/** A straight trail from where it stands to his feet (after it went its own way). */
+	void RejoinTrail(ACMHero* H);
 	bool IsOnScreen(const FVector& P) const;
 	bool GroundAt(const FVector& P, float& OutZ) const;
 
@@ -188,6 +197,7 @@ private:
 
 	// --- Petting ---
 	float PetTime = -1.f;
+	float PetLength = 1.4f;
 
 	// --- Stage ---
 	bool bStaged = false;

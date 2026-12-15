@@ -265,6 +265,11 @@ int32 FLibrary::PollFolder(const FString& Dir, TMap<FString, TSharedPtr<FClip>>&
 		}
 		BadStamps.Remove(File);
 		C->Stamp = Stamp;
+		// The file name is the clip's name (so a renamed copy never shadows the clip it was copied from).
+		if (!C->Name.IsNone() && !C->Name.ToString().Equals(ClipName, ESearchCase::CaseSensitive))
+		{
+			UE_LOG(LogCrystal, Warning, TEXT("cm-anim: %s says its name is \"%s\"; it plays as %s (the file name)"), *File, *C->Name.ToString(), *Key);
+		}
 		C->Name = FName(*ClipName);
 		C->bStudio = bStudioDir;
 		if (C->Rig.IsEmpty()) { C->Rig = Rig; }

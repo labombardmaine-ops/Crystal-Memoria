@@ -9,6 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 Work toward **0.8.0**: more refinement of the hero's model and moves, the puppy's moves, cutscenes
 and the story.
 
+### Added
+- **Falling asleep:** standing idle for about 30 s out of a fight, the hero dozes off and sleeps,
+  with floating z's and a nose bubble, and the puppy naps beside him. Any key wakes him.
+- **Petting with a kneel:** with the new PetaDog move, petting the puppy kneels him beside it, with
+  little hearts, and the puppy hops for joy afterwards.
+
+### Changed
+- A clip file whose name inside differs from its file name now warns in the log (the file name
+  has always been the one that counts).
+
 ## [0.7.7] - 2026-12-14
 
 The new Tidewell, a bow, a puppy, and the hero's first full set of animations. A snapshot on the
