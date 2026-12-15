@@ -1508,7 +1508,8 @@ void ACMHero::CMTest071(int32 Which)
 						const float Off = FVector::Dist2D(GetActorLocation(), *Spot0);
 						const float YawErr = FMath::Abs(FMath::FindDeltaAngleDegrees(*Yaw0, BodyYaw));
 						T->Check(!IsAsleep() && FMath::Abs(Tilt.Pitch) < 3.f && FMath::Abs(Tilt.Roll) < 3.f && FMath::Abs(Tilt.Yaw) < 3.f && FMath::IsNearlyZero(A.Pitch, 0.5f) && FMath::IsNearlyZero(A.Roll, 0.5f)
-							&& (bMoved || (Off < 40.f && YawErr < 5.f)),
+							// Interact wakes him and he turns to what he interacts with (the puppy beside him, say).
+							&& (bMoved || (Off < 40.f && (YawErr < 5.f || In == 3))),
 							FString::Printf(TEXT("nap: %s while %s -> upright (pitch %.1f roll %.1f, body yaw off %.1f, actor %.1f/%.1f), moved %.0f cm, facing off %.0f"),
 								Inputs[In], Whens[W], Tilt.Pitch, Tilt.Roll, Tilt.Yaw, A.Pitch, A.Roll, Off, YawErr));
 						InputUp = 0.f; return true; });
@@ -1632,6 +1633,72 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([T, WSway, Wind0](float) {
 			const int32 N = WSway.IsValid() ? WSway->LeavesWind - *Wind0 : 0;
 			T->Check(N > 0, FString::Printf(TEXT("a leaf falls on its own now and then (%d so far)"), N)); return true; });
+	}
+	else if (Which == 18)
+	{
+		// --- Meadow: the reworked fire: a flame clump with a long trail that, untargeted, flies
+		// until it hits a wall (well past the old 10 m), and bursts on an enemy in its path. ---
+		TSharedRef<float> Yaw = MakeShared<float>(0.f), Expect = MakeShared<float>(0.f);
+		auto ClearRun = [Area](const FVector& From, float Yw) -> float
+		{
+			const FVector Dir = FRotator(0, Yw, 0).Vector();
+			for (float D = 50.f; D < 9000.f; D += 25.f)
+			{
+				const FVector P = From + Dir * D;
+				const FIntPoint Tl = Area->WorldToTile(P);
+				const FCMTileMap& M = Area->GetMap();
+				if (!M.InBounds(Tl.X, Tl.Y)) return D;
+				const TCHAR C = M.TerrainAt(Tl.X, Tl.Y);
+				if (C == 'R' || C == 'E' || C == 'O' || C == 'H' || C == 'F' || C == 'C' || C == 'Q' || C == 'M') return D;
+				if (Area->TileToWorld(Tl).Z + 30.f > P.Z) return D;
+			}
+			return 9000.f;
+		};
+		T->Steps.Add([this](float) { CMGoto(14, 40); MP = MaxMP; CMLockOn(0); return true; });
+		T->Steps.Add(Wait(1.0f));
+		T->Steps.Add([this, T, Yaw, Expect, ClearRun](float) {
+			for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 6000.f) { It->Destroy(); } }
+			// The direction with the longest clear flight that still ends at something solid.
+			const FVector From = GetActorLocation() + FVector(0, 0, 10.f);
+			float Best = 0.f;
+			for (int32 K = 0; K < 16; ++K)
+			{
+				const float D = ClearRun(From, K * 22.5f);
+				if (D > Best && D < 8000.f) { Best = D; *Yaw = K * 22.5f; }
+			}
+			*Expect = Best;
+			UE_LOG(LogCrystal, Log, TEXT("T071   fire: clear run %.0f cm at yaw %.1f"), Best, *Yaw);
+			T->Check(Best > 1300.f, FString::Printf(TEXT("a long clear line to fire along (%.0f cm)"), Best));
+			ACMProjectile::LastFireEnd.Reset(); ACMProjectile::LastFireTravel = 0.f;
+			CMCameraYaw(*Yaw - 90.f); CMZoom(1);
+			return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, Yaw](float) { MP = MaxMP; CMUse(TEXT("Fire"), *Yaw); return true; });
+		for (int32 K = 0; K < 4; ++K)
+		{
+			T->Steps.Add(Wait(K == 0 ? 0.12f : 0.1f));
+			T->Steps.Add([K](float) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T18") / FString::Printf(TEXT("fire_%d.png"), K)), false, false); return true; });
+		}
+		T->Steps.Add([](float Tm) { return !ACMProjectile::LastFireEnd.IsEmpty() || Tm > 10.f; });
+		T->Steps.Add([T, Expect](float) {
+			const float Tr = ACMProjectile::LastFireTravel;
+			T->Check(ACMProjectile::LastFireEnd == TEXT("wall"), FString::Printf(TEXT("untargeted fire flies on until it hits a wall (ended: %s)"), ACMProjectile::LastFireEnd.IsEmpty() ? TEXT("not yet") : *ACMProjectile::LastFireEnd));
+			T->Check(Tr > 1100.f && FMath::Abs(Tr - *Expect) < 250.f, FString::Printf(TEXT("it flew %.0f cm, past the old 10 m, to the wall %.0f cm away"), Tr, *Expect));
+			return true; });
+		// An enemy in its path stops it.
+		T->Steps.Add([this, Yaw](float) {
+			CMSpawn(TEXT("Slime"), 500.f);
+			ACMEnemy* B = nullptr; float Best = 1e9f;
+			for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { const float D = FVector::Dist(It->GetActorLocation(), GetActorLocation()); if (!It->IsDead() && D < Best) { Best = D; B = *It; } }
+			if (B) { const FVector P = GetActorLocation() + FRotator(0, *Yaw, 0).Vector() * 600.f; B->SetActorLocation(FVector(P.X, P.Y, B->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); }
+			ACMProjectile::LastFireEnd.Reset();
+			return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([this, Yaw](float) { MP = MaxMP; CMUse(TEXT("Fire"), *Yaw); return true; });
+		T->Steps.Add([](float Tm) { return !ACMProjectile::LastFireEnd.IsEmpty() || Tm > 5.f; });
+		T->Steps.Add([T](float) {
+			T->Check(ACMProjectile::LastFireEnd == TEXT("enemy"), FString::Printf(TEXT("fire bursts on an enemy in its path (ended: %s after %.0f cm)"), *ACMProjectile::LastFireEnd, ACMProjectile::LastFireTravel));
+			return true; });
 	}
 	else if (Which == 16)
 	{

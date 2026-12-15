@@ -64,7 +64,16 @@ private:
 	/** Falls out of an enemy (dead, or after a while) and lies on the ground to be picked up. */
 	void DropToGround();
 	void TryPickup();
-	/** Flames, embers and smoke shed while the fireball flies. */
-	float FlameAcc = 0.f, SmokeAcc = 0.f;
-	void ShedFlames(float DeltaSeconds, const FVector& Fwd);
+	/** Flames, embers and smoke shed while the fireball flies, along the whole step it just flew. */
+	float FlameAcc = 0.f, SmokeAcc = 0.f, EmberAcc = 0.f;
+	void ShedFlames(float DeltaSeconds, const FVector& Fwd, float StepLen);
+	/** v0.7.8: the flame clump flickers through a few shapes (one mesh section each). */
+	static constexpr int32 FireFrames = 4;
+	int32 FireFrame = 0;
+	float FrameTime = 0.f;
+public:
+	/** v0.7.8: how far the last fireball flew, and what stopped it (for tests). */
+	static float LastFireTravel;
+	static FString LastFireEnd;
+private:
 };

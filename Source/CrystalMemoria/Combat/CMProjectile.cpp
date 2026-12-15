@@ -18,7 +18,12 @@ namespace
 {
 	constexpr float FireballRadius = 150.f;
 	constexpr float BurstDuration = 0.3f;
+	/** v0.7.8: a fireball flies until it hits something; past this it fizzles out. */
+	constexpr float FireMaxAge = 9.f;
 }
+
+float ACMProjectile::LastFireTravel = 0.f;
+FString ACMProjectile::LastFireEnd;
 
 ACMProjectile::ACMProjectile()
 {
@@ -38,8 +43,10 @@ void ACMProjectile::Setup(ECMProjectileKind InKind, float InAttack)
 	AttackPower = InAttack;
 	Speed = Kind == ECMProjectileKind::Arrow ? 1800.f : 1100.f;
 	Range = Kind == ECMProjectileKind::Arrow ? 1100.f : 1000.f;
-	// Arrows can lie where they land for up to 30 s; fireballs burst within a second.
-	InitialLifeSpan = Kind == ECMProjectileKind::Arrow ? 45.f : 5.f;
+	// v0.7.8: a fireball has no range: it flies until it hits an enemy, a wall or the ground
+	// (FireMaxAge at most). Arrows can lie where they land for up to 30 s.
+	if (Kind == ECMProjectileKind::Fireball) { Range = TNumericLimits<float>::Max(); }
+	InitialLifeSpan = Kind == ECMProjectileKind::Arrow ? 45.f : FireMaxAge + 2.f;
 }
 
 FCMVoxelGrid ACMProjectile::MakeArrowGrid()
@@ -81,29 +88,62 @@ void ACMProjectile::BuildArrow()
 
 void ACMProjectile::BuildFireball()
 {
-	// A ball of flame: white-hot core, yellow and orange shell, red flecks.
+	// v0.7.8: a clump of flames rather than a ball: a small white-hot heart at the front, with
+	// tongues of flame licking back from it, yellow to orange to red toward their tips. A few
+	// shapes, flickered through while it flies; the long trail comes from ShedFlames.
 	using namespace CMPal;
-	const int32 N = 9;
-	FCMVoxelGrid G(N, N, N);
-	const float C = (N - 1) * 0.5f;
-	for (int32 Z = 0; Z < N; ++Z)
-		for (int32 Y = 0; Y < N; ++Y)
-			for (int32 X = 0; X < N; ++X)
+	constexpr int32 NX = 20, NY = 11, NZ = 11;
+	constexpr float VS = 8.5f;
+	const FVector Head(15.5f, 5.5f, 5.5f); // the heart's centre, in voxels
+	for (int32 Frame = 0; Frame < FireFrames; ++Frame)
+	{
+		FCMVoxelGrid G(NX, NY, NZ);
+		const uint32 Seed = 131 + Frame * 977;
+		// The heart: a lumpy blob, hottest in the middle.
+		for (int32 Z = 0; Z < NZ; ++Z)
+			for (int32 Y = 0; Y < NY; ++Y)
+				for (int32 X = 9; X < NX; ++X)
+				{
+					const FVector P(X + 0.5f, Y + 0.5f, Z + 0.5f);
+					const FVector D = P - Head;
+					const float R = FVector(D.X * (D.X < 0.f ? 0.7f : 1.15f), D.Y, D.Z).Size(); // drawn back a little
+					const float N = CMHash01(X, Y, Z, Seed);
+					if (R > 3.6f + N * 0.9f) continue;
+					G.Set(X, Y, Z, R < 1.0f ? FireCore : R < 2.0f ? FireYellow : (N < 0.35f ? FireRed : FireOrange));
+				}
+		// Tongues: each starts in the heart and wavers back and out, thinning to a red tip.
+		const int32 NumTongues = 7;
+		for (int32 T = 0; T < NumTongues; ++T)
+		{
+			const float A = (T + CMHash01(T, Frame, 1, Seed) * 0.6f) / NumTongues * 2.f * PI;
+			const float Spread = 1.6f + CMHash01(T, Frame, 2, Seed) * 1.8f;
+			const int32 Len = 7 + (int32)(CMHash01(T, Frame, 3, Seed) * 8.f);
+			const float Wob = CMHash01(T, Frame, 4, Seed) * 2.f * PI;
+			for (int32 I = 0; I < Len; ++I)
 			{
-				const float D = FVector(X - C, Y - C, Z - C).Size();
-				if (D > 4.3f) continue;
-				const float Noise = CMHash01(X, Y, Z, 91);
-				uint8 V = D < 1.6f ? FireCore : D < 2.8f ? FireYellow : D < 3.7f ? FireOrange : FireRed;
-				if (D >= 3.7f && Noise < 0.35f) continue; // ragged edge
-				if (V == FireOrange && Noise < 0.2f) V = FireRed;
-				G.Set(X, Y, Z, V);
+				const float F = (float)I / Len;
+				const float Out = Spread * FMath::Sqrt(F) * 1.6f + 0.6f * FMath::Sin(F * 5.f + Wob);
+				const float CY = Head.Y + FMath::Cos(A) * Out, CZ = Head.Z + FMath::Sin(A) * Out + F * 1.2f; // flames rise a little
+				const int32 X = (int32)(Head.X - 1.f - I);
+				if (X < 0) break;
+				const uint8 V = F < 0.1f ? FireYellow : F < 0.5f ? FireOrange : FireRed;
+				const float Thick = (1.f - F) * 1.3f;
+				for (int32 DZ = -1; DZ <= 1; ++DZ)
+					for (int32 DY = -1; DY <= 1; ++DY)
+					{
+						if (DY * DY + DZ * DZ > Thick * Thick + 0.3f) continue;
+						G.Set(X, (int32)(CY + DY), (int32)(CZ + DZ), V);
+					}
 			}
+		}
+		CMVoxelMesher::BuildSection(Mesh, Frame, G, VS, -Head * VS, false, Material);
+		Mesh->SetMeshSectionVisible(Frame, Frame == 0);
+	}
 	if (Material)
 	{
-		Material->SetScalarParameterValue(TEXT("Flash"), 0.25f);
-		Material->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.35f, 0.05f));
+		Material->SetScalarParameterValue(TEXT("Flash"), 0.14f);
+		Material->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.3f, 0.04f));
 	}
-	CMVoxelMesher::BuildSection(Mesh, 0, G, 10.f, FVector(-C - 0.5f, -C - 0.5f, -C - 0.5f) * 10.f, false, Material);
 	Light = NewObject<UPointLightComponent>(this);
 	Light->SetupAttachment(Root);
 	Light->SetIntensity(9000.f);
@@ -203,7 +243,7 @@ void ACMProjectile::Tick(float DeltaSeconds)
 	}
 	if (bWall)
 	{
-		if (Kind == ECMProjectileKind::Fireball) { Explode(From + Fwd * FMath::Max(0.f, WallDist - 20.f)); }
+		if (Kind == ECMProjectileKind::Fireball) { Traveled += WallDist; LastFireEnd = TEXT("wall"); Explode(From + Fwd * FMath::Max(0.f, WallDist - 20.f)); }
 		else { Stick(From + Fwd * (WallDist + 6.f), nullptr); }
 		return;
 	}
@@ -212,12 +252,21 @@ void ACMProjectile::Tick(float DeltaSeconds)
 	Traveled += Step;
 	if (Kind == ECMProjectileKind::Fireball)
 	{
-		Mesh->SetRelativeRotation(FRotator(Age * 300.f, Age * 420.f, 0));
-		// A flickering, slightly pulsing ball.
-		Mesh->SetRelativeScale3D(FVector(1.f + 0.08f * FMath::Sin(Age * 37.f) + 0.05f * FMath::Sin(Age * 61.f)));
-		if (Material) { Material->SetScalarParameterValue(TEXT("Flash"), 0.2f + 0.1f * FMath::Sin(Age * 30.f)); }
+		// The clump points along its flight and turns slowly about it, flickering between its shapes.
+		Mesh->SetRelativeRotation(FRotator(0.f, 0.f, Age * 140.f));
+		FrameTime += DeltaSeconds;
+		if (FrameTime >= 0.055f)
+		{
+			FrameTime = 0.f;
+			Mesh->SetMeshSectionVisible(FireFrame, false);
+			FireFrame = (FireFrame + 1 + FMath::RandRange(0, FireFrames - 2)) % FireFrames;
+			Mesh->SetMeshSectionVisible(FireFrame, true);
+		}
+		Mesh->SetRelativeScale3D(FVector(1.f + 0.1f * FMath::Sin(Age * 29.f), 1.f + 0.07f * FMath::Sin(Age * 37.f), 1.f + 0.07f * FMath::Sin(Age * 41.f + 1.f)));
+		if (Material) { Material->SetScalarParameterValue(TEXT("Flash"), 0.12f + 0.06f * FMath::Sin(Age * 30.f)); }
 		if (Light) { Light->SetIntensity(9000.f * (0.85f + 0.1f * FMath::Sin(Age * 23.f) + 0.05f * FMath::Sin(Age * 51.f))); }
-		ShedFlames(DeltaSeconds, Fwd);
+		ShedFlames(DeltaSeconds, Fwd, Step);
+		if (Age >= FireMaxAge) { LastFireEnd = TEXT("fizzled"); Explode(To); return; }
 	}
 	if (Traveled >= Range)
 	{
@@ -249,6 +298,7 @@ void ACMProjectile::HitEnemy(ACMEnemy* Enemy)
 {
 	if (Kind == ECMProjectileKind::Fireball)
 	{
+		LastFireEnd = TEXT("enemy");
 		Explode(GetActorLocation());
 		return;
 	}
@@ -288,7 +338,25 @@ void ACMProjectile::Explode(const FVector& At)
 {
 	SetActorLocation(At);
 	BurstTime = 0.f;
+	LastFireTravel = Traveled;
 	CMSfx::PlayAt(this, TEXT("FireBurst"), At, 0.75f);
+	// v0.7.8: the clump bursts into a ring of flame tongues.
+	Mesh->SetRelativeRotation(FRotator(0.f, 0.f, FMath::FRandRange(0.f, 360.f)));
+	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+	{
+		for (int32 I = 0; I < 36; ++I)
+		{
+			const FVector Dir = FMath::VRand();
+			FCMVoxelParticle F;
+			F.Location = At + Dir * 20.f;
+			F.Velocity = Dir * FMath::FRandRange(250.f, 520.f) + FVector(0, 0, 120.f);
+			const float Heat = FMath::FRand();
+			F.Color = Heat < 0.3f ? FLinearColor(1.f, 0.9f, 0.5f) : Heat < 0.7f ? FLinearColor(1.f, 0.6f, 0.12f) : FLinearColor(0.95f, 0.28f, 0.05f);
+			F.Size = FMath::FRandRange(10.f, 18.f); F.Life = FMath::FRandRange(0.35f, 0.6f); F.FadeStart = 0.3f;
+			F.Gravity = -200.f; F.Drag = 4.f; F.Grow = -20.f; F.Glow = 3.5f; F.GlowDecay = 5.f; F.MinGlow = 0.5f;
+			FX->Add(F);
+		}
+	}
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CMFireball), false, this);
 	Params.AddIgnoredActor(GetOwner());
@@ -313,39 +381,56 @@ void ACMProjectile::Explode(const FVector& At)
 	}
 }
 
-void ACMProjectile::ShedFlames(float DeltaSeconds, const FVector& Fwd)
+void ACMProjectile::ShedFlames(float DeltaSeconds, const FVector& Fwd, float StepLen)
 {
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
 	if (!FX) return;
 	const FVector P = GetActorLocation();
-	// Flames licking off the ball and streaming back into a trail.
-	FlameAcc += DeltaSeconds * 170.f;
+	// v0.7.8: a long flame trail. Flames are laid all along the step just flown (so the trail is
+	// unbroken at any frame rate) and hang in the air, shrinking and cooling from yellow to red,
+	// so the trail stretches about five metres behind the clump.
+	FlameAcc += DeltaSeconds * 260.f;
 	while (FlameAcc >= 1.f)
 	{
 		FlameAcc -= 1.f;
-		const FVector Off = FMath::VRand() * FMath::FRandRange(18.f, 40.f);
+		const FVector Off = FMath::VRand() * FMath::FRandRange(4.f, 20.f);
 		const float Heat = FMath::FRand();
 		FCMVoxelParticle F;
-		F.Location = P + Off;
-		F.Velocity = -Fwd * FMath::FRandRange(150.f, 420.f) + Off * 1.5f + FVector(0, 0, FMath::FRandRange(40.f, 140.f));
-		F.Color = Heat < 0.25f ? FLinearColor(1.f, 0.95f, 0.6f) : Heat < 0.6f ? FLinearColor(1.f, 0.7f, 0.15f) : FLinearColor(1.f, 0.35f, 0.05f);
-		F.Size = FMath::FRandRange(9.f, 17.f);
-		F.Life = FMath::FRandRange(0.3f, 0.55f); F.FadeStart = 0.3f;
-		F.Gravity = -300.f; F.Drag = 3.5f; F.Grow = -22.f;
-		F.Glow = 3.5f; F.GlowDecay = 6.f; F.MinGlow = 0.6f;
+		F.Location = P - Fwd * (25.f + FMath::FRandRange(0.f, StepLen)) + Off;
+		F.Velocity = -Fwd * FMath::FRandRange(30.f, 140.f) + Off * 1.2f + FVector(0, 0, FMath::FRandRange(10.f, 70.f));
+		F.Color = Heat < 0.2f ? FLinearColor(1.f, 0.8f, 0.3f) : Heat < 0.65f ? FLinearColor(1.f, 0.45f, 0.06f) : FLinearColor(0.85f, 0.16f, 0.03f);
+		// Shrinking rather than fading: a dithered fade over bright ground reads as pale haze.
+		F.Size = FMath::FRandRange(13.f, 20.f);
+		F.Life = FMath::FRandRange(0.45f, 0.8f); F.FadeStart = 0.8f;
+		F.Gravity = -160.f; F.Drag = 2.5f; F.Grow = -16.f;
+		// Glowing, but not so much that the trail bleaches white in daylight.
+		F.Glow = 0.3f; F.GlowDecay = 0.6f; F.MinGlow = 0.1f;
 		FX->Add(F);
 	}
+	// Embers: small bright sparks that linger behind and drift up.
+	EmberAcc += DeltaSeconds * 45.f;
+	while (EmberAcc >= 1.f)
+	{
+		EmberAcc -= 1.f;
+		FCMVoxelParticle E;
+		E.Location = P - Fwd * FMath::FRandRange(20.f, 60.f + StepLen) + FMath::VRand() * 14.f;
+		E.Velocity = FMath::VRand() * 50.f + FVector(0, 0, FMath::FRandRange(30.f, 90.f));
+		E.Color = FMath::RandBool() ? FLinearColor(1.f, 0.75f, 0.25f) : FLinearColor(1.f, 0.45f, 0.08f);
+		E.Size = FMath::FRandRange(3.f, 5.f); E.Life = FMath::FRandRange(0.7f, 1.1f); E.FadeStart = 0.5f;
+		E.Gravity = -40.f; E.Drag = 1.2f; E.Glow = 4.f; E.GlowDecay = 2.f; E.MinGlow = 0.8f; E.SpinSpeed = 300.f;
+		FX->Add(E);
+	}
 	// Grey smoke puffing up from the trail and drifting away.
-	SmokeAcc += DeltaSeconds * 40.f;
+	SmokeAcc += DeltaSeconds * 16.f;
 	while (SmokeAcc >= 1.f)
 	{
 		SmokeAcc -= 1.f;
 		FCMVoxelParticle S;
-		S.Location = P - Fwd * FMath::FRandRange(40.f, 90.f) + FMath::VRand() * 15.f;
+		S.Location = P - Fwd * FMath::FRandRange(250.f, 450.f) + FMath::VRand() * 15.f; // smoke where the trail cools
 		S.Velocity = -Fwd * 60.f + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(60.f, 120.f));
-		const float G = FMath::FRandRange(0.08f, 0.16f);
+		const float G = FMath::FRandRange(0.3f, 0.42f);
 		S.Color = FLinearColor(G, G, G * 1.05f);
-		S.Size = FMath::FRandRange(12.f, 18.f);
+		S.Size = FMath::FRandRange(7.f, 11.f);
 		S.Life = FMath::FRandRange(1.f, 1.6f); S.FadeStart = 0.4f;
 		S.Gravity = -60.f; S.Drag = 1.5f; S.Grow = 14.f; S.SpinSpeed = FMath::FRandRange(-90.f, 90.f);
 		FX->Add(S);

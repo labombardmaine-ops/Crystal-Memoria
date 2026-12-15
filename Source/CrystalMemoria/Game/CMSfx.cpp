@@ -6,6 +6,7 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
@@ -22,15 +23,19 @@ namespace
 		if (Found) return *Found;
 		TArray<USoundBase*>& List = Bank().Add(Id);
 		const FString Base = FString::Printf(TEXT("/Game/Audio/SFX/SFX_%s"), *Id.ToString());
+		// A sound is either one asset (SFX_Name) or numbered variants (SFX_Name_1, _2, ...). Only
+		// ask for packages that exist: loading a missing one logs a "SkipPackage" warning in
+		// packaged builds (v0.7.8: that is what the yellow warnings about missing sounds were).
 		for (int32 I = 1; I <= 8; ++I)
 		{
-			const FString Path = FString::Printf(TEXT("%s_%d.SFX_%s_%d"), *Base, I, *Id.ToString(), I);
-			USoundBase* S = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
+			const FString Pkg = FString::Printf(TEXT("%s_%d"), *Base, I);
+			if (!FPackageName::DoesPackageExist(Pkg)) break;
+			USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.SFX_%s_%d"), *Pkg, *Id.ToString(), I), nullptr, LOAD_Quiet | LOAD_NoWarn);
 			if (!S) break;
 			S->AddToRoot();
 			List.Add(S);
 		}
-		if (List.Num() == 0)
+		if (List.Num() == 0 && FPackageName::DoesPackageExist(Base))
 		{
 			if (USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.SFX_%s"), *Base, *Id.ToString()), nullptr, LOAD_Quiet | LOAD_NoWarn))
 			{
@@ -38,6 +43,8 @@ namespace
 				List.Add(S);
 			}
 		}
+		// A sound the game asks for that was never made: say so once, plainly, by its id.
+		if (List.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("CMSfx: no sound '%s' (expected %s or %s_1)"), *Id.ToString(), *Base, *Base); }
 		return List;
 	}
 

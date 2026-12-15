@@ -47,6 +47,10 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
 
+- **Fire magic reworked**: a clump of flame tongues streaming back from a hot heart, with a long
+  flame trail and embers behind it, instead of an orange ball. Without a target it flies on until
+  it hits something (an enemy, a wall, a tree, rising ground or the edge of the area; it fizzles
+  out after 9 s at most) instead of bursting at 10 m. It bursts in a ring of flame.
 - **Leafy trees rustle**: the round broadleaf trees' crowns are now their own meshes. They shiver
   in the wind (more in the gusts), drop a leaf now and then, and shake a few leaves loose when the
   hero, the puppy or an enemy pushes past (`cm.Tree.Crowns 0` builds them the old way).
@@ -63,6 +67,10 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   `CMLayoutInfo` lists what was applied. The town map in the pause menu shows the layout too.
 
 ### Fixed
+- Packaged builds logged yellow "SkipPackage" warnings about missing sound files (SFX_Block_3,
+  SFX_AmbWater_1, SFX_UIMove_1 and others). No sound was missing: the sound loader asked for one
+  numbered variant past the last one, and for "_1" of sounds that come as a single file. It now only
+  loads sounds that exist, and names any sound the game asks for that was never made.
 - After waking up he could stay lying flat (or tipped back) while walking and fighting: a clip that
   tilts his whole body (Sleeping, Slip, KnockDown, the rolls) left its last angle behind once it
   ended. The body now starts upright every frame and the clips tilt it from there.
