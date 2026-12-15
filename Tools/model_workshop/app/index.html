@@ -183,6 +183,9 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
 .past{display:flex;gap:8px;align-items:center;width:100%;text-align:left;font-size:12px;padding:6px 8px;margin-bottom:4px;min-height:0}
 .past.on{border-color:var(--accent)}.past span{flex:1}
 .chip.auto{background:#13414a;color:var(--accent)}
+#modelBar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;flex:none}
+#modelBar select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
+#modelBar .help{flex:1;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.dot{animation:none}}
 </style>
 </head>
@@ -246,6 +249,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
   </section>
  </main>
  <section id="right">
+  <div id="modelBar"><label for="claudeModel">Claude model</label><select id="claudeModel" aria-label="Which Claude model to use"><option value="">Default</option><option value="claude-opus-5-5">Opus 5.5</option><option value="claude-fable-5-2">Fable 5.2</option></select><span id="modelNote" class="help"></span></div>
   <div class="tabs" role="tablist">
    <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button><button data-tab="auto">Auto<span class="cnt" id="autoCnt" hidden></span></button>
   </div>
@@ -1847,13 +1851,34 @@ async function autoRefine() {
   $('autoState').textContent = 'Off. Last run: ' + (run.kept ? 'kept ' + run.kept + ', quality ' + run.startQ + ' → ' + run.endQ : 'nothing kept') + '.';
   autoUi(); renderRun(run); renderPast(); renderLog(); renderTitle(); renderList(); bannerDone(run);
 }
+// The Claude model Matt picked (Opus or Fable) goes with every call: manual changes, reviews and Auto.
+const MODEL_NAME = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+try { $('claudeModel').value = localStorage.getItem('cmLabModel') || ''; } catch (e) {}
+$('claudeModel').onchange = () => { try { localStorage.setItem('cmLabModel', $('claudeModel').value); } catch (e) {} $('modelNote').textContent = ''; };
+function withModel(sample) {
+  const f = async (input, opts = {}) => {
+    const want = $('claudeModel').value;
+    const o = want ? Object.assign({}, opts, { model: want, modelTier: opts.modelTier || 'default' }) : opts;
+    const r = await sample(input, o);
+    const got = r && r.modelApplied;
+    if (want) {
+      const ok = got && String(got).startsWith(want);
+      $('modelNote').textContent = got ? (ok ? 'using ' + MODEL_NAME[want] : MODEL_NAME[want] + ' not available here; used ' + (MODEL_NAME[got] || got)) : '';
+      if (got && !ok && !f.warned) { f.warned = true; toast(MODEL_NAME[want] + ' could not be used from this page, so Claude used ' + (MODEL_NAME[got] || got) + ' instead.'); }
+    }
+    return r;
+  };
+  f.limits = (...a) => sample.limits(...a);
+  if (sample.json) f.json = (...a) => sample.json(...a);
+  return f;
+}
 // ---------------------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------------------
 (async () => {
   const use = n => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
   const [db, files, sample] = await Promise.all([use('db'), use('files'), use('sample')]);
-  S.db = db; S.files = files; S.sample = sample;
+  S.db = db; S.files = files; S.sample = sample ? withModel(sample) : null;
   $('sendPrompt').disabled = !S.cur || !S.sample; autoUi();
   if (!db) {
     $('list').replaceChildren(); renderList();
