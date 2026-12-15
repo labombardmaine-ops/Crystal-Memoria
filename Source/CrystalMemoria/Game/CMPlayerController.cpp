@@ -164,8 +164,9 @@ void ACMPlayerController::CMAfter(float Seconds, const FString& Command)
 void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float ExposureBias, float PitchDeg)
 {
 	ACMArea* Area = nullptr;
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	Area = ACMArea::Current(this);
 	if (!Area) { UE_LOG(LogCrystal, Warning, TEXT("CMOverhead: no area")); return; }
+	Area->ForceLoadAll(); // v0.7.9: the picture needs every chunk, not just those around the hero
 	const FCMTileMap& M = Area->GetMap();
 	UE_LOG(LogCrystal, Log, TEXT("Overhead: area %s is %d x %d tiles"), *Area->MapName, M.Width, M.Height);
 	for (int32 I = 0; I < Area->GetHouses().Num(); ++I)

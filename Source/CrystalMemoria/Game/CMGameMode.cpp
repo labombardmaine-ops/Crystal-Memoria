@@ -22,6 +22,13 @@
 #include "TimerManager.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMMenu.h"
+#include "Game/CMMusic.h"
+#include "World/CMWorldMap.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarOpenWorld(TEXT("cm.OpenWorld"), 1, TEXT("v0.7.9: 1 = every region of World.txt in one seamless world; 0 = one area per level with a load between them, as before. Read when a level loads."));
 
 ACMGameMode::ACMGameMode()
 {
@@ -40,23 +47,120 @@ void ACMGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 ACMArea* ACMGameMode::FindOrCreateArea()
 {
 	if (Area) return Area;
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
-	if (!Area)
+	UWorld* World = GetWorld();
+	FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
+	FString MapFile = DefaultMapName;
+	if (LevelName.StartsWith(TEXT("L_"))) { MapFile = LevelName.RightChop(2); }
+	TArray<ACMArea*> Placed;
+	for (TActorIterator<ACMArea> It(World); It; ++It) { Placed.Add(*It); }
+	if (Placed.Num() > 0) { MapFile = Placed[0]->MapName; }
+
+	// v0.7.9: the open world. Whichever level this is, every region is here, each at its place.
+	if (CVarOpenWorld.GetValueOnGameThread() != 0) { WorldData = FCMWorldData::Load(); }
+	if (WorldData.IsValid() && WorldData->Find(MapFile) == INDEX_NONE) { WorldData.Reset(); } // a place outside the world (an interior)
+	if (WorldData.IsValid())
 	{
-		FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-		FString MapFile = DefaultMapName;
-		if (LevelName.StartsWith(TEXT("L_"))) { MapFile = LevelName.RightChop(2); }
-		FActorSpawnParameters P;
-		P.bDeferConstruction = true;
-		Area = GetWorld()->SpawnActor<ACMArea>(ACMArea::StaticClass(), FTransform::Identity, P);
-		if (Area)
+		for (int32 I = 0; I < WorldData->Regions.Num(); ++I)
 		{
-			Area->MapName = MapFile;
-			Area->FinishSpawning(FTransform::Identity);
+			const FCMRegion& R = WorldData->Regions[I];
+			ACMArea* A = nullptr;
+			for (ACMArea* P : Placed) { if (P->MapName == R.Name) { A = P; break; } }
+			if (A)
+			{
+				A->SetWorld(WorldData, I);
+			}
+			else
+			{
+				const FTransform T(FVector(R.Offset.X * CMWorld::TileSize, R.Offset.Y * CMWorld::TileSize, 0.f));
+				FActorSpawnParameters P;
+				P.bDeferConstruction = true;
+				A = World->SpawnActor<ACMArea>(ACMArea::StaticClass(), T, P);
+				if (A)
+				{
+					A->MapName = R.Name;
+					A->SetWorld(WorldData, I);
+					A->FinishSpawning(T);
+				}
+			}
+			if (!A) continue;
+			Areas.Add(A);
+			if (R.Name == MapFile) { Area = A; }
+		}
+		if (!Area && Areas.Num() > 0) { Area = Areas[0]; }
+	}
+	else
+	{
+		Area = Placed.Num() > 0 ? Placed[0] : nullptr;
+		if (!Area)
+		{
+			FActorSpawnParameters P;
+			P.bDeferConstruction = true;
+			Area = World->SpawnActor<ACMArea>(ACMArea::StaticClass(), FTransform::Identity, P);
+			if (Area)
+			{
+				Area->MapName = MapFile;
+				Area->FinishSpawning(FTransform::Identity);
+			}
+		}
+		if (Area) { Areas.Add(Area); }
+	}
+	for (ACMArea* A : Areas) { if (A) { A->EnsureBuilt(); } }
+	return Area;
+}
+
+ACMArea* ACMGameMode::GetArea() const
+{
+	if (Areas.Num() > 1)
+	{
+		if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			const FVector At = Pawn->GetActorLocation();
+			for (ACMArea* A : Areas) { if (A && A->OwnsPoint(At)) return A; }
 		}
 	}
-	if (Area) { Area->EnsureBuilt(); }
 	return Area;
+}
+
+ACMArea* ACMGameMode::AreaNamed(const FString& MapName) const
+{
+	for (ACMArea* A : Areas) { if (A && A->MapName == MapName) return A; }
+	return nullptr;
+}
+
+void ACMGameMode::UpdateWorld()
+{
+	UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	// Walking into another region: its name, its music, its enemies back at their posts.
+	ACMArea* Now = GetArea();
+	if (Now && LastArea.Get() != Now)
+	{
+		if (LastArea.IsValid())
+		{
+			UE_LOG(LogCrystal, Log, TEXT("World: the hero walked from %s into %s"), *LastArea->MapName, *Now->MapName);
+			ShowMessage(Now->DisplayName, 4.f);
+			if (GI && GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(Now->MapName), 2.5f); }
+			Now->ResetEnemies();
+		}
+		if (GI) { GI->RevealedRegions.Add(FName(*Now->MapName)); }
+		LastArea = Now;
+	}
+	// Characters where the ground is not built (yet, or any more) are held still, so they neither
+	// fall nor wander off; they carry on when the hero comes near.
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		ACharacter* C = *It;
+		if (C == Hero) continue;
+		bool bLive = true;
+		const FVector At = C->GetActorLocation();
+		for (ACMArea* A : Areas) { if (A && A->OwnsPoint(At)) { bLive = A->IsGroundLive(At); break; } }
+		const bool bHeld = Asleep.Contains(C);
+		if (bLive == !bHeld) continue;
+		C->SetActorTickEnabled(bLive);
+		if (UCharacterMovementComponent* Move = C->GetCharacterMovement()) { Move->SetComponentTickEnabled(bLive); }
+		if (bLive) { Asleep.Remove(C); } else { Asleep.Add(C); }
+	}
+	for (auto It = Asleep.CreateIterator(); It; ++It) { if (!It->IsValid()) { It.RemoveCurrent(); } }
 }
 
 void ACMGameMode::EnsureLighting()
@@ -125,16 +229,20 @@ APawn* ACMGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, A
 	if (GI && GI->bSpawnAtCrystal)
 	{
 		GI->bSpawnAtCrystal = false;
-		if (GI->CrystalArea == A->MapName)
+		// v0.7.9: the crystal's region is in this world, wherever the level began.
+		if (const ACMArea* CA = AreaNamed(GI->CrystalArea))
 		{
-			// v0.8: saves from before Tidewell's rebuild land beside its Memory Crystal.
-			GI->CrystalRespawn = A->SnapToCrystal(GI->CrystalRespawn);
+			// v0.8: saves from before Tidewell's rebuild land beside its Memory Crystal. (v0.7.9: saves
+			// from before the open world too: their positions were in the area's own frame.)
+			GI->CrystalRespawn = CA->SnapToCrystal(GI->CrystalRespawn);
 			T.SetLocation(GI->CrystalRespawn);
 		}
 	}
 	// v0.7.8 (dev): CMLayoutReload rebuilt the area; put the hero back where he stood.
 	const bool bDevReload = GI && GI->bDevReload;
 	if (bDevReload) { GI->bDevReload = false; T = FTransform(FRotator::ZeroRotator, GI->DevReloadAt); }
+	// v0.7.9: the ground around the spot, built and solid before he stands on it.
+	for (ACMArea* Each : Areas) { if (Each) { Each->PrimeStreaming(T.GetLocation()); } }
 	APawn* Pawn = SpawnDefaultPawnAtTransform(NewPlayer, T);
 	if (ACMHero* Hero = Cast<ACMHero>(Pawn); Hero && bDevReload) { Hero->SetFacingYaw(GI->DevReloadYaw); return Pawn; }
 	// v0.8: arriving from another area may face a set way (Tidewell: west, out of the gate tunnel into town).
@@ -156,12 +264,17 @@ void ACMGameMode::StartPlay()
 		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		GetWorld()->SpawnActor<ACMDayNight>(ACMDayNight::StaticClass(), FTransform::Identity, P);
 	}
-	if (Area) { ShowMessage(Area->DisplayName, 4.f); }
+	ACMArea* Here = GetArea();
+	if (Here) { ShowMessage(Here->DisplayName, 4.f); }
 	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 	{
-		if (Area) { GI->RevealedRegions.Add(FName(*Area->MapName)); }
+		if (Here) { GI->RevealedRegions.Add(FName(*Here->MapName)); }
+		if (Here && Here->IsInWorld() && GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(Here->MapName), 1.5f); }
 		GI->ApplyAudio(this);
 	}
+	LastArea = Here;
+	UpdateWorld();
+	GetWorldTimerManager().SetTimer(WorldTimer, this, &ACMGameMode::UpdateWorld, 0.2f, true);
 }
 
 void ACMGameMode::ShowMessage(const FText& Text, float Seconds)
@@ -279,9 +392,9 @@ void ACMGameMode::OnHeroDied(ACMHero* Hero)
 FVector ACMGameMode::GetRespawnLocation() const
 {
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
-	if (GI && Area && !GI->CrystalArea.IsEmpty() && GI->CrystalArea == Area->MapName)
+	if (const ACMArea* CA = GI && !GI->CrystalArea.IsEmpty() ? AreaNamed(GI->CrystalArea) : nullptr)
 	{
-		return Area->SnapToCrystal(GI->CrystalRespawn); // last Memory Crystal touched in this area (v0.8: moved if from an older layout)
+		return CA->SnapToCrystal(GI->CrystalRespawn); // last Memory Crystal touched in this area (v0.8: moved if from an older layout)
 	}
 	return Area ? Area->GetPlayerStart(GI ? GI->CameFromArea : NAME_None) : FVector::ZeroVector;
 }
@@ -349,7 +462,7 @@ void ACMGameMode::TravelToArea(FName AreaName)
 		// Remember where the hero came from (to arrive at the matching entrance) and their progress.
 		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>())
 		{
-			GI->CameFromArea = Area ? FName(*Area->MapName) : NAME_None;
+			GI->CameFromArea = GetArea() ? FName(*GetArea()->MapName) : NAME_None;
 			if (const ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0)))
 			{
 				Hero->SaveState(GI->HeroState);

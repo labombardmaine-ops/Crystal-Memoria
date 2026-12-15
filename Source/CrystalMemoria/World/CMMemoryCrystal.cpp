@@ -128,6 +128,8 @@ void ACMMemoryCrystal::Activate(ACMHero* Hero)
 		GI->CrystalArea = GM && GM->GetArea() ? GM->GetArea()->MapName : FString();
 		GI->CrystalRespawn = GetRespawnLocation();
 	}
+	// v0.7.9: resting brings the region's defeated enemies back (there is no area load to do it now).
+	if (GM && GM->GetArea()) { GM->GetArea()->ResetEnemies(); }
 	// Offer to save the journey to one of the three files.
 	if (GM)
 	{

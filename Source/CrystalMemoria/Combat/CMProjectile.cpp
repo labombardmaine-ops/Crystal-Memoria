@@ -74,7 +74,7 @@ void ACMProjectile::BeginPlay()
 		Material = UMaterialInstanceDynamic::Create(Base, this);
 	}
 	if (Kind == ECMProjectileKind::Arrow) { BuildArrow(); } else { BuildFireball(); }
-	for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { Area = *It; break; }
+	Area = ACMArea::Current(this);
 }
 
 void ACMProjectile::BuildArrow()

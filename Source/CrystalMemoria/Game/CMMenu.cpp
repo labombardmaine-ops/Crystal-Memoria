@@ -1703,7 +1703,7 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		{
 			if (R.Map.ToString() != Area->MapName) continue;
 			Here = R.Label;
-			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation();
+			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation(); // the area sits at its region's place (v0.7.9)
 			const float HX = OX + (R.Offset.X + Local.X / CMWorld::TileSize) * Sc, HY = OY + (R.Offset.Y + Local.Y / CMWorld::TileSize) * Sc;
 			FVector2D F(Hero->GetFacing().X, Hero->GetFacing().Y);
 			F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();

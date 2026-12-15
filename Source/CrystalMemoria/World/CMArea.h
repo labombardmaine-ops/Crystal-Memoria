@@ -11,6 +11,7 @@ class UMaterialInterface;
 class UBoxComponent;
 class UMaterialInstanceDynamic;
 class ACMEnemy;
+struct FCMWorldData;
 
 /** World scale constants shared by the voxel world. */
 namespace CMWorld
@@ -126,6 +127,31 @@ public:
 	/** For tests: how far piece P (0 roof and gables, 1-4 upper walls N S E W) of house I has faded. */
 	float GetHousePieceFade(int32 I, int32 P) const { const int32 K = I * 6 + P; return PieceFade.IsValidIndex(K) ? PieceFade[K] : -1.f; }
 
+	// --- v0.7.9: the open world ---
+	/**
+	 * Makes this area one region of the world: it sits at the region's offset and reads its map from
+	 * the world data (which also shows it its neighbors' ground). Call before the first build.
+	 */
+	void SetWorld(const TSharedPtr<FCMWorldData>& InWorld, int32 InRegion);
+	bool IsInWorld() const { return WorldData.IsValid(); }
+	/** True if the tile (this area's frame) is this region's to build: inside it, or nearer to it than to any other. */
+	bool OwnsTile(FIntPoint Tile) const;
+	/** True if this area is the one a world point belongs to. */
+	bool OwnsPoint(const FVector& World) const { return OwnsTile(WorldToTile(World)); }
+	/** The area the hero is in (the game mode's current area); null outside a game. */
+	static ACMArea* Current(const UObject* WorldContext);
+	/**
+	 * Terrain chunks come and go around the hero. This builds the ones right around a point at once,
+	 * collision included (before the hero appears there, or after he is moved far).
+	 */
+	void PrimeStreaming(const FVector& Focus);
+	/** True where the ground is built, solid, and not about to be put away: characters may move there. */
+	bool IsGroundLive(const FVector& World) const;
+	/** Builds every chunk and keeps them (the overhead picture tool). */
+	void ForceLoadAll();
+	/** Every enemy of this region is back at its post (resting at a Memory Crystal). */
+	void ResetEnemies();
+
 	/** Builds the terrain once (safe to call repeatedly). */
 	void EnsureBuilt() { if (!bBuilt) { Rebuild(); } }
 
@@ -136,6 +162,7 @@ public:
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -149,6 +176,19 @@ private:
 
 	bool LoadMap();
 	void BuildChunks();
+	/** v0.7.9: chunk streaming (the state and its chunk data live in the .cpp). */
+	struct FStreamState;
+	TSharedPtr<FStreamState> Stream;
+	void ClearChunks();
+	void UpdateStreaming(const FVector& Focus);
+	/** One step of putting a built chunk into the world: its mesh, then its collision. */
+	void StepChunk(FIntPoint Coord, bool bSyncCook);
+	/** 0: none of the chunk's tiles are this region's, 1: some, 2: all. */
+	int32 ChunkOwnership(FIntPoint Coord) const;
+	bool ChunkInRange(FIntPoint Coord) const;
+	TSharedPtr<FCMWorldData> WorldData;
+	int32 RegionIndex = -1;
+	float SecretCheckTime = 0.f;
 	void BuildBounds();
 	void SpawnAll();
 	ACMEnemy* SpawnEnemy(const FCMSpawnEntry& Entry);

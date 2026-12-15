@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-15
+
+The open world: Tidewell and Brackenfold Meadow with no loading between them.
+
+### Added
+- **The open world.** Tidewell and Brackenfold Meadow are one seamless world: no loading wipe at the
+  East Gate. Each region keeps its own map file and looks as it did; `Content/MapData/World.txt`
+  places them on one grid and its new `[carve]` section opens the ways between them (the East Gate
+  tunnel now runs through the rock to the Meadow's tunnel, with a short path between).
+- Terrain is built around the hero as he walks (`cm.Stream.Radius`, 4 chunks of 16 m by default),
+  on worker threads, and put into the world within a per-frame budget (`cm.Stream.BudgetMs`).
+  The terrain build at start-up dropped from about 5.3 s to about 1.8 s. `cm.Stream.Log 1` logs totals.
+- Walking into a region shows its name, crossfades its music and brings its defeated enemies back;
+  resting at a Memory Crystal brings them back too.
+- Characters far from the hero, where the ground is not built, are held still until he comes near.
+- `cm.OpenWorld 0` goes back to one area per level, for comparisons. `CMWalkWorld` test walk.
+
+### Changed
+- Saves keep a world position. Saves from before the open world load beside the nearest Memory
+  Crystal of their region.
+
 ## [0.7.8] - 2026-12-15
 
 The puppy wheel, the Behemoth Crystal Snapper and a full options pass. Still to come on the way to
@@ -770,7 +791,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.8...v0.7.9
 [0.7.7]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.5...v0.7.7
 [0.7.5]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...v0.7.5
 [0.7.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...v0.7.1
