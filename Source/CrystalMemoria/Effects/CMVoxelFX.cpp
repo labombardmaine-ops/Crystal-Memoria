@@ -238,7 +238,9 @@ void UCMVoxelFX::Tick(float DeltaTime)
 		const float Scale = P.Size * (1.f - 0.6f * F) / 100.f; // engine cube is 1 m
 		Xforms[I] = FTransform(S.Rot, P.Location, FVector(Scale));
 
-		Data[0] = P.Color.R; Data[1] = P.Color.G; Data[2] = P.Color.B;
+		FLinearColor Col = P.Color;
+		if (P.bColorOverLife) { Col = T < 0.5f ? FMath::Lerp(P.Color, P.ColorMid, T * 2.f) : FMath::Lerp(P.ColorMid, P.ColorEnd, T * 2.f - 1.f); }
+		Data[0] = Col.R; Data[1] = Col.G; Data[2] = Col.B;
 		Data[3] = F; Data[4] = P.Glow;
 		ISM->SetCustomData(I, MakeArrayView(Data, 5), false);
 	}

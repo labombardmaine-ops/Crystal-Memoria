@@ -24,6 +24,9 @@ struct FCMVoxelParticle
 	float SpinSpeed = 0.f;      // degrees per second
 	float Grow = 0.f;           // size growth per second (dust puffs up)
 	bool bBounce = false;       // bounces off the ground of the area
+	/** v0.7.8: when set, the color runs Color -> ColorMid (at half life) -> ColorEnd over the life. */
+	bool bColorOverLife = false;
+	FLinearColor ColorMid = FLinearColor::White, ColorEnd = FLinearColor::White;
 };
 
 /**

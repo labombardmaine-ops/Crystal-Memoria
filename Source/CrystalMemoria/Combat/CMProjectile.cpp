@@ -386,53 +386,59 @@ void ACMProjectile::ShedFlames(float DeltaSeconds, const FVector& Fwd, float Ste
 	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
 	if (!FX) return;
 	const FVector P = GetActorLocation();
-	// v0.7.8: a long flame trail. Flames are laid all along the step just flown (so the trail is
-	// unbroken at any frame rate) and hang in the air, shrinking and cooling from yellow to red,
-	// so the trail stretches about five metres behind the clump.
-	FlameAcc += DeltaSeconds * 260.f;
+	// v0.7.8: a long trail in three parts. Close behind the clump: flames, white-yellow at the core
+	// cooling through orange to deep red as they age and shrink (colors are linear, so the reds are
+	// low numbers). Then sparse embers that darken. Last, a thin grey smoke that fades. The trail
+	// tapers: flames spawn in a narrower band and smaller the older the step behind is.
+	auto Lin = [](float R, float G, float B) { return FLinearColor(FMath::Pow(R, 2.2f), FMath::Pow(G, 2.2f), FMath::Pow(B, 2.2f), 1.f); };
+	FlameAcc += DeltaSeconds * 220.f;
 	while (FlameAcc >= 1.f)
 	{
 		FlameAcc -= 1.f;
-		const FVector Off = FMath::VRand() * FMath::FRandRange(4.f, 20.f);
-		const float Heat = FMath::FRand();
+		const float Back = FMath::FRand(); // 0 right behind the clump .. 1 the far end of this step
+		const FVector Off = FMath::VRand() * FMath::FRandRange(2.f, 14.f - 6.f * Back);
+		const bool bCore = FMath::FRand() < 0.35f;
 		FCMVoxelParticle F;
-		F.Location = P - Fwd * (25.f + FMath::FRandRange(0.f, StepLen)) + Off;
-		F.Velocity = -Fwd * FMath::FRandRange(30.f, 140.f) + Off * 1.2f + FVector(0, 0, FMath::FRandRange(10.f, 70.f));
-		F.Color = Heat < 0.2f ? FLinearColor(1.f, 0.8f, 0.3f) : Heat < 0.65f ? FLinearColor(1.f, 0.45f, 0.06f) : FLinearColor(0.85f, 0.16f, 0.03f);
-		// Shrinking rather than fading: a dithered fade over bright ground reads as pale haze.
-		F.Size = FMath::FRandRange(13.f, 20.f);
-		F.Life = FMath::FRandRange(0.45f, 0.8f); F.FadeStart = 0.8f;
-		F.Gravity = -160.f; F.Drag = 2.5f; F.Grow = -16.f;
-		// Glowing, but not so much that the trail bleaches white in daylight.
-		F.Glow = 0.3f; F.GlowDecay = 0.6f; F.MinGlow = 0.1f;
+		F.Location = P - Fwd * (22.f + Back * StepLen) + Off;
+		F.Velocity = -Fwd * FMath::FRandRange(20.f, 70.f) + Off * 0.8f + FVector(0, 0, FMath::FRandRange(10.f, 50.f));
+		F.bColorOverLife = true;
+		F.Color = bCore ? Lin(1.f, 0.92f, 0.55f) : Lin(1.f, 0.74f, 0.12f);      // white-yellow core / yellow
+		F.ColorMid = Lin(0.98f, 0.42f, 0.04f);                                        // orange
+		F.ColorEnd = Lin(0.55f, 0.07f, 0.02f);                                     // deep red
+		F.Size = FMath::FRandRange(13.f, 19.f) * (1.f - 0.3f * Back);
+		// Short-lived, so the flame part stays about the first third of the trail.
+		F.Life = FMath::FRandRange(0.4f, 0.6f); F.FadeStart = 0.7f;
+		F.Gravity = -120.f; F.Drag = 2.5f; F.Grow = -20.f;
+		F.Glow = bCore ? 0.6f : 0.35f; F.GlowDecay = 1.2f; F.MinGlow = 0.f;
 		FX->Add(F);
 	}
-	// Embers: small bright sparks that linger behind and drift up.
-	EmberAcc += DeltaSeconds * 45.f;
+	// Embers: sparse small sparks further back that darken from orange to dull red and go out.
+	EmberAcc += DeltaSeconds * 40.f;
 	while (EmberAcc >= 1.f)
 	{
 		EmberAcc -= 1.f;
 		FCMVoxelParticle E;
-		E.Location = P - Fwd * FMath::FRandRange(20.f, 60.f + StepLen) + FMath::VRand() * 14.f;
-		E.Velocity = FMath::VRand() * 50.f + FVector(0, 0, FMath::FRandRange(30.f, 90.f));
-		E.Color = FMath::RandBool() ? FLinearColor(1.f, 0.75f, 0.25f) : FLinearColor(1.f, 0.45f, 0.08f);
-		E.Size = FMath::FRandRange(3.f, 5.f); E.Life = FMath::FRandRange(0.7f, 1.1f); E.FadeStart = 0.5f;
-		E.Gravity = -40.f; E.Drag = 1.2f; E.Glow = 4.f; E.GlowDecay = 2.f; E.MinGlow = 0.8f; E.SpinSpeed = 300.f;
+		E.Location = P - Fwd * FMath::FRandRange(80.f, 220.f + StepLen) + FMath::VRand() * 10.f;
+		E.Velocity = FMath::VRand() * 35.f + FVector(0, 0, FMath::FRandRange(15.f, 50.f));
+		E.bColorOverLife = true;
+		E.Color = Lin(1.f, 0.6f, 0.15f); E.ColorMid = Lin(0.8f, 0.22f, 0.04f); E.ColorEnd = Lin(0.25f, 0.05f, 0.02f);
+		E.Size = FMath::FRandRange(3.5f, 5.5f); E.Life = FMath::FRandRange(0.6f, 1.f); E.FadeStart = 0.4f;
+		E.Gravity = -30.f; E.Drag = 1.4f; E.Glow = 2.f; E.GlowDecay = 2.5f; E.MinGlow = 0.f; E.SpinSpeed = 300.f;
 		FX->Add(E);
 	}
-	// Grey smoke puffing up from the trail and drifting away.
-	SmokeAcc += DeltaSeconds * 16.f;
+	// Thin grey smoke only at the far end, small, rising and fading.
+	SmokeAcc += DeltaSeconds * 9.f;
 	while (SmokeAcc >= 1.f)
 	{
 		SmokeAcc -= 1.f;
 		FCMVoxelParticle S;
-		S.Location = P - Fwd * FMath::FRandRange(250.f, 450.f) + FMath::VRand() * 15.f; // smoke where the trail cools
-		S.Velocity = -Fwd * 60.f + FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(60.f, 120.f));
-		const float G = FMath::FRandRange(0.3f, 0.42f);
+		S.Location = P - Fwd * FMath::FRandRange(300.f, 480.f) + FMath::VRand() * 8.f;
+		S.Velocity = -Fwd * 30.f + FVector(FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(40.f, 90.f));
+		const float G = FMath::FRandRange(0.1f, 0.16f); // linear: a mid grey
 		S.Color = FLinearColor(G, G, G * 1.05f);
-		S.Size = FMath::FRandRange(7.f, 11.f);
-		S.Life = FMath::FRandRange(1.f, 1.6f); S.FadeStart = 0.4f;
-		S.Gravity = -60.f; S.Drag = 1.5f; S.Grow = 14.f; S.SpinSpeed = FMath::FRandRange(-90.f, 90.f);
+		S.Size = FMath::FRandRange(4.f, 6.f);
+		S.Life = FMath::FRandRange(0.8f, 1.3f); S.FadeStart = 0.15f;
+		S.Gravity = -50.f; S.Drag = 1.5f; S.Grow = 5.f; S.SpinSpeed = FMath::FRandRange(-90.f, 90.f);
 		FX->Add(S);
 	}
 }
