@@ -860,6 +860,12 @@ async function openPanel(mode) {
   $('panelTitle').textContent = cmp ? 'Pick a comparison model (view only)' : 'Pull in from the game';
   const lib = $('lib'); lib.replaceChildren();
   if (cmp) {
+    const row0 = document.createElement('div'); row0.className = 'row';
+    const nm0 = document.createElement('span'); nm0.className = 'nm'; nm0.textContent = 'None'; 
+    const sm0 = document.createElement('small'); sm0.textContent = S.cmp ? 'show the working model on its own' : 'nothing is being compared now'; nm0.append(document.createElement('br'), sm0);
+    const b0 = document.createElement('button'); b0.textContent = S.cmp ? 'Compare with none' : 'Selected'; b0.disabled = !S.cmp;
+    b0.onclick = () => { setComparison(null); $('panel').style.display = 'none'; };
+    row0.append(nm0, b0); lib.append(row0);
     const mine = [...S.metas.values()].filter(m => m.id !== S.cur).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (mine.length) {
       const h = document.createElement('div'); h.className = 'group'; h.textContent = 'Your models (latest version)'; lib.append(h);
