@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-15
+
+The open world: Tidewell and Brackenfold Meadow with no loading between them.
+
 ### Added
 - **The open world.** Tidewell and Brackenfold Meadow are one seamless world: no loading wipe at the
   East Gate. Each region keeps its own map file and looks as it did; `Content/MapData/World.txt`
@@ -787,7 +791,8 @@ First playable prototype.
 | Heal spell (12 MP) | Q | Y (top face) |
 | Zoom | Mouse wheel | |
 
-[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.8...v0.7.9
 [0.7.7]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.5...v0.7.7
 [0.7.5]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.1...v0.7.5
 [0.7.1]: https://github.com/labombardmaine-ops/Crystal-Memoria/compare/v0.7.0...v0.7.1
