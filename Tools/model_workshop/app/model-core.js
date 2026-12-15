@@ -475,7 +475,7 @@
       const vox = [];
       for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) { const v = g.d[g.i(x, y, z)]; if (v) vox.push(`${x + off[0]} ${y + off[1]} ${z + off[2]} ${remap.get(v)}`); }
       lines.push(`part ${p.name} ${p.parent || '-'} ${A.map(v => +v.toFixed(4)).join(' ')} ${p.glow ? 1 : 0} ${vox.length}`);
-      lines.push(...vox);
+      for (const v of vox) lines.push(v);
     }
     return { text: lines.join('\n') + '\n', notes };
   }
