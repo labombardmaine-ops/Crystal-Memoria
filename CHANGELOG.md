@@ -88,6 +88,11 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   little hearts, and the puppy hops for joy afterwards.
 
 ### Changed
+- **The Behemoth Crystal Snapper** replaces the old Snapper's body: Matt's new model with finer
+  voxels, knees that bend as each leg lifts, claws that curl, a five-piece tail the sway runs down,
+  a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
+  builds in under 0.2 s when the Meadow loads. Its sounds and the boss music now load with the
+  Meadow rather than on first play.
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
 

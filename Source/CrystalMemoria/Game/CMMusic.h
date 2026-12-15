@@ -26,6 +26,8 @@ public:
 
 	/** Plays a track ("Town", "Field"); crossfades from whatever is playing. No-op if it is already playing. */
 	void Play(FName Track, float Fade = 1.5f);
+	/** Load a track now (behind a loading screen), so starting it later doesn't stall a frame. */
+	void Preload(FName Track);
 	/** Fades everything out. */
 	void Stop(float Fade = 1.f);
 	/** Track for an area's map name. */

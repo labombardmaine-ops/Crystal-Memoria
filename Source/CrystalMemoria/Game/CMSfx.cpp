@@ -7,6 +7,8 @@
 #include "Sound/SoundAttenuation.h"
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
+#include "HAL/PlatformTime.h"
 
 namespace
 {
@@ -22,6 +24,8 @@ namespace
 		TArray<USoundBase*>* Found = Bank().Find(Id);
 		if (Found) return *Found;
 		TArray<USoundBase*>& List = Bank().Add(Id);
+		const double LoadStart = FPlatformTime::Seconds();
+		ON_SCOPE_EXIT { const double Ms = (FPlatformTime::Seconds() - LoadStart) * 1000.0; if (Ms > 4.0) { UE_LOG(LogTemp, Log, TEXT("CMSfx: loading %s took %.0f ms"), *Id.ToString(), Ms); } };
 		const FString Base = FString::Printf(TEXT("/Game/Audio/SFX/SFX_%s"), *Id.ToString());
 		// A sound is either one asset (SFX_Name) or numbered variants (SFX_Name_1, _2, ...). Only
 		// ask for packages that exist: loading a missing one logs a "SkipPackage" warning in
@@ -108,6 +112,11 @@ namespace CMSfx
 		if (!A) { A = MakeAttenuation(Radius * 0.35f, Radius * 0.65f); }
 		UAudioComponent* C = UGameplayStatics::SpawnSoundAttached(S, AttachTo, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true, Volume, FMath::FRandRange(0.95f, 1.05f), FMath::FRandRange(0.f, 3.f), A);
 		return C;
+	}
+
+	void Preload(const TArray<FName>& Ids)
+	{
+		for (const FName& Id : Ids) { Variants(Id); }
 	}
 
 	void DuckMusic(const UObject* Context, float Amount, float Seconds)

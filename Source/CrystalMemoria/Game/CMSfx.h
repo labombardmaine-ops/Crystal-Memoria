@@ -20,5 +20,7 @@ namespace CMSfx
 	/** A looping sound attached to a component (water, fire), audible within Radius. */
 	CRYSTALMEMORIA_API UAudioComponent* Loop(USceneComponent* AttachTo, FName Id, float Volume, float Radius);
 	/** Briefly lowers the music under a big impact. */
+	/** Load these sounds now (behind a loading screen), so the first time each plays costs nothing. */
+	CRYSTALMEMORIA_API void Preload(const TArray<FName>& Ids);
 	CRYSTALMEMORIA_API void DuckMusic(const UObject* Context, float Amount = 0.5f, float Seconds = 0.6f);
 }

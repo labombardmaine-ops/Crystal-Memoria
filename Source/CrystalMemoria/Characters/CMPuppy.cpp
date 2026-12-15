@@ -351,10 +351,10 @@ FString ACMPuppy::Describe() const
 	static const TCHAR* Names[] = { TEXT("Move"), TEXT("Stand"), TEXT("Sit"), TEXT("Scratch"), TEXT("LieDown"), TEXT("Sleep"), TEXT("GetUp") };
 	const ACMHero* H = Hero.Get();
 	const FVector HF = H ? HeroFeet(H) : FVector::ZeroVector;
-	return FString::Printf(TEXT("mode=%s clip=%s speed=%.0f lag=%.0f gap=%.0f dist=%.0f dz=%.0f still=%.1f blocked=%d(%.1fs) hop=%d pop=%d hold=%d fight=%d crumbs=%d at=(%.0f %.0f %.0f) staged=%d"),
+	return FString::Printf(TEXT("mode=%s clip=%s speed=%.0f lag=%.0f gap=%.0f dist=%.0f dz=%.0f still=%.1f blocked=%d(%.1fs) hop=%d pop=%d hold=%d fight=%d crumbs=%d at=(%.0f %.0f %.0f) staged=%d calm=%.1f act=%s away=%d"),
 		Names[(int32)Mode], *AnimBase.Current.ToString(), Speed, HeroD - PathD, Gap, H ? FVector::Dist2D(HF, GetActorLocation()) : -1.f,
 		H ? GetActorLocation().Z - HF.Z : 0.f, HeroStill, bBlocked ? 1 : 0, BlockedTime, bHopping ? 1 : 0, bWantPop ? 1 : 0, bHoldActive ? 1 : 0,
-		bFightNear ? 1 : 0, Trail.Num(), GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z, bStaged ? 1 : 0);
+		bFightNear ? 1 : 0, Trail.Num(), GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z, bStaged ? 1 : 0, FightCalm, *ActivityName().ToString(), bAway ? 1 : 0);
 }
 
 // ---------------------------------------------------------------------------------------------

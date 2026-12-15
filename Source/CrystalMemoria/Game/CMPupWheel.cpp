@@ -75,7 +75,7 @@ void UCMMenu::PointWheel()
 	for (int32 I = 0; I < 7; ++I)
 	{
 		const float Dd = FMath::Abs(FMath::FindDeltaAngleDegrees(Ang, WedgeAngle(I)));
-		if (Dd < BestD) { BestD = Dd; Best = I; }
+		if (Dd < BestD - 0.5f) { BestD = Dd; Best = I; } // straight down sits between two wedges: the first (clockwise) wins
 	}
 	Focus = WedgeId(Best);
 }

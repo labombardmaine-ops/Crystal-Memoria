@@ -851,6 +851,9 @@ static TAutoConsoleVariable<int32> CVarSnapperModel(TEXT("cm.Snapper.Model"), 1,
 	TEXT("v0.7.8: which Snapper body: 1 = the Behemoth Crystal Snapper (Content/Models/BehemothSnapper.cmvox, 2.8 cm voxels, ")
 	TEXT("jointed legs, neck, tail, jaw and tongue), 0 = the classic one (Snapper.cmvox). Read when it spawns."));
 
+static TAutoConsoleVariable<int32> CVarSnapperPreload(TEXT("cm.Snapper.Preload"), 1,
+	TEXT("v0.7.8: load the Snapper's sounds and the boss music when it spawns (1) rather than when the fight starts (0)."));
+
 bool ACMCrystalSnapper::BuildBehemoth()
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -901,6 +904,14 @@ void ACMCrystalSnapper::BuildBody()
 {
 	// Voxelized from Matt's 3D model (Tools/voxelize_model.py); the hand-built body below is the fallback.
 	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
+	// v0.7.8: its sounds and the boss music load now, while the area builds, not the moment the
+	// fight starts (each first play loaded from disk and the frame the roar hit took 120-150 ms).
+	if (CVarSnapperPreload.GetValueOnGameThread())
+	{
+		CMSfx::Preload({ TEXT("AmbSnore"), TEXT("BoarSnort"), TEXT("CrystalShatter"), TEXT("Dizzy"), TEXT("Shockwave"), TEXT("SnapperClack"), TEXT("SnapperRoar"),
+			TEXT("SnapperRoarBig"), TEXT("SnapperRoarHalf"), TEXT("SnapperSlam"), TEXT("SnapperStep"), TEXT("TimeSlow") });
+		if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { if (GI->Music) { GI->Music->Preload(TEXT("Boss")); } }
+	}
 	if (CVarSnapperModel.GetValueOnGameThread() == 1 && BuildBehemoth()) { return; }
 	BodyVoxelSize = 7.f;
 	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("Snapper"), CrystalMaterial);

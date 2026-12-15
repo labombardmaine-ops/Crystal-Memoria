@@ -64,6 +64,19 @@ void UCMMusic::Play(FName InTrack, float Fade)
 	UE_LOG(LogCrystal, Log, TEXT("Music: %s"), *InTrack.ToString());
 }
 
+void UCMMusic::Preload(FName InTrack)
+{
+	const FTrackInfo* TI = Info(InTrack);
+	if (!TI) return;
+	TObjectPtr<USoundBase>& Sound = Sounds.FindOrAdd(InTrack);
+	if (!Sound)
+	{
+		const double LoadStart = FPlatformTime::Seconds();
+		Sound = LoadObject<USoundBase>(nullptr, TI->Path);
+		UE_LOG(LogCrystal, Log, TEXT("Music: preloaded %s in %.0f ms"), *InTrack.ToString(), (FPlatformTime::Seconds() - LoadStart) * 1000.0);
+	}
+}
+
 void UCMMusic::Stop(float Fade)
 {
 	for (FVoice& V : Voices) { Retire(V, Fade); }
@@ -83,7 +96,12 @@ void UCMMusic::StartVoice(FName InTrack, float FadeIn)
 	UWorld* World = GI ? GI->GetWorld() : nullptr;
 	if (!TI || !World) return;
 	TObjectPtr<USoundBase>& Sound = Sounds.FindOrAdd(InTrack);
-	if (!Sound) { Sound = LoadObject<USoundBase>(nullptr, TI->Path); }
+	if (!Sound)
+	{
+		const double LoadStart = FPlatformTime::Seconds();
+		Sound = LoadObject<USoundBase>(nullptr, TI->Path);
+		UE_LOG(LogCrystal, Log, TEXT("Music: loading %s took %.0f ms"), *InTrack.ToString(), (FPlatformTime::Seconds() - LoadStart) * 1000.0);
+	}
 	if (!Sound) { UE_LOG(LogCrystal, Warning, TEXT("Music: missing %s"), TI->Path); return; }
 	// Persists across level loads; a UI sound keeps playing while the game is paused.
 	UAudioComponent* C = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, 0.f, nullptr, true, false);

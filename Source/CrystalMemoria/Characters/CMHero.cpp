@@ -2291,6 +2291,10 @@ void ACMHero::Revive(const FVector& Location)
 void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+#if !UE_BUILD_SHIPPING
+	// A slow frame (a hitch) in the log, so what ran just before it can be found.
+	if (const float RealDt = FApp::GetDeltaTime(); RealDt > 0.06f && GetWorld()->GetTimeSeconds() > 3.f) { UE_LOG(LogCrystal, Log, TEXT("Hitch: %.0f ms frame"), RealDt * 1000.f); }
+#endif
 	if (HasLantern()) { TickLantern(DeltaSeconds); }
 
 	// Camera orbit: right stick / Z-C at up to 120 deg/s, or middle-mouse drag; tilt on right stick Y.
