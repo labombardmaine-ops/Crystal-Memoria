@@ -1513,7 +1513,12 @@ $('auto').addEventListener('dragover', e => e.preventDefault());
 $('auto').addEventListener('drop', e => { e.preventDefault(); setRef(e.dataTransfer.files[0]); });
 $('refAngle').onchange = () => { if (S.ref) { S.ref.angle = $('refAngle').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
 $('refClear').onclick = async () => { S.ref = null; showRef(); if (S.db && S.cur) await S.db.doc('models/' + S.cur + '/refs/main').delete().catch(() => {}); };
-const refBlob = () => fetch(S.ref.dataUrl).then(r => r.blob());
+// Decoded by hand: the page is not allowed to fetch() a data: address, which is what broke the first real run.
+const refBlob = async () => {
+  const [head, b64] = S.ref.dataUrl.split(','), bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: (head.match(/data:([^;]+)/) || [, 'image/jpeg'])[1] });
+};
 
 // Quality as one number: the score, with fewer problem voxels breaking ties.
 function qualityOf(m) {
@@ -1772,7 +1777,7 @@ async function autoRefine() {
     }
     if (!run.endWhy && !S.autoRun.stop) run.endWhy = run.tries.length >= rounds ? 'All ' + rounds + ' rounds are done.' : '';
   } catch (err) {
-    const msg = err.code === 'noimages' ? err.message : { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : 'Something went wrong: ' + (err.message || err.code));
+    const msg = err.code === 'noimages' ? err.message : { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : /fetch/i.test(err.message || '') ? 'The page could not reach Claude or load a picture (' + err.message + ').' : 'Something went wrong: ' + (err.message || err.code));
     const t = run.tries[run.tries.length - 1]; if (t && t.res === 'run') { t.res = 'undone'; t.why = 'stopped before it was scored'; t.aborted = true; }
     if (err.code !== 'cancelled') run.failed = true;
     run.endWhy = msg + (run.kept ? ' Everything kept so far is saved.' : '');
