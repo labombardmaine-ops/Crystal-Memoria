@@ -855,6 +855,8 @@ static TAutoConsoleVariable<int32> CVarSnapperPreload(TEXT("cm.Snapper.Preload")
 	TEXT("v0.7.8: load the Snapper's sounds and the boss music when it spawns (1) rather than when the fight starts (0)."));
 
 USceneComponent* ACMCrystalSnapper::HeadForTest() const { return HeadPart; }
+USceneComponent* ACMCrystalSnapper::KneeForTest(int32 I) const { return KneeParts.IsValidIndex(I) ? KneeParts[I].Get() : nullptr; }
+USceneComponent* ACMCrystalSnapper::NeckForTest(int32 I) const { return NeckChain.IsValidIndex(I) ? NeckChain[I].Get() : nullptr; }
 float ACMCrystalSnapper::JawForTest() const { return JawPart ? -JawPart->GetRelativeRotation().Pitch : 0.f; }
 
 bool ACMCrystalSnapper::BuildBehemoth()

@@ -93,6 +93,9 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
   builds in under 0.2 s when the Meadow loads. Its sounds and the boss music now load with the
   Meadow rather than on first play.
+- **The Snapper's joints no longer split open:** each bending part of the Behemoth (hips, knees, feet,
+  tail, neck and head) carries a plug of its parent's body around its pivot, so a lifted leg or a
+  raised neck shows solid body at the bend instead of an open cut (the Model Lab's close_joints).
 - **The hero's bangs sway:** his front fringe is three locks on bones of their own (BangL, BangC, BangR,
   from the Animation Studio's HeroBangs rig), swaying gently all the time under every other clip
   (BangsSway); a clip that keys the bangs takes them over.

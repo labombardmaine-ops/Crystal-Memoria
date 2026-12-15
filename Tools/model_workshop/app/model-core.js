@@ -250,6 +250,56 @@
         m.palette.push(rgb); m.colorNames.push(e.name || ('Color' + m.palette.length));
         return `added colour ${m.palette.length - 1} "${m.colorNames[m.palette.length - 1]}"`;
       }
+      case 'close_joints': {
+        // Joint plugs: each bending part gets a short plug of its parent's voxels around its pivot, shaped
+        // like the part's own cross-section, so when it turns the plug fills the crack instead of a hole
+        // opening. Its soft-skin joint is widened too, so the skin stretches over the bend.
+        if (m.jointPlugs && !e.parts && !e.force) return 'the joints already have plugs (use force to add more)';
+        const abs = absPivots(m), vs = m.voxelSize || 1;
+        const want = e.parts ? new Set(e.parts) : null;
+        const out = [];
+        for (const p of m.parts) {
+          if (!p.parent || p.hidden) continue;
+          if (want ? !want.has(p.name) : (/jaw|tongue|claw|crystal/i.test(p.name) || !m.joints.some(j => j.b === p.name))) continue;
+          const q = part(m, p.parent), A = abs[p.name], B = abs[q.name], g = p.grid;
+          // the part's voxels in model space, relative to its pivot (A is the pivot point)
+          let cx = 0, cy = 0, cz = 0, n = 0; const near = [];
+          for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
+            if (!g.d[g.i(x, y, z)]) continue;
+            const v = [x + 0.5 - p.pivot[0], y + 0.5 - p.pivot[1], z + 0.5 - p.pivot[2]];
+            cx += v[0]; cy += v[1]; cz += v[2]; n++; near.push(v);
+          }
+          if (!n) continue;
+          let L = Math.hypot(cx, cy, cz) || 1; const ax = [cx / L, cy / L, cz / L];
+          // cross-section radius at the joint: the part's voxels in a thin slice at the pivot, farthest from the axis
+          const ds = []; for (const v of near) { const t = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]; if (t < -1 || t > 3) continue; ds.push(Math.hypot(v[0] - t * ax[0], v[1] - t * ax[1], v[2] - t * ax[2])); }
+          if (!ds.length) continue;
+          ds.sort((a, b) => a - b); let rc = ds[Math.floor(ds.length * 0.85)]; // ignore stray bits at the edge
+          rc = Math.min(rc + 0.5, 30); const depth = Math.max(2, rc * (e.depth || 0.6));
+          // parent voxels inside the plug: behind the pivot by up to depth, within rc of the axis
+          const qg = q.grid, PQ = [A[0] - B[0] + q.pivot[0], A[1] - B[1] + q.pivot[1], A[2] - B[2] + q.pivot[2]];
+          const lo = PQ.map(c => Math.floor(c - rc - depth - 1)), hi = PQ.map(c => Math.ceil(c + rc + depth + 1));
+          const adds = [];
+          for (let z = Math.max(0, lo[2]); z <= Math.min(qg.sz - 1, hi[2]); z++) for (let y = Math.max(0, lo[1]); y <= Math.min(qg.sy - 1, hi[1]); y++) for (let x = Math.max(0, lo[0]); x <= Math.min(qg.sx - 1, hi[0]); x++) {
+            const c = qg.d[qg.i(x, y, z)]; if (!c) continue;
+            const v = [x + 0.5 - PQ[0], y + 0.5 - PQ[1], z + 0.5 - PQ[2]];
+            const t = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
+            if (t < -depth || t > 1.5) continue;
+            if (Math.hypot(v[0] - t * ax[0], v[1] - t * ax[1], v[2] - t * ax[2]) > rc) continue;
+            adds.push([Math.round(v[0] - 0.5 + p.pivot[0]), Math.round(v[1] - 0.5 + p.pivot[1]), Math.round(v[2] - 0.5 + p.pivot[2]), c]);
+          }
+          if (!adds.length) continue;
+          const alo = [0, 1, 2].map(i => adds.reduce((a, w) => Math.min(a, w[i]), Infinity)), ahi = [0, 1, 2].map(i => adds.reduce((a, w) => Math.max(a, w[i]), -Infinity));
+          const sh = ensure(p, alo, ahi); let k = 0;
+          for (const [x, y, z, c] of adds) { const X = x + sh[0], Y = y + sh[1], Z = z + sh[2]; if (!p.grid.get(X, Y, Z)) { p.grid.set(X, Y, Z, c); k++; } }
+          const j = m.joints.find(j => j.a === q.name && j.b === p.name);
+          const r = +(rc * vs * 1.1).toFixed(2);
+          if (j) j.r = Math.max(j.r, r); else m.joints.push({ a: q.name, b: p.name, at: A.map(v => +(v * vs).toFixed(2)), r, mode: 'p' });
+          if (k) out.push(p.name + ' +' + k);
+        }
+        if (out.length && !e.parts) m.jointPlugs = true;
+        return out.length ? 'joint plugs added: ' + out.join(', ') : 'no joints needed plugs';
+      }
       case 'add_part': {
         if (m.parts.some(p => p.name === e.name)) throw new Error('A part named ' + e.name + ' already exists');
         if (e.parent) part(m, e.parent);

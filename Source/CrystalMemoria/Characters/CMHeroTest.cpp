@@ -2133,6 +2133,70 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(3.5f));
 		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction().IsNone(), FString::Printf(TEXT("then back to idle (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); WatchActor = nullptr; if (ACMPuppy* Q = Pup()) { Q->Command(this, ACMPuppy::ECmd::Follow); } return true; });
 	}
+	else if (Which == 27)
+	{
+		// --- The Behemoth's joints in a real fight: a camera on a front knee, then on the neck,
+		// a frame every 0.4 s through walking, lunges, bites and roars; its fps; then its death. ---
+		auto Shot = [](const FString& N) { IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")); FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T27") / (N + TEXT("_") + (Tg ? Tg->GetString() : FString()) + TEXT(".png"))), false, false); };
+		TSharedRef<TWeakObjectPtr<ACMCrystalSnapper>> Boss = MakeShared<TWeakObjectPtr<ACMCrystalSnapper>>();
+		TSharedRef<TWeakObjectPtr<ACameraActor>> Cam = MakeShared<TWeakObjectPtr<ACameraActor>>();
+		T->Steps.Add([this, T, Boss](float) {
+			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
+			T->Check(Boss->IsValid(), TEXT("the Snapper is here"));
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); LevelUpHoldUntil = 1e9f;
+			CMGoto(128, 25); return true; });
+		T->Steps.Add(Wait(1.0f));
+		// Wake it and keep him in its face so it walks, lunges, bites and roars.
+		auto Follow = [this, Boss, Cam, Shot](int32 What, float Secs) { return [this, Boss, Cam, Shot, What, Secs](float In) -> bool {
+			Health = MaxHealth;
+			ACMCrystalSnapper* B = Boss->Get();
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			if (!B || !PC) return true;
+			const FVector Fw = FRotator(0, B->GetFacingYawForTest(), 0).Vector();
+			if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f || FMath::Fmod(In, 3.f) < 0.02f)
+			{
+				const FVector To = B->GetActorLocation() + Fw * 430.f;
+				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			if (!Cam->IsValid()) { FActorSpawnParameters Sp; *Cam = GetWorld()->SpawnActor<ACameraActor>(Sp); if (Cam->IsValid()) { (*Cam)->GetCameraComponent()->SetFieldOfView(40.f); } }
+			ACameraActor* C = Cam->Get();
+			const USceneComponent* P = What == 0 ? B->KneeForTest(0) : B->NeckForTest(0);
+			if (C && P)
+			{
+				if (PC->GetViewTarget() != C) { PC->SetViewTarget(C); }
+				const FVector At = P->Bounds.Origin;
+				const FVector Side = FVector::CrossProduct(FVector::UpVector, Fw);
+				// The knee from its outer side and a little ahead; the neck from the side and above.
+				const FVector Eye = What == 0 ? At - Side * 480.f + Fw * 60.f + FVector(0, 0, 10.f) : At - Side * 700.f + Fw * 150.f + FVector(0, 0, 30.f);
+				C->SetActorLocation(Eye); C->SetActorRotation((At - Eye).Rotation());
+			}
+			static float NextShot = 0.f; if (In < 0.01f) { NextShot = 0.5f; }
+			if (In >= NextShot) { NextShot += 0.4f; Shot(FString::Printf(TEXT("%s_%02d"), What == 0 ? TEXT("knee") : (What == 1 ? TEXT("neck") : TEXT("death")), FMath::RoundToInt(In / 0.4f))); }
+			return In > Secs; }; };
+		T->Steps.Add(Follow(0, 14.f));
+		T->Steps.Add(Follow(1, 14.f));
+		T->Steps.Add([this, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } return true; });
+		T->Steps.Add([this, Boss](float In) { Health = MaxHealth; if (ACMCrystalSnapper* B = Boss->Get()) { if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f) { const FVector To = B->GetActorLocation() + FRotator(0, B->GetFacingYawForTest(), 0).Vector() * 450.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } }
+			if (In < 0.01f) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(4.f, TEXT("snapper_joints")); } }
+			return In > 4.5f; });
+		T->Steps.Add([this](float) { CMKillNear(4000.f, 99999.f); return true; });
+		T->Steps.Add([this, Boss, Cam, Shot](float In) -> bool {
+			ACMCrystalSnapper* B = Boss->Get();
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			ACameraActor* C = Cam->Get();
+			if (B && PC && C && B->KneeForTest(0))
+			{
+				if (PC->GetViewTarget() != C) { PC->SetViewTarget(C); }
+				const FVector At = B->GetActorLocation();
+				const FVector Fw = FRotator(0, B->GetFacingYawForTest(), 0).Vector();
+				const FVector Eye = At - FVector::CrossProduct(FVector::UpVector, Fw) * 700.f + FVector(0, 0, 220.f);
+				C->SetActorLocation(Eye); C->SetActorRotation((At - Eye).Rotation());
+			}
+			static float NextShot = 0.f; if (In < 0.01f) { NextShot = 0.2f; }
+			if (In >= NextShot) { NextShot += 0.4f; Shot(FString::Printf(TEXT("death_%02d"), FMath::RoundToInt(In / 0.4f))); }
+			return In > 4.f; });
+		T->Steps.Add([this, T, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } if (Cam->IsValid()) { (*Cam)->Destroy(); } T->Check(true, TEXT("joint pictures taken")); return true; });
+	}
 	else if (Which == 26)
 	{
 		// --- The fringe (v0.7.8): three bang bones swaying under every clip, smooth while he runs,

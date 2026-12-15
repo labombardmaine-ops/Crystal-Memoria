@@ -146,6 +146,8 @@ public:
 	/** For tests: which way it faces (world yaw). */
 	float GetFacingYawForTest() const { return BodyYaw + GetActorRotation().Yaw; }
 	class USceneComponent* HeadForTest() const;
+	class USceneComponent* KneeForTest(int32 I) const;
+	class USceneComponent* NeckForTest(int32 I) const;
 	float JawForTest() const;
 protected:
 	void StartImpact();
