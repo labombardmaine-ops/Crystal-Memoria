@@ -175,7 +175,7 @@ ACMPuppy* ACMPuppy::SpawnFor(ACMHero* InHero)
 const TArray<FName>& ACMPuppy::RigBones()
 {
 	static const TArray<FName> B = { PupRoot, PBody, PHead, PEyes, PEarL, PEarR, FName(TEXT("LegFL")), FName(TEXT("LegFR")),
-		FName(TEXT("LegBL")), FName(TEXT("LegBR")), PTail };
+		FName(TEXT("LegBL")), FName(TEXT("LegBR")), PTail, FName(TEXT("Jaw")), FName(TEXT("Tongue")) };
 	return B;
 }
 
@@ -249,6 +249,8 @@ bool ACMPuppy::BuildBody()
 		CMVoxelMesher::BuildSection(Part, 0, G, Vox, -Pivot * Vox, false, Material);
 		Parts.Add(Name, Part);
 		RestLoc.Add(Name, Offset * Vox);
+		bool bRestHidden = false;
+		if (P->TryGetBoolField(TEXT("hidden"), bRestHidden) && bRestHidden) { RestHidden.Add(Name); Part->SetVisibility(false, false); }
 		Comps.Add(Name, Part);
 	}
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: %d parts from %s"), Parts.Num(), *Path);
@@ -301,6 +303,25 @@ void ACMPuppy::Tick(float DeltaSeconds)
 
 	// Sounds: now and then while trotting along, never in a dialogue or a cutscene.
 	RunTime = Speed > RunFrom ? RunTime + Dt : 0.f;
+	// After a long run (several seconds without a break), it stops and pants a while, if the
+	// Studio made a Panting clip; running on again ends it.
+	{
+		static const FName ClipPant(TEXT("Panting"));
+		if (Speed > RunFrom) { LongRun += Dt; }
+		else if (Speed > 15.f) { LongRun = FMath::Max(0.f, LongRun - Dt * 0.5f); }
+		if (Speed < 15.f && LongRun >= 5.f && Mode != EMode::Sleep && Mode != EMode::LieDown)
+		{
+			LongRun = 0.f;
+			if (React(ClipPant, 10.f, TEXT("after a long run"))) { PantLeft = FMath::FRandRange(3.f, 4.5f); }
+		}
+		else if (Speed < 15.f && LongRun > 0.f && Speed >= 0.f) { LongRun = FMath::Max(0.f, LongRun - Dt * 2.f); }
+		if (PantLeft > 0.f)
+		{
+			PantLeft -= Dt;
+			if (AnimOver.Current != ClipPant || AnimOver.TargetWeight <= 0.f) { PantLeft = 0.f; }
+			else if (PantLeft <= 0.f || Speed > RunFrom) { PantLeft = 0.f; AnimOver.Stop(0.4f); }
+		}
+	}
 	if (Mode == EMode::Move && Speed > 40.f)
 	{
 		NextSound -= Dt;
@@ -999,6 +1020,18 @@ bool ACMPuppy::React(FName Clip, float Cooldown, const TCHAR* Why, bool bOnlySti
 	return true;
 }
 
+bool ACMPuppy::IsPartShown(FName Part) const
+{
+	const TObjectPtr<UProceduralMeshComponent>* C = Parts.Find(Part);
+	return C && *C && (*C)->IsVisible();
+}
+
+float ACMPuppy::GetHeadYaw() const
+{
+	const TObjectPtr<UProceduralMeshComponent>* C = Parts.Find(FName(TEXT("Head")));
+	return C && *C ? (*C)->GetComponentRotation().Yaw : GetActorRotation().Yaw;
+}
+
 FName ACMPuppy::CurrentReaction() const
 {
 	return AnimOver.TargetWeight > 0.f ? AnimOver.Current : NAME_None;
@@ -1146,7 +1179,7 @@ void ACMPuppy::Animate(float Dt)
 	AnimBase.Play(Clip, bModeChanged && (Mode == EMode::LieDown || Mode == EMode::GetUp));
 	bModeChanged = false;
 	AnimBase.Rate = Rate;
-	if (const CMAnim::FClip* OC = AnimOver.CurrentClip(); OC && AnimOver.TargetWeight > 0.f && AnimOver.Time >= OC->Duration) { AnimOver.Stop(0.1f); }
+	if (const CMAnim::FClip* OC = AnimOver.CurrentClip(); OC && AnimOver.TargetWeight > 0.f && AnimOver.Time >= OC->Duration && !(PantLeft > 0.f && AnimOver.Current == FName(TEXT("Panting")))) { AnimOver.Stop(0.1f); }
 	AnimBase.Advance(Dt, NoEvent);
 	auto OverEvent = [this](FName E) { OnPupEvent(E); };
 	AnimOver.Advance(Dt, OverEvent);
@@ -1278,6 +1311,7 @@ void ACMPuppy::ApplyPose(const TMap<FName, CMAnim::FBonePose>& Pose)
 		const FVector S(Val(P, CMAnim::SX, 1.f), Val(P, CMAnim::SY, 1.f), Val(P, CMAnim::SZ, 1.f));
 		C->SetRelativeTransform(FTransform(R, L, S));
 		if (P && P->W[CMAnim::Show] > 0.f) { C->SetVisibility(P->V[CMAnim::Show] > 0.5f, false); }
+		else if (RestHidden.Contains(It.Key)) { C->SetVisibility(false, false); } // the tongue stays in unless a clip shows it
 	}
 	const FBonePose* RP = Pose.Find(PupRoot);
 	BodyRoot->SetRelativeLocationAndRotation(FVector(Val(RP, CMAnim::X, 0.f), Val(RP, CMAnim::Y, 0.f), Val(RP, CMAnim::Z, 0.f)) * BodyScale,

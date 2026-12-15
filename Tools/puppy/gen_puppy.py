@@ -17,6 +17,13 @@ Bones (BodyRoot space: X forward, Y right, Z up; feet on the ground at Z = 0; cm
     EarL / EarR  Head   ear bases       pitch + lays an ear back, roll + tips it toward -Y
     LegFL / LegFR / LegBL / LegBR  Body hips and shoulders, 18 cm legs: pitch + swings forward
     Tail   Body         base on the rump: roll wags it (the game adds the wag), pitch + lays it back
+    Jaw    Head         top-back edge of the snout's bottom row: pitch - opens the mouth
+                        (about -25 for a pant, -40 for a bark or a yawn)
+    Tongue Jaw          rooted at the back, on the jaw; hidden at rest (a "show" key brings it
+                        out): pitch - lets it hang over the lip, sx above 1 sticks it out
+
+Mouth (v0.7.8, spec "cm-puppy-mouth" v1): the snout's bottom row is the Jaw part; the cells above
+it are dark (MouthDark), the roof of the mouth seen when the jaw drops.
 
 Rest rotations are all zero; clip channels are relative to the rest pose.
 """
@@ -44,9 +51,26 @@ PALETTE = [
     (255, 255, 255),   # 7 eye glint
     (238, 158, 148),   # 8 ear inside
     (226, 98, 112),    # 9 tongue
+    (120, 40, 48),     # 10 inside of the mouth
 ]
-NAMES = ['', 'Fur', 'FurShade', 'FurLight', 'White', 'WhiteShade', 'Black', 'Glint', 'EarInside', 'Tongue']
-FUR, SHADE, LIGHT, WHITE, WSHADE, BLACK, GLINT, PINK, TONGUE = range(1, 10)
+NAMES = ['', 'Fur', 'FurShade', 'FurLight', 'White', 'WhiteShade', 'Black', 'Glint', 'EarInside', 'Tongue', 'MouthDark']
+FUR, SHADE, LIGHT, WHITE, WSHADE, BLACK, GLINT, PINK, TONGUE, MOUTH = range(1, 11)
+
+
+def jaw():
+    """The snout's bottom row, cut from the head: white, the shaded chin, the old tongue tip."""
+    g = grid(4, 4, 1)
+    g[0:2, :, 0] = WHITE
+    g[2, :, 0] = WSHADE
+    g[2, 1:3, 0] = TONGUE
+    g[3, :, 0] = WSHADE
+    return g
+
+
+def tongue():
+    g = grid(4, 2, 1)
+    g[:, :, :] = TONGUE
+    return g
 
 
 def grid(x, y, z):
@@ -163,6 +187,12 @@ def parts():
     # Make room for the eyes (they are their own part) with fur behind them.
     h[7, 2:4, 4:6] = 0; h[7, 6:8, 4:6] = 0
     h[6, 2:4, 4:6] = FUR; h[6, 6:8, 4:6] = FUR
+    # The mouth: the bottom row of the snout becomes the Jaw; the roof above it goes dark.
+    h[7:11, 3:7, 0] = 0
+    h[8:10, 4:6, 1] = MOUTH
+    jaw_piv = np.array([0.0, 2.0, 1.0])
+    jaw_at = head_at + (np.array([7.0, 5.0, 1.0]) - hp) * V
+    tongue_at = jaw_at + np.array([1.0, 0.0, 0.05]) * V
     leg_f, leg_b = leg(True), leg(False)
     lp = np.array([1.5, 1.5, 6.0])          # top of the leg
     def leg_at(x, y):
@@ -181,7 +211,12 @@ def parts():
         ('LegBL', 'Body', leg_b, lp, leg_at(2.5, 2.5)),
         ('LegBR', 'Body', leg_b, lp, leg_at(2.5, 7.5)),
         ('Tail', 'Body', tail(), tp, HIP + (np.array([0.5, 5.0, 7.5]) - bp) * V),
+        ('Jaw', 'Head', jaw(), jaw_piv, jaw_at),
+        ('Tongue', 'Jaw', tongue(), np.array([0.0, 1.0, 0.0]), tongue_at),
     ]
+
+
+HIDDEN = {'Tongue'}
 
 
 def rle(g):
@@ -220,7 +255,7 @@ def main():
         off = (at - pos[parent]) / V
         out.append({'name': name, 'parent': parent, 'size': [int(s) for s in g.shape],
                     'pivot': [round(float(x), 4) for x in piv], 'offset': [round(float(x), 4) for x in off],
-                    'scale': [1, 1, 1], 'hidden': False, 'glow': False, 'voxels': rle(g)})
+                    'scale': [1, 1, 1], 'hidden': name in HIDDEN, 'glow': False, 'voxels': rle(g)})
         counts[name] = int((g > 0).sum())
     model = {
         'format': 'cm-model', 'version': 1, 'id': 'puppy-rig', 'name': 'Puppy Rig (rigid parts)',
@@ -233,7 +268,8 @@ def main():
         'joints': [], 'animations': {},
         'notes': 'Clips: Content/Anim/Puppy/<Clip>.cmanim.json, rig "Puppy". Every rest rotation is zero. '
                  'The game adds on top of the clips: the tail wag (Tail roll), springy ears (EarL/EarR pitch and roll) '
-                 'and the head turning toward the hero (Head yaw).',
+                 'and the head turning toward the hero (Head yaw). Jaw pitch - opens the mouth; Tongue is hidden '
+                 'at rest and only shows while a clip keys its "show" channel.',
     }
     os.makedirs(os.path.dirname(OUT_GAME), exist_ok=True)
     for path in (OUT_TOOLS, OUT_GAME):

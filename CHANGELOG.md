@@ -31,6 +31,10 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   where. A newly put item **flies to its slot**: a quick zoom in from the box you picked it in, with
   after-images, a small overshoot, a flash ring and sparkles as it lands and a soft click; whatever
   was there drops out and fades. A swap flies both.
+- **The puppy has a mouth.** Its snout's bottom row is now a Jaw that drops open (dark inside), with
+  a Tongue that stays in unless a clip brings it out. The Studio's clips that use them (Panting,
+  Yawn, BarkAlert, Eat, Growl and others) now open the mouth; clips without them look as before.
+  After a long run (5 s or more) it stops and pants for a few seconds, then settles back to idle.
 - **Houses open up only while you are inside.** Step through a door and the whole roof, the gable
   ends and the upper walls facing the camera fade away (about 0.3 s); they stay gone however the
   camera turns or zooms, and fade back when you walk out. Walking behind a house outside no longer

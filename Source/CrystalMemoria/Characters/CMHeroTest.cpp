@@ -1995,6 +1995,47 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(2.f));
 		T->Steps.Add([this, T](float) { T->Check(GetCameraPullIn() > 0.95f && GetCameraLift() < 1.f, FString::Printf(TEXT("turned back: eased out again (%.2f, tilt %.1f)"), GetCameraPullIn(), GetCameraLift())); return true; });
 	}
+	else if (Which == 22)
+	{
+		// --- v0.7.8 (Meadow): the puppy's jaw and tongue: the tongue hidden at rest, out with the
+		// clips that show it, and Panting after a long run. Pictures into T22. ---
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		auto Shot22 = [](const FString& N) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T22") / (N + TEXT(".png"))), false, false); };
+		static const FName Jaw(TEXT("Jaw")), Tongue(TEXT("Tongue"));
+		T->Steps.Add([this](float) { CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->SetActorLocation(GetActorLocation() + GetFacing().GetSafeNormal2D() * 110.f - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())); P->Command(this, ACMPuppy::ECmd::Stay); WatchActor = P; WatchDistance = 150.f; WatchPitch = -10.f; WatchYaw = 150.f; } return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->CurrentReaction().IsNone() || In > 8.f; }); // a growl or a hop first
+		// Look at its face: it faces him, the camera in front of its head, a little to one side.
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { const float ArmYaw = P->GetHeadYaw() + 180.f + 35.f; WatchYaw = P->GetActorRotation().Yaw + 180.f - ArmYaw; } return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([T, Pup, Shot22](float) { const ACMPuppy* P = Pup(); T->Check(P && P->HasPart(Jaw) && P->HasPart(Tongue), TEXT("the puppy has a Jaw and a Tongue")); T->Check(P && !P->IsPartShown(Tongue), TEXT("at rest the tongue is in")); Shot22(TEXT("rest")); return true; });
+		for (const TCHAR* C : { TEXT("Panting"), TEXT("Yawn"), TEXT("BarkAlert") })
+		{
+			const FString Clip = C;
+			T->Steps.Add([Pup, Clip](float) { if (ACMPuppy* P = Pup()) { P->ForceReact(FName(*Clip)); } return true; });
+			for (int32 K = 0; K < 4; ++K)
+			{
+				T->Steps.Add(Wait(Clip == TEXT("Yawn") ? 0.5f : 0.3f));
+				T->Steps.Add([T, Pup, Shot22, Clip, K](float) {
+					const ACMPuppy* P = Pup();
+					if (K == 1 && Clip == TEXT("Panting")) { T->Check(P && P->IsPartShown(Tongue), TEXT("panting: the tongue is out")); }
+					if (K == 1 && Clip == TEXT("BarkAlert")) { T->Check(P && !P->IsPartShown(Tongue), TEXT("barking (no tongue track): the tongue stays in")); }
+					Shot22(FString::Printf(TEXT("%s_%d"), *Clip, K)); return true; });
+			}
+			T->Steps.Add(Wait(2.f));
+		}
+		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && !P->IsPartShown(Tongue), TEXT("clips over: the tongue is in again")); return true; });
+		// A long run, then a stop: it pants.
+		T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->TestLongRun(6.f); } return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction() == FName(TEXT("Panting")), FString::Printf(TEXT("after a long run it pants (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction() == FName(TEXT("Panting")), TEXT("still panting after 2 s (it loops a while)")); return true; });
+		T->Steps.Add(Wait(3.5f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction().IsNone(), FString::Printf(TEXT("then back to idle (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); WatchActor = nullptr; if (ACMPuppy* Q = Pup()) { Q->Command(this, ACMPuppy::ECmd::Follow); } return true; });
+	}
 	else if (Which == 19)
 	{
 		// --- v0.7.8: the HUD behind the menu, items flying to their buttons, the bag's empty rows. ---

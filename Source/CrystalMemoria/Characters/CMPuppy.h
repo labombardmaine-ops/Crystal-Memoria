@@ -118,6 +118,12 @@ public:
 	bool React(FName Clip, float Cooldown, const TCHAR* Why, bool bOnlyStill = false);
 	/** CMAnimPlay Puppy <Clip>: plays it now (staged: on the stage layer), cooldowns ignored. */
 	void ForceReact(FName Clip);
+	/** For tests: whether a body part is showing, and a long run just behind it. */
+	bool IsPartShown(FName Part) const;
+	/** For tests: which way the head looks (world yaw). */
+	float GetHeadYaw() const;
+	bool HasPart(FName Part) const { return Parts.Contains(Part); }
+	void TestLongRun(float Seconds) { LongRun = Seconds; }
 	/** The clip on its reaction (overlay) layer while it plays, else None. */
 	FName CurrentReaction() const;
 	/** Test helper: forget the reaction cooldowns. */
@@ -148,6 +154,10 @@ private:
 	/** How much a playing reaction clip keys this bone's channel (0..1): the clip wins over the procedural wag and look. */
 	float ClipOwns(FName Bone, int32 Channel) const;
 	TMap<FName, FVector> RestLoc;
+	/** Parts hidden at rest (the tongue): shown only while a clip keys their "show" channel. */
+	TSet<FName> RestHidden;
+	/** v0.7.8: how long it has run without a break, and how long the panting after it has left. */
+	float LongRun = 0.f, PantLeft = 0.f;
 	bool BuildBody();
 
 	// --- Clips ---
