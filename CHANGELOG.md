@@ -93,9 +93,10 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
   builds in under 0.2 s when the Meadow loads. Its sounds and the boss music now load with the
   Meadow rather than on first play.
-- **You can always see the hero behind the Snapper:** his silhouette is drawn over it in gold, and only
-  the one or two parts right in the way thin a little (to 70%), so the Snapper still reads as solid
-  (`cm.SeeThrough`). Works whatever the "Show hero behind objects" option is set to.
+- **You can always see the hero behind the Snapper:** while it hides him, his silhouette is drawn
+  over it as a gold figure with a bright rim, and the Snapper itself stays fully solid. Works
+  whatever the "Show hero behind objects" option is set to (`cm.SeeThrough.Outline`; `cm.SeeThrough`
+  can also thin the covering parts, off by default).
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
 

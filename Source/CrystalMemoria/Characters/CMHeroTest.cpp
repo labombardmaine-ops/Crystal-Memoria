@@ -2326,18 +2326,26 @@ void ACMHero::CMTest071(int32 Which)
 				}
 				Health = MaxHealth; return In > 0.8f; }); // held behind it while it turns
 			
-			T->Steps.Add([this, T, Boss, Shot23, K](float) {
+			// The same moment from the same camera, silhouette off then on (the boss is never faded).
+			IConsoleVariable* SeeOut = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.SeeThrough.Outline"));
+			T->Steps.Add([this, T, Boss, Shot23, K, SeeOut](float) {
 				const ACMCrystalSnapper* B = Boss->Get();
-				const float F = B ? B->SeeThroughForTest() : 0.f;
 				int32 NF = 0, NP = 0; if (B) { for (const float X : B->SeeFadesForTest()) { ++NP; NF += X > 0.05f ? 1 : 0; } }
-				T->Check(F > 0.2f && NF * 3 < NP && IsOutlineShownForTest(), FString::Printf(TEXT("behind it (spot %d) only the parts in the way fade (%.2f, %d of %d parts)"), K, F, NF, NP));
-				Shot23(FString::Printf(TEXT("behind_%d"), K)); return true; });
+				T->Check(NF == 0 && IsOutlineShownForTest(), FString::Printf(TEXT("behind it (spot %d): gold silhouette on, all %d parts solid (%d faded)"), K, NP, NF));
+				if (ACMCrystalSnapper* Bm = Boss->Get()) { Bm->CustomTimeDilation = 0.f; }
+				Shot23(FString::Printf(TEXT("behind_%d_on"), K)); return true; });
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([SeeOut](float) { if (SeeOut) { SeeOut->Set(0, ECVF_SetByConsole); } return true; });
+			T->Steps.Add(Wait(0.15f));
+			T->Steps.Add([this, Shot23, K](float) { Shot23(FString::Printf(TEXT("behind_%d_off"), K)); return true; });
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([Boss, SeeOut](float) { if (SeeOut) { SeeOut->Set(1, ECVF_SetByConsole); } if (ACMCrystalSnapper* Bm = Boss->Get()) { Bm->CustomTimeDilation = 1.f; } return true; });
 			T->Steps.Add(Wait(0.3f));
 		}
 		// Back in the open: solid again.
 		T->Steps.Add([this, Boss](float) { if (ACMCrystalSnapper* B = Boss->Get()) { const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector F = Cm ? Cm->GetCameraRotation().Vector().GetSafeNormal2D() : FVector(1, 0, 0); const FVector To = B->GetActorLocation() - F * 500.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } return true; });
 		T->Steps.Add([this](float In) { Health = MaxHealth; return In > 1.2f; });
-		T->Steps.Add([T, Boss](float) { const ACMCrystalSnapper* B = Boss->Get(); const float F = B ? B->SeeThroughForTest() : 1.f; T->Check(F < 0.05f, FString::Printf(TEXT("in front of it, it is solid again (%.2f)"), F)); return true; });
+		T->Steps.Add([this, T, Boss, Shot23](float) { const ACMCrystalSnapper* B = Boss->Get(); const float F = B ? B->SeeThroughForTest() : 1.f; T->Check(F < 0.05f && !IsOutlineShownForTest(), FString::Printf(TEXT("in front of it: solid, no silhouette (%.2f)"), F)); Shot23(TEXT("clear")); return true; });
 		T->Steps.Add([T](float) { T->Check(true, TEXT("pictures taken")); return true; });
 	}
 	else if (Which == 19)

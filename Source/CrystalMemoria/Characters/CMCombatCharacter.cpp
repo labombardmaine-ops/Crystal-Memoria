@@ -16,8 +16,10 @@
 #include "HAL/IConsoleManager.h"
 #include "Characters/CMHero.h"
 
-static TAutoConsoleVariable<float> CVarSeeThrough(TEXT("cm.SeeThrough"), 0.3f,
-	TEXT("v0.7.8: how far a big creature's parts fade when they hide the hero from the camera (0 off, 1 gone)."));
+static TAutoConsoleVariable<float> CVarSeeThrough(TEXT("cm.SeeThrough"), 0.f,
+	TEXT("v0.7.8: how far a big creature's parts fade when they hide the hero from the camera (0 off: it stays solid, 1 gone)."));
+static TAutoConsoleVariable<int32> CVarSeeOutline(TEXT("cm.SeeThrough.Outline"), 1,
+	TEXT("v0.7.8: draw the hero's gold silhouette over a big creature that hides him (0 off)."));
 
 void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 {
@@ -37,7 +39,7 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 		UProceduralMeshComponent* P = Parts[I];
 		if (!P || !P->IsVisible()) continue;
 		bool bHides = false;
-		if (Want > 0.f)
+		if (Want > 0.f || CVarSeeOutline.GetValueOnGameThread() != 0)
 		{
 			// The part's own (turned) box, a little shrunk, in its own space: only a part that really
 			// stands between the camera and his body or head counts, not everything whose world box
@@ -58,7 +60,7 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 		}
 		bAnyHides |= bHides;
 		const float Old = SeeFade[I];
-		const float New = FMath::FInterpConstantTo(Old, bHides ? Want : 0.f, DeltaSeconds, bHides ? 4.f : 2.5f);
+		const float New = FMath::FInterpConstantTo(Old, bHides && !bDead ? Want : 0.f, DeltaSeconds, bHides ? 4.f : 2.5f);
 		SeeFade[I] = New;
 		if (New <= 0.001f)
 		{
@@ -71,7 +73,7 @@ void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
 		if (P->GetMaterial(0) != SeeMID[I]) { SeeOrigMat[I] = P->GetMaterial(0); P->SetMaterial(0, SeeMID[I]); }
 	}
 	// And his silhouette drawn over it, so both read: the creature stays mostly solid.
-	if (ACMHero* H = Cast<ACMHero>(const_cast<APawn*>(Hero))) { H->SetHiddenByBig(this, bAnyHides); }
+	if (ACMHero* H = Cast<ACMHero>(const_cast<APawn*>(Hero))) { H->SetHiddenByBig(this, bAnyHides && !bDead && CVarSeeOutline.GetValueOnGameThread() != 0); }
 }
 
 ACMCombatCharacter::ACMCombatCharacter()

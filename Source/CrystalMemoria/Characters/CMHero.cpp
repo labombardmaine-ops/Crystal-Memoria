@@ -175,7 +175,11 @@ void ACMHero::ApplyHeroOutline()
 	bOutlineOn = (GI && GI->bHeroOutline) || HiddenBy.Num() > 0;
 	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(OutlineMaterial))
 	{
-		MID->SetVectorParameterValue(TEXT("Tint"), HiddenBy.Num() > 0 ? FLinearColor(1.f, 0.72f, 0.18f) : FLinearColor(0.45f, 0.85f, 1.f));
+		// Behind a big creature: a bold gold figure with a bright rim (Amount past 1 makes the fill
+		// nearly opaque and the rim brighter), to stand out from its blue crystals.
+		const bool bBig = HiddenBy.Num() > 0;
+		MID->SetVectorParameterValue(TEXT("Tint"), bBig ? FLinearColor(1.f, 0.66f, 0.12f) : FLinearColor(0.45f, 0.85f, 1.f));
+		MID->SetScalarParameterValue(TEXT("Amount"), bBig ? 1.35f : 1.f);
 	}
 	for (FWeightedBlendable& B : Camera->PostProcessSettings.WeightedBlendables.Array)
 	{
