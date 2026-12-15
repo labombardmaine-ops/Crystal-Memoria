@@ -84,11 +84,12 @@ void ACMHero::BindAnimBones()
 		AnimRestScale.Add(TEXT("Sword"), Sword->GetRelativeScale3D());
 	}
 	for (const FFacePart& F : FaceParts) { if (F.Comp.IsValid()) { Add(*F.Name.ToString(), F.Comp.Get()); } }
+	for (USceneComponent* B : BangParts) { if (B) { Add(*B->GetName(), B); } }
 	// The upper body: everything but the root and the legs (an unmasked act clip played while he moves).
 	UpperBodyNames.Reset();
 	for (const auto& B : AnimBones) { if (!LowerBody().Contains(B.Key)) { UpperBodyNames.Add(B.Key); } }
 	UpperBodyNames.Add(TEXT("Hem")); UpperBodyNames.Add(TEXT("Hair"));
-	AnimBase.Rig = AnimOver.Rig = AnimFace.Rig = AnimPreviewLayer.Rig = TEXT("Hero");
+	AnimBase.Rig = AnimOver.Rig = AnimFace.Rig = AnimPreviewLayer.Rig = AnimBangs.Rig = TEXT("Hero");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -163,6 +164,46 @@ void ACMHero::BuildFace()
 	}
 	bFaceOn = true;
 	UE_LOG(LogCrystal, Log, TEXT("Face: %d parts from %s"), FaceParts.Num(), *Path);
+}
+
+static TAutoConsoleVariable<float> CVarBangsScale(TEXT("cm.Bangs.Scale"), 1.f,
+	TEXT("v0.7.8: how far the always-on BangsSway clip swings the fringe (1 as authored; tests look at 2)."));
+
+static TAutoConsoleVariable<float> CVarBangsFollow(TEXT("cm.Bangs.Follow"), 0.f,
+	TEXT("v0.7.8: how much of the Hair spring's sway the fringe locks ride (read when the body is built). Off: at 0.4 the locks twitched while he ran, slashed and rolled."));
+
+void ACMHero::BuildBangs()
+{
+	for (USceneComponent* B : BangParts) { if (B) { B->DestroyComponent(); } }
+	BangParts.Reset(); BangNames.Reset();
+	if (!Head) return;
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), TEXT("HeroBangs.json"));
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	{
+		UE_LOG(LogCrystal, Warning, TEXT("Bangs: can't read %s"), *Path);
+		return;
+	}
+	constexpr float Vox = 3.f;
+	for (const TSharedPtr<FJsonValue>& PV : J->GetArrayField(TEXT("parts")))
+	{
+		const TSharedPtr<FJsonObject> P = PV->AsObject();
+		const FName Name(*P->GetStringField(TEXT("name")));
+		const TArray<TSharedPtr<FJsonValue>>& O = P->GetArrayField(TEXT("offset"));
+		USceneComponent* C = NewObject<USceneComponent>(this, Name);
+		C->SetupAttachment(Head);
+		C->SetRelativeLocation(FVector(O[0]->AsNumber(), O[1]->AsNumber(), O[2]->AsNumber()) * Vox);
+		C->RegisterComponent();
+		BangParts.Add(C); BangNames.Add(Name);
+		if (SkelBody)
+		{
+			SkelBody->Bind(Name, C);
+			if (CVarBangsFollow.GetValueOnGameThread() > 0.f) { SkelBody->AddSpringFollower(Name, TEXT("Hair"), CVarBangsFollow.GetValueOnGameThread()); }
+		}
+	}
+	AnimBangs.Rig = TEXT("Hero");
+	UE_LOG(LogCrystal, Log, TEXT("Bangs: %d locks from %s"), BangParts.Num(), *Path);
 }
 
 bool ACMHero::IsFacePartShown(FName Part) const
@@ -384,6 +425,12 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	AnimBase.Advance(DeltaSeconds, OnEv);
 	AnimOver.Advance(DeltaSeconds, OnEv);
 	AnimFace.Advance(DeltaSeconds, OnEv);
+	// The fringe sways on its own, always (a clip that keys the bangs writes over it).
+	if (BangNames.Num() > 0)
+	{
+		if (AnimBangs.Current.IsNone() && Lib.Find(TEXT("Hero"), TEXT("BangsSway"))) { AnimBangs.Play(TEXT("BangsSway")); }
+		AnimBangs.Advance(DeltaSeconds, [](FName) {});
+	}
 
 	// Root motion: a once clip that moves or turns _root moves and turns him for real (not on the
 	// Stage, which keeps him on his spot and shows the clip's own root instead).
@@ -424,6 +471,12 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 			BodyRoot->SetRelativeRotation(FRotator(0.f, Yaw, 0.f)); }
 	}
 	const bool bUpperBusy = !OnceC && !DeathC && !DodgeC && (BlockPose > 0.05f || (ActWeight() > 0.f && !bActClip) || (bCharging && !bChargeClip) || SheatheAnim >= 0.f);
+	if (BangNames.Num() > 0)
+	{
+		AnimBangs.Evaluate(Pose, &BangNames);
+		const float Sc = CVarBangsScale.GetValueOnGameThread();
+		if (Sc != 1.f) { for (const FName& N : BangNames) { if (FBonePose* BP = Pose.Find(N)) { BP->V[Pitch] *= Sc; BP->V[Yaw] *= Sc; BP->V[Roll] *= Sc; } } }
+	}
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
 	if (FBonePose* RP = Pose.Find(RootTrack))
 	{

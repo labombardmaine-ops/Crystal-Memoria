@@ -721,6 +721,7 @@ void ACMHero::BuildBody()
 	BuildBow();
 	SetupSkelBody();
 	BuildFace();
+	BuildBangs();
 	BindAnimBones();
 	if (UMaterialInterface* Base = BodyMaterial ? BodyMaterial->Parent.Get() : nullptr)
 	{

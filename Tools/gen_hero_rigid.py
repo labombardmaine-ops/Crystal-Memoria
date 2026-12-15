@@ -45,7 +45,18 @@ CAPS = [
     ('Torso', 'LegL', 13), ('LegL', 'ShinL', 10), ('ShinL', 'FootL', 8),
     ('Torso', 'LegR', 13), ('LegR', 'ShinR', 10), ('ShinR', 'FootR', 8),
 ]
-NO_BALL = {'Root', 'Torso', 'Hem', 'Hair'}  # Hair is a soft spring on Head voxels: no part of its own
+# v0.7.8 bangs (Tools/hero/HeroBangs.json, cm-hero-bangs v1 from the Animation Studio): three
+# front-fringe locks with bones of their own, children of Head, hinged at the hairline.
+BANGS_PATH = os.path.join(HERE, 'hero', 'HeroBangs.json')
+BANGS = json.load(open(BANGS_PATH)) if os.path.exists(BANGS_PATH) else None
+if BANGS and 'BangL' not in BI:
+    for _bp in BANGS['parts']:
+        _pos = tuple(float(x) for x in (BPOS[_bp['parent']] + np.array(_bp['offset'], float) * V))
+        BONES.append((_bp['name'], _bp['parent'], _pos))
+        BI[_bp['name']] = len(BONES) - 1
+        BPOS[_bp['name']] = np.array(_pos, float)
+BANG_NAMES = [p['name'] for p in BANGS['parts']] if BANGS else []
+NO_BALL = {'Root', 'Torso', 'Hem', 'Hair', *BANG_NAMES}  # Hair is a soft spring on Head voxels: no part of its own
 INSET = 0.02  # voxel
 BALL_EXTRA = 0.0  # voxels added to the spec ball radius (experiment knob; 0 = spec)
 
@@ -94,6 +105,7 @@ class Body:
         self.ball_r = {}
         self._caps_and_balls()
         self.face = self._carve_face()
+        self._carve_bangs()
 
     def _carve_face(self):
         """v0.8.0 face rig (Tools/hero/FaceRig.json, cm-face v1 from the Animation Studio): the painted
@@ -113,6 +125,34 @@ class Body:
                 n += 1
         print(f'face: recoloured {n} painted face cells on Head to skin ({len(face["parts"])} face parts)')
         return face
+
+    def _carve_bangs(self):
+        """The fringe locks leave Head for their own bones (every cell 100 % on its Bang bone; the
+        darker hair layer behind them is what shows when they sway)."""
+        if not BANGS:
+            return
+        head = self.lab == BI['Head']
+        lo = np.argwhere(self.mem['Head']).min(0)
+        n = 0
+        for bp in BANGS['parts']:
+            b = bp['name']
+            m0 = np.array(bp['headCellsMin'])
+            got = np.argwhere(self.mem['Head']).min(0)
+            assert (got == lo).all()
+            for x, y, z, c in bp['cells']:
+                i, j, k = lo + m0 + np.array([x, y, z])
+                assert self.g[i, j, k] > 0 and head[i, j, k], (b, x, y, z)
+                assert int(self.g[i, j, k]) == c, (b, x, y, z, int(self.g[i, j, k]), c)
+                self.lab[i, j, k] = BI[b]
+                self.mem['Head'][i, j, k] = False
+                self.mem[b][i, j, k] = True
+                n += 1
+            # The part grid must match the Studio's (its pivot in this part's own grid).
+            nz = np.argwhere(self.mem[b])
+            assert (nz.min(0) == lo + m0).all(), (b, nz.min(0), lo + m0)
+            assert np.allclose(self.pivot_grid(b) - nz.min(0), bp['pivot'], atol=1e-3), (b, self.pivot_grid(b) - nz.min(0), bp['pivot'])
+        self.copy = {bb: self.mem[bb] & (self.lab != BI[bb]) for bb in self.mem}
+        print(f'bangs: {n} Head cells moved to {", ".join(BANG_NAMES)}')
 
     def centre_cm(self, ijk):
         return (np.asarray(ijk, float) + 0.5 - self.pivot) * V

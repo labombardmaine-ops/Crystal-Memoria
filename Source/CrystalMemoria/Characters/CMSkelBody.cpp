@@ -59,6 +59,13 @@ void UCMSkelBody::AddSpring(FName Bone, USceneComponent* Parent, float Reach, fl
 	Springs.Add(S);
 }
 
+void UCMSkelBody::AddSpringFollower(FName Bone, FName Spring, float Frac)
+{
+	const int32 I = GetBoneIndex(Bone);
+	if (I == INDEX_NONE) { return; }
+	Followers.Add({ I, Spring, Frac });
+}
+
 void UCMSkelBody::SetSpringOffset(FName Bone, const FRotator& Offset)
 {
 	for (FSpring& S : Springs) { if (S.Bone == Bone) { S.Extra = Offset.Quaternion(); } }
@@ -92,6 +99,17 @@ void UCMSkelBody::StepSprings(float Dt)
 			Tilt = FQuat(Axis.GetSafeNormal(), Ang);
 		}
 		BoneSpaceTransforms[S.Index] = FTransform(Tilt * S.Ref.GetRotation() * S.Extra, S.Ref.GetTranslation(), S.Ref.GetScale3D());
+		S.Tilt = Tilt;
+	}
+	for (const FFollower& F : Followers)
+	{
+		const FSpring* S = Springs.FindByPredicate([&F](const FSpring& X) { return X.Bone == F.Spring; });
+		if (!S || !BoneSpaceTransforms.IsValidIndex(F.Index)) { continue; }
+		const FQuat T = FQuat::Slerp(FQuat::Identity, S->Tilt, F.Frac);
+		FTransform& L = BoneSpaceTransforms[F.Index];
+		const FVector P = S->Ref.GetTranslation();
+		L.SetTranslation(P + T.RotateVector(L.GetTranslation() - P));
+		L.SetRotation(T * L.GetRotation());
 	}
 	MarkRefreshTransformDirty();
 }

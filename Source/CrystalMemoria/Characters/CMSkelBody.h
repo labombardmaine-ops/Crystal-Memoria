@@ -30,6 +30,9 @@ public:
 	 * Reach is how far from the pivot the tracked tip sits (cm, negative for something that hangs).
 	 */
 	void AddSpring(FName Bone, USceneComponent* Parent, float Reach, float Freq = 4.f, float Damp = 0.35f, float MaxDeg = 22.f);
+	/** Bone (already driven by a part) also takes Frac of the spring bone Spring's sway, about the
+	 *  spring's pivot (the fringe locks ride the soft hair they sit in). Both share a parent bone. */
+	void AddSpringFollower(FName Bone, FName Spring, float Frac);
 	/** An extra turn for a spring bone (from an animation clip); the spring sways on top of it. */
 	void SetSpringOffset(FName Bone, const FRotator& Offset);
 
@@ -53,8 +56,10 @@ private:
 		int32 Index = INDEX_NONE; TWeakObjectPtr<USceneComponent> Parent; FTransform Ref;
 		float Reach = 20.f, Freq = 4.f, Damp = 0.35f, MaxDeg = 22.f;
 		FVector P = FVector::ZeroVector, V = FVector::ZeroVector; bool bInit = false;
-		FName Bone; FQuat Extra = FQuat::Identity;
+		FName Bone; FQuat Extra = FQuat::Identity; FQuat Tilt = FQuat::Identity;
 	};
+	struct FFollower { int32 Index = INDEX_NONE; FName Spring; float Frac = 0.f; };
+	TArray<FFollower> Followers;
 	TArray<FSpring> Springs;
 	void StepSprings(float Dt);
 	TWeakObjectPtr<USceneComponent> Root;

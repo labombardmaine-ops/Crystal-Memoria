@@ -1,6 +1,7 @@
 // Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Camera/CameraActor.h"
+#include "Characters/CMSkelBody.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/CMHero.h"
@@ -2131,6 +2132,86 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction() == FName(TEXT("Panting")), TEXT("still panting after 2 s (it loops a while)")); return true; });
 		T->Steps.Add(Wait(3.5f));
 		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction().IsNone(), FString::Printf(TEXT("then back to idle (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); WatchActor = nullptr; if (ACMPuppy* Q = Pup()) { Q->Command(this, ACMPuppy::ECmd::Follow); } return true; });
+	}
+	else if (Which == 26)
+	{
+		// --- The fringe (v0.7.8): three bang bones swaying under every clip, smooth while he runs,
+		// slashes, rolls and sleeps; pictures at both zooms, at rest and mid-sway, and close up. ---
+		auto Shot = [](const FString& N) { IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")); FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T26") / (N + TEXT("_") + (Tg ? Tg->GetString() : FString()) + TEXT(".png"))), false, false); };
+		IConsoleVariable* SleepAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"));
+		IConsoleVariable* BScale = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Bangs.Scale"));
+		// BangC against Head, as the skinned body draws it (degrees of pitch and roll).
+		auto BangAngles = [this](FName B) -> FVector2D {
+			if (!SkelBody || SkelBody->GetBoneIndex(B) == INDEX_NONE) return FVector2D::ZeroVector;
+			const FTransform H = SkelBody->GetBoneTransformByName(TEXT("Head"), EBoneSpaces::ComponentSpace);
+			const FTransform X = SkelBody->GetBoneTransformByName(B, EBoneSpaces::ComponentSpace);
+			const FRotator R = (H.GetRotation().Inverse() * X.GetRotation()).Rotator();
+			return FVector2D(R.Pitch, R.Roll); };
+		T->Steps.Add([this, T, SleepAfter](float) {
+			if (SleepAfter) { SleepAfter->Set(60.f, ECVF_SetByConsole); }
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); CMZoom(1);
+			int32 NB = 0; for (const FName& N : BangNames) { NB += SkelBody && SkelBody->GetBoneIndex(N) != INDEX_NONE ? 1 : 0; }
+			T->Check(BangNames.Num() == 3 && NB == 3, FString::Printf(TEXT("three bang bones in the hero (%d parts, %d bones in %s)"), BangNames.Num(), NB, SkelBody ? *GetNameSafe(SkelBody->GetSkinnedAsset()) : TEXT("no body")));
+			return true; });
+		T->Steps.Add(Wait(1.0f));
+		T->Steps.Add([this, T](float) { T->Check(AnimBangs.Current == TEXT("BangsSway") && AnimBangs.Weight > 0.9f, FString::Printf(TEXT("BangsSway plays on its own layer (%s, weight %.2f)"), *AnimBangs.Current.ToString(), AnimBangs.Weight)); return true; });
+		// Phases: standing, running, slashing, rolling, asleep. Smooth: no frame-to-frame kink.
+		static const TCHAR* Ph[] = { TEXT("standing"), TEXT("running"), TEXT("slashing"), TEXT("rolling"), TEXT("asleep") };
+		for (int32 K = 0; K < 5; ++K)
+		{
+			TSharedRef<TArray<FVector2D>> Smp = MakeShared<TArray<FVector2D>>();
+			T->Steps.Add([this, K, SleepAfter](float) {
+				InputUp = InputRight = 0.f;
+				if (K == 4) { CMGoto(38, 60); if (SleepAfter) { SleepAfter->Set(1.f, ECVF_SetByConsole); } }
+				return true; });
+			if (K == 4) { T->Steps.Add([this](float In) { return (SleepStageForTest() == 2 && AsleepFor() > 0.5f) || In > 12.f; }); }
+			T->Steps.Add([this, K, Smp, BangAngles](float In) -> bool {
+				Health = MaxHealth;
+				if (K == 1) { InputUp = 1.f; InputRight = FMath::Sin(In * 1.3f) > 0.f ? 0.4f : -0.4f; }
+				if (K == 2 && FMath::Fmod(In, 0.7f) < 0.02f) { OnAttackPressed(FInputActionValue(true)); OnAttackReleased(FInputActionValue(false)); }
+				if (K == 3 && FMath::Fmod(In, 0.9f) < 0.02f) { InputUp = 1.f; OnDodge(FInputActionValue(true)); }
+				Smp->Add(BangAngles(TEXT("BangC")));
+				return In > 3.f; });
+			T->Steps.Add([this, T, K, Smp, SleepAfter](float) {
+				InputUp = InputRight = 0.f;
+				if (K == 4) { if (SleepAfter) { SleepAfter->Set(60.f, ECVF_SetByConsole); } NudgeAwake(TEXT("test")); }
+				float Lo = 1e9f, Hi = -1e9f, Kink = 0.f;
+				for (int32 I = 0; I < Smp->Num(); ++I)
+				{
+					Lo = FMath::Min(Lo, (*Smp)[I].X); Hi = FMath::Max(Hi, (*Smp)[I].X);
+					if (I >= 2) { Kink = FMath::Max(Kink, (float)(((*Smp)[I] - 2.f * (*Smp)[I - 1] + (*Smp)[I - 2]).GetAbsMax())); }
+				}
+				T->Check(Hi - Lo > 4.f && Hi - Lo < 20.f && Kink < 1.5f, FString::Printf(TEXT("%s: the fringe sways %.1f..%.1f deg, largest kink %.2f deg (%d frames)"), Ph[K], Lo, Hi, Kink, Smp->Num()));
+				return true; });
+			T->Steps.Add(Wait(K == 4 ? 3.f : 0.5f));
+		}
+		// Pictures: the game camera at normal and close zoom, at rest and at the forward extreme.
+		auto Freeze = [this, BangAngles](float Want) { return [this, BangAngles, Want](float In) -> bool {
+			AnimBangs.Rate = 1.f;
+			if (FMath::Abs(BangAngles(TEXT("BangC")).X - Want) < 0.35f || In > 5.f) { AnimBangs.Rate = 0.f; return true; }
+			return false; }; };
+		for (int32 Z = 1; Z <= 2; ++Z)
+		{
+			T->Steps.Add([this, Z](float) { CMGoto(38, 60); CMZoom(Z); BodyYaw = FRotator::NormalizeAxis(Camera->GetComponentRotation().Yaw + 180.f); BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); return true; });
+			T->Steps.Add(Wait(1.2f));
+			T->Steps.Add(Freeze(0.f)); T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([Shot, Z](float) { Shot(FString::Printf(TEXT("zoom%d_rest"), Z)); return true; }); T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Freeze(3.8f)); T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([Shot, Z](float) { Shot(FString::Printf(TEXT("zoom%d_sway"), Z)); return true; }); T->Steps.Add(Wait(0.3f));
+		}
+		// Close up on the face, the swing doubled (8 deg) both ways, and from behind: no hole.
+		T->Steps.Add([this, BScale](float) { CMZoom(1); WatchActor = this; WatchYaw = 0.f; WatchPitch = -8.f; WatchDistance = 230.f; if (BScale) { BScale->Set(2.f, ECVF_SetByConsole); } AnimBangs.Rate = 1.f; return true; });
+		T->Steps.Add(Wait(1.0f));
+		T->Steps.Add(Freeze(7.6f)); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("face_fwd8")); return true; }); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Freeze(-7.6f)); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("face_back8")); return true; }); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this](float) { WatchYaw = 35.f; WatchPitch = -30.f; return true; }); T->Steps.Add(Wait(0.6f));
+		T->Steps.Add(Freeze(7.6f)); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("above_fwd8")); return true; }); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
 	}
 	else if (Which == 25)
 	{

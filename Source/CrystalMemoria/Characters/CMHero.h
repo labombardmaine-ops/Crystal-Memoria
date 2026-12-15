@@ -561,6 +561,12 @@ protected:
 	// v0.8.0 face rig: parts over the carved face, shown/moved by clips, with an automatic blink.
 	struct FFacePart { FName Name; TWeakObjectPtr<UProceduralMeshComponent> Comp; bool bRestShown = false; };
 	TArray<FFacePart> FaceParts;
+	/** v0.7.8 fringe locks (Content/Models/HeroBangs.json): bones of their own under Head, with an
+	 *  always-on BangsSway layer under every other clip. */
+	void BuildBangs();
+	TArray<FName> BangNames;
+	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> BangParts;
+	CMAnim::FLayer AnimBangs;
 	TArray<FName> FaceNames;
 	void BuildFace();
 	void ResetFaceToRest();
