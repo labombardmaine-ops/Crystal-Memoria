@@ -267,7 +267,7 @@ float UCMUIKit::TextWidth(const FString& Text, float Px) const
 
 void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinearColor& InColor, bool bShadow)
 {
-	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
+	const FLinearColor Color = Ink(InColor);
 	if (!Canvas || !FontTexture) return;
 	FTextureResource* Res = FontTexture->GetResource();
 	if (!Res) return;
@@ -328,7 +328,7 @@ TArray<FString> UCMUIKit::Wrap(const FString& Str, float Px, float MaxWidth) con
 
 void UCMUIKit::Rect(float X, float Y, float W, float H, const FLinearColor& InColor)
 {
-	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
+	const FLinearColor Color = Ink(InColor);
 	if (!Canvas) return;
 	FCanvasTileItem Item(FVector2D(X, Y), GWhiteTexture, FVector2D(W, H), Color);
 	Item.BlendMode = SE_BLEND_Translucent;
@@ -358,7 +358,7 @@ namespace
 
 void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const FLinearColor& InTop, const FLinearColor& InBottom)
 {
-	const FLinearColor Top(InTop.R, InTop.G, InTop.B, InTop.A * AlphaMul), Bottom(InBottom.R, InBottom.G, InBottom.B, InBottom.A * AlphaMul);
+	const FLinearColor Top = Ink(InTop), Bottom = Ink(InBottom);
 	if (!Canvas || W <= 0.f || H <= 0.f) return;
 	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	const FVector2D C(X + W * 0.5f, Y + H * 0.5f);
@@ -378,7 +378,7 @@ void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const
 
 void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, const FLinearColor& InColor, float Thickness)
 {
-	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
+	const FLinearColor Color = Ink(InColor);
 	if (!Canvas) return;
 	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	// Thick outline as a band of quads between an inner and outer contour.
@@ -402,7 +402,7 @@ void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, co
 
 void UCMUIKit::Poly(const TArray<FVector2D>& Pts, const FLinearColor& InColor)
 {
-	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
+	const FLinearColor Color = Ink(InColor);
 	if (!Canvas || Pts.Num() < 3) return;
 	TArray<FCanvasUVTri> Tris;
 	for (int32 I = 1; I + 1 < Pts.Num(); ++I)
@@ -455,7 +455,7 @@ void UCMUIKit::Icon(FName IconName, float X, float Y, float Pixel, float InAlpha
 		{
 			FLinearColor Col;
 			if (!KitIconColor(Rows[R][C], Col)) continue;
-			Col.A = Alpha;
+			Col.A = InAlpha; Col = Ink(Col);
 			const FVector2D P0(X + C * Pixel, Y + R * Pixel), P1 = P0 + FVector2D(Pixel, Pixel);
 			FCanvasUVTri A, B;
 			A.V0_Pos = P0; A.V1_Pos = FVector2D(P1.X, P0.Y); A.V2_Pos = P1;
@@ -509,6 +509,7 @@ namespace
 
 int32 UCMUIKit::PromptStyle = 0;
 float UCMUIKit::AlphaMul = 1.f;
+float UCMUIKit::ShadowA = 0.f;
 
 FString UCMUIKit::StyleLabel(const FString& B)
 {

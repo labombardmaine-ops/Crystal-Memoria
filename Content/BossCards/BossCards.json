@@ -1,0 +1,9 @@
+{
+	"_readme": "v0.7.8 boss title cards. 'cards' are used; 'alternates' are not (move one up to swap). mode: splash (art with the creature, letterboxed whole over a dark veil, never stretched; frames off: the art has its own) or overlay (title-only art over the live fight, its corner frames pinned to the screen corners when frames is true). fadeInSeconds / holdSeconds: the timings (defaults 0.35 / 2). exit: fade, swipe (slides off diagonally to the lower right) or fold (folds away from the lower right corner like paper); exitSeconds: how long it takes (default 0.5). A missing image falls back to the plain boss name.",
+	"cards": [
+		{ "boss": "BehemothSnapper", "image": "boss_splash_behemoth.png", "mode": "splash", "fadeInSeconds": 0.7, "holdSeconds": 4.4, "exit": "swipe", "exitSeconds": 1.0, "frames": false }
+	],
+	"alternates": [
+		{ "boss": "BehemothSnapper", "image": "boss_title_behemoth.png", "mode": "overlay", "holdSeconds": 2.0, "frames": true }
+	]
+}

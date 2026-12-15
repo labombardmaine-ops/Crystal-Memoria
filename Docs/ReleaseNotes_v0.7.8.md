@@ -23,6 +23,8 @@ and goes through the options. It's a snapshot on the way to v0.8.0.
 - **His fringe sways:** the locks of hair over his forehead now move on their own.
 - **New fire magic:** a clump of flame streaming back from a hot heart, with a long trail of embers.
   It flies on until it hits something and bursts in a ring of flame.
+- **Run:** press the left stick (L3), or R on the keyboard, to run about half again as fast. Press
+  it again, or let go of the stick, to walk. Lock-on and the shield keep the usual pace.
 
 ## The Behemoth Crystal Snapper
 - The boss has a new, finer body: knees that bend as each leg lifts, claws that curl, a five-piece
@@ -31,8 +33,13 @@ and goes through the options. It's a snapshot on the way to v0.8.0.
   far each joint really turns and slides in a fight.
 - **You can always see the hero behind it:** while it hides him, he shows through it as a gold
   figure.
+- **Its title card:** as it wakes, Matt's own boss card (the Snapper firing its crystal beam,
+  with its name) fades in over the fight, holds, then swipes away to the lower right. Any button
+  sends it off early.
+- Its body parts were cleaned up in the Model Lab: whole legs, a proper neck and tail root.
 
 ## Options
+- **The HUD has a soft drop shadow**, so it reads over bright grass and water.
 - **Lock-on:** Auto (as before), Hold L1 / Alt (only while held), or Off.
 - **Button prompts:** Xbox or PlayStation style everywhere, with a picture of the controller on the
   Controls screen.
@@ -58,6 +65,9 @@ and goes through the options. It's a snapshot on the way to v0.8.0.
   closer if tilting up isn't enough.
 
 ## Fixes
+- The hair on top of his head no longer wobbles like jelly after every stop, turn and roll.
+- The puppy wheel could not be opened from where the puppy sits. It can now.
+- He no longer dozes off in the middle of a game with the puppy.
 - After waking up he could stay lying flat while walking and fighting. He now always stands upright.
 - Packaged builds no longer log warnings about missing sound files. No sound was ever missing.
 - The menu no longer follows the mouse while another window is in front.

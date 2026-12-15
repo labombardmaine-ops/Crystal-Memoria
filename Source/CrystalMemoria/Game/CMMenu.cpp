@@ -2215,6 +2215,7 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 		{ TEXT("Jump (once you have the Jumping Boots)"), TEXT("Space, or its button"), TEXT("the button you put them on") },
 		{ TEXT("Interact: talk, open, read, buy"), TEXT("E"), TEXT("{A}") },
 		{ TEXT("Dodge"), TEXT("Shift"), TEXT("{RT}") },
+		{ TEXT("Run (press again, or let go, to walk)"), TEXT("R"), TEXT("{L3}") },
 		{ TEXT("Turn the camera"), TEXT("Z / C, middle-mouse drag"), TEXT("{RS}") },
 		{ TEXT("Zoom (3 levels)"), TEXT("V / mouse wheel"), TEXT("{R3}") },
 		{ TEXT("Menu"), TEXT("Esc / Tab"), TEXT("{Start}") },
@@ -2318,7 +2319,7 @@ void UCMMenu::DrawControllerPicture(float X, float Y, float W, float H)
 	struct FLabel { FVector2D At; const TCHAR* Text; bool bRight; };
 	const TArray<FLabel> Labels = {
 		{ LT, TEXT("Block with the shield"), false }, { LB, TEXT("Hold to lock on"), false },
-		{ LStick, TEXT("Move"), false }, { DPad, TEXT("Potion and D-pad items"), false }, { BackP, TEXT("World map"), false },
+		{ LStick, TEXT("Move  (press: run)"), false }, { DPad, TEXT("Potion and D-pad items"), false }, { BackP, TEXT("World map"), false },
 		{ RT, TEXT("Dodge"), true }, { RB, TEXT("Menu tabs"), true }, { StartP, TEXT("Menu"), true },
 		{ FacePos[3], TEXT("Sword (hold: spin)"), true }, { FacePos[2], TEXT("Bow"), true }, { FacePos[1], TEXT("Fire spell"), true },
 		{ FacePos[0], TEXT("Interact"), true }, { RStick, TEXT("Camera  (press: zoom)"), true },

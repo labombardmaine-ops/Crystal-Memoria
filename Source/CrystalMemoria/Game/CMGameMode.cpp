@@ -1,4 +1,5 @@
 #include "Game/CMGameMode.h"
+#include "Game/CMBossCard.h"
 #include "Game/CMHUD.h"
 #include "CrystalMemoria.h"
 #include "World/CMArea.h"
@@ -172,11 +173,54 @@ void ACMGameMode::ShowMessage(const FText& Text, float Seconds)
 
 FText ACMGameMode::GetMessage() const { return Message; }
 
-void ACMGameMode::ShowTitleCard(const FText& Text, float Seconds)
+void ACMGameMode::ShowTitleCard(const FText& Text, float Seconds, FName Boss)
 {
 	TitleCard = Text;
 	TitleStart = GetWorld()->GetRealTimeSeconds();
+	TitleBoss = NAME_None;
+	if (const FCMBossCard* C = Boss.IsNone() ? nullptr : FCMBossCard::Find(Boss))
+	{
+		TitleBoss = Boss; Seconds = C->Total(); TitleFadeIn = C->FadeIn; TitleFadeOut = C->FadeOut; TitleExit = C->Exit;
+		FCMBossCard::WatchSkip(true);
+		UE_LOG(LogTemp, Log, TEXT("BossCard: showing %s (%s, %.1f s)"), *Boss.ToString(), C->bSplash ? TEXT("splash") : TEXT("overlay"), Seconds);
+	}
 	TitleEnd = TitleStart + Seconds;
+}
+
+float ACMGameMode::GetTitleCardAlpha() const
+{
+	if (TitleBoss.IsNone()) return -1.f;
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (T < TitleStart || T > TitleEnd) return -1.f;
+	const float Out = TitleExit != 0 ? 1.f : FMath::Clamp((TitleEnd - T) / TitleFadeOut, 0.f, 1.f);
+	return FMath::SmoothStep(0.f, 1.f, FMath::Min(FMath::Clamp((T - TitleStart) / TitleFadeIn, 0.f, 1.f), Out));
+}
+
+float ACMGameMode::GetTitleCardExit() const
+{
+	if (TitleBoss.IsNone() || TitleExit == 0) return 0.f;
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (T < TitleStart || T > TitleEnd) return 0.f;
+	return FMath::Clamp(1.f - (TitleEnd - T) / TitleFadeOut, 0.f, 1.f);
+}
+
+void ACMGameMode::SkipTitleCard()
+{
+	const float T = GetWorld()->GetRealTimeSeconds();
+	if (TitleBoss.IsNone() || T > TitleEnd) return;
+	if (TitleExit != 0)
+	{
+		// A swipe or fold: carry on from where it is, quickly.
+		const float Done = GetTitleCardExit();
+		TitleFadeOut = 0.45f;
+		TitleEnd = FMath::Min(TitleEnd, T + 0.45f * (1.f - Done));
+		UE_LOG(LogTemp, Log, TEXT("BossCard: skipped at %.2f s"), T - TitleStart);
+		return;
+	}
+	const float A = FMath::Max(0.f, GetTitleCardAlpha());
+	TitleFadeOut = 0.3f;
+	TitleEnd = FMath::Min(TitleEnd, T + 0.3f * A); // fade out from where it is
+	UE_LOG(LogTemp, Log, TEXT("BossCard: skipped at %.2f s"), T - TitleStart);
 }
 
 float ACMGameMode::GetTitleCardProgress() const

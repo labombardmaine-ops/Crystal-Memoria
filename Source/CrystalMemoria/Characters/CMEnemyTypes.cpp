@@ -1,4 +1,5 @@
 #include "Characters/CMEnemyTypes.h"
+#include "Game/CMBossCard.h"
 #include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Characters/CMHero.h"
@@ -932,6 +933,8 @@ bool ACMCrystalSnapper::BuildBehemoth()
 
 void ACMCrystalSnapper::BuildBody()
 {
+	// v0.7.8: load its title card now, not as the fight starts (a big picture: no hitch at the roar).
+	FCMBossCard::Find(TEXT("BehemothSnapper"));
 	// Voxelized from Matt's 3D model (Tools/voxelize_model.py); the hand-built body below is the fallback.
 	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
 	// v0.7.8: its sounds and the boss music load now, while the area builds, not the moment the
@@ -1610,7 +1613,7 @@ void ACMCrystalSnapper::TickIntro(float DeltaSeconds)
 		bRoarTitle = true;
 		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>())
 		{
-			GM->ShowTitleCard(NSLOCTEXT("CM", "BossTitle", "Giant Crystal Snapper"), bQuickIntro ? 1.9f : 2.7f);
+			GM->ShowTitleCard(NSLOCTEXT("CM", "BossTitle", "Giant Crystal Snapper"), bQuickIntro ? 1.9f : 2.7f, TEXT("BehemothSnapper"));
 		}
 	}
 	if (bRoared && !bRoarMusic && T >= RoarAt + RoarLen - 0.5f)

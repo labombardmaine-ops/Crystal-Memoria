@@ -58,6 +58,10 @@ public:
 	static int32 PromptStyle;
 	/** v0.7.8: every kit drawing call is multiplied by this (the HUD fades with it). Keep at 1 otherwise. */
 	static float AlphaMul;
+	/** v0.7.8: the HUD's drop-shadow pass: > 0 draws everything as a dark shadow at this opacity. */
+	static float ShadowA;
+	/** A colour for drawing now: faded by AlphaMul, or the shadow's dark when in the shadow pass. */
+	static FLinearColor Ink(const FLinearColor& C) { return ShadowA > 0.f ? FLinearColor(0.f, 0.f, 0.02f, C.A * AlphaMul * ShadowA) : FLinearColor(C.R, C.G, C.B, C.A * AlphaMul); }
 	/** The label a shoulder / system button carries in the current style (LB -> L1 and so on). */
 	static FString StyleLabel(const FString& Button);
 	/** Width PadButton needs for a label at radius R (keycaps grow with longer labels). */

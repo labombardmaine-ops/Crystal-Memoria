@@ -400,6 +400,17 @@ private:
 	void OnMouseX(const FInputActionValue& V) { if (bOrbitHeld) { MouseOrbitDelta += V.Get<float>(); } }
 	/** R3 / V: normal, then close, then zoomed out, then back to normal. */
 	void OnZoomToggle(const FInputActionValue& V) { ZoomLevel = ZoomLevel == 1 ? 2 : (ZoomLevel == 2 ? 0 : 1); }
+public:
+	/** v0.7.8 (Matt): L3 / R toggles running (faster than the full-stick pace). It clears itself when the
+	 *  stick rests, he is hit, a scene, dialogue, menu or boss card comes up; lock-on strafes at the usual pace. */
+	void OnRunToggle(const FInputActionValue& V);
+	bool IsRunning() const { return bRunToggle; }
+	float RunSpeedNow() const;
+private:
+	bool bRunToggle = false;
+	float RunIdle = 0.f, RunLastHealth = -1.f;
+	double RunLastReal = 0.0;
+	void TickRun(float DeltaSeconds);
 	void OnDevKill(const FInputActionValue& V) { CMKillNear(600.f); }
 	/** Turns screen-relative stick input into a world direction for the current camera yaw. */
 	FVector CameraRelative(float Right, float Up) const;
@@ -442,6 +453,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> OrbitHoldAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> MouseXAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ZoomToggleAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> RunAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> DevKillAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ZoomAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> InteractAction;

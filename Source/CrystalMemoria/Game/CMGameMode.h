@@ -30,7 +30,15 @@ public:
 	FText GetMessage() const;
 	float GetMessageAlpha() const;
 	/** A big stylized title across the screen (a boss's name), for Seconds of real time. */
-	void ShowTitleCard(const FText& Text, float Seconds);
+	void ShowTitleCard(const FText& Text, float Seconds, FName Boss = NAME_None);
+	/** v0.7.8: the boss whose art card is showing (see FCMBossCard), or none (the plain name). */
+	FName GetTitleBoss() const { return TitleBoss; }
+	/** The art card's opacity now (fades in, holds, fades out; quick fade when skipped); -1 when none. */
+	float GetTitleCardAlpha() const;
+	/** v0.7.8: how far the art card's exit (swipe or fold) has gone, 0..1; 0 for a fading card. */
+	float GetTitleCardExit() const;
+	/** Any key or button: fade the art card out now (the press still reaches the game). */
+	void SkipTitleCard();
 	FText GetTitleCard() const { return TitleCard; }
 	/** 0..1 progress through the title card, or -1 when none is showing. */
 	float GetTitleCardProgress() const;
@@ -79,6 +87,9 @@ private:
 	float MessageEnd = 0.f;
 	float MessageStart = 0.f;
 	FText TitleCard;
+	FName TitleBoss;
+	float TitleFadeIn = 0.35f, TitleFadeOut = 0.5f;
+	int32 TitleExit = 0;
 	float TitleStart = 0.f, TitleEnd = 0.f;
 	TArray<FBubble> Bubbles;
 	FLinearColor FlashColor = FLinearColor::White;

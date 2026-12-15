@@ -5,6 +5,8 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/CMHero.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Game/CMBossCard.h"
 #include "Game/CMHUD.h"
 #include "Game/CMUIKit.h"
 #include "Components/CapsuleComponent.h"
@@ -2391,6 +2393,121 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
+	}
+	else if (Which == 30)
+	{
+		// --- v0.7.8 L3 / R run toggle: on, off, cleared when the stick rests, a roll keeps it, lock-on
+		// strafes at the usual pace, a pause (a menu) clears it. Speeds measured on flat ground. ---
+		TSharedRef<TArray<float>> Sp = MakeShared<TArray<float>>();
+		auto Measure = [this, Sp](float In, float Dur) -> bool { InputUp = 1.f; InputRight = 0.f; if (In > 0.8f) { Sp->Add(GetVelocity().Size2D()); } return In > Dur; };
+		auto Avg = [Sp]() { float A = 0.f; for (float V : *Sp) { A += V; } const float R = Sp->Num() ? A / Sp->Num() : 0.f; Sp->Reset(); return R; };
+		TSharedRef<float> WalkV = MakeShared<float>(0.f);
+		T->Steps.Add([this](float) { Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); CMZoom(1); bRunToggle = false; return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([Measure](float In) { return Measure(In, 1.6f); });
+		T->Steps.Add([this, T, Avg, WalkV](float) { *WalkV = Avg(); T->Check(*WalkV > 400.f, FString::Printf(TEXT("full stick, walking: %.0f cm/s"), *WalkV)); OnRunToggle(FInputActionValue(true)); T->Check(IsRunning(), TEXT("L3 turns running on")); return true; });
+		T->Steps.Add([Measure](float In) { return Measure(In, 1.6f); });
+		T->Steps.Add([this, T, Avg, WalkV](float) { const float V = Avg(); T->Check(V > *WalkV * 1.3f && IsRunning(), FString::Printf(TEXT("running: %.0f cm/s (%.2fx)"), V, V / FMath::Max(1.f, *WalkV))); OnRunToggle(FInputActionValue(true)); T->Check(!IsRunning(), TEXT("L3 again turns it off")); return true; });
+		T->Steps.Add([Measure](float In) { return Measure(In, 1.6f); });
+		T->Steps.Add([this, T, Avg, WalkV](float) { const float V = Avg(); T->Check(FMath::Abs(V - *WalkV) < 40.f, FString::Printf(TEXT("back to walking: %.0f cm/s"), V)); OnRunToggle(FInputActionValue(true)); return true; });
+		// Let go of the stick: it clears.
+		T->Steps.Add([this](float In) { InputUp = 0.f; return In > 0.7f; });
+		T->Steps.Add([this, T](float) { T->Check(!IsRunning(), TEXT("letting go of the stick for a moment turns running off")); OnRunToggle(FInputActionValue(true)); return true; });
+		// A roll mid-run.
+		TSharedRef<bool> Rolled = MakeShared<bool>(false);
+		T->Steps.Add([this, Rolled](float In) { InputUp = 1.f; if (In > 0.6f && !*Rolled) { *Rolled = true; OnDodge(FInputActionValue(true)); } return In > 2.4f; });
+		T->Steps.Add([this, T, Rolled](float) { T->Check(*Rolled && IsRunning() && RunSpeedNow() > WalkSpeed * 1.3f, TEXT("a roll mid-run: he is still running after it")); return true; });
+		// Lock-on: strafes at the usual pace, running resumes after.
+		T->Steps.Add([this, T](float) {
+			ACMPuppy* Pup = ACMPuppy::Get(GetWorld());
+			LockTarget = Pup;
+			T->Check(Pup && FMath::IsNearlyEqual(RunSpeedNow(), WalkSpeed), FString::Printf(TEXT("locked on: the usual pace (%.0f), running still on: %d"), RunSpeedNow(), IsRunning() ? 1 : 0));
+			LockTarget = nullptr; return true; });
+		// A pause (the menu): running is off after it.
+		T->Steps.Add([this](float) {
+			UGameplayStatics::SetGamePaused(this, true);
+			TWeakObjectPtr<ACMHero> Me = this; const double At = FPlatformTime::Seconds();
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Me, At](float) { if (FPlatformTime::Seconds() - At < 0.6) return true; if (Me.IsValid()) { UGameplayStatics::SetGamePaused(Me.Get(), false); } return false; }));
+			return true; });
+		T->Steps.Add([this](float In) { InputUp = 1.f; return !UGameplayStatics::IsGamePaused(this) && In > 0.05f; });
+		T->Steps.Add([this](float In) { InputUp = 1.f; return In > 0.3f; });
+		T->Steps.Add([this, T](float) { T->Check(!IsRunning(), TEXT("after a pause (a menu) he walks")); InputUp = 0.f; return true; });
+	}
+	else if (Which == 29)
+	{
+		// --- v0.7.8 boss title card (Matt's art): walk up to the Snapper, and through its wake-up
+		// scene follow the card: it fades in, holds, fades out on time; a key fades it out early
+		// (tag contains "skip"; the key still reaches the game); HUD Off ("hudoff") still shows it;
+		// the fight starts as before. Pictures at full card, in the tag. ---
+		TSharedRef<TWeakObjectPtr<ACMEnemy>> Boss = MakeShared<TWeakObjectPtr<ACMEnemy>>();
+		IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag"));
+		const FString Tag = Tg ? Tg->GetString() : FString();
+		struct FCardRec { double Start = -1, Full = -1, End = -1, Skip = -1, Unlock = -1, PrevFull = -1; bool bShot = false; float FullDur = 0.f; int32 ExitShots = 0; };
+		TSharedRef<FCardRec> R = MakeShared<FCardRec>();
+		T->Steps.Add([this, T, Boss, Tag](float) {
+			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
+			T->Check(Boss->IsValid(), TEXT("the Snapper is asleep in its clearing"));
+			if (Tag.Contains(TEXT("hudoff"))) { if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->HudMode = 1; } }
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f);
+			CMGoto(128, 25); return true; });
+		T->Steps.Add(Wait(1.f));
+		auto Sample = [this, R, Tag]()
+		{
+			ACMGameMode* G = GetWorld()->GetAuthGameMode<ACMGameMode>();
+			const double Now = GetWorld()->GetRealTimeSeconds();
+			const float A = G ? G->GetTitleCardAlpha() : -1.f;
+			if (A >= 0.f && R->Start < 0) { R->Start = Now; }
+			if (A >= 0.99f) { if (R->Full < 0) { R->Full = Now; } if (R->PrevFull >= 0) { R->FullDur += (float)(Now - R->PrevFull); } R->PrevFull = Now; } else { R->PrevFull = -1; }
+			if (R->Start >= 0 && A < 0.f && R->End < 0) { R->End = Now; }
+			if (A >= 0.99f && !R->bShot && Now - R->Full > 0.5) { R->bShot = true; FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T29") / (TEXT("card_") + Tag + TEXT(".png"))), false, false); }
+			if (Tag.Contains(TEXT("skip")) && R->Skip < 0 && R->Full >= 0 && Now - R->Full > 0.8)
+			{
+				R->Skip = Now;
+				FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::LeftShift, FModifierKeysState(), 0, false, 0, 0));
+				FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::LeftShift, FModifierKeysState(), 0, false, 0, 0));
+			}
+			if (R->Start >= 0 && R->Unlock < 0 && !bCutsceneLock) { R->Unlock = Now; }
+			// The exit, in four pictures.
+			const float Ex = G ? G->GetTitleCardExit() : 0.f;
+			static const float Marks[4] = { 0.15f, 0.4f, 0.65f, 0.88f };
+			for (int32 K = 0; K < 4; ++K)
+			{
+				if (Ex >= Marks[K] && !(R->ExitShots & (1 << K)))
+				{
+					R->ExitShots |= 1 << K;
+					FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T29") / FString::Printf(TEXT("exit%d_%s.png"), K, *Tag)), false, false);
+					break;
+				}
+			}
+		};
+		T->Steps.Add([this, Boss, R, Sample](float In) -> bool {
+			Sample();
+			if (!Boss->IsValid()) return true;
+			const FVector D = (*Boss)->GetActorLocation() - GetActorLocation();
+			InputRight = 0.f; InputUp = D.Size2D() > 700.f && R->Start < 0 ? 1.f : 0.f;
+			return D.Size2D() <= 700.f || R->Start >= 0 || In > 12.f; });
+		T->Steps.Add([this, R, Sample](float In) -> bool {
+			InputUp = 0.f; Health = MaxHealth; Sample();
+			return (R->End >= 0 && R->Unlock >= 0) || In > 25.f; });
+		T->Steps.Add([this, T, R, Tag](float) {
+			const bool bSkip = Tag.Contains(TEXT("skip"));
+			T->Check(R->Start >= 0, TEXT("the boss card shows (not the plain name)"));
+			T->Check(R->Full >= 0 && R->Full - R->Start < 1.2, FString::Printf(TEXT("it fades in, fully shown %.2f s after it starts"), R->Full - R->Start));
+			if (bSkip) { T->Check(R->Skip >= 0 && R->End - R->Skip < 0.6, FString::Printf(TEXT("a key sends it away: gone %.2f s after the press"), R->End - R->Skip)); }
+			else
+			{
+				const FCMBossCard* C = FCMBossCard::Find(TEXT("BehemothSnapper"));
+				const float Hold = C ? C->Hold : 0.f, Tot = C ? C->Total() : 0.f;
+				T->Check(R->FullDur > Hold - 0.3f && FMath::Abs(R->End - R->Start - Tot) < 0.25, FString::Printf(TEXT("it holds %.2f s and is gone %.2f s after it starts (fade in %.2f + hold %.2f + fade out %.2f)"), R->FullDur, R->End - R->Start, C ? C->FadeIn : 0.f, Hold, C ? C->FadeOut : 0.f));
+			}
+			T->Check(R->Unlock >= 0, FString::Printf(TEXT("the fight starts: control comes back %.2f s after the card starts"), R->Unlock - R->Start));
+			if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->HudMode = 0; }
+			return true; });
+		T->Steps.Add([this, T, Boss](float In) -> bool {
+			Health = MaxHealth;
+			if (In < 0.1f) { CMKillNear(4000.f, 99999.f); }
+			if (Boss->IsValid() && !(*Boss)->IsDead()) { if (FMath::Fmod(In, 1.f) < 0.06f) { CMKillNear(4000.f, 99999.f); } return In > 10.f; }
+			T->Check(true, TEXT("beat the Snapper")); return true; });
 	}
 	else if (Which == 28)
 	{

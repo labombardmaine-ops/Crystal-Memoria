@@ -1,4 +1,5 @@
 #include "Game/CMHUD.h"
+#include "Game/CMBossCard.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMGameMode.h"
@@ -256,6 +257,11 @@ ACMHUD::ACMHUD()
 // Shapes
 // -------------------------------------------------------------------------------------------------
 
+static TAutoConsoleVariable<float> CVarHudShadowOpacity(TEXT("cm.HUD.ShadowOpacity"), 0.4f, TEXT("v0.7.8: the HUD's drop shadow opacity (0 = off)."));
+static TAutoConsoleVariable<float> CVarHudShadowOffset(TEXT("cm.HUD.ShadowOffset"), 2.f, TEXT("v0.7.8: the HUD's drop shadow offset down, in 1080p pixels (right is 0.6 of it); scales with the HUD."));
+static TAutoConsoleVariable<float> CVarHudShadowBlur(TEXT("cm.HUD.ShadowBlur"), 1.f, TEXT("v0.7.8: soften the HUD's drop shadow (two passes; 0 = one sharp pass)."));
+FLinearColor ACMHUD::Ink(const FLinearColor& C) const { return UCMUIKit::ShadowA > 0.f ? FLinearColor(0.f, 0.f, 0.02f, C.A * HudAlpha * UCMUIKit::ShadowA) : C * FLinearColor(1, 1, 1, HudAlpha); }
+
 void ACMHUD::DrawPoly(const TArray<FVector2D>& Pts, const FLinearColor& Color)
 {
 	if (Pts.Num() < 3) return;
@@ -264,7 +270,7 @@ void ACMHUD::DrawPoly(const TArray<FVector2D>& Pts, const FLinearColor& Color)
 	{
 		FCanvasUVTri T;
 		T.V0_Pos = Pts[0]; T.V1_Pos = Pts[I]; T.V2_Pos = Pts[I + 1];
-		T.V0_Color = T.V1_Color = T.V2_Color = Color * FLinearColor(1, 1, 1, HudAlpha);
+		T.V0_Color = T.V1_Color = T.V2_Color = Ink(Color);
 		Tris.Add(T);
 	}
 	FCanvasTriangleItem Item(Tris, GWhiteTexture);
@@ -301,7 +307,7 @@ void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor
 		const float A0 = I * 2.f * PI / Segments, A1 = (I + 1) * 2.f * PI / Segments;
 		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
 		FCanvasUVTri T;
-		T.V0_Color = T.V1_Color = T.V2_Color = Color * FLinearColor(1, 1, 1, HudAlpha);
+		T.V0_Color = T.V1_Color = T.V2_Color = Ink(Color);
 		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D0 * R1; T.V2_Pos = C + D1 * R1; Tris.Add(T);
 		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D1 * R1; T.V2_Pos = C + D1 * R0; Tris.Add(T);
 	}
@@ -382,10 +388,13 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 	float& Lag = VialLag[Index];
 	float& Slosh = VialSlosh[Index];
 	if (Level < 0.f) { Level = Lag = Target; }
-	if (FMath::Abs(Target - Level) > 0.004f) { Slosh = FMath::Min(1.f, Slosh + FMath::Abs(Target - Level) * 4.f); }
-	Level = FMath::FInterpTo(Level, Target, Dt, 6.f);
-	Lag = Target > Lag ? Target : FMath::FInterpTo(Lag, Target, Dt, 2.f);
-	Slosh = FMath::Max(0.f, Slosh - Dt * 0.7f);
+	if (!bShadowPass)
+	{
+		if (FMath::Abs(Target - Level) > 0.004f) { Slosh = FMath::Min(1.f, Slosh + FMath::Abs(Target - Level) * 4.f); }
+		Level = FMath::FInterpTo(Level, Target, Dt, 6.f);
+		Lag = Target > Lag ? Target : FMath::FInterpTo(Lag, Target, Dt, 2.f);
+		Slosh = FMath::Max(0.f, Slosh - Dt * 0.7f);
+	}
 
 	const float Tip = HalfW * 1.1f;
 	const TArray<FVector2D> P = {
@@ -706,6 +715,16 @@ void ACMHUD::DrawTitleCard(const ACMGameMode* GM, UCMUIKit* Kit, float UI)
 {
 	// A boss's name, big: it bursts in letter by letter from wide spacing with a glowing rule
 	// above and below, holds, then fades.
+	// v0.7.8: a boss with an art card (Content/BossCards) shows that instead of the plain name.
+	if (!GM->GetTitleBoss().IsNone())
+	{
+		const float CA = GM->GetTitleCardAlpha();
+		const FCMBossCard* C = FCMBossCard::Find(GM->GetTitleBoss());
+		if (CA < 0.f || !C) { FCMBossCard::WatchSkip(false); return; }
+		if (FCMBossCard::WasSkipped()) { const_cast<ACMGameMode*>(GM)->SkipTitleCard(); FCMBossCard::WatchSkip(false); }
+		C->Draw(this, Canvas, CA, GM->GetTitleCardExit());
+		return;
+	}
 	const float P = GM->GetTitleCardProgress();
 	if (P < 0.f) return;
 	const FString Text = GM->GetTitleCard().ToString().ToUpper();
@@ -783,6 +802,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 {
 	const float R = 115.f * UI;
 	const FVector2D C(Canvas->ClipX - 32.f * UI - R - 10.f * UI, Canvas->ClipY - 32.f * UI - R - 10.f * UI);
+	if (bShadowPass) { DrawDisc(C, R + 3.f * UI, FLinearColor::Black, 48); return; }
 	DrawDisc(C, R + 1.f, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f), 48);
 
 	if (!Area.IsValid())
@@ -835,7 +855,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 				FCanvasUVTri A0, A1;
 				A0.V0_Pos = P0; A0.V1_Pos = P1; A0.V2_Pos = P2;
 				A1.V0_Pos = P0; A1.V1_Pos = P2; A1.V2_Pos = P3;
-				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Col * FLinearColor(1, 1, 1, HudAlpha);
+				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Ink(Col);
 				Tris.Add(A0); Tris.Add(A1);
 			}
 		FCanvasTriangleItem Item(Tris, GWhiteTexture);
@@ -1019,6 +1039,33 @@ void ACMHUD::DrawHUD()
 }
 
 void ACMHUD::DrawHudWidgets(ACMHero* Hero, float UI, float Alpha)
+{
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	// v0.7.8 (Matt): a soft drop shadow under the whole HUD, so it reads over bright grass and water.
+	// The widgets are drawn first as a dark shadow (twice, a little apart, for a soft edge), then as normal.
+	const float ShA = CVarHudShadowOpacity.GetValueOnGameThread();
+	if (ShA > 0.f && Kit)
+	{
+		const float Off = CVarHudShadowOffset.GetValueOnGameThread() * UI;
+		const bool bBlur = CVarHudShadowBlur.GetValueOnGameThread() > 0.f;
+		bShadowPass = true;
+		for (int32 Pass = 0; Pass < (bBlur ? 2 : 1); ++Pass)
+		{
+			const float K = bBlur ? (Pass == 0 ? 1.5f : 0.8f) : 1.f;
+			UCMUIKit::ShadowA = bBlur ? ShA * (Pass == 0 ? 0.45f : 0.7f) : ShA;
+			Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(FVector(Off * 0.6f * K, Off * K, 0.f)));
+			Kit->Begin(Canvas);
+			DrawHudWidgetsPass(Hero, UI, Alpha);
+			Canvas->Canvas->PopTransform();
+		}
+		UCMUIKit::ShadowA = 0.f;
+		bShadowPass = false;
+	}
+	if (Kit) { Kit->Begin(Canvas); }
+	DrawHudWidgetsPass(Hero, UI, Alpha);
+}
+
+void ACMHUD::DrawHudWidgetsPass(ACMHero* Hero, float UI, float Alpha)
 {
 	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
 	HudAlpha = Alpha;

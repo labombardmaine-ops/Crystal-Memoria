@@ -13,6 +13,19 @@ The puppy wheel, the Behemoth Crystal Snapper and a full options pass. Still to 
 refined Snapper, more refinement of the hero's and the puppy's moves, cutscenes and the story.
 
 ### Added
+- **Run (L3 / R):** a toggle, 1.45x the full-stick pace (`cm.Run.Speed`). Off again on a second
+  press, when the stick rests for a moment, when he is hit, in a scene, dialogue, menu, shop or the
+  boss card. Lock-on strafing and the shield keep the usual pace; a roll keeps running on. On both
+  Controls pages.
+- **Boss title cards** (Content/BossCards/BossCards.json, one entry per boss): *splash* (art with
+  the creature, letterboxed whole over a dark veil, never stretched) or *overlay* (title-only art,
+  its corner frames pinned to the screen corners). Fade-in, hold and exit times and the exit style
+  (*fade*, *swipe* or *fold*) are data. Any key or button sends it off early and still reaches the
+  game. The Behemoth uses Matt's beam art (keyed from his 5504x3008 upscale, shipped at 2752x1504):
+  0.7 s in, 4.4 s hold, a 1 s swipe away to the lower right. It replaces the plain boss name.
+- **HUD drop shadow:** the vials, counters, wheel, D-pad, minimap and clock get a soft dark shadow
+  (`cm.HUD.ShadowOpacity` 0.4, 0 = off; `cm.HUD.ShadowOffset` 2 px at 1080p, scales with the HUD;
+  `cm.HUD.ShadowBlur`).
 - **Lock-on choice (Options):** *Off*, *Auto* (the default, as before) or *Hold L1 / Alt*: shots lock
   on only while the left bumper / L1, Left Alt or the second mouse thumb button is held, and the
   target marker shows only then. For arrows and fire. Older settings carry over (on is Auto, off is
@@ -88,6 +101,8 @@ refined Snapper, more refinement of the hero's and the puppy's moves, cutscenes 
   little hearts, and the puppy hops for joy afterwards.
 
 ### Changed
+- The Snapper takes the Model Lab's corrected body parts (whole legs, the neck stalk, the tail root
+  stopping at the shell, only real crystals in ShellCrystals): 434,090 voxels, body built in ~220 ms.
 - **The Behemoth Crystal Snapper** replaces the old Snapper's body: Matt's new model with finer
   voxels, knees that bend as each leg lifts, claws that curl, a five-piece tail the sway runs down,
   a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
@@ -134,6 +149,12 @@ refined Snapper, more refinement of the hero's and the puppy's moves, cutscenes 
   `CMLayoutInfo` lists what was applied. The town map in the pause menu shows the layout too.
 
 ### Fixed
+- The crown hair wobbled like jelly (a 3.2 Hz spring with 0.3 damping, up to 18 degrees, one step a
+  frame). Now 4 Hz, damping 0.85, up to 7 degrees, in 1/240 s steps (`cm.Hair.*`); it settles in
+  0.25-0.3 s after a dead stop.
+- The puppy sits about 1.6 m away, but Interact only reached 1.35 m: the wheel could not be opened
+  from where it sat. Reach 2.1 m.
+- He no longer dozes off while the puppy plays a game, does a trick or eats.
 - The menu followed the mouse pointer even when another window was in front, so a mouse moving
   over other windows (with *Controller in background* on) could move the menu's highlight. It now
   follows the mouse only while the game is the window in front.

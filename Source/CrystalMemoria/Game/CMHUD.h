@@ -97,17 +97,21 @@ private:
 	// flying into their slots.
 	/** Everything the HUD widgets draw is multiplied by this. */
 	float HudAlpha = 1.f;
+	/** v0.7.8: the drop-shadow pass is drawing (no state changes, the minimap as one disc). */
+	bool bShadowPass = false;
+	FLinearColor Ink(const FLinearColor& C) const;
 	/** The faded-in amount (0..1) the HUD widgets are drawn at in play. */
 	float HudShown = 1.f;
 	double LastActivity = -100.0;
 	uint32 LastSignature = 0;
 	/** Draws the vials, counters, wheel, minimap and clock at an alpha. */
 	void DrawHudWidgets(ACMHero* Hero, float UI, float Alpha);
+	void DrawHudWidgetsPass(class ACMHero* Hero, float UI, float Alpha);
 	/** Whether something worth seeing just happened (Dynamic mode). */
 	void TrackActivity(const ACMHero* Hero);
-	void HRect(const FLinearColor& C, float X, float Y, float W, float H) { DrawRect(C * FLinearColor(1, 1, 1, HudAlpha), X, Y, W, H); }
-	void HLine(float X0, float Y0, float X1, float Y1, const FLinearColor& C, float T = 0.f) { DrawLine(X0, Y0, X1, Y1, C * FLinearColor(1, 1, 1, HudAlpha), T); }
-	void HText(const FString& S, const FLinearColor& C, float X, float Y, UFont* F = nullptr, float Scale = 1.f) { DrawText(S, C * FLinearColor(1, 1, 1, HudAlpha), X, Y, F, Scale); }
+	void HRect(const FLinearColor& C, float X, float Y, float W, float H) { DrawRect(Ink(C), X, Y, W, H); }
+	void HLine(float X0, float Y0, float X1, float Y1, const FLinearColor& C, float T = 0.f) { DrawLine(X0, Y0, X1, Y1, Ink(C), T); }
+	void HText(const FString& S, const FLinearColor& C, float X, float Y, UFont* F = nullptr, float Scale = 1.f) { DrawText(S, Ink(C), X, Y, F, Scale); }
 	/** Where each binding's slot is on screen (from the last frame drawn) and its half size. */
 	FVector2D SlotPos[8];
 	float SlotHalf[8] = { 0 };

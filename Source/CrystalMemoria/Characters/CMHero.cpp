@@ -758,6 +758,7 @@ void ACMHero::CreateInput()
 	OrbitHoldAction = MakeAction(TEXT("IA_OrbitHold"), EInputActionValueType::Boolean);
 	MouseXAction = MakeAction(TEXT("IA_MouseX"), EInputActionValueType::Axis1D);
 	ZoomToggleAction = MakeAction(TEXT("IA_ZoomToggle"), EInputActionValueType::Boolean);
+	RunAction = MakeAction(TEXT("IA_Run"), EInputActionValueType::Boolean);
 	DevKillAction = MakeAction(TEXT("IA_DevKill"), EInputActionValueType::Boolean);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
@@ -803,6 +804,8 @@ void ACMHero::CreateInput()
 	Map(OrbitHoldAction, EKeys::MiddleMouseButton);
 	Map(MouseXAction, EKeys::MouseX);
 	Map(ZoomToggleAction, EKeys::Gamepad_RightThumbstick); Map(ZoomToggleAction, EKeys::V);
+	// v0.7.8: L3 / R toggles running.
+	Map(RunAction, EKeys::Gamepad_LeftThumbstick); Map(RunAction, EKeys::R);
 #if !UE_BUILD_SHIPPING
 	Map(DevKillAction, EKeys::F9);
 #endif
@@ -855,6 +858,7 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	EIC->BindAction(OrbitHoldAction, ETriggerEvent::Completed, this, &ACMHero::OnOrbitRelease);
 	EIC->BindAction(MouseXAction, ETriggerEvent::Triggered, this, &ACMHero::OnMouseX);
 	EIC->BindAction(ZoomToggleAction, ETriggerEvent::Started, this, &ACMHero::OnZoomToggle);
+	EIC->BindAction(RunAction, ETriggerEvent::Started, this, &ACMHero::OnRunToggle);
 #if !UE_BUILD_SHIPPING
 	EIC->BindAction(DevKillAction, ETriggerEvent::Started, this, &ACMHero::OnDevKill);
 #endif
@@ -2492,7 +2496,47 @@ void ACMHero::Tick(float DeltaSeconds)
 		if (SwingTime >= SwingDuration) { SwingTime = -1.f; }
 	}
 
+	TickRun(DeltaSeconds);
 	Animate(DeltaSeconds, GetVelocity().Size2D());
+}
+
+static TAutoConsoleVariable<float> CVarRunSpeed(TEXT("cm.Run.Speed"), 1.45f, TEXT("v0.7.8: running pace (L3 / R toggle), times the usual full-stick pace."));
+
+void ACMHero::OnRunToggle(const FInputActionValue&)
+{
+	if (bCutsceneLock || IsInDialogue() || IsDead()) { bRunToggle = false; return; }
+	bRunToggle = !bRunToggle;
+	RunIdle = 0.f;
+	UE_LOG(LogCrystal, Log, TEXT("Run: %s"), bRunToggle ? TEXT("on") : TEXT("off"));
+}
+
+float ACMHero::RunSpeedNow() const
+{
+	// Lock-on strafes and the shield walk keep the usual pace.
+	const bool bFast = bRunToggle && !LockTarget.IsValid() && !IsBlocking();
+	return WalkSpeed * (bFast ? CVarRunSpeed.GetValueOnGameThread() : 1.f);
+}
+
+void ACMHero::TickRun(float DeltaSeconds)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (bRunToggle)
+	{
+		bool bClear = false;
+		// The stick back at rest for a moment.
+		const float In = FVector2D(InputRight, InputUp).Size();
+		RunIdle = In < 0.2f ? RunIdle + DeltaSeconds : 0.f;
+		if (RunIdle > 0.35f) { bClear = true; }
+		// Hit, a scene, dialogue, a boss card, or the game was paused (a menu, a shop) since last frame.
+		if (RunLastHealth >= 0.f && Health < RunLastHealth) { bClear = true; }
+		if (bCutsceneLock || IsInDialogue() || IsDead()) { bClear = true; }
+		if (const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>(); GM && GM->GetTitleCardAlpha() >= 0.f) { bClear = true; }
+		if (RunLastReal > 0.0 && Now - RunLastReal > 0.3) { bClear = true; }
+		if (bClear) { bRunToggle = false; UE_LOG(LogCrystal, Log, TEXT("Run: off (cleared)")); }
+	}
+	RunLastHealth = Health;
+	RunLastReal = Now;
+	if (UCharacterMovementComponent* M = GetCharacterMovement()) { M->MaxWalkSpeed = RunSpeedNow(); }
 }
 
 void ACMHero::Animate(float DeltaSeconds, float Speed)
