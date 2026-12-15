@@ -1,0 +1,122 @@
+{
+  "capling": {
+    "Idle": {"duration": 2, "loop": true, "tracks": {"_root": {"sz": "1 + 0.03*sin(t*3)", "sx": "1 - 0.02*sin(t*3)", "sy": "1 - 0.02*sin(t*3)"}}},
+    "Hop": {"duration": 0.9, "loop": true, "tracks": {"_root": {
+      "z": "p > 0.25 && p < 0.8 ? sin((p - 0.25) / 0.55 * PI) * 45 : 0",
+      "sz": "p < 0.25 ? 1 - p : (p < 0.8 ? 1.15 : 0.8 + (p - 0.8))",
+      "sx": "p < 0.25 ? 1 + p * 0.6 : (p < 0.8 ? 0.91 : 1.12 - (p - 0.8) * 0.6)",
+      "sy": "p < 0.25 ? 1 + p * 0.6 : (p < 0.8 ? 0.91 : 1.12 - (p - 0.8) * 0.6)"}}},
+    "Spit": {"duration": 1.2, "loop": true, "tracks": {"_root": {
+      "sx": "p < 0.46 ? 1 + 0.35 * clamp(p / 0.46, 0, 1) + 0.04 * sin(t * 60) : 1 + 0.35 * (1 - clamp((p - 0.46) / 0.15, 0, 1))",
+      "sy": "p < 0.46 ? 1 + 0.35 * clamp(p / 0.46, 0, 1) + 0.04 * sin(t * 60) : 1 + 0.35 * (1 - clamp((p - 0.46) / 0.15, 0, 1))",
+      "sz": "p < 0.46 ? 1 + 0.15 * clamp(p / 0.46, 0, 1) : 1 + 0.15 * (1 - clamp((p - 0.46) / 0.15, 0, 1))"}}}
+  },
+  "reedskitter": {
+    "Lurk": {"duration": 2, "loop": true, "tracks": {"_root": {"z": "-18.75", "roll": "sin(t * 30) * 3"}}},
+    "Scuttle": {"duration": 2, "loop": true, "tracks": {
+      "LegL0": {"pitch": "sin(t * 25) * 40"}, "LegR0": {"pitch": "sin(t * 25 + 1.6) * 40"},
+      "LegL1": {"pitch": "sin(t * 25 + 3.2) * 40"}, "LegR1": {"pitch": "sin(t * 25 + 4.8) * 40"},
+      "LegL2": {"pitch": "sin(t * 25 + 6.4) * 40"}, "LegR2": {"pitch": "sin(t * 25 + 8.0) * 40"}}},
+    "Lunge": {"duration": 1.2, "loop": true, "tracks": {
+      "_root": {"x": "p < 0.4 ? ease(p / 0.4) * 120 : 120 * (1 - (p - 0.4) / 0.6)", "pitch": "p < 0.4 ? 10 * sin(p / 0.4 * PI) : 0"},
+      "LegL0": {"pitch": "sin(t * 40) * 40"}, "LegR0": {"pitch": "sin(t * 40 + 1.6) * 40"},
+      "LegL1": {"pitch": "sin(t * 40 + 3.2) * 40"}, "LegR1": {"pitch": "sin(t * 40 + 4.8) * 40"},
+      "LegL2": {"pitch": "sin(t * 40 + 6.4) * 40"}, "LegR2": {"pitch": "sin(t * 40 + 8.0) * 40"}}}
+  },
+  "shoalcrab": {
+    "Idle": {"duration": 2, "loop": true, "tracks": {"ClawL": {"pitch": "max(0, sin(t * 6)) * 20"}, "ClawR": {"pitch": "max(0, sin(t * 6)) * 20"}}},
+    "Sidestep": {"duration": 2.1, "loop": true, "tracks": {
+      "_root": {"y": "sin(t * 3) * 45", "z": "abs(sin(t * 12)) * 2"},
+      "ClawL": {"pitch": "max(0, sin(t * 6)) * 20"}, "ClawR": {"pitch": "max(0, sin(t * 6)) * 20"},
+      "LegL0": {"roll": "sin(t * 24) * 25"}, "LegL1": {"roll": "sin(t * 24 + 2) * 25"}, "LegL2": {"roll": "sin(t * 24 + 4) * 25"},
+      "LegR0": {"roll": "sin(t * 24 + 1) * 25"}, "LegR1": {"roll": "sin(t * 24 + 3) * 25"}, "LegR2": {"roll": "sin(t * 24 + 5) * 25"}}}
+  },
+  "lilytoad": {
+    "Idle": {"duration": 2.1, "loop": true, "tracks": {"Throat": {"sx": "0.35 + 0.08 * sin(t * 3)", "sy": "0.35 + 0.08 * sin(t * 3)", "sz": "0.35 + 0.08 * sin(t * 3)"}}},
+    "Tongue": {"duration": 1.6, "loop": true, "tracks": {
+      "Throat": {"sx": "lerp(0.4, 1.15, clamp(t / 0.45, 0, 1)) * (t < 0.83 ? 1 : 0.4)", "sy": "lerp(0.4, 1.15, clamp(t / 0.45, 0, 1)) * (t < 0.83 ? 1 : 0.4)", "sz": "lerp(0.4, 1.15, clamp(t / 0.45, 0, 1)) * (t < 0.83 ? 1 : 0.4)"},
+      "Body": {"sy": "t < 0.45 ? 1.05 : 1", "sz": "t < 0.45 ? 0.92 : 1"},
+      "Tongue": {"show": "t > 0.45 && t < 0.83 ? 1 : 0", "sx": "max(0.02, (t - 0.45) / 0.38 < 0.4 ? ((t - 0.45) / 0.38) / 0.4 : 1 - (((t - 0.45) / 0.38) - 0.4) / 0.6)"}}},
+    "Hop": {"duration": 1, "loop": true, "tracks": {
+      "_root": {"z": "p < 0.6 ? sin(p / 0.6 * PI) * 50 : 0", "x": "p < 0.6 ? p / 0.6 * 60 - 30 : 30 - (p - 0.6) / 0.4 * 60"},
+      "Body": {"sx": "p < 0.6 ? 1.1 : 1", "sy": "p < 0.6 ? 0.92 : 1", "sz": "p < 0.6 ? 1.08 : 1"}}}
+  },
+  "tuskboar": {
+    "Trot": {"duration": 2, "loop": true, "tracks": {
+      "LegFL": {"pitch": "sin(t * 11) * 35"}, "LegBR": {"pitch": "sin(t * 11) * 35"},
+      "LegFR": {"pitch": "sin(t * 11 + PI) * 35"}, "LegBL": {"pitch": "sin(t * 11 + PI) * 35"},
+      "Tail": {"yaw": "sin(t * 6) * 25"}}},
+    "Paw": {"duration": 0.8, "loop": true, "tracks": {
+      "LegFL": {"pitch": "-abs(sin(t * 16)) * 45"}, "Head": {"pitch": "-18 - 6 * sin(t * 16)"}, "Tail": {"yaw": "sin(t * 6) * 25"}}},
+    "Charge": {"duration": 1, "loop": true, "tracks": {
+      "LegFL": {"pitch": "sin(t * 24) * 35"}, "LegBR": {"pitch": "sin(t * 24) * 35"},
+      "LegFR": {"pitch": "sin(t * 24 + PI) * 35"}, "LegBL": {"pitch": "sin(t * 24 + PI) * 35"},
+      "Head": {"pitch": "-22"}, "Tail": {"yaw": "sin(t * 6) * 25"}}},
+    "Gore": {"duration": 0.9, "loop": true, "tracks": {
+      "Body": {"pitch": "t < 0.42 ? 24 * sin(t / 0.42 * PI) : 0"},
+      "Head": {"pitch": "t < 0.16 ? lerp(-22, 38, t / 0.16) : (t < 0.42 ? 38 * sin(t / 0.42 * PI) : -10)"}}},
+    "Dazed": {"duration": 3.2, "loop": true, "tracks": {
+      "Body": {"pitch": "22", "z": "-8"}, "Head": {"pitch": "-6", "roll": "sin(t * 3) * 10"},
+      "LegBL": {"pitch": "70"}, "LegBR": {"pitch": "70"},
+      "DizzyEyes": {"show": "1", "pitch": "t * 540"},
+      "Star0": {"show": "1", "x": "48 + cos(t * 4) * 38", "y": "sin(t * 4) * 38", "z": "120 + sin(t * 8) * 6", "yaw": "t * 300"},
+      "Star1": {"show": "1", "x": "48 + cos(t * 4 + PI / 2) * 38", "y": "sin(t * 4 + PI / 2) * 38", "z": "120 + sin(t * 8 + PI) * 6", "yaw": "t * 300"},
+      "Star2": {"show": "1", "x": "48 + cos(t * 4 + PI) * 38", "y": "sin(t * 4 + PI) * 38", "z": "120 + sin(t * 8) * 6", "yaw": "t * 300"},
+      "Star3": {"show": "1", "x": "48 + cos(t * 4 + 1.5 * PI) * 38", "y": "sin(t * 4 + 1.5 * PI) * 38", "z": "120 + sin(t * 8 + PI) * 6", "yaw": "t * 300"}}},
+    "Shake": {"duration": 0.9, "loop": true, "tracks": {"Head": {"roll": "t < 0.6 ? sin(t * 55) * 28 * (1 - t / 0.6) : 0"}}}
+  },
+  "slime": {
+    "Idle": {"duration": 2.5, "loop": true, "tracks": {"_root": {"sz": "1 + 0.05 * sin(t * 2.5)", "sx": "1 - 0.03 * sin(t * 2.5)", "sy": "1 - 0.03 * sin(t * 2.5)"}}},
+    "Hop": {"duration": 1, "loop": true, "tracks": {"_root": {
+      "z": "p > 0.2 && p < 0.75 ? sin((p - 0.2) / 0.55 * PI) * 55 : 0",
+      "sz": "p < 0.2 ? 1 - p * 1.5 : (p < 0.75 ? 1.18 : 0.75 + (p - 0.75))",
+      "sx": "p < 0.2 ? 1 + p : (p < 0.75 ? 0.9 : 1.15 - (p - 0.75) * 0.6)",
+      "sy": "p < 0.2 ? 1 + p : (p < 0.75 ? 0.9 : 1.15 - (p - 0.75) * 0.6)"}}}
+  },
+  "snapper": {
+    "Walk": {"duration": 3.8, "loop": true, "tracks": {"Head": {"pitch": "sin(t * 2) * 3"}, "Jaw": {"pitch": "-(4 + 4 * max(0, sin(t * 1.3)))"}, "LegBL": {"pitch": "-sin(t * 3.3) * 26", "roll": "-max(0, -cos(t * 3.3)) * 10", "z": "max(0, -cos(t * 3.3)) * 8"}, "LegBR": {"pitch": "sin(t * 3.3) * 26", "roll": "max(0, cos(t * 3.3)) * 10", "z": "max(0, cos(t * 3.3)) * 8"}, "LegFL": {"pitch": "sin(t * 3.3) * 26", "roll": "-max(0, cos(t * 3.3)) * 10", "z": "max(0, cos(t * 3.3)) * 8"}, "LegFR": {"pitch": "-sin(t * 3.3) * 26", "roll": "max(0, -cos(t * 3.3)) * 10", "z": "max(0, -cos(t * 3.3)) * 8"}, "_root": {"roll": "sin(t * 3.3) * 3"}, "FootFL": {"pitch": "-max(0, cos(t * 3.3)) * 18"}, "FootFR": {"pitch": "-max(0, -cos(t * 3.3)) * 18"}, "FootBL": {"pitch": "-max(0, -cos(t * 3.3)) * 18"}, "FootBR": {"pitch": "-max(0, cos(t * 3.3)) * 18"}}},
+    "Bite": {"duration": 1.3, "loop": true, "tracks": {"Head": {"x": "t < 0.35 ? -14 : (t < 0.6 ? 28 : 0)"}, "Jaw": {"pitch": "t < 0.35 ? -42 * ease(t / 0.15) : 0"}, "Neck": {"pitch": "t < 0.35 ? 8 : (t < 0.6 ? -4 : 0)"}}},
+    "Rear and slam": {"duration": 2.2, "loop": true, "tracks": {"Shell": {"pitch": "t < 1 ? 34 * ease(t / 0.7) : (t < 1.15 ? lerp(34, -9, (t - 1) / 0.15) : -9 * (1 - clamp((t - 1.15) / 0.6, 0, 1)))"}, "LegFL": {"pitch": "t < 1 ? 75 * ease(t / 0.7) : (t < 1.15 ? lerp(75, -15, (t - 1) / 0.15) : -15 * (1 - clamp((t - 1.15) / 0.6, 0, 1)))"}, "LegFR": {"pitch": "t < 1 ? 75 * ease(t / 0.7) : (t < 1.15 ? lerp(75, -15, (t - 1) / 0.15) : -15 * (1 - clamp((t - 1.15) / 0.6, 0, 1)))"}, "Neck": {"pitch": "t < 1 ? 14 * ease(t / 0.7) : -16 * (1 - clamp((t - 1.15) / 0.6, 0, 1))"}, "Head": {"pitch": "t < 1 ? -6 * ease(t / 0.7) : -10 * (1 - clamp((t - 1.15) / 0.6, 0, 1))"}, "Jaw": {"pitch": "t < 1 ? -48 * ease(t / 0.7) : 0"}}},
+    "Recover": {"duration": 2, "loop": true, "tracks": {"Shell": {"pitch": "-3"}, "Neck": {"pitch": "-20"}, "Head": {"pitch": "-12"}, "Jaw": {"pitch": "-(14 + 10 * abs(sin(t * 7)))"}}}
+  },
+  "hero": {
+    "Idle": {"duration": 6.28, "loop": true, "tracks": {
+      "Torso": {"z": "sin(t * 1) * 0.9"},
+      "LegL": {"pitch": "(3 + 2.5 * sin(t)) * 0.5"}, "LegR": {"pitch": "(3 + 2.5 * sin(t)) * 0.5"},
+      "ShinL": {"pitch": "-(3 + 2.5 * sin(t))"}, "ShinR": {"pitch": "-(3 + 2.5 * sin(t))"},
+      "ArmR": {"pitch": "10"}, "ForearmL": {"pitch": "30"}, "ForearmR": {"pitch": "12"},
+      "Hair": {"pitch": "sin(t * 1 - 0.6) * 2"}}},
+    "Run": {"duration": 0.524, "loop": true, "tracks": {
+      "Torso": {"z": "abs(cos(t * 12)) * 4.8"},
+      "LegL": {"pitch": "38 * sin(t * 12)"}, "LegR": {"pitch": "-38 * sin(t * 12)"},
+      "ShinL": {"pitch": "-(6 + 55 * max(0, cos(t * 12)))"}, "ShinR": {"pitch": "-(6 + 55 * max(0, -cos(t * 12)))"},
+      "ArmL": {"pitch": "-30 * sin(t * 12)"}, "ArmR": {"pitch": "30 * sin(t * 12) + 10"},
+      "ForearmL": {"pitch": "30 + 25 * max(0, -sin(t * 12))"}, "ForearmR": {"pitch": "12 + 30 * max(0, sin(t * 12))"},
+      "Hair": {"pitch": "-8 + sin(t * 24) * 4"}, "Hem": {"pitch": "-6 + sin(t * 24) * 3"}}},
+    "Sword slash": {"duration": 0.9, "loop": true, "tracks": {
+      "ArmR": {"pitch": "t < 0.32 ? lerp(165, 35, ease(t / 0.32)) : lerp(35, 10, clamp((t - 0.32) / 0.4, 0, 1))",
+               "yaw": "t < 0.32 ? lerp(55, -60, ease(t / 0.32)) : lerp(-60, 0, clamp((t - 0.32) / 0.4, 0, 1))",
+               "roll": "t < 0.32 ? lerp(-25, 20, ease(t / 0.32)) : lerp(20, 0, clamp((t - 0.32) / 0.4, 0, 1))"},
+      "ForearmR": {"pitch": "t < 0.32 ? lerp(60, 0, ease(t / 0.32)) : lerp(0, 12, clamp((t - 0.32) / 0.4, 0, 1))"},
+      "ForearmL": {"pitch": "30"},
+      "Torso": {"yaw": "t < 0.32 ? lerp(15, -20, ease(t / 0.32)) : lerp(-20, 0, clamp((t - 0.32) / 0.4, 0, 1))"}}},
+    "Shield block": {"duration": 2, "loop": true, "tracks": {
+      "ArmL": {"pitch": "62", "yaw": "30"}, "ForearmL": {"pitch": "95"}, "ArmR": {"pitch": "10"}, "ForearmR": {"pitch": "12"},
+      "LegL": {"pitch": "6"}, "LegR": {"pitch": "6"}, "ShinL": {"pitch": "-12"}, "ShinR": {"pitch": "-12"}}}
+  },
+  "npc": {
+    "Idle": {"duration": 2.62, "loop": true, "tracks": {
+      "Torso": {"z": "(0.3 + 0.3 * sin(t * 2.4)) * 7.5"},
+      "ArmL": {"pitch": "4 * sin(t * 2.4)"}, "ArmR": {"pitch": "-4 * sin(t * 2.4)"},
+      "Hair": {"pitch": "sin(t * 2.4 - 0.8) * 2"}}},
+    "Walk": {"duration": 0.9, "loop": true, "tracks": {
+      "Torso": {"z": "abs(cos(t * 7)) * 3"},
+      "LegL": {"pitch": "28 * sin(t * 7)"}, "LegR": {"pitch": "-28 * sin(t * 7)"},
+      "ArmL": {"pitch": "-22 * sin(t * 7)"}, "ArmR": {"pitch": "22 * sin(t * 7)"},
+      "Hem": {"pitch": "sin(t * 14) * 3"}, "Hair": {"pitch": "-3 + sin(t * 14) * 2"}}},
+    "Talk": {"duration": 3, "loop": true, "tracks": {
+      "Head": {"pitch": "sin(t * 6) * 4 * (p < 0.6 ? 1 : 0)", "yaw": "sin(t * 1.3) * 8"},
+      "ArmR": {"pitch": "p < 0.5 ? 35 * sin(p / 0.5 * PI) : 0", "roll": "p < 0.5 ? -10 * sin(p / 0.5 * PI) : 0"},
+      "Torso": {"z": "(0.3 + 0.3 * sin(t * 2.4)) * 7.5"}}}
+  }
+}

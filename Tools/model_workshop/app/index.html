@@ -1,0 +1,1900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal Memoria Model Refinement Lab</title>
+<meta name="claude:search" content="A model refinement lab for a voxel action game: pick a character or enemy from a side list, turn it around in 3D and play its animations, and ask Claude to change it in words. Every change is a version with an automatic quality score (floating specks, cracks between parts, stray colours, floor contact, symmetry), an AI art review of rendered views, notes pinned to spots on the model, and side-by-side compare. Dark game-editor look with a crystal-cyan accent.">
+<script type="application/json" id="claude-artifacts-manifest">{"capabilities":{"db":{},"sample":{"images":true},"files":{"project":"chan_01Ybk7PqzGRTPp178K1qsq5Y"}}}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#13111f;--panel:#1c1930;--panel2:#252140;--line:#34305a;--ink:#ece9ff;--dim:#a29dc4;--accent:#45e0e8;--pink:#ff5fa8;--gold:#ffc94a;--ok:#7be38a;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+button,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:8px 12px;min-height:40px}
+button:hover{border-color:var(--accent)}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:#08202a;border-color:var(--accent);font-weight:600}
+button.primary:disabled{opacity:.45;cursor:default}
+#app{display:grid;grid-template-columns:250px minmax(0,1fr) 380px;height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.brand{padding:16px 16px 10px;border-bottom:1px solid var(--line)}
+.brand h1{font:400 20px/1.1 Silkscreen,monospace;margin:0;color:var(--accent);letter-spacing:.5px}
+.brand p{margin:4px 0 0;color:var(--dim);font-size:13px}
+#pullBtn{margin:12px 16px 6px;width:calc(100% - 32px)}
+#list{flex:1;overflow:auto;padding:4px 8px 16px}
+.group{color:var(--dim);font-size:12px;margin:14px 8px 4px}
+.item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:8px;padding:8px;min-height:44px}
+.item:hover{background:var(--panel2);border-color:transparent}
+.irow{display:flex;align-items:center;gap:2px}
+.irow .item{flex:1}
+.irow .rm{min-height:30px;width:30px;padding:0;border-color:transparent;background:none;color:var(--dim);font-size:16px;opacity:.35}
+.irow:hover .rm,.irow .rm:focus-visible{opacity:1}
+.irow .rm:hover{color:#ff9b9b;border-color:#5a3040}
+.irow.gone{padding:4px 8px;font-size:13px;color:var(--dim)}
+.irow.gone .nm{flex:1}
+.irow.gone button{min-height:30px;padding:2px 8px;font-size:12px}
+.gonebtn{display:block;width:100%;margin-top:14px;background:none;border-style:dashed;color:var(--dim);font-size:12px;min-height:34px}
+.item.on{background:var(--panel2);border-color:var(--accent)}
+.item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{font-size:11px;padding:2px 7px;border-radius:99px;background:#2c2850;color:var(--dim);white-space:nowrap}
+.chip.it{background:#3a2350;color:#ffb3dc}
+.chip.ex{background:#4a3a14;color:var(--gold)}
+.chip.ig{background:#173b24;color:var(--ok)}
+.empty{color:var(--dim);font-size:13px;padding:12px 10px}
+main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
+#stage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#2b2f5e 0%,#191732 55%,#100e1b 100%)}
+#view{position:absolute;inset:0}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+.top{position:absolute;left:16px;right:16px;top:12px;display:flex;gap:12px;align-items:flex-start;pointer-events:none}
+.top>*{pointer-events:auto}
+#title{flex:1}
+#title h2{margin:0;font:600 26px/1.1 Inter,sans-serif}
+#title div{color:var(--dim);font-size:13px}
+.bottom{position:absolute;left:12px;right:12px;bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar{display:flex;flex-wrap:wrap;gap:6px;background:rgba(19,17,31,.78);border:1px solid var(--line);border-radius:10px;padding:6px;backdrop-filter:blur(6px)}
+.bar button{min-height:36px;padding:6px 10px;font-size:13px}
+.bar button.on{border-color:var(--accent);color:var(--accent)}
+#anims button.on{background:var(--accent);color:#08202a}
+#legend{position:absolute;right:12px;top:70px;display:none;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
+#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+#hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+#hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
+#right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+.tabs button{flex:1;border:0;border-radius:0;background:none;border-bottom:2px solid transparent;min-height:42px;font-size:13px;padding:6px 4px}
+.tabs button.on{border-bottom-color:var(--accent);color:var(--accent)}
+.tabs .cnt{font-size:11px;margin-left:4px;padding:0 6px;border-radius:99px;background:#2c2850;color:var(--dim)}
+.pane{flex:1;overflow:auto;display:flex;flex-direction:column;min-height:0}
+#talk{display:flex;flex-direction:column;overflow:hidden}
+#talk #log{flex:1;min-height:0}
+.sect{padding:10px 12px;border-bottom:1px solid var(--line)}
+.sect h4{margin:0 0 6px;font-size:13px;color:var(--dim);font-weight:600}
+.help{font-size:12px;color:var(--dim)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row .grow{flex:1}
+.bigScore{font:400 34px Silkscreen,monospace;line-height:1}
+.score{font:400 11px Silkscreen,monospace;padding:2px 6px;border-radius:6px;background:#2c2850;color:var(--dim);white-space:nowrap}
+.score.g,.bigScore.g{color:var(--ok)}.score.m,.bigScore.m{color:var(--gold)}.score.b,.bigScore.b{color:var(--bad)}
+.score.g{background:#173b24}.score.m{background:#4a3a14}.score.b{background:#4a1818}
+.iss{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:8px;border:1px solid transparent;width:100%;text-align:left;background:none;min-height:0;font-size:13px}
+.iss:hover{background:var(--panel2);border-color:var(--line)}
+.iss.sel{border-color:#ff3cc8;background:rgba(255,60,200,.08)}
+.iss b{font-weight:600;display:block}
+.iss .d{color:var(--dim);font-size:12px}
+.dot{width:10px;height:10px;border-radius:99px;margin-top:5px;flex:none}
+.dot.fail,.dot.high{background:var(--bad)}.dot.warn,.dot.medium{background:var(--gold)}.dot.info,.dot.low{background:var(--accent)}.dot.ok{background:var(--ok)}
+.metrics{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:3px 12px;font-size:12px;color:var(--dim)}
+.metrics b{color:var(--ink);font-weight:500}
+.rev p{margin:4px 0 8px;font-size:13px}
+.rev .good{color:var(--ok);font-size:13px;margin:2px 0}
+.note{display:flex;gap:8px;align-items:flex-start;padding:8px 4px;border-bottom:1px solid #2a2648;font-size:13px}
+.note .pin{font:400 11px Silkscreen,monospace;flex:none;width:24px;height:24px;border-radius:99px;display:grid;place-items:center;background:var(--gold);color:#2a1d00;cursor:pointer}
+.note .pin.none{background:#2c2850;color:var(--dim);cursor:default}
+.note .tx{flex:1}
+.note .tx small{display:block;color:var(--dim);font-size:11px}
+.note.done{opacity:.5}.note.done .tx span{text-decoration:line-through}
+.note button{min-height:26px;padding:1px 7px;font-size:11px}
+input[type=text]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;color:inherit}
+.npin{position:absolute;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:99px;display:grid;place-items:center;font:400 11px Silkscreen,monospace;background:var(--gold);color:#2a1d00;border:2px solid #2a1d00;cursor:pointer;z-index:2;padding:0;min-height:0}
+.npin.done{background:#6b6488;color:#ddd}
+.npin.new{background:#ff3cc8;color:#fff}
+.arow{display:flex;gap:8px;align-items:flex-start;padding:6px 2px;border-bottom:1px solid #2a2648;font-size:13px}
+.arow .k{font:400 11px Silkscreen,monospace;color:var(--dim);flex:none;width:26px;padding-top:2px}
+.arow .tx{flex:1}.arow small{display:block;color:var(--dim);font-size:11px}
+.arow .res{flex:none;font-size:11px;padding:1px 7px;border-radius:99px}
+.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}
+#log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:#2f2a58}
+.msg.sys{background:none;color:var(--dim);font-size:13px;padding:2px 0}
+.msg .meta{display:flex;gap:8px;align-items:center;margin-bottom:4px;font-size:12px;color:var(--dim)}
+.ver{font:400 11px Silkscreen,monospace;color:var(--accent)}
+.msg button{min-height:30px;padding:2px 8px;font-size:12px}
+.msg .status{color:var(--accent);font-size:13px}
+#verBox{display:flex;gap:4px;align-items:center}
+#verBox button{min-height:34px;padding:4px 9px}
+#verSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;max-width:260px;color:inherit}
+#oldBanner{position:absolute;left:50%;transform:translateX(-50%);top:70px;display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;border-radius:10px;background:rgba(19,17,31,.9);border:1px solid var(--accent);font-size:14px;z-index:2}
+#oldBanner button{min-height:32px;padding:4px 10px}
+.chk{display:flex;align-items:center;gap:5px;font-size:13px;padding:0 6px;cursor:pointer}
+#panPad{position:absolute;right:16px;top:50%;transform:translateY(-50%);z-index:3;display:grid;grid-template-columns:repeat(3,38px);grid-template-rows:repeat(3,38px);gap:3px;padding:5px;border-radius:12px;background:rgba(19,17,31,.78);border:1px solid var(--line)}
+#panPad button{min-height:0;padding:0;font-size:14px;width:38px;height:38px}
+.vlabel{position:absolute;transform:translate(-50%,-100%);pointer-events:none;font-size:12px;padding:3px 8px;border-radius:7px;background:rgba(19,17,31,.8);border:1px solid var(--line);white-space:nowrap}
+.vlabel.cmp{border-color:#e8b04a;color:#ffd98a}
+#cmpTag{position:absolute;left:16px;top:84px;display:flex;gap:8px;align-items:center;font-size:13px;padding:5px 6px 5px 10px;border-radius:9px;background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.55);color:#ffd98a}
+#cmpTag button{min-height:28px;padding:3px 8px;font-size:12px}
+#hlChip{margin:0 12px 6px;padding:5px 10px;border-radius:8px;background:rgba(255,64,200,.14);border:1px solid rgba(255,64,200,.5);color:#ffc4ee;font-size:13px;align-self:flex-start}
+.hlhint{font-size:12px;color:var(--muted,#aab);align-self:center;padding:0 4px}
+.msg .hlnote{margin-top:4px;font-size:12px;color:#ffc4ee}
+#pics{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px}#pics:empty{display:none}
+.pic{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.pic img,.msg img{width:100%;height:100%;object-fit:cover;display:block}
+.pic button{position:absolute;top:2px;right:2px;min-height:0;width:22px;height:22px;padding:0;border-radius:99px;font-size:12px;line-height:1;background:rgba(0,0,0,.7)}
+.msg .thumbs{display:flex;gap:6px;margin-top:6px}.msg .thumbs img{width:72px;height:72px;border-radius:6px}
+form{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px 12px;font-size:15px;width:100%}
+.side{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.side #sendPrompt{order:9;margin-left:auto}
+.side label{font-size:12px;color:var(--dim);display:flex;gap:6px;align-items:center}
+#panel{position:fixed;inset:0;background:rgba(8,7,14,.7);display:none;place-items:center;z-index:5}
+#panel>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(560px,94vw);max-height:84vh;display:flex;flex-direction:column}
+#panel header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+#panel h3{margin:0;font-size:17px}
+#lib{overflow:auto;padding:8px 12px 14px}
+#lib .row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-bottom:1px solid #2a2648}
+#lib .row .nm{flex:1}
+#lib .row small{color:var(--dim)}
+.toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--accent);border-radius:10px;padding:8px 14px;font-size:14px;display:none;max-width:90%}
+@media(max-width:1150px){#app{grid-template-columns:210px minmax(0,1fr) 330px}}
+@media(max-width:820px){
+ body{overflow:auto}
+ #app{grid-template-columns:1fr;height:auto}
+ #right{height:auto;min-height:70vh;border-left:0}
+ aside{max-height:none;border-right:0}
+ #list{max-height:220px}
+ main{height:auto}
+ #stage{height:62vh}
+  #log{max-height:40vh}
+}
+#autoBanner{position:absolute;left:50%;transform:translateX(-50%);top:112px;z-index:4;display:flex;gap:10px;align-items:center;width:min(560px,calc(100% - 140px));padding:8px 8px 8px 12px;border-radius:12px;background:rgba(14,30,40,.94);border:1px solid var(--accent);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#autoBanner.done{border-color:var(--ok);background:rgba(16,34,22,.94)}
+#autoBanner.fail{border-color:var(--gold);background:rgba(40,32,12,.94)}
+#autoBanner .ab-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+#autoBanner b{font-size:14px}#autoBanner #abStep{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#autoBanner button{min-height:32px;padding:4px 10px;font-size:13px;flex:none}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--accent);flex:none;animation:pulse 1.2s ease-in-out infinite}
+#autoBanner.done .dot{background:var(--ok);animation:none}#autoBanner.fail .dot{background:var(--gold);animation:none}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+.aprog{height:6px;border-radius:99px;background:#24304a;overflow:hidden}.aprog i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+#autoBanner.done .aprog i{background:var(--ok)}
+#autoNow{margin-top:10px;padding:10px;border-radius:10px;background:#11262f;border:1px solid #1f5560}
+#autoNow b{display:block;font-size:14px;margin-bottom:4px}#autoNow .step{font-size:12px;color:var(--dim);margin-top:6px}
+#autoSum{margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:#142a1c;border:1px solid #2f6a3f;font-size:13px}
+#autoSum.none{background:#2a2414;border-color:#6a5a2f}
+#autoSum b{display:block;font-size:15px;margin-bottom:4px}
+#autoSum .nums{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}#autoSum .nums div{font-size:12px;color:var(--dim)}#autoSum .nums span{display:block;font:400 16px Silkscreen,monospace;color:var(--ink)}
+#autoChart{display:block;width:100%;height:150px;margin-bottom:6px}
+.legendl{display:flex;gap:12px;font-size:11px;color:var(--dim);margin-bottom:8px;flex-wrap:wrap}.legendl i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.past{display:flex;gap:8px;align-items:center;width:100%;text-align:left;font-size:12px;padding:6px 8px;margin-bottom:4px;min-height:0}
+.past.on{border-color:var(--accent)}.past span{flex:1}
+.chip.auto{background:#13414a;color:var(--accent)}
+#modelBar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;flex:none}
+#modelBar select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
+#modelBar .help{flex:1;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.dot{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+ <aside>
+  <div class="brand"><h1>Model Refinement Lab</h1><p>Crystal Memoria characters and enemies</p></div>
+  <button id="pullBtn" class="primary">Pull in a model from the game</button>
+  <div id="list"><div class="empty">Loading your models…</div></div>
+ </aside>
+ <main>
+  <section id="stage">
+   <div id="view"></div>
+   <div id="pins"></div>
+   <div id="hello"><div><h3>Pick a model</h3><p>Pull one in from the game, or choose one from the list.<br>Drag to turn it, scroll to zoom.</p></div></div>
+   <div class="top">
+    <div id="title"></div>
+    <div id="verBox" hidden title="Step through this model's versions">
+     <button id="verPrev" aria-label="Previous version">◀</button>
+     <select id="verSel" aria-label="Version"></select>
+     <button id="verNext" aria-label="Next version">▶</button>
+    </div>
+    <button id="sendBtn" hidden>Send to game</button>
+   </div>
+   <div id="oldBanner" hidden><span id="oldText"></span><button id="revertBtn" class="primary">Revert to this version</button><button id="latestBtn">Back to latest</button></div>
+   <div id="legend"></div>
+   <div id="panPad" hidden aria-label="Move the view">
+    <button data-pan="up" style="grid-area:1/2" title="Move up" aria-label="Move up">▲</button>
+    <button data-pan="left" style="grid-area:2/1" title="Move left" aria-label="Move left">◀</button>
+    <button data-pan="center" style="grid-area:2/2" title="Centre the model again" aria-label="Centre">⟲</button>
+    <button data-pan="right" style="grid-area:2/3" title="Move right" aria-label="Move right">▶</button>
+    <button data-pan="down" style="grid-area:3/2" title="Move down" aria-label="Move down">▼</button>
+   </div>
+   <div class="vlabel" id="lblMain" hidden>Working model</div>
+   <div class="vlabel cmp" id="lblCmp" hidden></div>
+   <div id="cmpTag" hidden><span id="cmpName"></span><button id="cmpRemove" title="Remove the comparison model">Remove</button></div>
+   <div id="autoBanner" hidden role="status" aria-live="polite"><span class="dot"></span><div class="ab-tx"><b id="abHead"></b><span id="abStep"></span><div class="aprog"><i id="abBar"></i></div></div><button id="abShow">Details</button><button id="abStop">Turn off</button><button id="abClose" hidden aria-label="Close this message">×</button></div>
+   <div class="toast" id="toast"></div>
+   <div class="bottom" id="controls" hidden>
+    <div class="bar" id="anims"></div>
+    <div class="bar">
+     <button id="playBtn" class="on" title="Play or pause">Pause</button>
+     <select id="speed" aria-label="Speed" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+     <button id="spinBtn">Turntable</button>
+     <label class="chk" title="Show or hide the round floor under the model"><input type="checkbox" id="floorChk" checked> Floor</label>
+     <button id="partsBtn">Show parts</button>
+     <button id="cmpBtn" title="Show a second model beside this one, to compare. It can be turned and highlighted but not changed.">Compare with…</button>
+     <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
+     <button id="pinBtn2" title="Click a spot on the model to pin a note there">Pin a note</button>
+    </div>
+    <div class="bar" id="hlBar" hidden>
+     <span class="hlhint">Drag on the model to mark it. Right-drag turns the view.</span>
+     <select id="hlSize" aria-label="Brush size" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px"><option value="0.5">Fine brush</option><option value="1.8" selected>Medium brush</option><option value="3.5">Big brush</option></select>
+     <button id="hlErase">Erase</button>
+     <button id="hlClear">Clear all</button>
+    </div>
+    <div class="bar" id="views">
+     <button data-v="front">Front</button><button data-v="side">Side</button><button data-v="back">Back</button><button data-v="top">Top</button><button data-v="under">Under</button><button data-v="three">¾</button>
+    </div>
+   </div>
+  </section>
+ </main>
+ <section id="right">
+  <div id="modelBar"><label for="claudeModel">Claude model</label><select id="claudeModel" aria-label="Which Claude model to use"><option value="">Default</option><option value="claude-opus-5-5">Opus 5.5</option><option value="claude-fable-5-2">Fable 5.2</option></select><span id="modelNote" class="help"></span></div>
+  <div class="tabs" role="tablist">
+   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button><button data-tab="auto">Auto<span class="cnt" id="autoCnt" hidden></span></button>
+  </div>
+  <div class="pane" id="talk">
+   <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
+   <div id="pics" aria-label="Pictures to send"></div>
+   <div id="hlChip" hidden></div>
+   <form id="ask">
+    <textarea id="prompt" placeholder="What should change about this model? You can paste or drop a picture here too." aria-label="Prompt for Claude" disabled></textarea>
+    <div class="side">
+     <button class="primary" id="sendPrompt" disabled>Send</button>
+     <button type="button" id="stopBtn" hidden>Stop</button>
+     <button type="button" id="picBtn" title="Add a picture (you can also paste or drop one into the box)">Add picture</button>
+     <input type="file" id="picInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+     <label><input type="checkbox" id="careful"> Think harder</label>
+    </div>
+   </form>
+  </div>
+  <div class="pane" id="checks" hidden>
+   <div class="sect"><div class="row"><div><div class="help">Quality score</div><div class="bigScore" id="bigScore">–</div></div><span class="grow"></span><button id="fixAllBtn" disabled title="Put the problems below into the Claude box, ready to send">Ask Claude to fix these</button></div>
+    <div class="help" style="margin-top:6px">Checked automatically for every version: floating specks, pieces not joined to the body, cracks between a part and the part it hangs from, standing on the floor, stray single-colour voxels, one-voxel tips, left and right symmetry, and the colour palette. Click a problem to highlight it on the model.</div></div>
+   <div class="sect"><h4>Problems found</h4><div id="issues"><div class="help">No model open.</div></div></div>
+   <div class="sect"><h4>AI art review</h4><div class="help">Claude looks at the model from four angles and critiques it like an art director: shape, proportions, colours and how it reads from the game camera. With a comparison model showing, it also checks against that.</div>
+    <div class="row" style="margin-top:8px"><button id="reviewBtn" class="primary" disabled>Review this version</button><button id="reviewFix" hidden>Ask Claude to fix these</button></div><div id="review" class="rev" style="margin-top:8px"></div></div>
+   <div class="sect"><h4>Measurements</h4><div class="metrics" id="metrics"></div></div>
+  </div>
+  <div class="pane" id="auto" hidden>
+   <div class="sect"><div class="row"><div class="grow"><b>Auto Iteration Refinement</b><div class="help">Claude makes one small change at a time, the Lab scores it, and it keeps the change only if the score goes up. Kept changes are saved as versions you can revert.</div></div></div>
+    <div class="row" style="margin-top:10px"><button id="autoBtn" class="primary" disabled>Turn on</button><span class="help grow" id="autoState">Off</span></div>
+    <div id="autoNow" hidden><b id="anHead"></b><div class="aprog"><i id="anBar"></i></div><div class="step" id="anStep"></div></div></div>
+   <div class="sect"><h4>Aim for</h4>
+    <div class="row"><select id="autoGoal" class="grow" aria-label="What to aim for"><option value="quality">Quality (the checks score)</option><option value="match">Match the reference picture</option><option value="both" selected>Both</option></select></div>
+    <div class="row" style="margin-top:8px"><input type="text" id="autoFocus" class="grow" placeholder="Focus on (optional), e.g. the face and hair" aria-label="Focus on"></div>
+    <div class="row" style="margin-top:8px"><label class="chk">Rounds <select id="autoRounds" aria-label="Rounds"><option>5</option><option selected>10</option><option>20</option><option>40</option></select></label><label class="chk" title="Stop when this many small changes in a row don't help"><input type="checkbox" id="autoMiss" checked> Stop after 4 misses in a row</label></div></div>
+   <div class="sect"><h4>Strict focus</h4>
+    <div class="row"><select id="autoStrict" class="grow" aria-label="Strict focus"><option value="none" selected>None: any kind of small change</option><option value="structure">Model structure: shape only, no recolouring</option><option value="color">Colour matching: colours only, no shape changes</option><option value="quality">Quality matching: judged only on the quality score</option></select></div>
+    <div class="help" id="strictHelp" style="margin-top:6px"></div></div>
+   <div class="sect"><h4>Reference picture</h4>
+    <div class="row"><button id="refBtn">Upload picture</button><button id="refClear" hidden>Remove</button><input type="file" id="refInput" accept="image/png,image/jpeg,image/webp" hidden><span class="help grow">or paste one here</span></div>
+    <img id="refImg" alt="Reference picture" hidden style="margin-top:8px;max-width:100%;max-height:220px;border-radius:8px;border:1px solid var(--line);display:block">
+    <div class="row" style="margin-top:8px"><label class="chk">Picture type <select id="refKind" aria-label="Picture type"><option value="single">One view of the model</option><option value="card">Model card: Front | Side | Back</option></select></label></div>
+    <div class="help" id="cardHelp" hidden style="margin-top:4px">A model card is one picture with the front, left side and back views side by side, in that order. The Lab renders the model the same three ways and compares all three at once.</div>
+    <div class="row" id="refAngleRow" style="margin-top:8px"><label class="chk">The picture shows the model from the <select id="refAngle" aria-label="Angle of the reference picture"><option value="front">front</option><option value="three" selected>front, three-quarter</option><option value="side">left side</option><option value="back">back</option></select></label></div></div>
+   <div class="sect"><h4 id="runHead">This run</h4><div id="autoSum" hidden></div>
+    <div id="chartBox" hidden><svg id="autoChart" viewBox="0 0 340 150" role="img" aria-label="Score after each round"></svg><div class="legendl"><span><i style="background:#45e0e8"></i>Quality</span><span id="lgMatch"><i style="background:#ff5fa8"></i>Match to the picture</span><span><i style="background:#7be38a"></i>Kept</span><span><i style="border:2px solid #e0a0a0;width:6px;height:6px"></i>Tried and undone</span></div></div>
+    <div id="autoLog"><div class="help">Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.</div></div></div>
+   <div class="sect" id="pastSect" hidden><h4>Earlier runs</h4><div id="pastRuns"></div></div>
+  </div>
+  <div class="pane" id="notes" hidden>
+   <div class="sect"><div class="help">Notes stay with the model until you tick them off. Pin one to a spot: press “Pin a note”, then click the model. Open notes go to Claude with every message.</div>
+    <div class="row" style="margin-top:8px"><button id="pinBtn">Pin a note</button><span class="help grow" id="pinAt">Not pinned to a spot</span></div>
+    <div class="row" style="margin-top:6px"><input type="text" id="noteIn" class="grow" placeholder="e.g. the shoulder pads look too flat" aria-label="Note"><button id="noteAdd" class="primary">Add</button></div></div>
+   <div class="sect" id="notesList"><div class="help">No notes yet.</div></div>
+  </div>
+ </section>
+</div>
+<div id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+ <div>
+  <header><h3 id="panelTitle">Pull in from the game</h3><button id="closePanel">Close</button></header>
+  <div id="lib"><div class="empty">Looking for the game's models…</div></div>
+ </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="model-core.js"></script>
+<script src="lab-checks.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const C = window.CMCore;
+const LIB = 'crystal-memoria/model-workshop/library';
+const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses', pet: 'Pets' };
+const kindOrder = metas => { const base = ['hero', 'boss', 'enemy', 'npc', 'pet']; return base.concat([...new Set(metas.map(m => m.kind || 'other'))].filter(k => !base.includes(k))); };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false };
+
+// ---------------------------------------------------------------------------------------
+// 3D view
+// ---------------------------------------------------------------------------------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a3b55, 0.75));
+const sun = new THREE.DirectionalLight(0xfff1d6, 0.95);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun); scene.add(sun.target);
+const fill = new THREE.DirectionalLight(0x9fd8ff, 0.25); fill.position.set(-300, 200, -400); scene.add(fill);
+const under = new THREE.DirectionalLight(0xcfd8ff, 0); under.position.set(100, -500, 150); scene.add(under); // lights the underside when looking from below
+const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshLambertMaterial({ color: 0x161c30 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), new THREE.MeshBasicMaterial({ color: 0x45e0e8, transparent: true, opacity: 0.3 }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.5; scene.add(ring);
+let rig = null; // {mesh, bones, byName, center, size}
+let crig = null; // the comparison model's rig: view only, never edited
+const orbit = { yaw: 0.7, pitch: 0.28, dist: 400, target: new THREE.Vector3() };
+
+function resize() {
+  const w = view.clientWidth || 1, h = view.clientHeight || 1;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+
+function placeCamera(cam, o) {
+  const cp = Math.cos(o.pitch);
+  cam.position.set(o.target.x + o.dist * cp * Math.cos(o.yaw), o.target.y + o.dist * Math.sin(o.pitch), o.target.z + o.dist * cp * Math.sin(o.yaw));
+  cam.lookAt(o.target);
+}
+{
+  let drag = null;
+  const el = renderer.domElement;
+  let painting = false;
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on');
+    if (S.pinMode && e.button === 0) { pinAt(e); return; }
+    if (S.hlMode && e.button === 0) { painting = true; paintAt(e); return; }
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  el.addEventListener('pointermove', e => {
+    if (painting) { paintAt(e); return; }
+    if (!drag) return;
+    orbit.yaw += (e.clientX - drag.x) * 0.01;
+    orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + (e.clientY - drag.y) * 0.01));
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  el.addEventListener('pointerup', () => { drag = null; painting = false; });
+  el.addEventListener('pointercancel', () => { drag = null; painting = false; });
+  el.addEventListener('wheel', e => { e.preventDefault(); orbit.dist = Math.max(30, Math.min(6000, orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
+  el.addEventListener('dblclick', () => frame());
+}
+
+const DIRS = [
+  [[1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
+  [[0, 1, 0], [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]]], [[0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
+  [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]],
+];
+const T3 = (x, y, z) => [x, z, y]; // game (x fwd, y right, z up) -> three (y up)
+function partHue(i, n) { return new THREE.Color().setHSL((i * 0.61803) % 1, 0.65, 0.58).convertSRGBToLinear(); }
+
+function buildRig(m) {
+  const vs = m.voxelSize, abs = C.absPivots(m);
+  const bones = [], byName = {};
+  const root = new THREE.Bone(); root.name = '_root'; root.userData.rest = new THREE.Vector3(); bones.push(root); byName._root = root;
+  const order = [], seen = new Set();
+  const visit = p => { if (seen.has(p.name)) return; if (p.parent) visit(C.part(m, p.parent)); seen.add(p.name); order.push(p); };
+  m.parts.forEach(visit);
+  for (const p of order) {
+    const b = new THREE.Bone(); b.name = p.name;
+    b.position.set(...T3(p.offset[0] * vs, p.offset[1] * vs, p.offset[2] * vs));
+    b.userData.rest = b.position.clone();
+    (p.parent ? byName[p.parent] : root).add(b); bones.push(b); byName[p.name] = b;
+  }
+  const bi = {}; bones.forEach((b, i) => { bi[b.name] = i; });
+  const pal = m.palette.map(c => new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear());
+  const pos = [], nrm = [], col = [], pcol = [], si = [], sw = [], idx = [[], []];
+  const joints = m.joints || [];
+  const vis = new THREE.Box3();
+  const vox = [], quadVox = [[], []]; // surface voxels, and which voxel owns each quad (per material group)
+  const weights = (pc, bone) => {
+    const w = { [bone]: 1 };
+    for (const j of joints) {
+      if (j.a !== bone && j.b !== bone) continue;
+      const other = j.a === bone ? j.b : j.a;
+      const d = j.mode === 'z' ? Math.abs(pc[2] - j.at[2]) : Math.hypot(pc[0] - j.at[0], pc[1] - j.at[1], pc[2] - j.at[2]);
+      if (d < j.r && bi[other] != null) { const s = 0.5 * (1 - d / j.r) ** 1.5; w[other] = (w[other] || 0) + s; w[bone] -= s; }
+    }
+    const it = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const tot = it.reduce((a, [, v]) => a + Math.max(0, v), 0) || 1;
+    const J = [0, 0, 0, 0], W = [0, 0, 0, 0];
+    it.forEach(([k, v], i) => { J[i] = bi[k]; W[i] = Math.max(0, v) / tot; });
+    return [J, W];
+  };
+  m.parts.forEach((p, pi) => {
+    const g = p.grid, A = abs[p.name], hue = partHue(pi, m.parts.length), glow = p.glow ? 1 : 0;
+    for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
+      const v = g.d[g.i(x, y, z)]; if (!v) continue;
+      const c = pal[v] || pal[1];
+      let ve = null;
+      for (const [d, quad] of DIRS) {
+        if (g.get(x + d[0], y + d[1], z + d[2])) continue;
+        const base = pos.length / 3, P = [];
+        if (!ve) { ve = { key: p.name + ',' + x + ',' + y + ',' + z, part: p.name, x, y, z, hidden: !!p.hidden, c: [A[0] + x + 0.5 - p.pivot[0], A[1] + y + 0.5 - p.pivot[1], A[2] + z + 0.5 - p.pivot[2]], bases: [] }; vox.push(ve); }
+        ve.bases.push(base); quadVox[glow].push(vox.length - 1);
+        for (const q of quad) {
+          const pc = [(A[0] + x + q[0] - p.pivot[0]) * vs, (A[1] + y + q[1] - p.pivot[1]) * vs, (A[2] + z + q[2] - p.pivot[2]) * vs];
+          const t3 = T3(...pc); P.push(t3); if (!p.hidden) vis.expandByPoint(new THREE.Vector3(...t3)); pos.push(...t3); nrm.push(...T3(...d)); col.push(c.r, c.g, c.b); pcol.push(hue.r, hue.g, hue.b);
+          const [J, W] = joints.length ? weights(pc, p.name) : [[bi[p.name], 0, 0, 0], [1, 0, 0, 0]];
+          si.push(...J); sw.push(...W);
+        }
+        const e1 = new THREE.Vector3(...P[1]).sub(new THREE.Vector3(...P[0])), e2 = new THREE.Vector3(...P[2]).sub(new THREE.Vector3(...P[0]));
+        const ok = e1.cross(e2).dot(new THREE.Vector3(...T3(...d))) > 0;
+        idx[glow].push(...(ok ? [base, base + 1, base + 2, base, base + 2, base + 3] : [base, base + 2, base + 1, base, base + 3, base + 2]));
+      }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  geo.setIndex(idx[0].concat(idx[1]));
+  geo.addGroup(0, idx[0].length, 0); geo.addGroup(idx[0].length, idx[1].length, 1);
+  geo.userData = { col: new Float32Array(col), pcol: new Float32Array(pcol) };
+  const mats = [new THREE.MeshLambertMaterial({ vertexColors: true, skinning: true }), new THREE.MeshBasicMaterial({ vertexColors: true, skinning: true })];
+  const mesh = new THREE.SkinnedMesh(geo, mats);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.add(root);
+  mesh.bind(new THREE.Skeleton(bones));
+  mesh.frustumCulled = false;
+  geo.computeBoundingBox();
+  const bb = vis.isEmpty() ? geo.boundingBox : vis, center = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+  const byKey = new Map(vox.map(e => [e.key, e]));
+  return { mesh, bones, byName, center, size, vox, byKey, quadVox: quadVox[0].concat(quadVox[1]) };
+}
+
+const D2R = Math.PI / 180, M4 = new THREE.Matrix4();
+function rotQuat(pitch, yaw, roll, q) {
+  // Unreal's FRotationMatrix, then the y/z swap into three's axes.
+  const P = pitch * D2R, Y = yaw * D2R, R = roll * D2R;
+  const SP = Math.sin(P), CP = Math.cos(P), SY = Math.sin(Y), CY = Math.cos(Y), SR = Math.sin(R), CR = Math.cos(R);
+  const M = [[CP * CY, CP * SY, SP], [SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP], [-(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP]];
+  const Rc = (i, j) => M[j][i], p = [0, 2, 1], E = (a, b) => Rc(p[a], p[b]);
+  M4.set(E(0, 0), E(0, 1), E(0, 2), 0, E(1, 0), E(1, 1), E(1, 2), 0, E(2, 0), E(2, 1), E(2, 2), 0, 0, 0, 0, 1);
+  return q.setFromRotationMatrix(M4);
+}
+function applyPose(t) {
+  if (crig && S.cmp) poseRig(crig, S.cmp.model, S.clip && S.cmp.model.animations[S.clip] ? S.clip : null, t);
+  if (!rig || !S.model) return;
+  poseRig(rig, S.model, S.clip, t);
+}
+function poseRig(rig, model, clip, t) {
+  const ps = C.pose(model, clip, t);
+  for (const b of rig.bones) {
+    const r = ps[b.name]; if (!r) { if (b.name === '_root') b.position.copy(b.userData.rest); continue; }
+    b.position.copy(b.userData.rest).add(new THREE.Vector3(...T3(r.x, r.y, r.z)));
+    rotQuat(r.pitch, r.yaw, r.roll, b.quaternion);
+    const k = r.show > 0.5 ? 1 : 1e-4;
+    b.scale.set(...T3(r.sx * k, r.sy * k, r.sz * k));
+  }
+}
+
+function showModel(m, keepCamera) {
+  if (rig) { scene.remove(rig.mesh); rig.mesh.geometry.dispose(); }
+  rig = m ? buildRig(m) : null;
+  $('hello').hidden = !!m;
+  if (!rig) return;
+  scene.add(rig.mesh);
+  placeComparison();
+  setPartsMode(S.partsMode);
+  const U = unionBox(), us = U.getSize(new THREE.Vector3()), uc = U.getCenter(new THREE.Vector3());
+  const r = Math.max(us.x, us.z, us.y * 0.6);
+  ground.scale.setScalar(r * 0.9 + 40); ring.scale.setScalar(r * 0.9 + 40);
+  ground.position.x = ring.position.x = uc.x; ground.position.z = ring.position.z = uc.z;
+  const floorY = rig.center.y - rig.size.y / 2; // some bodies sit below their feet point in the game; stand them on the floor here
+  ground.position.y = floorY - 0.5; ring.position.y = floorY;
+  sun.position.set(uc.x + r * 2, r * 3 + 200, uc.z + r * 1.4); sun.target.position.copy(uc);
+  const sc = sun.shadow.camera; sc.left = sc.bottom = -r * 1.5; sc.right = sc.top = r * 1.5; sc.near = 1; sc.far = r * 10 + 1000; sc.updateProjectionMatrix();
+  if (!keepCamera) frame();
+}
+// The comparison model stands at the working model's left (game -y): on the right of the front view.
+function placeComparison() {
+  if (!crig) return;
+  const off = new THREE.Vector3();
+  if (rig) {
+    const gap = Math.max(20, 0.25 * Math.max(rig.size.x, rig.size.z, crig.size.x, crig.size.z));
+    off.set(rig.center.x - crig.center.x,
+      (rig.center.y - rig.size.y / 2) - (crig.center.y - crig.size.y / 2),
+      rig.center.z - rig.size.z / 2 - gap - crig.size.z / 2 - crig.center.z);
+  }
+  crig.byName._root.userData.rest.copy(off);
+  crig.byName._root.position.copy(off);
+  crig.where = crig.center.clone().add(off);
+  crig.mesh.geometry.boundingSphere = new THREE.Sphere(crig.where.clone(), crig.size.length() / 2 + 20); // raycasts test these two before skinning
+  crig.mesh.geometry.boundingBox = new THREE.Box3().setFromCenterAndSize(crig.where, crig.size.clone().addScalar(40));
+}
+function unionBox() {
+  const B = new THREE.Box3();
+  if (rig) B.union(new THREE.Box3().setFromCenterAndSize(rig.center, rig.size));
+  if (crig) B.union(new THREE.Box3().setFromCenterAndSize(crig.where || crig.center, crig.size));
+  return B;
+}
+function frame(v) {
+  if (!rig) return;
+  const U = unionBox(), us = U.getSize(new THREE.Vector3());
+  U.getCenter(orbit.target);
+  orbit.dist = Math.max(us.x, us.y, us.z) * (crig ? 1.9 : 2.4) + 40;
+  const views = { front: [0, 0.08], side: [-Math.PI / 2, 0.08], back: [Math.PI, 0.08], top: [0.0001, 1.45], three: [0.7, 0.28], under: [0.0001, -1.45] };
+  const [y, p] = views[v || 'three']; orbit.yaw = y; orbit.pitch = p;
+}
+function setPartsMode(on) {
+  S.partsMode = on;
+  $('partsBtn').classList.toggle('on', on);
+  const lg = $('legend');
+  if (!rig) { lg.style.display = 'none'; return; }
+  const a = rig.mesh.geometry.attributes.color;
+  a.array.set(on ? rig.mesh.geometry.userData.pcol : rig.mesh.geometry.userData.col); a.needsUpdate = true;
+  if (crig) { const ca = crig.mesh.geometry.attributes.color; ca.array.set(on ? crig.mesh.geometry.userData.pcol : crig.mesh.geometry.userData.col); ca.needsUpdate = true; }
+  hlRepaint();
+  lg.replaceChildren();
+  if (on) S.model.parts.forEach((p, i) => {
+    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('div'), sw = document.createElement('span');
+    sw.style.background = '#' + c.getHexString(); row.append(sw, document.createTextNode(p.name + (p.hidden ? ' (hidden)' : '')));
+    lg.append(row);
+  });
+  lg.style.display = on ? 'flex' : 'none';
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (S.playing) S.t += dt * S.speed;
+  if (S.spin) orbit.yaw += dt * 0.6;
+  if (S.hlMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
+  placeCamera(camera, orbit);
+  // The floor hides when Matt turns it off, or when the camera looks from below it.
+  ground.visible = ring.visible = !!rig && S.floor && camera.position.y > ground.position.y + 1;
+  under.intensity = camera.position.y < ground.position.y + 1 ? 0.6 : 0;
+  renderer.render(scene, camera);
+  placeLabels(); placePins();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Highlighting: Matt paints voxels in the rest pose; they show pink and go to Claude with his next message.
+const HL = new THREE.Color(0xff3cc8).convertSRGBToLinear();
+function hlColor(e, on, R = rig) {
+  const a = R.mesh.geometry.attributes.color, src = S.partsMode ? R.mesh.geometry.userData.pcol : R.mesh.geometry.userData.col;
+  for (const b of e.bases) for (let k = 0; k < 4; k++) {
+    const i = (b + k) * 3;
+    if (on) { a.array[i] = src[i] * 0.25 + HL.r * 0.75; a.array[i + 1] = src[i + 1] * 0.25 + HL.g * 0.75; a.array[i + 2] = src[i + 2] * 0.25 + HL.b * 0.75; }
+    else { a.array[i] = src[i]; a.array[i + 1] = src[i + 1]; a.array[i + 2] = src[i + 2]; }
+  }
+  a.needsUpdate = true;
+}
+function hlRepaint() {
+  for (const [R, set] of [[rig, S.hl], [crig, S.hlc]]) {
+    if (!R) continue;
+    for (const k of [...set]) { const e = R.byKey.get(k); if (e) hlColor(e, true, R); else set.delete(k); }
+  }
+  hlChip();
+}
+function hlChip() {
+  const n = S.hl.size, nc = S.hlc.size, el = $('hlChip'), vx = k => k + ' voxel' + (k > 1 ? 's' : '');
+  el.hidden = !(n || nc);
+  el.textContent = n && nc ? 'Highlighted areas (' + vx(n) + ' on the working model, ' + vx(nc) + ' on the comparison model) go to Claude with your next message.'
+    : n ? 'Highlighted area (' + vx(n) + ') goes to Claude with your next message.'
+    : nc ? 'Highlighted area on the comparison model (' + vx(nc) + ') goes to Claude with your next message.' : '';
+}
+function hlClear() {
+  if (rig) for (const k of S.hl) { const e = rig.byKey.get(k); if (e) hlColor(e, false); }
+  if (crig) for (const k of S.hlc) { const e = crig.byKey.get(k); if (e) hlColor(e, false, crig); }
+  S.hl.clear(); S.hlc.clear(); hlChip();
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function paintAt(ev) {
+  if (!rig) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(crig ? [rig.mesh, crig.mesh] : [rig.mesh], false)[0];
+  if (!hit || hit.faceIndex == null) return;
+  const R = hit.object === rig.mesh ? rig : crig, set = R === rig ? S.hl : S.hlc;
+  const e0 = R.vox[R.quadVox[hit.faceIndex >> 1]]; if (!e0) return;
+  const rad = +$('hlSize').value, r2 = rad * rad;
+  for (const e of R.vox) {
+    if (e.hidden) continue;
+    const dx = e.c[0] - e0.c[0], dy = e.c[1] - e0.c[1], dz = e.c[2] - e0.c[2];
+    if (dx * dx + dy * dy + dz * dz > r2) continue;
+    if (S.hlErase) { if (set.delete(e.key)) hlColor(e, false, R); }
+    else if (!set.has(e.key)) { set.add(e.key); hlColor(e, true, R); }
+  }
+  hlChip();
+}
+function hlList(set) {
+  const by = new Map();
+  for (const k of set) { const [p, x, y, z] = k.split(','); (by.get(p) || by.set(p, []).get(p)).push([+x, +y, +z]); }
+  let budget = 160;
+  const lines = [...by].map(([p, list]) => {
+    const lo = [0, 1, 2].map(i => Math.min(...list.map(v => v[i]))), hi = [0, 1, 2].map(i => Math.max(...list.map(v => v[i])));
+    let s = '- ' + p + ': ' + list.length + ' voxel' + (list.length > 1 ? 's' : '') + ', x ' + lo[0] + '-' + hi[0] + ', y ' + lo[1] + '-' + hi[1] + ', z ' + lo[2] + '-' + hi[2];
+    if (list.length <= budget) { s += '; voxels ' + list.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]).map(v => '[' + v.join(',') + ']').join(' '); budget -= list.length; }
+    else s += ' (too many to list; the bounds above enclose them)';
+    return s;
+  });
+  return lines.join('\n');
+}
+function hlSummary() {
+  let out = '';
+  if (S.hl.size) out += '\n\n(Matt highlighted an area on the model to show exactly where he means. It is drawn bright pink in the four-view image; the pink is only a marker, not a colour in the model. Highlighted surface voxels, by part, in that part\'s own grid coordinates [x,y,z], the same ones view_part and apply_edits use:\n' + hlList(S.hl) + ')';
+  if (S.hlc.size && S.cmp) out += '\n\n(Matt also highlighted an area on the comparison model "' + S.cmp.name + '". It is drawn bright pink in the comparison image. Highlighted voxels, by part, in the comparison model\'s own part grids (not the working model\'s):\n' + hlList(S.hlc) + ')';
+  return out;
+}
+$('hlBtn').onclick = () => {
+  S.hlMode = !S.hlMode;
+  $('hlBtn').classList.toggle('on', S.hlMode); $('hlBar').hidden = !S.hlMode;
+  if (S.hlMode) { S.spin = false; $('spinBtn').classList.remove('on'); toast('The model holds still while you highlight. Turn Highlight off to see the animation again.'); }
+};
+$('hlErase').onclick = () => { S.hlErase = !S.hlErase; $('hlErase').classList.toggle('on', S.hlErase); };
+$('hlClear').onclick = hlClear;
+
+// Comparison model: a second, view-only model beside the working one.
+function setComparison(m, name) {
+  if (crig) { scene.remove(crig.mesh); crig.mesh.geometry.dispose(); crig = null; }
+  S.hlc.clear();
+  S.cmp = m ? { model: m, name: name || m.name || m.id } : null;
+  if (m) { crig = buildRig(m); scene.add(crig.mesh); }
+  $('cmpTag').hidden = !m; $('lblCmp').hidden = !m; $('lblMain').hidden = !m;
+  if (m) { $('cmpName').textContent = 'Comparison model: ' + S.cmp.name + ' (view only)'; $('lblCmp').textContent = 'Comparison: ' + S.cmp.name; }
+  $('cmpBtn').classList.toggle('on', !!m);
+  if (rig) showModel(S.model, true); else if (crig) placeComparison();
+  frame('front'); hlChip();
+}
+const _lv = new THREE.Vector3();
+function placeLabels() {
+  if (!crig || !rig) return;
+  for (const [R, el, c] of [[rig, $('lblMain'), rig.center], [crig, $('lblCmp'), crig.where || crig.center]]) {
+    _lv.set(c.x, c.y + R.size.y / 2 + 6, c.z).project(camera);
+    const vis = _lv.z < 1 && Math.abs(_lv.x) < 1.1 && Math.abs(_lv.y) < 1.1;
+    el.style.display = vis ? 'block' : 'none';
+    el.style.left = ((_lv.x + 1) / 2 * view.clientWidth) + 'px';
+    el.style.top = ((1 - _lv.y) / 2 * view.clientHeight) + 'px';
+  }
+}
+$('cmpBtn').onclick = () => openPanel('compare');
+$('cmpRemove').onclick = () => setComparison(null);
+async function compareFromLibrary(path, name) {
+  const r = await S.files.read(path);
+  const m = C.decode(new TextDecoder().decode(r.bytes));
+  setComparison(m, name || m.name);
+}
+async function compareFromMine(id) {
+  const meta = S.metas.get(id) || {};
+  const vs = id === S.cur ? S.versions.filter(v => v.model) : await loadVersions(id);
+  const v = vs.filter(v => v.n === meta.head).pop() || vs[vs.length - 1];
+  if (!v) throw new Error('no saved version');
+  setComparison(C.decode(v.model), (meta.name || id) + ' · version ' + v.n);
+}
+
+// Four labelled views in one picture, for Claude to look at.
+async function snapshot(which) {
+  const R = which === 'cmp' ? crig : rig, other = which === 'cmp' ? rig : crig;
+  if (!R) return null;
+  if (other) other.mesh.visible = false;
+  ground.visible = ring.visible = S.floor;
+  const pre = which === 'cmp' ? 'Comparison model: ' : '';
+  const W = 640, H = 480, out = document.createElement('canvas'); out.width = W * 2; out.height = H * 2;
+  const g = out.getContext('2d');
+  const cam = new THREE.PerspectiveCamera(32, W / H, 1, 20000);
+  const oldSize = renderer.getSize(new THREE.Vector2()), oldRatio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  const dist = Math.max(R.size.x, R.size.y, R.size.z) * 2.3 + 40, tgt = which === 'cmp' ? (R.where || R.center) : R.center;
+  const shots = [['Front, three-quarter (rest pose)', 0.6, 0.2, null], ['Left side (rest pose)', -Math.PI / 2, 0.06, null], ['Back (rest pose)', Math.PI, 0.12, null],
+    [S.clip ? 'Animation "' + S.clip + '" at ' + (S.t % (S.model.animations[S.clip]?.duration || 1)).toFixed(2) + ' s' : 'Top', S.clip ? 0.9 : 0.0001, S.clip ? 0.3 : 1.45, S.clip]];
+  shots.forEach(([label, yaw, pitch, clip], i) => {
+    const keep = S.clip; S.clip = clip; applyPose(clip ? S.t : 0); S.clip = keep;
+    placeCamera(cam, { yaw, pitch, dist, target: tgt });
+    renderer.setClearColor(0x1d1a33, 1);
+    renderer.render(scene, cam);
+    g.drawImage(renderer.domElement, (i % 2) * W, Math.floor(i / 2) * H, W, H);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect((i % 2) * W, Math.floor(i / 2) * H, W, 28);
+    g.fillStyle = '#fff'; g.font = '16px sans-serif'; g.fillText(pre + label, (i % 2) * W + 10, Math.floor(i / 2) * H + 19);
+  });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(oldRatio); renderer.setSize(oldSize.x, oldSize.y, false);
+  if (other) other.mesh.visible = true;
+  applyPose(S.t);
+  return new Promise(res => out.toBlob(res, 'image/jpeg', 0.85));
+}
+
+// ---------------------------------------------------------------------------------------
+// Storage: the db keeps every model and every version; without it, this visit only.
+// ---------------------------------------------------------------------------------------
+const vid = n => 'v' + String(n).padStart(4, '0');
+const nextN = () => S.versions.reduce((a, v) => Math.max(a, v.n), -1) + 1;
+async function saveVersion(id, v) {
+  if (S.db) await S.db.doc('models/' + id + '/versions/' + vid(v.n)).set(v);
+  else { (S.local.get(id) || S.local.set(id, []).get(id)).push(v); }
+}
+async function saveMeta(id, meta) {
+  S.metas.set(id, Object.assign({}, S.metas.get(id) || {}, meta));
+  if (S.db) await S.db.doc('models/' + id).set(S.metas.get(id));
+  renderList();
+}
+async function loadVersions(id) {
+  if (!S.db) return (S.local.get(id) || []).slice();
+  const snap = await S.db.collection('models/' + id + '/versions').orderBy('n').get();
+  return snap.docs.map(d => d.data());
+}
+
+function status(meta) {
+  if (meta.exportedVersion != null && meta.exportedVersion === meta.head) return ['In the game', 'ig'];
+  if (meta.exportRequested != null && meta.exportRequested === meta.head) return ['Sent to game', 'ex'];
+  if ((meta.head || 0) > 0) return ['Iterated · v' + meta.head, 'it'];
+  return ['Pulled in', ''];
+}
+function renderList() {
+  const list = $('list'); list.replaceChildren();
+  const all = [...S.metas.values()], metas = all.filter(m => !m.removed), gone = all.filter(m => m.removed);
+  if (!metas.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No models yet. Pull one in from the game to start.'; list.append(d); }
+  for (const k of kindOrder(metas)) {
+    const group = metas.filter(m => (m.kind || 'other') === k).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!group.length) continue;
+    const h = document.createElement('div'); h.className = 'group'; h.textContent = KIND[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)); list.append(h);
+    for (const m of group) {
+      const row = document.createElement('div'); row.className = 'irow';
+      const b = document.createElement('button'); b.className = 'item' + (m.id === S.cur ? ' on' : '');
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
+      const [txt, cls] = status(m), ch = document.createElement('span'); ch.className = 'chip ' + cls; ch.textContent = txt;
+      b.append(nm);
+      if (m.score != null) { const sc = document.createElement('span'); sc.className = 'score ' + scoreCls(m.score); sc.textContent = m.score; sc.title = 'Quality score of the latest version'; b.append(sc); }
+      if (S.autoRun && m.id === S.cur) { ch.className = 'chip auto'; ch.textContent = 'auto ' + S.autoRun.k + '/' + S.autoRun.rounds; ch.title = 'Auto refinement is running on this model'; }
+      b.append(ch);
+      b.onclick = () => openModel(m.id);
+      const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '×'; rm.title = 'Remove ' + m.name + ' from the list'; rm.setAttribute('aria-label', 'Remove ' + m.name + ' from the list');
+      rm.onclick = () => removeModel(m.id);
+      row.append(b, rm); list.append(row);
+    }
+  }
+  if (gone.length) {
+    const t = document.createElement('button'); t.className = 'gonebtn'; t.textContent = (S.showRemoved ? 'Hide' : 'Show') + ' removed models (' + gone.length + ')';
+    t.onclick = () => { S.showRemoved = !S.showRemoved; renderList(); }; list.append(t);
+    if (S.showRemoved) for (const m of gone.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      const row = document.createElement('div'); row.className = 'irow gone';
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
+      const r = document.createElement('button'); r.textContent = 'Put back'; r.onclick = () => saveMeta(m.id, { removed: false }).then(() => toast(m.name + ' is back in the list.')).catch(() => toast('That could not be saved.'));
+      row.append(nm, r); list.append(row);
+    }
+  }
+}
+// Removing only hides a model from the list: its versions, notes and score stay, and it can be put back.
+async function removeModel(id) {
+  const m = S.metas.get(id); if (!m) return;
+  if (S.busy && S.cur === id) { toast('Claude is working on this model. Wait for it to finish, or stop it, first.'); return; }
+  if (S.cur === id) closeModel();
+  try { await saveMeta(id, { removed: true }); } catch (e) { toast('That could not be saved.'); return; }
+  toast(m.name + ' was removed from the list. Its versions are kept: “Show removed models” at the bottom of the list puts it back.');
+}
+function closeModel() {
+  if (S.cmp) setComparison(null);
+  S.cur = null; S.model = null; S.versions = []; S.viewN = null; S.qc = null; S.qcFor = null; S.notes = []; S.review = null; S.ref = null;
+  hlClear(); showModel(null);
+  for (const id of ['controls', 'sendBtn', 'panPad', 'verBox', 'oldBanner']) $(id).hidden = true;
+  $('title').replaceChildren(); $('legend').style.display = 'none';
+  $('prompt').disabled = true; $('sendPrompt').disabled = true;
+  S.autoDone = null; S.runs = []; $('autoBanner').hidden = true; renderRun(null); renderPast();
+  $('log').replaceChildren(); renderChecks(); renderNotes(); renderReview(); showRef(); autoUi();
+  $('review').replaceChildren(); $('reviewBtn').disabled = true; $('metrics').replaceChildren();
+}
+
+// ---------------------------------------------------------------------------------------
+// Opening a model, its versions and the conversation
+// ---------------------------------------------------------------------------------------
+async function openModel(id, n) {
+  if (S.busy) { if (id !== S.cur) toast(S.autoRun ? 'Auto refinement is running on this model. Turn it off first to open another one.' : 'Claude is still working on this model. Wait for it to finish first.'); return; }
+  if (S.autoDone && S.autoDone.model !== id) { S.autoDone = null; $('autoBanner').hidden = true; }
+  S.cur = id; renderList();
+  S.versions = await loadVersions(id);
+  if (!S.versions.length) { toast('This model has no saved versions yet.'); return; }
+  const v = n != null ? S.versions.find(x => x.n === n) : S.versions[S.versions.length - 1];
+  S.review = null; S.notes = []; S.pendingPin = null; renderNotes(); loadRef(id); loadRuns(id);
+  setModel(C.decode(v.model), v.n);
+  renderLog(); loadNotes(id);
+  $('prompt').disabled = false; $('sendPrompt').disabled = !S.sample; autoUi();
+  if (!S.sample) $('prompt').placeholder = 'Claude is not available in this view.';
+}
+function setModel(m, n, keepCamera) {
+  const sameModel = S.model && S.model.id === m.id;
+  if (!sameModel) { S.hl.clear(); hlChip(); }
+  S.model = m; S.viewN = n;
+  if (!S.clip || !m.animations[S.clip]) S.clip = Object.keys(m.animations)[0] || null;
+  showModel(m, keepCamera || sameModel);
+  renderTitle(); renderAnims();
+  $('controls').hidden = false; $('sendBtn').hidden = false; $('panPad').hidden = false;
+  scheduleChecks();
+}
+function renderTitle() {
+  const meta = S.metas.get(S.cur) || {}, m = S.model, el = $('title');
+  el.replaceChildren();
+  const h = document.createElement('h2'); h.textContent = m.name;
+  const d = document.createElement('div');
+  const head = meta.head || 0;
+  d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${m.voxelSize} cm voxels`;
+  el.append(h, d);
+  renderVersions(head); showSavedReview();
+  const [txt] = status(meta); $('sendBtn').textContent = txt === 'Sent to game' ? 'Sent to game ✓' : txt === 'In the game' ? 'In the game ✓' : 'Send to game';
+}
+// Version picker and the "older version" banner: step back, look, then revert.
+const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
+function verLabel(v) {
+  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
+  return 'v' + v.n + (v.score != null ? ' [' + v.score + ']' : '') + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
+}
+function renderVersions(head) {
+  const list = verList(), sel = $('verSel');
+  $('verBox').hidden = list.length < 2;
+  sel.replaceChildren(...list.slice().reverse().map(v => { const o = document.createElement('option'); o.value = v.n; o.textContent = verLabel(v) + (v.n === head ? ' (latest)' : ''); return o; }));
+  sel.value = S.viewN;
+  const i = list.findIndex(v => v.n === S.viewN);
+  $('verPrev').disabled = i <= 0; $('verNext').disabled = i < 0 || i >= list.length - 1;
+  const old = S.viewN !== head;
+  $('oldBanner').hidden = !old;
+  if (old) $('oldText').textContent = 'You are looking at version ' + S.viewN + '.';
+}
+function showVersion(n) {
+  if (S.autoRun) { toast('Auto refinement is running. Turn it off first.'); return; }
+  const v = verList().find(x => x.n === n); if (!v) return;
+  setModel(C.decode(v.model), n, true); renderLog();
+}
+$('verSel').onchange = e => showVersion(+e.target.value);
+$('verPrev').onclick = () => { const l = verList(), i = l.findIndex(v => v.n === S.viewN); if (i > 0) showVersion(l[i - 1].n); };
+$('verNext').onclick = () => { const l = verList(), i = l.findIndex(v => v.n === S.viewN); if (i >= 0 && i < l.length - 1) showVersion(l[i + 1].n); };
+$('revertBtn').onclick = () => restore(S.viewN);
+$('latestBtn').onclick = () => showVersion((S.metas.get(S.cur) || {}).head || 0);
+function renderAnims() {
+  const box = $('anims'); box.replaceChildren();
+  const names = Object.keys(S.model.animations);
+  const mk = (label, clip) => { const b = document.createElement('button'); b.textContent = label; b.classList.toggle('on', S.clip === clip); b.onclick = () => { S.clip = clip; S.t = 0; renderAnims(); }; box.append(b); };
+  mk('Still', null);
+  names.forEach(n => mk(n, n));
+}
+function renderLog() {
+  const log = $('log'); log.replaceChildren();
+  const intro = document.createElement('div'); intro.className = 'msg sys';
+  intro.textContent = 'Tell Claude what to change, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”. Every change is saved as a new version you can go back to.';
+  log.append(intro);
+  for (const v of S.versions) {
+    if (v.prompt) addMsg('me', v.prompt);
+    const el = addMsg(v.by === 'import' || v.by === 'restore' ? 'sys' : 'claude', v.reply || '', v.by === 'chat' ? null : v.n);
+    if (v.by !== 'chat') addVersionButtons(el, v.n);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+function addMsg(who, text, n) {
+  const el = document.createElement('div'); el.className = 'msg ' + (who === 'me' ? 'me' : who === 'sys' ? 'sys' : '');
+  if (n != null) {
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const tag = document.createElement('span'); tag.className = 'ver'; tag.textContent = 'v' + n; meta.append(tag);
+    el.append(meta);
+  }
+  const body = document.createElement('div'); body.className = 'body'; body.textContent = text; el.append(body);
+  $('log').append(el); $('log').scrollTop = $('log').scrollHeight;
+  return el;
+}
+function addVersionButtons(el, n) {
+  const meta = el.querySelector('.meta'); if (!meta) return;
+  const head = (S.metas.get(S.cur) || {}).head || 0;
+  const look = document.createElement('button'); look.type = 'button';
+  look.textContent = n === S.viewN ? 'Showing' : 'Show'; look.disabled = n === S.viewN;
+  look.onclick = () => { const v = S.versions.find(x => x.n === n); setModel(C.decode(v.model), n, true); renderLog(); };
+  meta.append(look);
+  if (n !== head) {
+    const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Revert to this version';
+    back.onclick = () => restore(n); meta.append(back);
+  }
+}
+async function restore(n) {
+  if (S.busy) return;
+  const v = S.versions.find(x => x.n === n), meta = S.metas.get(S.cur);
+  const nv = { n: nextN(), by: 'restore', prompt: null, reply: 'Reverted to version ' + n + '. New changes build on it.', edits: [], model: v.model, createdAt: new Date().toISOString() };
+  await saveVersion(S.cur, nv); S.versions.push(nv);
+  await saveMeta(S.cur, { head: nv.n, versions: nv.n + 1, updatedAt: nv.createdAt });
+  setModel(C.decode(nv.model), nv.n, true); renderLog();
+}
+
+// ---------------------------------------------------------------------------------------
+// Pulling models in from the game's library (project files)
+// ---------------------------------------------------------------------------------------
+async function listLibrary() {
+  const out = [];
+  try {
+    let cursor;
+    do { const r = await S.files.list({ path: LIB, cursor }); out.push(...r.entries); cursor = r.cursor; } while (cursor);
+  } catch (e) {
+    if (e && e.code === 'not_found') {
+      let cursor;
+      do { const r = await S.files.list({ recursive: true, cursor }); out.push(...r.entries.filter(x => /model-workshop\/library\/[^/]+\.cmmodel\.json$/.test(x.path))); cursor = r.cursor; } while (cursor);
+    } else throw e;
+  }
+  return out.filter(e => !e.isDirectory && e.path.endsWith('.cmmodel.json'));
+}
+async function openPanel(mode) {
+  const cmp = mode === 'compare';
+  $('panel').style.display = 'grid';
+  $('panelTitle').textContent = cmp ? 'Pick a comparison model (view only)' : 'Pull in from the game';
+  const lib = $('lib'); lib.replaceChildren();
+  if (cmp) {
+    const row0 = document.createElement('div'); row0.className = 'row';
+    const nm0 = document.createElement('span'); nm0.className = 'nm'; nm0.textContent = 'None'; 
+    const sm0 = document.createElement('small'); sm0.textContent = S.cmp ? 'show the working model on its own' : 'nothing is being compared now'; nm0.append(document.createElement('br'), sm0);
+    const b0 = document.createElement('button'); b0.textContent = S.cmp ? 'Compare with none' : 'Selected'; b0.disabled = !S.cmp;
+    b0.onclick = () => { setComparison(null); $('panel').style.display = 'none'; };
+    row0.append(nm0, b0); lib.append(row0);
+    const mine = [...S.metas.values()].filter(m => m.id !== S.cur).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (mine.length) {
+      const h = document.createElement('div'); h.className = 'group'; h.textContent = 'Your models (latest version)'; lib.append(h);
+      for (const m of mine) {
+        const row = document.createElement('div'); row.className = 'row';
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
+        const b = document.createElement('button'); b.textContent = 'Compare';
+        b.onclick = async () => { b.disabled = true; b.textContent = 'Loading…'; try { await compareFromMine(m.id); $('panel').style.display = 'none'; } catch (e) { b.disabled = false; b.textContent = 'Try again'; toast('Could not load that model: ' + (e.message || e.code)); } };
+        row.append(nm, b); lib.append(row);
+      }
+    }
+  }
+  if (cmp && S.cur) {
+    const vers = verList().filter(v => v.n !== S.viewN).reverse();
+    if (vers.length) {
+      const h = document.createElement('div'); h.className = 'group'; h.textContent = 'Another version of this model'; lib.append(h);
+      const row = document.createElement('div'); row.className = 'row';
+      const sel = document.createElement('select'); sel.className = 'nm'; sel.setAttribute('aria-label', 'Version to compare');
+      sel.style.cssText = 'background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;color:inherit';
+      for (const v of vers) { const o = document.createElement('option'); o.value = v.n; o.textContent = verLabel(v); sel.append(o); }
+      const b = document.createElement('button'); b.textContent = 'Compare';
+      b.onclick = () => { const v = S.versions.find(x => x.n === +sel.value); setComparison(C.decode(v.model), (S.model.name) + ' · version ' + v.n); $('panel').style.display = 'none'; };
+      row.append(sel, b); lib.append(row);
+    }
+  }
+  const box = lib; 
+  const note = document.createElement('div'); note.className = 'empty'; lib.append(note);
+  const keep = [...lib.children].filter(c => c !== note);
+  if (!S.files) {
+    note.textContent = 'The game library is not reachable from this view. You can drop a .cmmodel.json file onto the viewer instead.';
+    return;
+  }
+  note.textContent = 'Looking for the game\'s models…';
+  try {
+    const entries = await listLibrary();
+    lib.replaceChildren(...keep);
+    if (!entries.length) { note.textContent = 'No models found in the game library yet. Ask Claude in the project to refresh the Model Workshop library.'; lib.append(note); return; }
+    const rows = entries.map(e => {
+      const id = e.path.split('/').pop().replace('.cmmodel.json', '');
+      const kind = id.startsWith('hero') ? 'hero' : id === 'snapper' ? 'boss' : id.startsWith('npc-') ? 'npc' : 'enemy';
+      const name = id === 'snapper' ? 'Giant Crystal Snapper' : id === 'hero-leather' ? 'Hero (Leather Armor)' : id === 'hero-test' ? 'Hero Test (model card)' : id === 'hero-test-3' ? 'Hero Test 3' : id === 'hero-boy' ? 'Hero Boy' : id.replace(/^npc-/, '').replace(/^\w/, c => c.toUpperCase()).replace(/(\D)(\d+)$/, '$1 $2');
+      return { id, kind, name, path: e.path };
+    });
+    for (const k of ['hero', 'boss', 'enemy', 'npc']) {
+      const group = rows.filter(r => r.kind === k); if (!group.length) continue;
+      const h = document.createElement('div'); h.className = 'group'; h.textContent = (cmp ? 'From the game library: ' : '') + KIND[k]; lib.append(h);
+      for (const r of group.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+        const row = document.createElement('div'); row.className = 'row';
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.name;
+        if (cmp) {
+          const b = document.createElement('button'); b.textContent = 'Compare';
+          b.onclick = async () => { b.disabled = true; b.textContent = 'Loading…'; try { await compareFromLibrary(r.path, r.name); $('panel').style.display = 'none'; } catch (e) { b.disabled = false; b.textContent = 'Try again'; toast('Could not read that model: ' + (e.message || e.code)); } };
+          row.append(nm, b); lib.append(row); continue;
+        }
+        const have = S.metas.has(r.id);
+        const b = document.createElement('button'); b.textContent = have ? 'Pull in again' : 'Pull in';
+        if (have) { const s = document.createElement('small'); s.textContent = 'already in your list'; nm.append(document.createElement('br'), s); }
+        b.onclick = async () => {
+          b.disabled = true; b.textContent = 'Pulling in…';
+          try { await pullIn(r.path, have); b.textContent = 'Pulled in ✓'; }
+          catch (e) { b.disabled = false; b.textContent = 'Try again'; toast('Could not read that model: ' + (e.message || e.code)); }
+        };
+        row.append(nm, b); lib.append(row);
+      }
+    }
+  } catch (e) {
+    note.textContent = e && e.code === 'not_granted' ? 'Access to the project files was not allowed, so the game library can\'t be read.' : 'Could not reach the game library right now. Try again in a moment.';
+  }
+}
+async function pullIn(path, again) {
+  const r = await S.files.read(path);
+  await addModel(new TextDecoder().decode(r.bytes), again);
+}
+async function addModel(text, again) {
+  const m = C.decode(text); // validates
+  const id = m.id;
+  const enc = JSON.stringify(C.encode(m));
+  const now = new Date().toISOString();
+  let versions = again ? await loadVersions(id) : [];
+  const n = versions.length;
+  const v = { n, by: 'import', prompt: null, reply: (n ? 'Pulled in again from the game' : 'Pulled in from the game') + ' (' + m.source + ').', edits: [], model: enc, createdAt: now };
+  await saveVersion(id, v);
+  const meta = Object.assign({}, S.metas.get(id) || {}, { id, name: m.name, kind: m.kind, source: m.source, head: n, versions: n + 1, updatedAt: now, removed: false });
+  if (!n) meta.importedAt = now;
+  await saveMeta(id, meta);
+  await openModel(id);
+  $('panel').style.display = 'none';
+}
+$('pullBtn').onclick = openPanel;
+$('closePanel').onclick = () => { $('panel').style.display = 'none'; };
+$('panel').addEventListener('click', e => { if (e.target === $('panel')) $('panel').style.display = 'none'; });
+view.addEventListener('dragover', e => e.preventDefault());
+view.addEventListener('drop', async e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  try { await addModel(await f.text(), S.metas.has(JSON.parse(await f.text()).id)); } catch (err) { toast('That file is not a workshop model.'); }
+});
+
+// ---------------------------------------------------------------------------------------
+// Sending a version to the game
+// ---------------------------------------------------------------------------------------
+$('sendBtn').onclick = async () => {
+  const meta = S.metas.get(S.cur); if (!meta) return;
+  if (S.viewN !== meta.head) { toast('Revert to this version first, or go back to the latest one, then send it.'); return; }
+  await saveMeta(S.cur, { exportRequested: meta.head, exportRequestedAt: new Date().toISOString() });
+  renderTitle();
+  addMsg('sys', `Version ${meta.head} is marked for the game. Ask Claude in the project to “export my Model Workshop changes” and it will put this version into the game and open a pull request.`);
+};
+
+// ---------------------------------------------------------------------------------------
+// The prompt box: Claude looks at the model and changes it with page tools
+// ---------------------------------------------------------------------------------------
+const RULES = `You are Claude, working with Matt on one character or enemy model for his game Crystal Memoria, a voxel action RPG in Unreal Engine with a sunlit-diorama look inspired by 8-bit and 16-bit action adventures. Matt is the art director and is not technical. He describes what he wants; you make the change with the tools, then reply to him in plain, friendly words: two to four short sentences saying what you changed and anything he should look at or try next. Never show him coordinates, JSON, formulas or code unless he asks for them.
+
+HOW A MODEL WORKS
+- A model is a set of named parts. Each part has its own voxel grid (palette indices, 0 = empty), a pivot (the grid position it turns around, may be fractional) and an offset (where that pivot sits inside its parent part, in voxels; root parts are placed from the feet). Child parts follow their parent when it moves or turns.
+- Axes are the game's: x points forward (the face looks toward +x), y points to the character's right (its left side is -y), z points up. voxelSizeCm says how big one voxel is.
+- The game moves parts by name in code, so keep part names and the animations unless Matt asks otherwise. The hero and villagers are skinned: their parts are bones, and joints blend the skin softly around knees, elbows, hips, shoulders and neck.
+- The attached image has four labelled views of the model as Matt sees it now.
+
+EDITS (apply_edits takes a list of edits, applied in order; put everything for one request into as few calls as you can)
+Voxels (coordinates are the part's grid coordinates; color is a palette index or name; color 0 erases; mode "paint" (default), "empty_only" fills only empty voxels, "recolor_only" changes only filled voxels; grids grow by themselves when you paint outside them, and the result says how existing coordinates shifted):
+ {op:"box", part, from:[x,y,z], to:[x,y,z], color, mode}
+ {op:"ellipsoid", part, center:[x,y,z], radii:[rx,ry,rz], color, mode}   (voxel centres sit at +0.5, as in the game's own builder)
+ {op:"cylinder", part, axis:"x"|"y"|"z", center:[a,b] for the other two axes in xyz order, radius, from, to, color, mode}
+ {op:"line", part, from:[x,y,z], to:[x,y,z], radius, color, mode}   a thick line, good for horns, tusks, spikes, hair locks
+ {op:"set", part, at:[x,y,z], color}
+ {op:"recolor", from_color, to_color, part (optional, else every part), box:[[x,y,z],[x,y,z]] (optional)}
+ {op:"mirror", part, axis:"y", at (plane position, default the pivot), keep:"high"|"low"}   copy one side onto the other
+ {op:"shift_voxels", part, by:[dx,dy,dz]}
+Colours: {op:"set_color", index or name, rgb:[r,g,b]} changes an existing colour everywhere it is used, or adds a new one (give a new name).
+Parts: {op:"add_part", name, parent, offset, pivot, size} {op:"copy_part", from, name, mirror_y, offset, parent} {op:"remove_part", part} {op:"set_part", part, offset, pivot, scale, hidden, glow, parent, rename}
+Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel:"formula"}}} replaces a whole clip; {op:"set_track", animation, part, channel, formula, duration} changes one channel ("" removes it); {op:"rename_animation", animation, name}; {op:"delete_animation", animation}.
+ Channels: pitch (tilts the front up/down, about y), yaw (turns left/right, about z), roll (about x), in degrees; x, y, z move the part from its rest position in cm; sx, sy, sz scale it (absolute); show (0 hides, 1 shows). The track "_root" moves the whole body.
+ Formulas use t (seconds into the clip), p (0 to 1 through the clip), PI, + - * / % **, comparisons, && || !, a ? b : c, and sin cos tan abs min max clamp lerp ease smooth floor ceil round sqrt pow sign mod step. Looping clips should line up at t = duration.
+Skin joints: {op:"set_joint", a, b, at:[x,y,z] in cm, r, mode:"p" (distance in 3D) or "z" (height only)} (r 0 removes).
+
+STYLE
+Keep the game's handcrafted voxel look: chunky, readable shapes that read from a 3/4 top-down camera, two or three shades per material (lighter on top, darker underneath), big expressive eyes, no black outlines. Keep left and right symmetrical unless asked. Prefer adding detail with the existing palette; add colours only when needed.
+
+Look at a part with view_part before detailed voxel work. If a request can be read more than one way, pick the most likely reading and say which you chose. If Matt only asks a question, answer it without editing.`;
+
+const TOOLS = () => [
+  { name: 'view_part', description: 'Shows one part\'s voxels as text slices along an axis (z = top-down layers by default). Use from/to to look at a few layers of a big part. Returns text.',
+    inputSchema: { type: 'object', properties: { part: { type: 'string' }, axis: { type: 'string', enum: ['x', 'y', 'z'] }, from: { type: 'integer' }, to: { type: 'integer' } }, required: ['part'] },
+    execute: i => { progress('Looking at ' + i.part + '…'); return C.viewPart(S.work, String(i.part), i.axis, i.from, i.to); } },
+  { name: 'apply_edits', description: 'Applies a list of edits to the model, in order (see EDITS in the instructions). Matt sees each change at once. Returns one result line per edit; an edit that fails returns its error and the others still apply.',
+    inputSchema: { type: 'object', properties: { edits: { type: 'array', items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } } }, required: ['edits'] },
+    execute: i => {
+      const edits = Array.isArray(i.edits) ? i.edits : [];
+      progress('Changing the model (' + edits.length + ' edit' + (edits.length === 1 ? '' : 's') + ')…');
+      const res = edits.map((e, k) => { try { const r = C.applyEdit(S.work, e); S.done.push(e); return (k + 1) + '. ' + r; } catch (err) { return (k + 1) + '. Error: ' + err.message; } });
+      setModel(S.work, S.viewN, true);
+      return res.join('\n');
+    } },
+  { name: 'describe_model', description: 'Returns the model\'s current parts, palette, joints and animations as JSON (use after edits that change grid sizes or parts).',
+    execute: () => JSON.stringify(C.overview(S.work)) },
+];
+// Pictures Matt adds (pasted, dropped or picked) go to Claude with the four views.
+const pics = [];
+function addPics(list) {
+  for (const f of list) {
+    if (!f || !/^image\/(png|jpeg|webp|gif)$/.test(f.type)) continue;
+    if (pics.length >= 3) { toast('Up to 3 pictures per message.'); break; }
+    pics.push(f);
+  }
+  renderPics();
+}
+function renderPics() {
+  const box = $('pics'); box.replaceChildren();
+  pics.forEach((f, i) => {
+    const d = document.createElement('div'); d.className = 'pic';
+    const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.alt = 'Picture ' + (i + 1);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove picture');
+    x.onclick = () => { pics.splice(i, 1); renderPics(); };
+    d.append(img, x); box.append(d);
+  });
+}
+$('picBtn').onclick = () => $('picInput').click();
+$('picInput').onchange = e => { addPics(e.target.files); e.target.value = ''; };
+$('prompt').addEventListener('paste', e => {
+  const fs = [...(e.clipboardData?.items || [])].filter(it => it.kind === 'file').map(it => it.getAsFile());
+  if (fs.length) { e.preventDefault(); addPics(fs); }
+});
+for (const el of [$('prompt'), $('talk')]) {
+  el.addEventListener('dragover', e => e.preventDefault());
+  el.addEventListener('drop', e => { e.preventDefault(); addPics(e.dataTransfer.files); });
+}
+function progress(t) { if (S.busy && S.busy.status) S.busy.status.textContent = t; }
+
+$('ask').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('prompt').value.trim();
+  if (!text || !S.model || S.busy || !S.sample) return;
+  const meta = S.metas.get(S.cur);
+  if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Revert to this version” to build on it, or “Back to latest”.'); return; }
+  $('prompt').value = '';
+  const myPics = pics.splice(0); renderPics();
+  const hlText = hlSummary(), hlN = S.hl.size + S.hlc.size;
+  const mine = addMsg('me', text);
+  if (hlN) { const hn = document.createElement('div'); hn.className = 'hlnote'; hn.textContent = 'With a highlighted area (' + hlN + ' voxel' + (hlN > 1 ? 's' : '') + ')'; mine.append(hn); }
+  if (myPics.length) { const th = document.createElement('div'); th.className = 'thumbs'; for (const f of myPics) { const im = document.createElement('img'); im.src = URL.createObjectURL(f); im.alt = 'Picture Matt sent'; th.append(im); } mine.append(th); }
+  const bubble = addMsg('claude', '');
+  const st = document.createElement('div'); st.className = 'status'; st.textContent = 'Claude is looking at the model…'; bubble.prepend(st);
+  const ctl = new AbortController();
+  S.busy = { ctl, status: st };
+  S.work = C.clone(S.model); S.done = [];
+  $('sendPrompt').disabled = true; $('stopBtn').hidden = false;
+  const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(S.model)) + (S.clip ? '\n\nMatt is watching the "' + S.clip + '" animation.' : '\n\nMatt is looking at the still model.') }];
+  for (const v of S.versions.slice(-6)) if (v.prompt && v.reply) { turns.push({ role: 'user', content: v.prompt }); turns.push({ role: 'assistant', content: v.reply }); }
+  turns.push({ role: 'user', content: 'Matt: ' + text + hlText + notesForClaude() });
+  let reply = '', failed = null;
+  try {
+    const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default', onText: ({ text: t }) => { reply = t; bubble.querySelector('.body').textContent = t; } };
+    const lim = await S.sample.limits().catch(() => null);
+    if (lim && lim.images) {
+      const img = await snapshot(), cimg = S.cmp ? await snapshot('cmp') : null;
+      opts.images = [img, cimg].filter(Boolean).concat(myPics).slice(0, lim.images.maxCount || 4);
+      if (cimg) turns[turns.length - 1].content += '\n\n(The second image shows the comparison model "' + S.cmp.name + '", which Matt has standing beside the working model for reference. It is view only: never edit it, only compare against it. Its sizes are to the same scale; its voxel size is ' + S.cmp.model.voxelSize + ' cm against the working model\'s ' + S.model.voxelSize + ' cm.)';
+      if (myPics.length) turns[turns.length - 1].content += '\n\n(Matt attached ' + myPics.length + ' picture' + (myPics.length > 1 ? 's' : '') + ' of his own, after the ' + (cimg ? 'two model images' : 'four-view image') + '. Marks drawn on them, like arrows or lines, show what he means.)';
+    } else if (myPics.length) toast('Pictures can\'t be sent from this view; sending the text only.');
+    const r = await S.sample(turns, opts);
+    reply = r.text;
+  } catch (err) {
+    failed = err; reply = err.text || '';
+  }
+  st.remove();
+  if (hlN && !failed) hlClear();
+  // Claude's final words are the last round of text.
+  const finalText = reply.trim() ? reply.trim() : '';
+  bubble.querySelector('.body').textContent = finalText || (S.done.length ? 'Done.' : '');
+  if (failed) {
+    const msg = { cancelled: 'Stopped.', not_granted: 'Claude was not allowed for this page, so nothing changed.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[failed.code] || 'Something went wrong talking to Claude. Try again.';
+    const n = document.createElement('div'); n.className = 'status'; n.textContent = msg + (S.done.length ? ' The changes made before that are kept.' : ''); bubble.append(n);
+  }
+  if (S.done.length) {
+    const now = new Date().toISOString();
+    let score = null; try { score = window.CMChecks.check(S.work, C).score; } catch (e) {}
+    const v = { n: nextN(), by: 'claude', prompt: text, reply: finalText || 'Done.', edits: S.done, model: JSON.stringify(C.encode(S.work)), createdAt: now, score };
+    try {
+      await saveVersion(S.cur, v); S.versions.push(v);
+      await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score });
+      setModel(S.work, v.n, true);
+    } catch (err) { toast('The change could not be saved: ' + (err.message || err.code)); }
+  } else if (!failed) {
+    // A question or a reply with no edits: keep it in the conversation of the current version.
+    const v = S.versions[S.versions.length - 1];
+    S.versions.push({ n: v.n, by: 'chat', prompt: text, reply: finalText, model: v.model, local: true });
+  }
+  S.busy = null; S.work = null;
+  $('sendPrompt').disabled = false; $('stopBtn').hidden = true;
+  renderLog(); renderTitle();
+});
+$('prompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit(); } });
+$('stopBtn').onclick = () => S.busy && S.busy.ctl.abort();
+
+// ---------------------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------------------
+$('playBtn').onclick = () => { S.playing = !S.playing; $('playBtn').textContent = S.playing ? 'Pause' : 'Play'; $('playBtn').classList.toggle('on', S.playing); };
+$('speed').onchange = e => { S.speed = +e.target.value; };
+// Arrow pad (and the keyboard arrows): slide the view up, down, left or right. Hold to keep moving.
+function pan(dir) {
+  if (dir === 'center') { frame(); return; }
+  const step = orbit.dist * 0.04, f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3();
+  camera.getWorldDirection(f); r.crossVectors(f, camera.up).normalize(); u.crossVectors(r, f).normalize();
+  // The arrows move the model on screen, so the camera goes the other way.
+  const v = dir === 'up' ? u.multiplyScalar(-step) : dir === 'down' ? u.multiplyScalar(step) : dir === 'left' ? r.multiplyScalar(step) : r.multiplyScalar(-step);
+  orbit.target.add(v);
+}
+let panT = null;
+$('panPad').querySelectorAll('button').forEach(b => {
+  const go = () => pan(b.dataset.pan);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); go(); if (b.dataset.pan !== 'center') { clearInterval(panT); panT = setInterval(go, 60); } });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearInterval(panT));
+});
+document.addEventListener('keydown', e => {
+  if (!rig || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  const d = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+  if (d) { e.preventDefault(); pan(d); }
+});
+$('floorChk').onchange = e => { S.floor = e.target.checked; };
+$('spinBtn').onclick = () => { S.spin = !S.spin; $('spinBtn').classList.toggle('on', S.spin); };
+$('partsBtn').onclick = () => setPartsMode(!S.partsMode);
+$('views').querySelectorAll('button').forEach(b => { b.onclick = () => { S.spin = false; $('spinBtn').classList.remove('on'); frame(b.dataset.v); }; });
+let toastT;
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 5000); }
+
+
+// ---------------------------------------------------------------------------------------
+// Refinement Lab: tabs, quality checks, AI art review, pinned notes
+// ---------------------------------------------------------------------------------------
+document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+function showTab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  for (const id of ['talk', 'checks', 'notes', 'auto']) $(id).hidden = id !== t;
+}
+const scoreCls = s => s >= 85 ? 'g' : s >= 65 ? 'm' : 'b';
+let chkT = null;
+function scheduleChecks() {
+  clearTimeout(chkT);
+  const key = S.cur + ':' + S.viewN + ':' + (S.busy ? 'live' : 'saved');
+  if (S.qcFor === key) return;
+  $('bigScore').textContent = '…';
+  chkT = setTimeout(() => runChecks(key), S.busy ? 900 : 60);
+}
+function runChecks(key) {
+  if (!S.model) return;
+  try { S.qc = window.CMChecks.check(S.model, C); } catch (e) { S.qc = null; $('issues').textContent = 'The checks could not run: ' + e.message; return; }
+  S.qcFor = key; S.selIssue = null;
+  renderChecks();
+  const meta = S.metas.get(S.cur);
+  if (!S.busy && meta && S.viewN === meta.head && meta.score !== S.qc.score) saveMeta(S.cur, { score: S.qc.score }).catch(() => {});
+}
+function renderChecks() {
+  const q = S.qc, box = $('issues'); box.replaceChildren();
+  const big = $('bigScore'); big.textContent = q ? q.score : '–'; big.className = 'bigScore ' + (q ? scoreCls(q.score) : '');
+  const real = q ? q.issues.filter(i => i.sev !== 'info') : [];
+  $('chkCnt').hidden = !real.length; $('chkCnt').textContent = real.length;
+  $('fixAllBtn').disabled = !q || !q.issues.some(i => i.fix);
+  if (!q) return;
+  if (!q.issues.length) { const d = document.createElement('div'); d.className = 'iss'; d.innerHTML = '<span class="dot ok"></span><span>No problems found.</span>'; box.append(d); }
+  q.issues.forEach((i, k) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'iss' + (S.selIssue === k ? ' sel' : '');
+    const dot = document.createElement('span'); dot.className = 'dot ' + i.sev;
+    const tx = document.createElement('span'), t = document.createElement('b'), d = document.createElement('span');
+    t.textContent = i.title; d.className = 'd'; d.textContent = i.detail + (i.keys.length ? ' Click to highlight.' : '');
+    tx.append(t, d); b.append(dot, tx);
+    b.title = { fail: 'Problem', warn: 'Worth fixing', info: 'For your information' }[i.sev];
+    b.onclick = () => showIssue(k);
+    box.append(b);
+  });
+  const mt = q.metrics, rows = [
+    ['Voxels', mt.voxels.toLocaleString() + ' (' + mt.surface.toLocaleString() + ' on the surface)'],
+    ['Size', mt.sizeCm ? mt.sizeCm[0] + ' deep × ' + mt.sizeCm[1] + ' wide × ' + mt.sizeCm[2] + ' tall (cm)' : '–'],
+    ['Parts', mt.parts], ['Pieces', mt.pieces === 1 ? 'one connected body' : mt.pieces],
+    ['Colours used', mt.colours + (mt.unusedColours ? ' (' + mt.unusedColours + ' unused in the palette)' : '')],
+    ['Left/right match', mt.symmetryShape + '% shape, ' + mt.symmetryColour + '% colour'],
+    ['Lowest voxel', mt.floor === 0 ? 'on the floor' : mt.floor.toFixed(1) + ' voxels from the floor'],
+  ];
+  $('metrics').replaceChildren(...rows.flatMap(([a, b]) => { const x = document.createElement('span'), y = document.createElement('b'); x.textContent = a; y.textContent = b; return [x, y]; }));
+}
+function showIssue(k) {
+  const i = S.qc && S.qc.issues[k]; if (!i) return;
+  hlClear();
+  if (S.selIssue === k) { S.selIssue = null; renderChecks(); return; }
+  S.selIssue = k;
+  for (const key of i.keys) { const e = rig && rig.byKey.get(key); if (e) { S.hl.add(key); hlColor(e, true); } }
+  hlChip(); renderChecks();
+  if (i.keys.length) { if (S.clip) { S.clip = null; renderAnims(); } toast('Shown in pink. The highlight goes to Claude with your next message; click the problem again to clear it.'); }
+}
+$('fixAllBtn').onclick = () => {
+  const list = S.qc.issues.filter(i => i.fix);
+  fillPrompt('Please fix these problems the checks found:\n' + list.map(i => '- ' + i.fix + ' (' + i.title.toLowerCase() + ')').join('\n'));
+};
+function fillPrompt(t) {
+  showTab('talk');
+  const p = $('prompt'); p.value = (p.value.trim() ? p.value.trim() + '\n\n' : '') + t; p.focus();
+  toast('Check the message, change anything you like, then press Send.');
+}
+
+// AI art review of the rendered views.
+const REVIEW_RULES = `You are an experienced art director for Crystal Memoria, a voxel action RPG with a sunlit-diorama look inspired by 8-bit and 16-bit action adventures, seen mostly from a 3/4 top-down camera. Review the voxel model in the image (four labelled views) the way you would in a studio art review. Judge silhouette and readability from the game camera, proportions, shape language, colour and material separation (two or three shades per material, lighter on top), noise and stray voxels, symmetry where it is expected, and anything that looks broken. Be specific about where on the model each problem is (which part, which side, front or back). Matt, the art director, is not technical: write in plain words, no coordinates.
+Reply with JSON only, no other text: {"summary": one or two sentences, "strengths": [up to 3 short strings], "issues": [up to 6 of {"severity": "high"|"medium"|"low", "where": short place on the model, "problem": one sentence, "fix": one sentence saying what to change}]}`;
+$('reviewBtn').onclick = async () => {
+  if (!S.model || !S.sample || S.reviewing) return;
+  S.reviewing = true; $('reviewBtn').disabled = true; $('reviewBtn').textContent = 'Reviewing…';
+  const out = $('review'); out.replaceChildren(); const st = document.createElement('div'); st.className = 'help'; st.textContent = 'Claude is looking at the model from four angles…'; out.append(st);
+  try {
+    const lim = await S.sample.limits().catch(() => null);
+    if (!lim || !lim.images) throw Object.assign(new Error('Pictures can\'t be sent to Claude from this view.'), { code: 'noimg' });
+    const keep = S.clip; S.clip = null; const img = await snapshot(); S.clip = keep;
+    const cimg = S.cmp ? await snapshot('cmp') : null;
+    let ask = 'Model: ' + S.model.name + ' (' + (KIND[S.model.kind] || S.model.kind) + '), version ' + S.viewN + ', ' + S.model.voxelSize + ' cm voxels, ' + S.model.parts.length + ' parts.';
+    if (S.qc && S.qc.issues.length) ask += '\nThe automatic checks already found: ' + S.qc.issues.map(i => i.title).join('; ') + '. Do not repeat these unless they are the most visible problem; look for what the checks cannot see.';
+    if (cimg) ask += '\nThe second image is the comparison model "' + S.cmp.name + '", which Matt uses as the reference. Say where the working model falls short of it.';
+    const open = S.notes.filter(n => !n.done);
+    if (open.length) ask += '\nMatt\'s open notes on this model: ' + open.map(n => '"' + n.text + '"').join('; ') + '.';
+    const r = await S.sample([{ role: 'user', content: REVIEW_RULES + '\n\n' + ask }], { images: [img, cimg].filter(Boolean), modelTier: 'complex' });
+    const m = (r.text || '').match(/\{[\s\S]*\}/);
+    const rev = JSON.parse(m ? m[0] : r.text);
+    rev.n = S.viewN; rev.at = new Date().toISOString(); rev.cmp = S.cmp ? S.cmp.name : null;
+    S.review = rev; renderReview();
+    const v = S.versions.find(x => x.n === S.viewN && x.by !== 'chat');
+    if (v && S.db) { v.review = rev; const copy = Object.assign({}, v); delete copy.local; await S.db.doc('models/' + S.cur + '/versions/' + vid(v.n)).set(copy).catch(() => {}); }
+  } catch (err) {
+    out.replaceChildren(); const d = document.createElement('div'); d.className = 'help';
+    d.textContent = err.code === 'noimg' ? err.message : err.code === 'rate_limited' ? 'Claude is busy or your usage limit was reached. Try again in a little while.' : err.code === 'not_granted' ? 'Claude was not allowed for this page.' : err instanceof SyntaxError ? 'The review came back in a form the page could not read. Try again.' : 'Something went wrong. Try again.';
+    out.append(d);
+  }
+  S.reviewing = false; $('reviewBtn').disabled = !S.sample; $('reviewBtn').textContent = 'Review this version';
+};
+function renderReview() {
+  const out = $('review'); out.replaceChildren();
+  const r = S.review; $('reviewFix').hidden = !(r && r.issues && r.issues.length);
+  if (!r) return;
+  const head = document.createElement('div'); head.className = 'help'; head.textContent = 'Review of version ' + r.n + (r.cmp ? ', against ' + r.cmp : '') + (r.n !== S.viewN ? ' (you are looking at version ' + S.viewN + ')' : '');
+  const sum = document.createElement('p'); sum.textContent = r.summary || '';
+  out.append(head, sum);
+  for (const g of r.strengths || []) { const d = document.createElement('div'); d.className = 'good'; d.textContent = '✓ ' + g; out.append(d); }
+  for (const i of r.issues || []) {
+    const d = document.createElement('div'); d.className = 'iss';
+    const dot = document.createElement('span'); dot.className = 'dot ' + (i.severity || 'low');
+    const tx = document.createElement('span'), t = document.createElement('b'), x = document.createElement('span');
+    t.textContent = (i.where ? i.where + ': ' : '') + (i.problem || ''); x.className = 'd'; x.textContent = i.fix || '';
+    tx.append(t, x); d.append(dot, tx); out.append(d);
+  }
+}
+$('reviewFix').onclick = () => {
+  const r = S.review; if (!r) return;
+  fillPrompt('From the art review, please fix:\n' + r.issues.map(i => '- ' + (i.where ? i.where + ': ' : '') + (i.fix || i.problem)).join('\n'));
+};
+function showSavedReview() {
+  const v = S.versions.find(x => x.n === S.viewN && x.review);
+  S.review = v ? v.review : (S.review && S.review.n === S.viewN ? S.review : null);
+  renderReview();
+  $('reviewBtn').disabled = !S.sample || !S.model;
+}
+
+// Notes, optionally pinned to a voxel of a part. Stored per model.
+async function loadNotes(id) {
+  if (!S.db) { S.notes = (S.localNotes && S.localNotes[id]) || []; renderNotes(); return; }
+  try {
+    const snap = await S.db.collection('models/' + id + '/notes').get();
+    if (S.cur !== id) return;
+    S.notes = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  } catch (e) { S.notes = []; }
+  renderNotes();
+}
+async function saveNote(n) {
+  if (!S.db) { S.localNotes = S.localNotes || {}; S.localNotes[S.cur] = S.notes; return; }
+  const copy = Object.assign({}, n); delete copy.id;
+  await S.db.doc('models/' + S.cur + '/notes/' + n.id).set(copy);
+}
+async function deleteNote(n) {
+  S.notes = S.notes.filter(x => x !== n); renderNotes();
+  if (S.db) await S.db.doc('models/' + S.cur + '/notes/' + n.id).delete().catch(() => toast('That note could not be deleted.'));
+}
+function renderNotes() {
+  const box = $('notesList'); box.replaceChildren();
+  const open = S.notes.filter(n => !n.done).length;
+  $('noteCnt').hidden = !open; $('noteCnt').textContent = open;
+  if (!S.notes.length) { const d = document.createElement('div'); d.className = 'help'; d.textContent = S.cur ? 'No notes on this model yet.' : 'No model open.'; box.append(d); }
+  S.notes.forEach((n, k) => {
+    const row = document.createElement('div'); row.className = 'note' + (n.done ? ' done' : '');
+    const pin = document.createElement('span'); pin.className = 'pin' + (n.pin ? '' : ' none'); pin.textContent = k + 1;
+    if (n.pin) { pin.title = 'Show where this note is pinned'; pin.onclick = () => flashPin(n); }
+    const tx = document.createElement('div'); tx.className = 'tx';
+    const t = document.createElement('span'); t.textContent = n.text;
+    const sm = document.createElement('small'); sm.textContent = (n.pin ? 'On ' + n.pin.part : 'Whole model') + ' · added at version ' + n.n;
+    tx.append(t, sm);
+    const done = document.createElement('button'); done.textContent = n.done ? 'Reopen' : 'Done';
+    done.onclick = async () => { n.done = !n.done; renderNotes(); await saveNote(n).catch(() => toast('That change could not be saved.')); };
+    const del = document.createElement('button'); del.textContent = 'Delete'; del.setAttribute('aria-label', 'Delete note ' + (k + 1));
+    del.onclick = () => deleteNote(n);
+    row.append(pin, tx, done, del); box.append(row);
+  });
+  $('pinAt').textContent = S.pendingPin ? 'Pinned to ' + S.pendingPin.part + ' (pink dot)' : 'Not pinned to a spot';
+  buildPins();
+}
+function setPinMode(on) {
+  S.pinMode = on;
+  for (const id of ['pinBtn', 'pinBtn2']) { $(id).classList.toggle('on', on); $(id).textContent = on ? 'Click the model…' : 'Pin a note'; }
+  if (on) { if (S.hlMode) $('hlBtn').click(); S.spin = false; $('spinBtn').classList.remove('on'); toast('Click the spot on the model the note is about. Right-drag still turns the view.'); }
+}
+$('pinBtn').onclick = $('pinBtn2').onclick = () => { if (!rig) return; setPinMode(!S.pinMode); };
+function pinAt(ev) {
+  if (!rig) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(rig.mesh, false)[0];
+  if (!hit || hit.faceIndex == null) { toast('That missed the model. Click on the model itself.'); return; }
+  const e = rig.vox[rig.quadVox[hit.faceIndex >> 1]]; if (!e) return;
+  S.pendingPin = { part: e.part, at: [e.x, e.y, e.z], c: e.c.slice() };
+  setPinMode(false); showTab('notes'); renderNotes(); $('noteIn').focus();
+}
+async function addNote() {
+  const text = $('noteIn').value.trim(); if (!text || !S.cur) return;
+  const n = { id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, n: S.viewN, pin: S.pendingPin, done: false, createdAt: new Date().toISOString() };
+  S.notes.push(n); S.pendingPin = null; $('noteIn').value = ''; renderNotes();
+  try { await saveNote(n); } catch (e) { toast('The note could not be saved: ' + (e.message || e.code)); }
+}
+$('noteAdd').onclick = addNote;
+$('noteIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNote(); } });
+function notesForClaude() {
+  const open = S.notes.filter(n => !n.done); if (!open.length) return '';
+  return '\n\n(Matt\'s open notes on this model. They are standing reminders: act on one only when this message asks for it or it clearly goes with it, and say so if you do.\n' + open.map(n => '- "' + n.text + '"' + (n.pin ? ' (pinned to part ' + n.pin.part + ' at voxel [' + n.pin.at.join(',') + '], as it was at version ' + n.n + ')' : '')).join('\n') + ')';
+}
+// Note markers follow the part they are pinned to, also while it animates.
+let pinEls = [];
+function buildPins() {
+  const box = $('pins'); box.replaceChildren(); pinEls = [];
+  const list = S.notes.map((n, k) => ({ n, k })).filter(o => o.n.pin);
+  if (S.pendingPin) list.push({ n: { pin: S.pendingPin, pending: true }, k: -1 });
+  for (const { n, k } of list) {
+    const b = document.createElement('button'); b.className = 'npin' + (n.done ? ' done' : '') + (n.pending ? ' new' : '');
+    b.textContent = n.pending ? '+' : k + 1; b.title = n.pending ? 'New note' : n.text;
+    b.onclick = () => { showTab('notes'); };
+    box.append(b); pinEls.push({ el: b, n });
+  }
+}
+const _pv = new THREE.Vector3(), _pm = new THREE.Matrix4();
+function placePins() {
+  for (const { el, n } of pinEls) {
+    if (!rig || !S.model) { el.style.display = 'none'; continue; }
+    const p = n.pin, part = S.model.parts.find(q => q.name === p.part), bi = rig.bones.findIndex(b => b.name === p.part);
+    if (!part || bi < 0 || (n.done && !n.flash)) { el.style.display = 'none'; continue; }
+    const vs = S.model.voxelSize;
+    _pv.set(...T3(p.c[0] * vs, p.c[1] * vs, p.c[2] * vs));
+    _pm.multiplyMatrices(rig.bones[bi].matrixWorld, rig.mesh.skeleton.boneInverses[bi]);
+    _pv.applyMatrix4(_pm).project(camera);
+    const vis = _pv.z < 1 && Math.abs(_pv.x) < 1.05 && Math.abs(_pv.y) < 1.05;
+    el.style.display = vis ? 'grid' : 'none';
+    el.style.left = ((_pv.x + 1) / 2 * view.clientWidth) + 'px';
+    el.style.top = ((1 - _pv.y) / 2 * view.clientHeight) + 'px';
+  }
+}
+function flashPin(n) {
+  n.flash = true; const o = pinEls.find(x => x.n === n);
+  if (o) { o.el.animate([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.8)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 700, iterations: 2 }); }
+  setTimeout(() => { n.flash = false; }, 1500);
+}
+
+// ---------------------------------------------------------------------------------------
+// Auto Iteration Refinement: one micro change at a time, scored, kept only if it helps.
+// ---------------------------------------------------------------------------------------
+const ANGLES = { front: [0, 0.08], three: [0.6, 0.2], side: [-Math.PI / 2, 0.06], back: [Math.PI, 0.12] };
+// One view of the working model in its rest pose, as a JPEG blob.
+async function shot(angle, size = 560) {
+  if (!rig) return null;
+  if (crig) crig.mesh.visible = false;
+  const keepHl = new Set(S.hl); if (keepHl.size) hlClear();
+  const out = document.createElement('canvas'); out.width = out.height = size;
+  const cam = new THREE.PerspectiveCamera(32, 1, 1, 20000);
+  const oldSize = renderer.getSize(new THREE.Vector2()), oldRatio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(size, size, false);
+  const [yaw, pitch] = ANGLES[angle] || ANGLES.three;
+  const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep;
+  placeCamera(cam, { yaw, pitch, dist: Math.max(rig.size.x, rig.size.y, rig.size.z) * 2.1 + 30, target: rig.center });
+  renderer.setClearColor(0x1d1a33, 1); renderer.render(scene, cam);
+  out.getContext('2d').drawImage(renderer.domElement, 0, 0, size, size);
+  renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(oldRatio); renderer.setSize(oldSize.x, oldSize.y, false);
+  if (crig) crig.mesh.visible = true;
+  for (const k of keepHl) { const e = rig.byKey.get(k); if (e) { S.hl.add(k); hlColor(e, true); } }
+  hlChip(); applyPose(S.t);
+  return new Promise(res => out.toBlob(res, 'image/jpeg', 0.85));
+}
+// Front, left side and back in one picture, to compare with a model card.
+async function sheet(size = 400) {
+  const pics = [];
+  for (const a of ['front', 'side', 'back']) pics.push(await createImageBitmap(await shot(a, size)));
+  const c = document.createElement('canvas'); c.width = size * 3; c.height = size;
+  const g = c.getContext('2d'); pics.forEach((b, i) => g.drawImage(b, i * size, 0));
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+// How a change altered the model: voxels added or removed (shape) and voxels that only changed colour.
+function voxMap(m) {
+  const abs = C.absPivots(m), map = new Map();
+  for (const p of m.parts) {
+    const g = p.grid, A = abs[p.name];
+    for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
+      const v = g.d[g.i(x, y, z)]; if (!v) continue;
+      map.set(p.name + '|' + Math.round((A[0] + x - p.pivot[0]) * 2) + ',' + Math.round((A[1] + y - p.pivot[1]) * 2) + ',' + Math.round((A[2] + z - p.pivot[2]) * 2), v);
+    }
+  }
+  return map;
+}
+function changeKind(a, b) {
+  const A = voxMap(a), B = voxMap(b); let shape = 0, recolor = 0;
+  for (const [k, v] of A) { const w = B.get(k); if (w == null) shape++; else if (w !== v) recolor++; }
+  for (const k of B.keys()) if (!A.has(k)) shape++;
+  const pal = JSON.stringify(a.palette) !== JSON.stringify(b.palette);
+  return { shape, recolor, palette: pal };
+}
+// The reference picture, kept per model (shrunk so it fits in one saved record).
+async function loadRef(id) {
+  S.ref = null; showRef();
+  if (!S.db) return;
+  try { const d = await S.db.doc('models/' + id + '/refs/main').get(); if (S.cur === id && d.exists) { S.ref = Object.assign({}, d.data()); showRef(); } } catch (e) {}
+}
+function showRef() {
+  const r = S.ref; $('refImg').hidden = !r; $('refClear').hidden = !r;
+  if (r) { $('refImg').src = r.dataUrl; $('refAngle').value = r.angle || 'three'; $('refKind').value = r.kind || 'single'; }
+  refKindUi();
+}
+async function setRef(file) {
+  if (!file || !/^image\//.test(file.type) || !S.cur) return;
+  const img = await createImageBitmap(file), k = Math.min(1, 768 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  S.ref = { dataUrl: c.toDataURL('image/jpeg', 0.82), name: file.name || 'pasted picture', angle: $('refAngle').value, kind: $('refKind').value, at: new Date().toISOString() };
+  showRef();
+  if ($('autoGoal').value === 'quality') $('autoGoal').value = 'both';
+  if (S.db) await S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => toast('The reference picture could not be saved; it will last until you close the page.'));
+}
+$('refBtn').onclick = () => $('refInput').click();
+$('refInput').onchange = e => { setRef(e.target.files[0]); e.target.value = ''; };
+$('auto').addEventListener('paste', e => { const f = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file'); if (f) { e.preventDefault(); setRef(f.getAsFile()); } });
+$('auto').addEventListener('dragover', e => e.preventDefault());
+$('auto').addEventListener('drop', e => { e.preventDefault(); setRef(e.dataTransfer.files[0]); });
+function refKindUi() { const card = $('refKind').value === 'card'; $('refAngleRow').hidden = card; $('cardHelp').hidden = !card; }
+$('refKind').onchange = () => { refKindUi(); if (S.ref) { S.ref.kind = $('refKind').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
+const STRICT_HELP = { none: 'Claude may change shape or colour, whichever helps most.', structure: 'Only the shape changes: voxels are added, removed or moved, and the picture is judged on silhouette and proportions only. A try that recolours existing voxels is undone.', color: 'Only colours change: the shape stays exactly as it is, and the picture is judged on colours only. A try that adds, removes or moves voxels is undone.', quality: 'A change is kept only if the quality score goes up. If you have a reference picture, the change must also not make the match worse.' };
+const strictUi = () => { $('strictHelp').textContent = STRICT_HELP[$('autoStrict').value]; };
+$('autoStrict').onchange = strictUi; strictUi();
+$('refAngle').onchange = () => { if (S.ref) { S.ref.angle = $('refAngle').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
+$('refClear').onclick = async () => { S.ref = null; showRef(); if (S.db && S.cur) await S.db.doc('models/' + S.cur + '/refs/main').delete().catch(() => {}); };
+// Decoded by hand: the page is not allowed to fetch() a data: address, which is what broke the first real run.
+const refBlob = async () => {
+  const [head, b64] = S.ref.dataUrl.split(','), bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: (head.match(/data:([^;]+)/) || [, 'image/jpeg'])[1] });
+};
+
+// Quality as one number: the score, with fewer problem voxels breaking ties.
+function qualityOf(m) {
+  const q = window.CMChecks.check(m, C);
+  const bad = q.issues.filter(i => i.sev !== 'info').reduce((a, i) => a + i.keys.length, 0);
+  return { q, score: q.score, value: q.score - Math.min(0.9, bad / 2000) };
+}
+const JUDGE = `You compare a voxel model to a reference picture for the game Crystal Memoria. Image 1 is the reference. Image 2 is version A of the model and image 3 is version B, both rendered from about the same angle as the reference, in a plain rest pose. The model is chunky voxel art, so judge how well each one captures the reference's shapes, proportions, silhouette, colours and details at that level of detail, not photo realism. Small differences matter: A and B differ by one small change.
+Reply with JSON only: {"a": 0-100 match score for A, "b": 0-100 match score for B, "better": "A" | "B" | "same", "changed": one short sentence on what differs between A and B, "next": [up to 3 short strings: the biggest remaining differences between B and the reference, most important first, each saying where on the model]}`;
+const JUDGE_CARD = '\nThe reference is a model card: three views side by side, front, left side and back. Images 2 and 3 show the model the same three ways, in the same order. Score how well all three views match.';
+const JUDGE_FOCUS = { structure: '\nSTRICT FOCUS: judge ONLY the shape: silhouette, proportions, the size and placement of each body part. Ignore colours completely.', color: '\nSTRICT FOCUS: judge ONLY the colours: which colours are where, shading and the palette. Ignore any difference in shape completely.' };
+async function judge(refB, aImg, bImg, how = {}) {
+  const r = await S.sample([{ role: 'user', content: JUDGE + (how.card ? JUDGE_CARD : '') + (JUDGE_FOCUS[how.strict] || '') }], { images: [refB, aImg, bImg], modelTier: $('careful').checked ? 'complex' : 'default', signal: S.autoRun && S.autoRun.ctl.signal });
+  const m = (r.text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : r.text);
+  j.a = +j.a || 0; j.b = +j.b || 0; return j;
+}
+const MICRO_STRICT = { structure: '\nSTRICT FOCUS: MODEL STRUCTURE. Change only the shape: add, remove or move voxels, or move or resize parts. Do not recolour any voxel that is already there (new voxels should use the colour of their neighbours). Do not touch the palette.', color: '\nSTRICT FOCUS: COLOUR MATCHING. Change only colours: recolour existing voxels or adjust palette colours. Do not add, remove or move any voxel, and do not move or resize parts.', quality: '\nSTRICT FOCUS: QUALITY. Fix one problem from the quality list; the change is kept only if the quality score goes up.' };
+const MICRO = `AUTO REFINEMENT ROUND. Matt has turned on automatic refinement and is not typing this. Make exactly ONE small, focused improvement to the model: at most 3 edits, touching one small area (a few to a few dozen voxels, or one colour), aimed at the most important item in the list below. Do not change part names, animations or joints, and do not redo a change that was already tried and undone. Look at the part with view_part first if you need to. Then reply with one short sentence in plain words saying what you changed and where.`;
+
+// ---- What Matt sees while a run goes: a banner on the model, progress, every try with its scores, a chart, a summary.
+const fmtT = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const GOAL_TXT = { quality: 'quality (the checks score)', match: 'matching the reference picture', both: 'quality and matching the reference picture' };
+let runView = null;
+function liveRun() { return S.autoRun ? S.autoRun.run : null; }
+function trySub(t) {
+  if (t.res === 'run') return t.step || '';
+  const p = [];
+  if (t.q1 != null) p.push('Quality ' + t.q0 + ' → ' + t.q1);
+  if (t.a1 != null) p.push('match ' + t.a0 + ' → ' + t.a1);
+  if (t.n != null) p.push('saved as version ' + t.n);
+  if (t.why) p.push(t.why);
+  return p.join(' · ');
+}
+function logRow(box, k, text, res, sub) {
+  const r = document.createElement('div'); r.className = 'arow';
+  const kk = document.createElement('span'); kk.className = 'k'; kk.textContent = k;
+  const tx = document.createElement('div'); tx.className = 'tx'; const t = document.createElement('span'); t.textContent = text; const sm = document.createElement('small'); sm.textContent = sub || ''; tx.append(t, sm);
+  r.append(kk, tx);
+  if (res && res !== 'info') { const rs = document.createElement('span'); rs.className = 'res ' + res; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working…' }[res]; r.append(rs); }
+  box.append(r);
+}
+function renderRun(run) {
+  runView = run;
+  const live = !!run && run === liveRun();
+  $('runHead').textContent = !run || live ? 'This run' : run === S.autoDone ? 'Last run' : 'Run from ' + new Date(run.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const box = $('autoLog'); box.replaceChildren();
+  document.querySelectorAll('.past').forEach(b => b.classList.toggle('on', !!run && b.dataset.id === run.id));
+  if (!run) { const h = document.createElement('div'); h.className = 'help'; h.textContent = 'Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.'; box.append(h); $('chartBox').hidden = true; $('autoSum').hidden = true; return; }
+  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', 'Aiming for ' + GOAL_TXT[run.goal] + (run.strict && run.strict !== 'none' ? ', strict focus on ' + { structure: 'model structure', color: 'colour matching', quality: 'quality' }[run.strict] : '') + (run.refKind === 'card' ? ', using a Front | Side | Back model card' : '') + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
+  for (const t of run.tries) logRow(box, t.k, t.change || 'Choosing a small change…', t.res, trySub(t));
+  if (run.end) logRow(box, '', run.end, 'info');
+  drawChart(run); renderSum(run);
+  if (live) { const pane = $('auto'); pane.scrollTop = pane.scrollHeight; }
+}
+function drawChart(run) {
+  const svg = $('autoChart'), W = 340, H = 150, L = 30, R = 10, T = 10, B = 22;
+  const tries = run.tries.filter(t => t.q1 != null);
+  $('chartBox').hidden = !run.tries.length;
+  if (!run.tries.length) return;
+  const hasA = run.startA != null || tries.some(t => t.a1 != null);
+  $('lgMatch').hidden = !hasA;
+  const vals = [run.startQ]; for (const t of tries) { vals.push(t.q0, t.q1); if (t.a0 != null) vals.push(t.a0); if (t.a1 != null) vals.push(t.a1); }
+  if (run.startA != null) vals.push(run.startA);
+  let lo = Math.min(...vals), hi = Math.max(...vals); if (hi - lo < 10) { const m = (hi + lo) / 2; lo = m - 5; hi = m + 5; } lo = Math.max(0, Math.floor(lo - 2)); hi = Math.min(100, Math.ceil(hi + 2));
+  const n = Math.max(run.rounds, 1), x = k => L + (W - L - R) * k / n, y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
+  const ns = 'http://www.w3.org/2000/svg', el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  svg.replaceChildren();
+  for (const v of [lo, Math.round((lo + hi) / 2), hi]) { svg.append(el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#2e2a50', 'stroke-width': 1 })); const t = el('text', { x: L - 5, y: y(v) + 3, 'text-anchor': 'end', fill: '#a29dc4', 'font-size': 10 }); t.textContent = v; svg.append(t); }
+  const step = n <= 10 ? 1 : n <= 20 ? 2 : 5;
+  for (let k = 0; k <= n; k += step) { const t = el('text', { x: x(k), y: H - 6, 'text-anchor': 'middle', fill: '#a29dc4', 'font-size': 10 }); t.textContent = k === 0 ? 'start' : k; svg.append(t); }
+  const series = (key0, key1, start, color) => {
+    if (start == null && !tries.some(t => t[key1] != null)) return;
+    let cur = start != null ? start : (tries.find(t => t[key0] != null) || {})[key0];
+    const pts = [[0, cur]];
+    for (const t of tries) { if (t.res === 'kept' && t[key1] != null) cur = t[key1]; else if (cur == null && t[key0] != null) cur = t[key0]; pts.push([t.k, cur]); }
+    svg.append(el('polyline', { points: pts.filter(p => p[1] != null).map(p => x(p[0]) + ',' + y(p[1])).join(' '), fill: 'none', stroke: color, 'stroke-width': 2.2, 'stroke-linejoin': 'round' }));
+    for (const t of tries) if (t[key1] != null) {
+      const kept = t.res === 'kept';
+      const c = el('circle', { cx: x(t.k), cy: y(t[key1]), r: kept ? 4.5 : 3.5, fill: kept ? '#7be38a' : '#1c1930', stroke: kept ? '#7be38a' : '#e0a0a0', 'stroke-width': 1.6 });
+      const tt = el('title', {}); tt.textContent = 'Round ' + t.k + ': ' + (t.change || '') + ' (' + (kept ? 'kept' : 'undone') + ')'; c.append(tt); svg.append(c);
+    }
+  };
+  series('q0', 'q1', run.startQ, '#45e0e8');
+  if (hasA) series('a0', 'a1', run.startA, '#ff5fa8');
+}
+function renderSum(run) {
+  const box = $('autoSum');
+  if (!run.end) { box.hidden = true; return; }
+  const tried = run.tries.filter(t => (t.res === 'kept' || t.res === 'undone') && !t.aborted).length;
+  box.hidden = false; box.className = run.kept ? '' : 'none'; box.replaceChildren();
+  const b = document.createElement('b');
+  b.textContent = run.kept ? 'Finished: kept ' + run.kept + ' of ' + tried + ' small change' + (tried === 1 ? '' : 's') : run.failed ? 'Stopped early: nothing was kept' : run.stopped ? 'Turned off: nothing was kept' : 'Finished: no small change helped, so the model is as it was';
+  const p = document.createElement('div'); p.textContent = run.endWhy || '';
+  const nums = document.createElement('div'); nums.className = 'nums';
+  const num = (label, val) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = val; d.append(s, label); nums.append(d); };
+  num('quality', run.startQ + ' → ' + run.endQ);
+  if (run.startA != null) num('match', run.startA + ' → ' + run.endA);
+  num('rounds', tried + ' of ' + run.rounds);
+  num('time', fmtT(new Date(run.finishedAt) - new Date(run.startedAt)));
+  box.append(b, p, nums);
+  if (run.kept && S.cur === run.model) {
+    const r = document.createElement('div'); r.className = 'row'; r.style.marginTop = '8px';
+    const c = document.createElement('button'); c.textContent = 'Compare with where it started';
+    c.onclick = () => { const v = S.versions.find(x => x.n === run.startN); if (v) setComparison(C.decode(v.model), 'version ' + v.n + ' (before the run)'); else toast('That version could not be found.'); };
+    r.append(c); box.append(r);
+  }
+}
+function renderPast() {
+  const box = $('pastRuns'); box.replaceChildren();
+  const runs = (S.runs || []).filter(r => r !== liveRun());
+  $('pastSect').hidden = !runs.length;
+  for (const r of runs.slice(0, 8)) {
+    const b = document.createElement('button'); b.className = 'past'; b.dataset.id = r.id;
+    const s = document.createElement('span'); s.textContent = new Date(r.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ': ' + (r.end ? (r.kept ? 'kept ' + r.kept : 'nothing kept') + ', quality ' + r.startQ + ' → ' + r.endQ : 'did not finish');
+    b.append(s); b.onclick = () => renderRun(r); box.append(b);
+  }
+}
+async function loadRuns(id) {
+  S.runs = []; if (!S.autoRun) renderRun(null); renderPast();
+  if (!S.db) return;
+  try {
+    const snap = await S.db.collection('models/' + id + '/autoruns').get();
+    if (S.cur !== id) return;
+    S.runs = snap.docs.map(d => d.data()).sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+  } catch (e) { S.runs = []; }
+  if (!S.autoRun && S.runs.length) renderRun(S.runs[0]);
+  renderPast();
+}
+function saveRun(run) { if (S.db) S.db.doc('models/' + run.model + '/autoruns/' + run.id).set(JSON.parse(JSON.stringify(run))).catch(() => {}); }
+// The banner on the model, the progress card in the Auto tab, the tab badge and the browser tab title.
+function updateLive() {
+  const A = S.autoRun; if (!A) return;
+  const run = A.run, t = run.tries[run.tries.length - 1];
+  const frac = Math.min(1, (A.k - 1 + (A.phase || 0)) / run.rounds);
+  const head = 'Round ' + A.k + ' of ' + run.rounds;
+  let step = A.step + ' · ' + fmtT(Date.now() - A.stepAt);
+  if (A.phaseName === 'claude' && S.done && S.done.length) step += ' · ' + S.done.length + ' edit' + (S.done.length > 1 ? 's' : '') + ' so far';
+  const keptTxt = run.kept ? 'Kept ' + run.kept + ' so far' : 'Nothing kept yet';
+  $('abHead').textContent = 'Auto refining ' + (S.model ? S.model.name : '') + ' · ' + head;
+  $('abStep').textContent = step + ' · ' + keptTxt;
+  $('abBar').style.width = (frac * 100).toFixed(1) + '%'; $('anBar').style.width = (frac * 100).toFixed(1) + '%';
+  $('anHead').textContent = head + ' · ' + keptTxt + ' · running for ' + fmtT(Date.now() - new Date(run.startedAt));
+  $('anStep').textContent = step;
+  $('autoCnt').textContent = A.k + '/' + run.rounds;
+  document.title = '● Auto ' + A.k + '/' + run.rounds + ' · Model Refinement Lab';
+  if (t && t.res === 'run') { t.step = step; const last = $('autoLog').lastElementChild; if (runView === run && last) { const sm = last.querySelector('small'); if (sm) sm.textContent = step; } }
+}
+function setStep(text, phaseName, phase) {
+  const A = S.autoRun; if (!A) return;
+  A.step = text; A.phaseName = phaseName; A.phase = phase; A.stepAt = Date.now();
+  $('autoState').textContent = 'Running. ' + text;
+  updateLive();
+}
+function bannerDone(run) {
+  const bn = $('autoBanner'); bn.hidden = false; bn.className = run.failed ? 'fail' : 'done';
+  $('abHead').textContent = run.kept ? 'Auto refinement finished: kept ' + run.kept + ' change' + (run.kept > 1 ? 's' : '') : run.failed ? 'Auto refinement stopped' : run.stopped ? 'Auto refinement turned off' : 'Auto refinement finished: nothing helped';
+  $('abStep').textContent = 'Quality ' + run.startQ + ' → ' + run.endQ + (run.startA != null ? ' · match ' + run.startA + ' → ' + run.endA : '') + (run.endWhy ? ' · ' + run.endWhy : '');
+  $('abBar').style.width = '100%'; $('abStop').hidden = true; $('abClose').hidden = false;
+  document.title = 'Model Refinement Lab';
+}
+$('abShow').onclick = () => { showTab('auto'); if (runView) renderRun(runView); };
+$('abStop').onclick = () => $('autoBtn').click();
+$('abClose').onclick = () => { $('autoBanner').hidden = true; };
+
+function autoUi() {
+  const on = !!S.autoRun;
+  $('autoBtn').textContent = on ? 'Turn off' : 'Turn on'; $('autoBtn').classList.toggle('primary', !on);
+  $('autoBtn').disabled = !S.model || !S.sample || (!!S.busy && !on);
+  $('autoCnt').hidden = !on; $('autoNow').hidden = !on;
+  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle', 'refKind', 'autoStrict', 'autoFocus', 'autoMiss']) $(id).disabled = on;
+  $('sendPrompt').disabled = on || !!S.busy || !S.sample;
+  if (!on) {
+    const why = !S.model ? 'Pick a model in the list first.' : !S.sample ? 'Claude is not available in this view, so auto refinement cannot run here.' : S.busy ? 'Waiting for Claude to finish the change it is making now.' : null;
+    if (why) $('autoState').textContent = why;
+    else if (!S.autoDone) $('autoState').textContent = 'Off. Press Turn on to start.';
+  }
+}
+$('autoBtn').onclick = () => { if (S.autoRun) { S.autoRun.stop = true; S.autoRun.ctl.abort(); setStep('Turning off after this step…', S.autoRun.phaseName, S.autoRun.phase); } else autoRefine(); };
+
+async function autoRefine() {
+  if (!S.model || !S.sample || S.busy) return;
+  const meta = S.metas.get(S.cur);
+  if (S.viewN !== meta.head) { toast('You are looking at an older version. Revert to it or go back to the latest first.'); return; }
+  let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
+  const wantMatch = goal !== 'quality', wantQual = goal !== 'match';
+  if (wantMatch && !S.ref) { toast('Add a reference picture first, or aim for quality only.'); return; }
+  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value, strict = $('autoStrict').value, card = $('refKind').value === 'card';
+  const view = () => card ? sheet() : shot(angle);
+  const ctl = new AbortController();
+  const startedAt = new Date().toISOString();
+  let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0;
+  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, strict, refKind: wantMatch ? (card ? 'card' : 'single') : null, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
+  S.autoRun = { ctl, stop: false, run, k: 1, rounds, step: 'Starting…', stepAt: Date.now(), phase: 0 };
+  S.busy = { ctl, status: { set textContent(t) { setStep(t, S.autoRun && S.autoRun.phaseName, S.autoRun && S.autoRun.phase); } } };
+  S.autoDone = null;
+  if (S.hlMode) $('hlBtn').click(); if (S.pinMode) setPinMode(false);
+  autoUi(); showTab('auto'); renderRun(run); renderPast(); renderList();
+  $('autoBanner').hidden = false; $('autoBanner').className = ''; $('abStop').hidden = false; $('abClose').hidden = true;
+  const ticker = setInterval(updateLive, 1000);
+  setStep('Getting ready…', 'prep', 0);
+  toast('Auto refinement is on. Watch the banner over the model, or the Auto tab, for each change it tries.');
+  saveRun(run);
+  try {
+    const lim = await S.sample.limits().catch(() => null);
+    if (wantMatch && !(lim && lim.images)) throw Object.assign(new Error('Pictures can\'t be sent to Claude from this view, so matching a reference is not possible here.'), { code: 'noimages' });
+    const refB = wantMatch ? await refBlob() : null;
+    for (let k = 1; k <= rounds && !S.autoRun.stop; k++) {
+      if (miss >= maxMiss) { run.endWhy = miss + ' small changes in a row did not help. Try a different focus, or ask Claude for a bigger change in the Claude tab.'; break; }
+      S.autoRun.k = k; renderList();
+      const t = { k, change: null, res: 'run', q0: curQ.score, a0: curAcc };
+      run.tries.push(t); renderRun(run);
+      setStep('Claude is choosing a small change', 'claude', 0.1);
+      const before = wantMatch ? await view() : null;
+      const todo = [];
+      if (focus) todo.push('Matt wants the work focused on: ' + focus);
+      if (wantMatch) next.forEach(n => todo.push('Closer to the reference: ' + n));
+      if (wantQual || strict === 'quality') curQ.q.issues.filter(i => i.fix && i.sev !== 'info' && (strict === 'color' ? /colou?r/i.test(i.title + i.fix) : strict === 'structure' ? !/colou?r/i.test(i.title) : true)).slice(0, 4).forEach(i => todo.push('Quality: ' + i.fix + ' (' + i.title + '; ' + i.detail.replace(/\s*Click to highlight\./, '') + ')'));
+      if (!todo.length) todo.push(wantMatch ? 'Compare the model with the reference picture and fix the most visible difference.' : 'Tidy the most visible rough spot: stray colours, one-voxel tips, lumpy or noisy areas.');
+      S.work = C.clone(cur); S.done = [];
+      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(cur)) + '\n\n' + MICRO + (MICRO_STRICT[strict] || '') + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (wantMatch ? (card ? '\n\nThe first image is Matt\'s model card: front, left side and back views side by side. The second shows the model now from the same three angles, in the same order.' : '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.') : '') + notesForClaude() }];
+      const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default' };
+      if (lim && lim.images) opts.images = wantMatch ? [refB, before] : [await snapshot()];
+      let said = '';
+      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { setModel(cur, curN, true); t.change = 'Stopped before this change was finished.'; t.res = 'undone'; t.why = 'nothing from it was kept'; t.aborted = true; break; } throw err; }
+      said = said.trim().split('\n').pop().slice(0, 240) || 'A small change.';
+      t.change = said;
+      if (!S.done.length) { miss++; t.res = 'undone'; t.why = 'Claude made no change this round'; tried.push('(no change) ' + said); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
+      const cand = S.work;
+      if (strict === 'structure' || strict === 'color') {
+        const d = changeKind(cur, cand); t.shape = d.shape; t.recolor = d.recolor;
+        const bad = strict === 'structure' ? (d.recolor > 0 || d.palette ? 'it recoloured ' + (d.palette ? 'the palette' : d.recolor + ' voxel' + (d.recolor > 1 ? 's' : '')) + ', and Strict focus is on structure' : null)
+          : (d.shape > 0 ? 'it changed the shape (' + d.shape + ' voxel' + (d.shape > 1 ? 's' : '') + '), and Strict focus is on colour' : null);
+        if (bad) { miss++; t.res = 'undone'; t.why = bad; tried.push(said + ' (broke the strict focus: ' + bad + ')'); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
+      }
+      const candQ = qualityOf(cand);
+      setModel(cand, curN, true);
+      t.q1 = candQ.score; t.edits = S.done.length;
+      setStep('Scoring the change', 'score', 0.6); renderRun(run);
+      let j = null;
+      if (wantMatch) {
+        setStep('Comparing with the reference picture', 'judge', 0.75);
+        j = await judge(refB, before, await view(), { card, strict });
+        if (curAcc == null) { curAcc = j.a; run.startA = j.a; t.a0 = j.a; }
+        t.a1 = j.b;
+      }
+      const dQ = candQ.value - curQ.value, dA = j ? j.b - j.a : 0;
+      const better = strict === 'quality' ? dQ > 0.0001 && (!j || j.better !== 'A')
+        : strict === 'color' && goal !== 'quality' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
+        : goal === 'quality' ? dQ > 0.0001
+        : goal === 'match' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
+        : ((j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 2) || (dQ > 0.0001 && j.better !== 'A' && dA >= -1));
+      if (j && j.next && j.next.length) next = j.next.slice(0, 3);
+      if (!better) {
+        miss++; tried.push(said); t.res = 'undone';
+        t.why = strict === 'quality' ? (dQ <= 0.0001 ? (dQ < 0 ? 'quality went down' : 'quality did not go up') : 'the picture match got worse')
+          : strict === 'color' && goal !== 'quality' ? (j.better === 'A' ? 'the colours matched the picture less well' : 'the colour match did not improve enough')
+          : goal === 'quality' ? (dQ < 0 ? 'quality went down' : 'quality did not go up')
+          : j.better === 'A' ? 'the picture match got worse' : dA < 2 && candQ.score < curQ.score ? 'quality went down and the match did not improve enough' : candQ.score < curQ.score - 2 ? 'quality dropped too much' : 'the match did not improve enough';
+        setModel(cur, curN, true); renderRun(run); saveRun(run); continue;
+      }
+      setStep('Saving the kept change', 'save', 0.9);
+      miss = 0; run.kept++;
+      const now = new Date().toISOString(), acc = j ? j.b : curAcc;
+      const sub = 'Quality ' + curQ.score + ' → ' + candQ.score + (j ? ' · match ' + j.a + ' → ' + j.b : '');
+      const v = { n: nextN(), by: 'auto', prompt: null, change: said, reply: 'Auto refinement: ' + said + ' (' + sub + ')', edits: S.done, model: JSON.stringify(C.encode(cand)), createdAt: now, score: candQ.score, match: acc };
+      await saveVersion(S.cur, v); S.versions.push(v);
+      await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score: candQ.score });
+      cur = cand; curN = v.n; curQ = candQ; curAcc = acc;
+      t.res = 'kept'; t.n = v.n;
+      setModel(cur, curN, true); renderLog(); renderRun(run); saveRun(run);
+    }
+    if (!run.endWhy && !S.autoRun.stop) run.endWhy = run.tries.length >= rounds ? 'All ' + rounds + ' rounds are done.' : '';
+  } catch (err) {
+    const msg = err.code === 'noimages' ? err.message : { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : /fetch/i.test(err.message || '') ? 'The page could not reach Claude or load a picture (' + err.message + ').' : 'Something went wrong: ' + (err.message || err.code));
+    const t = run.tries[run.tries.length - 1]; if (t && t.res === 'run') { t.res = 'undone'; t.why = 'stopped before it was scored'; t.aborted = true; }
+    if (err.code !== 'cancelled') run.failed = true;
+    run.endWhy = msg + (run.kept ? ' Everything kept so far is saved.' : '');
+    setModel(cur, curN, true);
+  }
+  clearInterval(ticker);
+  const stopped = S.autoRun.stop;
+  S.busy = null; S.work = null; S.autoRun = null;
+  run.stopped = stopped; run.finishedAt = new Date().toISOString(); run.endQ = curQ.score; run.endA = curAcc; run.endN = curN;
+  run.end = (stopped ? 'Turned off. ' : run.failed ? 'Stopped. ' : 'Done. ') + (run.kept ? 'Kept ' + run.kept + ' change' + (run.kept > 1 ? 's' : '') + ' (versions up to ' + curN + '). Quality ' + run.startQ + ' → ' + curQ.score + (run.startA != null ? ', match ' + run.startA + ' → ' + curAcc : '') + '.' : 'Nothing was kept, so the model is as it was.');
+  saveRun(run);
+  if (S.cur === run.model) { S.runs = [run].concat((S.runs || []).filter(r => r.id !== run.id)); }
+  S.autoDone = run;
+  $('autoState').textContent = 'Off. Last run: ' + (run.kept ? 'kept ' + run.kept + ', quality ' + run.startQ + ' → ' + run.endQ : 'nothing kept') + '.';
+  autoUi(); renderRun(run); renderPast(); renderLog(); renderTitle(); renderList(); bannerDone(run);
+}
+// The Claude model Matt picked (Opus or Fable) goes with every call: manual changes, reviews and Auto.
+const MODEL_NAME = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+try { $('claudeModel').value = localStorage.getItem('cmLabModel') || ''; } catch (e) {}
+$('claudeModel').onchange = () => { try { localStorage.setItem('cmLabModel', $('claudeModel').value); } catch (e) {} $('modelNote').textContent = ''; };
+function withModel(sample) {
+  const f = async (input, opts = {}) => {
+    const want = $('claudeModel').value;
+    const o = want ? Object.assign({}, opts, { model: want, modelTier: opts.modelTier || 'default' }) : opts;
+    const r = await sample(input, o);
+    const got = r && r.modelApplied;
+    if (want) {
+      const ok = got && String(got).startsWith(want);
+      $('modelNote').textContent = got ? (ok ? 'using ' + MODEL_NAME[want] : MODEL_NAME[want] + ' not available here; used ' + (MODEL_NAME[got] || got)) : '';
+      if (got && !ok && !f.warned) { f.warned = true; toast(MODEL_NAME[want] + ' could not be used from this page, so Claude used ' + (MODEL_NAME[got] || got) + ' instead.'); }
+    }
+    return r;
+  };
+  f.limits = (...a) => sample.limits(...a);
+  if (sample.json) f.json = (...a) => sample.json(...a);
+  return f;
+}
+// ---------------------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------------------
+(async () => {
+  const use = n => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
+  const [db, files, sample] = await Promise.all([use('db'), use('files'), use('sample')]);
+  S.db = db; S.files = files; S.sample = sample ? withModel(sample) : null;
+  $('sendPrompt').disabled = !S.cur || !S.sample; autoUi();
+  if (!db) {
+    $('list').replaceChildren(); renderList();
+    const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Saving is not available in this view, so models and versions last only until you close the page.'; $('list').append(d);
+    return;
+  }
+  let loaded = false;
+  const timer = setTimeout(() => { if (!loaded) { $('list').replaceChildren(); const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Your saved models can\'t be reached yet. They will appear when the connection comes back.'; $('list').append(d); } }, 10000);
+  db.collection('models').onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { loaded = true; clearTimeout(timer); }
+    S.metas = new Map(snap.docs.map(d => [d.id, Object.assign({}, d.data())]));
+    renderList();
+    if (S.model && S.cur) renderTitle();
+  }, err => { clearTimeout(timer); toast('Lost the connection to your saved models.'); });
+})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,485 @@
+// Crystal Memoria Model Workshop: the model format, edits, animation formulas and .cmvox export.
+// Shared by the viewer page (index.html) and the command-line export (../export_model.mjs).
+// Coordinates are the game's: x forward, y right, z up. Rotations are Unreal rotators in degrees.
+(function (root) {
+  'use strict';
+
+  // ---------------------------------------------------------------------------------------
+  // Voxel grids
+  // ---------------------------------------------------------------------------------------
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  function b64decode(s) {
+    if (typeof atob === 'function') { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+    return new Uint8Array(Buffer.from(s, 'base64'));
+  }
+  function b64encode(u) {
+    if (typeof btoa === 'function') { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+    return Buffer.from(u).toString('base64');
+  }
+  function rleDecode(s, n) {
+    const b = b64decode(s), out = new Uint8Array(n);
+    let k = 0;
+    for (let i = 0; i + 1 < b.length; i += 2) { out.fill(b[i + 1], k, Math.min(n, k + b[i])); k += b[i]; }
+    return out;
+  }
+  function rleEncode(d) {
+    const out = [];
+    for (let i = 0; i < d.length;) { const v = d[i]; let j = i; while (j < d.length && d[j] === v && j - i < 255) j++; out.push(j - i, v); i = j; }
+    return b64encode(Uint8Array.from(out));
+  }
+
+  class Grid {
+    constructor(sx, sy, sz, data) { this.sx = sx; this.sy = sy; this.sz = sz; this.d = data || new Uint8Array(sx * sy * sz); }
+    i(x, y, z) { return (z * this.sy + y) * this.sx + x; }
+    in(x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < this.sx && y < this.sy && z < this.sz; }
+    get(x, y, z) { return this.in(x, y, z) ? this.d[this.i(x, y, z)] : 0; }
+    set(x, y, z, v) { if (this.in(x, y, z)) this.d[this.i(x, y, z)] = v; }
+    count() { let n = 0; for (const v of this.d) if (v) n++; return n; }
+    clone() { return new Grid(this.sx, this.sy, this.sz, this.d.slice()); }
+  }
+
+  // A model in memory: parts carry a Grid in .grid instead of the encoded .voxels string.
+  function decode(json) {
+    const m = typeof json === 'string' ? JSON.parse(json) : JSON.parse(JSON.stringify(json));
+    for (const p of m.parts) {
+      const [sx, sy, sz] = p.size;
+      p.grid = new Grid(sx, sy, sz, rleDecode(p.voxels || '', sx * sy * sz));
+      delete p.voxels;
+      p.scale = p.scale || [1, 1, 1];
+    }
+    m.joints = m.joints || [];
+    m.animations = m.animations || {};
+    m.colorNames = m.colorNames || m.palette.map((_, i) => i ? 'c' + i : '');
+    return m;
+  }
+  function encode(m) {
+    const out = Object.assign({}, m, { parts: m.parts.map(p => {
+      const q = Object.assign({}, p, { size: [p.grid.sx, p.grid.sy, p.grid.sz], voxels: rleEncode(p.grid.d) });
+      delete q.grid; return q;
+    }) });
+    return out;
+  }
+  function clone(m) { return decode(encode(m)); }
+  function part(m, name) {
+    const p = m.parts.find(q => q.name === name);
+    if (!p) throw new Error('No part named "' + name + '". Parts: ' + m.parts.map(q => q.name).join(', '));
+    return p;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Text views for Claude
+  // ---------------------------------------------------------------------------------------
+  const GLYPHS = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz@#$%&*+=?!<>^~';
+  function glyph(v) { return v === 0 ? '.' : (v <= GLYPHS.length ? GLYPHS[v - 1] : '?'); }
+
+  function bounds(p) {
+    const g = p.grid; let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) if (g.d[g.i(x, y, z)]) {
+      lo = [Math.min(lo[0], x), Math.min(lo[1], y), Math.min(lo[2], z)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y), Math.max(hi[2], z)];
+    }
+    return lo[0] > hi[0] ? null : { lo, hi };
+  }
+
+  function overview(m) {
+    const used = new Map();
+    for (const p of m.parts) for (const v of p.grid.d) if (v) used.set(v, (used.get(v) || 0) + 1);
+    return {
+      id: m.id, name: m.name, kind: m.kind, voxelSizeCm: m.voxelSize, source: m.source,
+      palette: m.palette.map((c, i) => i ? { index: i, glyph: glyph(i), name: m.colorNames[i], rgb: c, voxels: used.get(i) || 0 } : null).filter(Boolean),
+      parts: m.parts.map(p => {
+        const b = bounds(p);
+        return { name: p.name, parent: p.parent, gridSize: [p.grid.sx, p.grid.sy, p.grid.sz], pivot: p.pivot, offset: p.offset,
+          scale: p.scale, hidden: !!p.hidden, glow: !!p.glow, voxels: p.grid.count(), filledBox: b };
+      }),
+      joints: m.joints,
+      animations: Object.fromEntries(Object.entries(m.animations).map(([k, a]) => [k, a])),
+    };
+  }
+
+  // Slices of a part as text: one block per layer along the chosen axis.
+  function viewPart(m, name, axis, from, to) {
+    const p = part(m, name), g = p.grid;
+    axis = axis || 'z';
+    const n = axis === 'z' ? g.sz : axis === 'y' ? g.sy : g.sx;
+    from = Math.max(0, from == null ? 0 : from | 0); to = Math.min(n - 1, to == null ? n - 1 : to | 0);
+    const lines = [`Part ${p.name}: grid ${g.sx}x${g.sy}x${g.sz}, pivot ${p.pivot.join(',')}. "." empty; glyphs are palette entries (see palette.glyph).`];
+    if (axis === 'z') lines.push('Each z layer: rows are y from 0 (left side, top row) to ' + (g.sy - 1) + ', columns are x from 0 (back) to ' + (g.sx - 1) + ' (front).');
+    if (axis === 'y') lines.push('Each y layer: rows are z from top (' + (g.sz - 1) + ') down to 0, columns are x from 0 (back) to ' + (g.sx - 1) + ' (front).');
+    if (axis === 'x') lines.push('Each x layer: rows are z from top (' + (g.sz - 1) + ') down to 0, columns are y from 0 (left) to ' + (g.sy - 1) + ' (right).');
+    let budget = 30000;
+    for (let k = from; k <= to; k++) {
+      const rows = [];
+      if (axis === 'z') for (let y = 0; y < g.sy; y++) { let r = ''; for (let x = 0; x < g.sx; x++) r += glyph(g.get(x, y, k)); rows.push(r); }
+      else if (axis === 'y') for (let z = g.sz - 1; z >= 0; z--) { let r = ''; for (let x = 0; x < g.sx; x++) r += glyph(g.get(x, k, z)); rows.push(r); }
+      else for (let z = g.sz - 1; z >= 0; z--) { let r = ''; for (let y = 0; y < g.sy; y++) r += glyph(g.get(k, y, z)); rows.push(r); }
+      if (rows.every(r => /^\.*$/.test(r))) { lines.push(`${axis}=${k}: (empty)`); continue; }
+      const block = `${axis}=${k}:\n` + rows.join('\n');
+      budget -= block.length;
+      if (budget < 0) { lines.push(`... stopped at ${axis}=${k} to stay small; ask again with from=${k}.`); break; }
+      lines.push(block);
+    }
+    return lines.join('\n');
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Edits. Every change to a model is one of these, so iterations can be replayed and reviewed.
+  // ---------------------------------------------------------------------------------------
+  // Grows a part's grid so that voxel range [lo, hi] fits; returns the shift applied to coords.
+  function ensure(p, lo, hi) {
+    const g = p.grid;
+    const nlo = [Math.min(0, lo[0]), Math.min(0, lo[1]), Math.min(0, lo[2])];
+    const nhi = [Math.max(g.sx - 1, hi[0]), Math.max(g.sy - 1, hi[1]), Math.max(g.sz - 1, hi[2])];
+    if (nlo.every(v => v === 0) && nhi[0] === g.sx - 1 && nhi[1] === g.sy - 1 && nhi[2] === g.sz - 1) return [0, 0, 0];
+    const s = [nhi[0] - nlo[0] + 1, nhi[1] - nlo[1] + 1, nhi[2] - nlo[2] + 1];
+    if (s[0] * s[1] * s[2] > 4e6) throw new Error('That would make the part too large (' + s.join('x') + ' voxels).');
+    const ng = new Grid(s[0], s[1], s[2]);
+    for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) ng.d[ng.i(x - nlo[0], y - nlo[1], z - nlo[2])] = g.d[g.i(x, y, z)];
+    p.grid = ng;
+    p.pivot = [p.pivot[0] - nlo[0], p.pivot[1] - nlo[1], p.pivot[2] - nlo[2]];
+    return [-nlo[0], -nlo[1], -nlo[2]];
+  }
+  const iv = a => [Math.round(+a[0]), Math.round(+a[1]), Math.round(+a[2])];
+  function colorIndex(m, c) {
+    if (c === 0 || c === '0' || c === 'empty' || c == null) return 0;
+    if (typeof c === 'number') { if (c < 0 || c >= m.palette.length) throw new Error('No palette entry ' + c); return c; }
+    const i = m.colorNames.indexOf(String(c));
+    if (i > 0) return i;
+    const n = Number(c); if (Number.isInteger(n) && n > 0 && n < m.palette.length) return n;
+    throw new Error('Unknown colour "' + c + '". Use a palette index or name, or add it with set_color first.');
+  }
+  function shapeVoxels(e) {
+    // Returns [lo, hi, test(x,y,z)] for a voxel shape in part grid coordinates.
+    if (e.op === 'box' || e.op === 'fill') {
+      const a = iv(e.from), b = iv(e.to);
+      const lo = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])], hi = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+      return [lo, hi, () => true];
+    }
+    if (e.op === 'ellipsoid') {
+      const c = e.center.map(Number), r = e.radii.map(Number);
+      const lo = [Math.floor(c[0] - r[0]), Math.floor(c[1] - r[1]), Math.floor(c[2] - r[2])], hi = [Math.ceil(c[0] + r[0]), Math.ceil(c[1] + r[1]), Math.ceil(c[2] + r[2])];
+      // Same test as FCMVoxelGrid::Ellipsoid in the game (voxel centres at +0.5).
+      return [lo, hi, (x, y, z) => ((x + 0.5 - c[0]) / r[0]) ** 2 + ((y + 0.5 - c[1]) / r[1]) ** 2 + ((z + 0.5 - c[2]) / r[2]) ** 2 <= 1];
+    }
+    if (e.op === 'cylinder') {
+      // Along an axis (x, y or z) from 'from' to 'to' (inclusive) with the given radius.
+      const a = e.axis || 'z', c = e.center.map(Number), r = Number(e.radius), f = Math.round(e.from), t = Math.round(e.to);
+      const ax = 'xyz'.indexOf(a), o = [0, 1, 2].filter(i => i !== ax);
+      const lo = [0, 0, 0], hi = [0, 0, 0];
+      lo[ax] = Math.min(f, t); hi[ax] = Math.max(f, t);
+      lo[o[0]] = Math.floor(c[0] - r); hi[o[0]] = Math.ceil(c[0] + r); lo[o[1]] = Math.floor(c[1] - r); hi[o[1]] = Math.ceil(c[1] + r);
+      return [lo, hi, (x, y, z) => { const v = [x, y, z]; return (v[o[0]] + 0.5 - c[0]) ** 2 + (v[o[1]] + 0.5 - c[1]) ** 2 <= r * r; }];
+    }
+    if (e.op === 'line') {
+      // A thick line (capsule) between two voxel positions.
+      const a = e.from.map(Number), b = e.to.map(Number), r = Number(e.radius || 0.5);
+      const lo = [0, 1, 2].map(i => Math.floor(Math.min(a[i], b[i]) - r)), hi = [0, 1, 2].map(i => Math.ceil(Math.max(a[i], b[i]) + r));
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1;
+      return [lo, hi, (x, y, z) => {
+        const p = [x + 0.5 - (a[0] + 0.5), y + 0.5 - (a[1] + 0.5), z + 0.5 - (a[2] + 0.5)];
+        const t = Math.max(0, Math.min(1, (p[0] * ab[0] + p[1] * ab[1] + p[2] * ab[2]) / L));
+        return (p[0] - t * ab[0]) ** 2 + (p[1] - t * ab[1]) ** 2 + (p[2] - t * ab[2]) ** 2 <= r * r + 1e-6;
+      }];
+    }
+    if (e.op === 'set' || e.op === 'clear_voxel') { const a = iv(e.at); return [a, a, () => true]; }
+    return null;
+  }
+
+  function applyEdit(m, e) {
+    switch (e.op) {
+      case 'box': case 'fill': case 'ellipsoid': case 'cylinder': case 'line': case 'set': {
+        const p = part(m, e.part);
+        const col = colorIndex(m, e.color);
+        const [lo, hi, test] = shapeVoxels(e);
+        const mode = e.mode || 'paint'; // paint: set every voxel; empty_only: only fill gaps; recolor_only: only change filled voxels
+        const sh = col && mode !== 'recolor_only' ? ensure(p, lo, hi) : [0, 0, 0];
+        let n = 0;
+        for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
+          if (!test(x, y, z)) continue;
+          const X = x + sh[0], Y = y + sh[1], Z = z + sh[2];
+          if (!p.grid.in(X, Y, Z)) continue;
+          const cur = p.grid.get(X, Y, Z);
+          if (mode === 'empty_only' && cur) continue;
+          if (mode === 'recolor_only' && !cur) continue;
+          if (cur !== col) { p.grid.set(X, Y, Z, col); n++; }
+        }
+        return `${n} voxels changed in ${p.name}` + (sh.some(Boolean) ? ` (grid grew; old coordinates now shifted by ${sh.join(',')})` : '');
+      }
+      case 'recolor': {
+        // Swap one colour for another across a part (or every part), optionally inside a box.
+        const from = colorIndex(m, e.from_color), to = colorIndex(m, e.to_color);
+        let n = 0;
+        for (const p of e.part ? [part(m, e.part)] : m.parts) {
+          const g = p.grid;
+          const lo = e.box ? iv(e.box[0]) : [0, 0, 0], hi = e.box ? iv(e.box[1]) : [g.sx - 1, g.sy - 1, g.sz - 1];
+          for (let z = Math.max(0, lo[2]); z <= Math.min(g.sz - 1, hi[2]); z++) for (let y = Math.max(0, lo[1]); y <= Math.min(g.sy - 1, hi[1]); y++)
+            for (let x = Math.max(0, lo[0]); x <= Math.min(g.sx - 1, hi[0]); x++) { const k = g.i(x, y, z); if (g.d[k] === from) { g.d[k] = to; n++; } }
+        }
+        return `${n} voxels recoloured`;
+      }
+      case 'mirror': {
+        // Copies one half of a part onto the other across the plane through 'at' (default: the pivot).
+        const p = part(m, e.part), g = p.grid, ax = 'xyz'.indexOf(e.axis || 'y');
+        const c = e.at != null ? Number(e.at) : p.pivot[ax];
+        const fromHigh = (e.keep || 'high') === 'high';
+        let n = 0;
+        const src = g.clone();
+        for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
+          const v = [x, y, z];
+          const ctr = v[ax] + 0.5;
+          if (fromHigh ? ctr >= c : ctr <= c) continue;
+          const w = v.slice(); w[ax] = Math.round(2 * c - ctr - 0.5);
+          const val = src.get(w[0], w[1], w[2]);
+          if (g.get(x, y, z) !== val) { g.set(x, y, z, val); n++; }
+        }
+        return `${n} voxels mirrored in ${p.name}`;
+      }
+      case 'shift_voxels': {
+        // Moves every voxel of a part by whole voxels without moving the pivot.
+        const p = part(m, e.part), d = iv(e.by), g = p.grid;
+        const b = bounds(p); if (!b) return 'part is empty';
+        const sh = ensure(p, [b.lo[0] + d[0], b.lo[1] + d[1], b.lo[2] + d[2]], [b.hi[0] + d[0], b.hi[1] + d[1], b.hi[2] + d[2]]);
+        const src = p.grid.clone(), ng = p.grid; ng.d.fill(0);
+        for (let z = 0; z < src.sz; z++) for (let y = 0; y < src.sy; y++) for (let x = 0; x < src.sx; x++) { const v = src.d[src.i(x, y, z)]; if (v) ng.set(x + d[0], y + d[1], z + d[2], v); }
+        return `moved ${p.name}'s voxels by ${d.join(',')}`;
+      }
+      case 'set_color': {
+        const rgb = e.rgb.map(v => Math.max(0, Math.min(255, Math.round(v))));
+        let i = e.index != null ? Number(e.index) : (e.name ? m.colorNames.indexOf(e.name) : -1);
+        if (i > 0 && i < m.palette.length) { m.palette[i] = rgb; if (e.name) m.colorNames[i] = e.name; return `colour ${i} (${m.colorNames[i]}) is now ${rgb.join(',')}`; }
+        if (m.palette.length >= 255) throw new Error('The palette is full (254 colours).');
+        m.palette.push(rgb); m.colorNames.push(e.name || ('Color' + m.palette.length));
+        return `added colour ${m.palette.length - 1} "${m.colorNames[m.palette.length - 1]}"`;
+      }
+      case 'add_part': {
+        if (m.parts.some(p => p.name === e.name)) throw new Error('A part named ' + e.name + ' already exists');
+        if (e.parent) part(m, e.parent);
+        const s = e.size ? iv(e.size) : [1, 1, 1];
+        m.parts.push({ name: e.name, parent: e.parent || null, size: s, pivot: (e.pivot || [0, 0, 0]).map(Number), offset: (e.offset || [0, 0, 0]).map(Number),
+          scale: [1, 1, 1], hidden: false, glow: !!e.glow, grid: new Grid(s[0], s[1], s[2]) });
+        return `added part ${e.name}`;
+      }
+      case 'copy_part': {
+        // Duplicates a part (voxels and settings), optionally mirrored left/right (y).
+        const src = part(m, e.from);
+        if (m.parts.some(p => p.name === e.name)) throw new Error('A part named ' + e.name + ' already exists');
+        const g = src.grid.clone();
+        const q = Object.assign({}, src, { name: e.name, grid: g, pivot: src.pivot.slice(), offset: (e.offset || src.offset).map(Number), scale: src.scale.slice() });
+        if (e.mirror_y) {
+          const ng = new Grid(g.sx, g.sy, g.sz);
+          for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) ng.set(x, g.sy - 1 - y, z, g.get(x, y, z));
+          q.grid = ng; q.pivot = [src.pivot[0], g.sy - src.pivot[1], src.pivot[2]];
+          if (!e.offset) q.offset = [src.offset[0], -src.offset[1], src.offset[2]];
+        }
+        if (e.parent !== undefined) q.parent = e.parent || null;
+        m.parts.push(q);
+        return `copied ${src.name} to ${e.name}`;
+      }
+      case 'remove_part': {
+        const p = part(m, e.part);
+        for (const c of m.parts) if (c.parent === p.name) { c.parent = p.parent; c.offset = [c.offset[0] + p.offset[0], c.offset[1] + p.offset[1], c.offset[2] + p.offset[2]]; }
+        m.parts.splice(m.parts.indexOf(p), 1);
+        for (const a of Object.values(m.animations)) delete a.tracks[p.name];
+        m.joints = m.joints.filter(j => j.a !== p.name && j.b !== p.name);
+        return `removed ${p.name}`;
+      }
+      case 'set_part': {
+        const p = part(m, e.part);
+        if (e.offset) p.offset = e.offset.map(Number);
+        if (e.pivot) p.pivot = e.pivot.map(Number);
+        if (e.scale) p.scale = e.scale.map(Number);
+        if (e.hidden != null) p.hidden = !!e.hidden;
+        if (e.glow != null) p.glow = !!e.glow;
+        if (e.parent !== undefined) { if (e.parent) part(m, e.parent); p.parent = e.parent || null; }
+        if (e.rename && e.rename !== p.name) {
+          if (m.parts.some(q => q.name === e.rename)) throw new Error('A part named ' + e.rename + ' already exists');
+          for (const c of m.parts) if (c.parent === p.name) c.parent = e.rename;
+          for (const a of Object.values(m.animations)) if (a.tracks[p.name]) { a.tracks[e.rename] = a.tracks[p.name]; delete a.tracks[p.name]; }
+          for (const j of m.joints) { if (j.a === p.name) j.a = e.rename; if (j.b === p.name) j.b = e.rename; }
+          p.name = e.rename;
+        }
+        return `updated ${p.name}`;
+      }
+      case 'set_animation': {
+        // Creates or replaces a whole animation clip.
+        const tracks = e.tracks || {};
+        for (const [pn, ch] of Object.entries(tracks)) {
+          if (pn !== '_root') part(m, pn);
+          for (const [c, f] of Object.entries(ch)) { if (!CHANNELS.includes(c)) throw new Error('Unknown channel ' + c + ' (use ' + CHANNELS.join(', ') + ')'); compile(String(f)); }
+        }
+        m.animations[e.name] = { duration: Number(e.duration) || 1, loop: e.loop !== false, tracks };
+        return `animation ${e.name} saved`;
+      }
+      case 'set_track': {
+        const a = m.animations[e.animation];
+        if (!a) throw new Error('No animation ' + e.animation);
+        if (e.part !== '_root') part(m, e.part);
+        if (!CHANNELS.includes(e.channel)) throw new Error('Unknown channel ' + e.channel);
+        a.tracks[e.part] = a.tracks[e.part] || {};
+        if (e.formula == null || e.formula === '') delete a.tracks[e.part][e.channel];
+        else { compile(String(e.formula)); a.tracks[e.part][e.channel] = String(e.formula); }
+        if (e.duration) a.duration = Number(e.duration);
+        return `track ${e.part}.${e.channel} of ${e.animation} ${e.formula ? 'set' : 'removed'}`;
+      }
+      case 'rename_animation': {
+        const a = m.animations[e.animation]; if (!a) throw new Error('No animation ' + e.animation);
+        delete m.animations[e.animation]; m.animations[e.name] = a; return `renamed to ${e.name}`;
+      }
+      case 'delete_animation': delete m.animations[e.animation]; return `deleted animation ${e.animation}`;
+      case 'set_joint': {
+        // Soft skin blend between two parts (cm, model space). radius 0 removes it.
+        part(m, e.a); part(m, e.b);
+        m.joints = m.joints.filter(j => !((j.a === e.a && j.b === e.b) || (j.a === e.b && j.b === e.a)));
+        if (Number(e.r) > 0) m.joints.push({ a: e.a, b: e.b, at: e.at.map(Number), r: Number(e.r), mode: e.mode === 'z' ? 'z' : 'p' });
+        return 'joint updated';
+      }
+      case 'set_voxel_size': m.voxelSize = Number(e.cm); return `voxel size is now ${m.voxelSize} cm`;
+      default: throw new Error('Unknown edit op "' + e.op + '"');
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Animation formulas: a tiny safe expression language (no eval).
+  // Variables: t (seconds into the clip), p (0..1 through the clip), PI.
+  // Functions: sin cos tan abs min max clamp lerp ease smooth floor ceil round sqrt pow sign mod step
+  // Operators: + - * / % ** ( ) ?: < > <= >= == != && || !
+  // ---------------------------------------------------------------------------------------
+  const CHANNELS = ['pitch', 'yaw', 'roll', 'x', 'y', 'z', 'sx', 'sy', 'sz', 'show'];
+  const FN = {
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, abs: Math.abs, min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil,
+    round: Math.round, sqrt: Math.sqrt, pow: Math.pow, sign: Math.sign, atan2: Math.atan2,
+    clamp: (v, a, b) => Math.max(a, Math.min(b, v)), lerp: (a, b, k) => a + (b - a) * k,
+    ease: k => { k = Math.max(0, Math.min(1, k)); return 1 - (1 - k) * (1 - k); },
+    smooth: k => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); },
+    mod: (a, b) => ((a % b) + b) % b, step: (e, x) => (x >= e ? 1 : 0),
+  };
+  const cache = new Map();
+  function compile(src) {
+    if (cache.has(src)) return cache.get(src);
+    const toks = [];
+    const re = /\s*(?:(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+)|([A-Za-z_]\w*)|(\*\*|<=|>=|==|!=|&&|\|\||[-+*/%()?:<>!,]))/gy;
+    let m, pos = 0;
+    const s = src.trim();
+    while (pos < s.length) {
+      re.lastIndex = pos;
+      m = re.exec(s);
+      if (!m) throw new Error('Formula "' + src + '": unexpected "' + s.slice(pos, pos + 8) + '"');
+      pos = re.lastIndex;
+      if (m[1] !== undefined) toks.push({ k: 'n', v: parseFloat(m[1]) });
+      else if (m[2] !== undefined) toks.push({ k: 'id', v: m[2] });
+      else toks.push({ k: 'op', v: m[3] });
+    }
+    let i = 0;
+    const peek = () => toks[i], next = () => toks[i++];
+    const expect = v => { const t = next(); if (!t || t.v !== v) throw new Error('Formula "' + src + '": expected "' + v + '"'); };
+    const BIN = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '>': 4, '<=': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '**': 8 };
+    function primary() {
+      const t = next();
+      if (!t) throw new Error('Formula "' + src + '" ends early');
+      if (t.k === 'n') return () => t.v;
+      if (t.k === 'op' && t.v === '(') { const e = ternary(); expect(')'); return e; }
+      if (t.k === 'op' && (t.v === '-' || t.v === '+' || t.v === '!')) { const e = unary(); return t.v === '-' ? s => -e(s) : t.v === '!' ? s => (e(s) ? 0 : 1) : e; }
+      if (t.k === 'id') {
+        if (peek() && peek().v === '(') {
+          const f = FN[t.v]; if (!f) throw new Error('Formula "' + src + '": unknown function ' + t.v);
+          next(); const args = [];
+          if (peek() && peek().v !== ')') { args.push(ternary()); while (peek() && peek().v === ',') { next(); args.push(ternary()); } }
+          expect(')');
+          return s => f.apply(null, args.map(a => a(s)));
+        }
+        if (t.v === 't') return s => s.t;
+        if (t.v === 'p') return s => s.p;
+        if (t.v === 'PI') return () => Math.PI;
+        throw new Error('Formula "' + src + '": unknown name ' + t.v + ' (use t, p or PI)');
+      }
+      throw new Error('Formula "' + src + '": unexpected "' + t.v + '"');
+    }
+    function unary() { return primary(); }
+    function binary(minP) {
+      let lhs = unary();
+      for (;;) {
+        const t = peek();
+        if (!t || t.k !== 'op' || !(t.v in BIN) || BIN[t.v] < minP) return lhs;
+        next();
+        const pr = BIN[t.v];
+        const rhs = binary(t.v === '**' ? pr : pr + 1);
+        const a = lhs, op = t.v;
+        lhs = ({
+          '||': s => (a(s) || rhs(s)), '&&': s => (a(s) && rhs(s)), '==': s => +(a(s) === rhs(s)), '!=': s => +(a(s) !== rhs(s)),
+          '<': s => +(a(s) < rhs(s)), '>': s => +(a(s) > rhs(s)), '<=': s => +(a(s) <= rhs(s)), '>=': s => +(a(s) >= rhs(s)),
+          '+': s => a(s) + rhs(s), '-': s => a(s) - rhs(s), '*': s => a(s) * rhs(s), '/': s => a(s) / rhs(s), '%': s => a(s) % rhs(s), '**': s => a(s) ** rhs(s),
+        })[op];
+      }
+    }
+    function ternary() {
+      const c = binary(1);
+      if (peek() && peek().v === '?') { next(); const a = ternary(); expect(':'); const b = ternary(); return s => (c(s) ? a(s) : b(s)); }
+      return c;
+    }
+    const fn = ternary();
+    if (i < toks.length) throw new Error('Formula "' + src + '": unexpected "' + toks[i].v + '"');
+    const safe = s => { const v = +fn(s); return Number.isFinite(v) ? v : 0; };
+    cache.set(src, safe);
+    return safe;
+  }
+
+  // Pose of every part (and _root) at time t of a clip: {pitch,yaw,roll,x,y,z,sx,sy,sz,show}.
+  function pose(m, clipName, t) {
+    const a = clipName && m.animations[clipName];
+    const out = {};
+    const names = ['_root'].concat(m.parts.map(p => p.name));
+    const dur = a ? Math.max(0.01, a.duration || 1) : 1;
+    const tt = a ? (a.loop === false ? Math.min(t, dur) : ((t % dur) + dur) % dur) : 0;
+    const s = { t: tt, p: tt / dur };
+    for (const n of names) {
+      const p = n === '_root' ? null : m.parts.find(q => q.name === n);
+      const base = p ? p.scale : [1, 1, 1];
+      const r = { pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0, sx: base[0], sy: base[1], sz: base[2], show: p && p.hidden ? 0 : 1 };
+      const tr = a && a.tracks[n];
+      if (tr) for (const [c, f] of Object.entries(tr)) { try { r[c] = compile(String(f))(s); } catch (e) { /* bad formula: keep rest */ } }
+      out[n] = r;
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // .cmvox export (the file ACMCombatCharacter::LoadVoxelModel reads)
+  // ---------------------------------------------------------------------------------------
+  function absPivots(m) {
+    const abs = {};
+    const get = p => {
+      if (abs[p.name]) return abs[p.name];
+      const par = p.parent ? get(part(m, p.parent)) : [0, 0, 0];
+      return (abs[p.name] = [par[0] + p.offset[0], par[1] + p.offset[1], par[2] + p.offset[2]]);
+    };
+    for (const p of m.parts) get(p);
+    return abs;
+  }
+  function toCmvox(m) {
+    const abs = absPivots(m);
+    // Parents must come before children.
+    const order = [], seen = new Set();
+    const visit = p => { if (seen.has(p.name)) return; if (p.parent) visit(part(m, p.parent)); seen.add(p.name); order.push(p); };
+    m.parts.forEach(visit);
+    const used = new Set(); for (const p of m.parts) for (const v of p.grid.d) if (v) used.add(v);
+    const cols = [...used].sort((a, b) => a - b), remap = new Map(cols.map((c, i) => [c, i]));
+    const lines = ['CMVOX 1', 'origin 0 0 0', 'colors ' + cols.length];
+    for (const c of cols) lines.push(m.palette[c].join(' '));
+    const notes = [];
+    for (const p of order) {
+      const A = abs[p.name], g = p.grid;
+      const o = [A[0] - p.pivot[0], A[1] - p.pivot[1], A[2] - p.pivot[2]];
+      const off = o.map(v => Math.round(v));
+      if (o.some((v, i) => Math.abs(v - off[i]) > 1e-3)) notes.push(`${p.name}: voxels snapped by ${o.map((v, i) => (off[i] - v).toFixed(2)).join(',')} to whole voxels`);
+      if (p.scale.some(v => Math.abs(v - 1) > 1e-6)) notes.push(`${p.name}: rest scale ${p.scale.join(',')} is not stored in .cmvox; set it in C++`);
+      if (p.hidden) notes.push(`${p.name}: starts hidden in the viewer; hide it in C++ after loading`);
+      const vox = [];
+      for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) { const v = g.d[g.i(x, y, z)]; if (v) vox.push(`${x + off[0]} ${y + off[1]} ${z + off[2]} ${remap.get(v)}`); }
+      lines.push(`part ${p.name} ${p.parent || '-'} ${A.map(v => +v.toFixed(4)).join(' ')} ${p.glow ? 1 : 0} ${vox.length}`);
+      lines.push(...vox);
+    }
+    return { text: lines.join('\n') + '\n', notes };
+  }
+
+  const api = { Grid, decode, encode, clone, part, overview, viewPart, applyEdit, compile, pose, toCmvox, absPivots, bounds, CHANNELS, glyph, rleEncode, rleDecode };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CMCore = api;
+})(typeof self !== 'undefined' ? self : this);
