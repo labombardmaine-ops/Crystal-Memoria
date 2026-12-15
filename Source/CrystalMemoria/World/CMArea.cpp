@@ -206,6 +206,81 @@ namespace
 		return TY + 1 <= 8; // only rivers entering from the map's north cliffs
 	}
 
+	/**
+	 * v0.7.8: where each waterfall's water comes from, chosen to suit the spot:
+	 *  - Spring: the water wells out of rounded mouths in the rock face below the top (wide falls
+	 *    get several mouths side by side), with wet dark stone, a stone lip and moss around them.
+	 *  - Pond: a small spring-fed pond on the cliff top runs in a channel to the lip (narrow falls
+	 *    with rock of the same height behind them).
+	 *  - Cascade: a tall fall split in two: water wells out of a mouth in a set-back upper face,
+	 *    drops into a plunge pool on a ledge, and spills over the ledge into the pool below.
+	 * Heights are in voxels above the area's base (BaseZ).
+	 */
+	enum class EFallStyle : uint8 { Spring, Pond, Cascade };
+	struct FFallPlan
+	{
+		int32 X0 = 0, X1 = 0, TY = 0;
+		int32 TopR = 0, PoolR = 0;     // the cliff top, the water it lands in
+		EFallStyle Style = EFallStyle::Spring;
+		int32 LedgeR = 0;              // cascade: the ledge pool's surface (first empty voxel above the ledge)
+		int32 FaceLY = TileVoxels;     // the face the mouth is in: the tile edge, or the set-back upper face
+		int32 MouthR = 0;              // the mouth's floor (the water flows out on top of it)
+		int32 MouthH = 0;              // the tallest mouth opening
+		int32 Width() const { return (X1 - X0 + 1) * TileVoxels; }
+	};
+
+	bool FallPlanAt(const FCMTileMap& Map, int32 TX, int32 TY, FFallPlan& Out)
+	{
+		if (!IsWaterfallSource(Map, TX, TY)) return false;
+		const int32 H = Map.HeightAt(TX, TY);
+		int32 X0 = TX, X1 = TX;
+		while (IsWaterfallSource(Map, X0 - 1, TY) && Map.HeightAt(X0 - 1, TY) == H) { --X0; }
+		while (IsWaterfallSource(Map, X1 + 1, TY) && Map.HeightAt(X1 + 1, TY) == H) { ++X1; }
+		FFallPlan P;
+		P.X0 = X0; P.X1 = X1; P.TY = TY;
+		P.TopR = H * LevelVoxels;
+		P.PoolR = Map.HeightAt(X0, TY + 1) * LevelVoxels;
+		const int32 W = X1 - X0 + 1, Drop = H - Map.HeightAt(X0, TY + 1);
+		bool bRockBehind = true;
+		for (int32 X = X0; X <= X1; ++X) { bRockBehind &= Map.TerrainAt(X, TY - 1) == 'R' && Map.HeightAt(X, TY - 1) == H; }
+		if (W >= 2 && W <= 3 && Drop >= 7) { P.Style = EFallStyle::Cascade; }
+		else if (W == 1 && Drop >= 5 && bRockBehind && TY >= 1) { P.Style = EFallStyle::Pond; }
+		else { P.Style = EFallStyle::Spring; }
+		const int32 D = P.TopR - P.PoolR;
+		if (P.Style == EFallStyle::Cascade)
+		{
+			P.LedgeR = P.PoolR + D / 2;
+			P.FaceLY = TileVoxels / 2;
+			P.MouthH = FMath::Clamp((P.TopR - P.LedgeR) / 3, 3, 5);
+			P.MouthR = P.TopR - 2 - P.MouthH;
+		}
+		else if (P.Style == EFallStyle::Spring)
+		{
+			P.MouthH = FMath::Clamp(D / 3, 3, 6);
+			P.MouthR = P.TopR - 2 - P.MouthH;
+		}
+		Out = P;
+		return true;
+	}
+
+	/** How tall the mouth opening is at voxel RX across the fall (0 where there is rock). */
+	int32 FallMouthHeight(const FFallPlan& P, int32 RX)
+	{
+		const int32 Inner = P.Width() - 4;
+		if (Inner <= 0 || RX < 2 || RX >= P.Width() - 2) return 0;
+		// Wide falls get several mouths, about 12 voxels each, with 2-voxel pillars between.
+		const int32 N = FMath::Max(1, FMath::RoundToInt(Inner / 14.f));
+		const float Seg = (Inner + 2.f) / N;
+		const float U = (RX - 2 + 1.f) / Seg;
+		const int32 K = FMath::Min(N - 1, FMath::FloorToInt(U));
+		const float Local = (RX - 2 + 1.f) - K * Seg; // 0 .. Seg
+		const float Open = Seg - (N > 1 ? 2.f : 0.f);
+		if (Local < 0.5f || Local > Open + 0.5f) return 0;
+		const float V = (Local - 0.5f) / FMath::Max(1.f, Open) * 2.f - 1.f; // -1 .. 1 across this mouth
+		const float Arch = FMath::Sqrt(FMath::Max(0.f, 1.f - V * V));
+		return FMath::Max(1, FMath::RoundToInt(P.MouthH * (0.35f + 0.65f * Arch)));
+	}
+
 	/** Writes a voxel given in world voxel coordinates into a chunk grid (ignored outside it). */
 	struct FWorldGrid
 	{
@@ -2069,15 +2144,20 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 				// animated sheet in front of it (ACMWaterfalls); here only a shallow channel of water
 				// runs over the top to the lip. The rock beside a fall frames it, so neighbouring falls
 				// read as separate ones.
-				if (T == 'R' && IsWaterfallSource(Map, TX, TY))
+				FFallPlan Fall;
+				const bool bFallTile = T == 'R' && FallPlanAt(Map, TX, TY, Fall);
+				if (bFallTile)
 				{
 					const bool bL = LX > 0 || IsWaterfallSource(Map, TX - 1, TY);
 					const bool bR = LX < TileVoxels - 1 || IsWaterfallSource(Map, TX + 1, TY);
-					if (LY >= 2 && bL && bR && Top - 1 >= 0 && Top - 1 < C.Solid.SZ)
+					// v0.7.8: a channel over the top only where a pond behind feeds it.
+					if (Fall.Style == EFallStyle::Pond && bL && bR && Top - 1 >= 0 && Top - 1 < C.Solid.SZ)
 					{
-						C.Solid.Set(VX, VY, Top - 1, CMPal::Empty);
-						const float R = CMHash01(WX, WY, Top, 611);
-						C.Water.Set(VX, VY, Top - 1, LY >= TileVoxels - 2 && R < 0.6f ? CMPal::Foam : R < 0.5f ? CMPal::Fall0 : CMPal::WaterShallow);
+						for (int32 Z = BaseZ + Fall.TopR; Z < Top; ++Z) { C.Solid.Set(VX, VY, Z, CMPal::Empty); C.Block.Set(VX, VY, Z, 1); }
+						const int32 WZ = BaseZ + Fall.TopR - 1;
+						C.Solid.Set(VX, VY, WZ, CMPal::Empty);
+						const float R = CMHash01(WX, WY, WZ, 611);
+						C.Water.Set(VX, VY, WZ, LY >= TileVoxels - 2 && R < 0.6f ? CMPal::Foam : R < 0.5f ? CMPal::Fall0 : CMPal::WaterShallow);
 					}
 					if (LY >= TileVoxels - 2)
 					{
@@ -2090,6 +2170,150 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 							const float R = CMHash01(WX, WY, Z, 617);
 							const float M = CMHash01(WX >> 2, TY, Z >> 2, 619);
 							C.Solid.Set(VX, VY, Z, M < 0.3f && R < 0.7f ? (R < 0.35f ? CMPal::Moss0 : CMPal::Moss1) : R < 0.55f ? CMPal::RockDark : R < 0.8f ? CMPal::Stone1 : CMPal::Rock0);
+						}
+					}
+				}
+
+				// v0.7.8: the fall's source (see FFallPlan).
+				if (bFallTile)
+				{
+					const int32 RX = WX - Fall.X0 * TileVoxels;
+					const bool bInside = RX >= 1 && RX < Fall.Width() - 1; // a voxel of rock frames the fall
+					auto Wet = [&](int32 Z, uint32 Seed)
+					{
+						const float R = CMHash01(WX, WY, Z, Seed);
+						const float M = CMHash01(WX >> 1, TY, Z >> 1, Seed + 2);
+						return M < 0.25f && R < 0.7f ? (R < 0.35f ? CMPal::Moss0 : CMPal::Moss1) : R < 0.6f ? CMPal::RockDark : R < 0.85f ? CMPal::Stone1 : CMPal::Rock0;
+					};
+					auto Clear = [&](int32 Z)
+					{
+						if (Z < 0 || Z >= C.Solid.SZ) return;
+						C.Solid.Set(VX, VY, Z, CMPal::Empty);
+						C.Block.Set(VX, VY, Z, 1); // only the look changes: the cliff still blocks
+					};
+					if (Fall.Style == EFallStyle::Cascade && bInside && LY >= Fall.FaceLY)
+					{
+						// The upper part of the face is set back half a tile: a ledge with a plunge pool.
+						const int32 Ledge = BaseZ + Fall.LedgeR;
+						for (int32 Z = Ledge; Z < FMath::Max(Top, BaseZ + Fall.TopR + 2); ++Z) { Clear(Z); }
+						if (LY < TileVoxels - 1)
+						{
+							Clear(Ledge - 1);
+							C.Water.Set(VX, VY, Ledge - 1, CMHash01(WX, WY, 5, 631) < 0.25f ? CMPal::Foam : CMPal::WaterShallow);
+							if (LY == Fall.FaceLY + 1 && RX >= 2 && RX < Fall.Width() - 2)
+							{
+								Clear(Ledge - 2);
+								C.Water.Set(VX, VY, Ledge - 2, CMPal::WaterMid);
+								C.Solid.Set(VX, VY, Ledge - 3, CMHash01(WX, 3, 7, 633) < 0.5f ? CMPal::BedMoss : CMPal::Pebble);
+							}
+							else { C.Solid.Set(VX, VY, Ledge - 2, CMHash01(WX, WY, 2, 635) < 0.5f ? CMPal::BedSand : CMPal::Pebble); }
+						}
+						else
+						{
+							// The lip: water spills over it, a few stones at the ends.
+							const bool bStone = RX <= 2 || RX >= Fall.Width() - 3 || CMHash01(WX, 9, 9, 637) < 0.12f;
+							Clear(Ledge - 1);
+							if (bStone) { C.Solid.Set(VX, VY, Ledge - 1, CMHash01(WX, 1, 1, 639) < 0.5f ? CMPal::Stone1 : CMPal::RuinMoss); }
+							else { C.Water.Set(VX, VY, Ledge - 1, CMPal::Foam); }
+						}
+					}
+					if (Fall.Style == EFallStyle::Cascade && bInside && LY == Fall.FaceLY - 1)
+					{
+						// The set-back upper face: wet dark stone and moss.
+						for (int32 Z = BaseZ + Fall.LedgeR; Z < BaseZ + Fall.TopR - 1 && Z < C.Solid.SZ; ++Z)
+						{
+							if (C.Solid.Get(VX, VY, Z) != CMPal::Empty) { C.Solid.Set(VX, VY, Z, Wet(Z, 641)); }
+						}
+					}
+					if (Fall.Style != EFallStyle::Pond)
+					{
+						// The spring mouth(s) in the face, three voxels deep.
+						const int32 Face = Fall.FaceLY; // first voxel row outside the face
+						const int32 Hm = FallMouthHeight(Fall, RX);
+						const int32 Zb = BaseZ + Fall.MouthR;
+						const int32 Depth = 3;
+						if (LY >= Face - Depth && LY < Face)
+						{
+							if (Hm > 0)
+							{
+								// The opening, water flowing out along its floor, foam where it tips over.
+								for (int32 Z = Zb + 1; Z <= Zb + Hm; ++Z) { Clear(Z); }
+								Clear(Zb);
+								C.Water.Set(VX, VY, Zb, LY == Face - 1 ? CMPal::Foam : (CMHash01(WX, WY, Zb, 643) < 0.5f ? CMPal::Fall0 : CMPal::WaterShallow));
+								C.Solid.Set(VX, VY, Zb - 1, LY == Face - 1 ? CMPal::Stone1 : CMPal::RockDark); // the lip, wet bed
+							}
+							else if (LY == Face - 1)
+							{
+								// Wet dark stone around the mouths, moss above them.
+								const int32 Near = FMath::Max(FallMouthHeight(Fall, RX - 1), FallMouthHeight(Fall, RX + 1));
+								for (int32 Z = Zb - 1; Z <= Zb + FMath::Max(Near, 1) + 2 && Z < C.Solid.SZ; ++Z)
+								{
+									if (C.Solid.Get(VX, VY, Z) != CMPal::Empty) { C.Solid.Set(VX, VY, Z, Wet(Z, 645)); }
+								}
+							}
+						}
+						if (LY == Face - Depth - 1 && Hm > 0)
+						{
+							// The dark back of the mouth, where the water comes from.
+							for (int32 Z = Zb; Z <= Zb + Hm && Z < C.Solid.SZ; ++Z) { C.Solid.Set(VX, VY, Z, CMPal::Black); }
+						}
+						if (LY == Face - 1 && Hm > 0 && Zb + Hm + 1 < C.Solid.SZ)
+						{
+							// Moss and a drip of vine over the arch.
+							const float R = CMHash01(WX, 5, Zb, 647);
+							if (R < 0.6f) { C.Solid.Set(VX, VY, Zb + Hm + 1, R < 0.3f ? CMPal::Moss0 : CMPal::Moss1); }
+							if (R < 0.15f && Hm > 2) { C.Decor.Set(VX, VY, Zb + Hm, CMPal::Vine); }
+						}
+					}
+				}
+				// v0.7.8: the spring-fed pond on the cliff top behind a Pond fall, and its channel to the lip.
+				{
+					// The pond spreads a tile to each side where the rock is as high.
+					FFallPlan Below;
+					int32 PondDX = 0;
+					bool bPond = false;
+					for (int32 DXT = 0; DXT <= 1 && !bPond; ++DXT)
+						for (const int32 Sg : { 1, -1 })
+						{
+							if (T == 'R' && FallPlanAt(Map, TX + DXT * Sg, TY + 1, Below) && Below.Style == EFallStyle::Pond && Top >= BaseZ + Below.TopR && Map.HeightAt(TX, TY) * LevelVoxels == Below.TopR)
+							{
+								PondDX = DXT * Sg; bPond = true; break;
+							}
+							if (DXT == 0) break;
+						}
+					if (bPond)
+					{
+						// Voxel offsets from the middle of the fall's tile, one tile north.
+						const float PX = (LX + 0.5f) - PondDX * TileVoxels - TileVoxels * 0.5f;
+						const float DX = PX / 9.5f, DY = (LY + 0.5f - 3.8f) / 3.3f;
+						const float D = DX * DX + DY * DY;
+						const bool bChannel = PondDX == 0 && LY >= 5 && LX >= 1 && LX <= TileVoxels - 2;
+						for (int32 Z = Top; Z < Top + 10 && Z < C.Decor.SZ && (D < 1.f || bChannel); ++Z) { C.Decor.Set(VX, VY, Z, CMPal::Empty); }
+						const int32 Surf = BaseZ + Below.TopR - 1; // level, whatever the bumps of the rock top
+						if ((D < 1.f || bChannel) && Surf >= 1 && Surf < C.Solid.SZ)
+						{
+							for (int32 Z = Surf + 1; Z < Top && Z < C.Solid.SZ; ++Z) { C.Solid.Set(VX, VY, Z, CMPal::Empty); C.Block.Set(VX, VY, Z, 1); }
+							C.Solid.Set(VX, VY, Surf, CMPal::Empty); C.Block.Set(VX, VY, Surf, 1);
+							const bool bSpring = D < 0.05f;
+							C.Water.Set(VX, VY, Surf, bSpring ? CMPal::Foam : D < 0.45f ? CMPal::Water0 : CMPal::WaterShallow);
+							if (D < 0.55f && Surf - 1 >= 1)
+							{
+								C.Solid.Set(VX, VY, Surf - 1, CMPal::Empty); C.Block.Set(VX, VY, Surf - 1, 1);
+								C.Water.Set(VX, VY, Surf - 1, CMPal::WaterMid);
+								C.Solid.Set(VX, VY, Surf - 2, CMHash01(WX, WY, 3, 651) < 0.4f ? CMPal::BedMoss : CMPal::Pebble);
+							}
+							else { C.Solid.Set(VX, VY, Surf - 1, CMHash01(WX, WY, 4, 653) < 0.5f ? CMPal::BedSand : CMPal::Pebble); }
+						}
+						else if (D < 1.9f && Top + 4 < C.Solid.SZ)
+						{
+							// Banks: reeds and cattails, the odd stone.
+							const float R = CMHash01(WX, WY, 6, 655);
+							if (R < 0.12f) { C.Solid.Set(VX, VY, Top, CMPal::Stone1); }
+							else if (R < 0.5f)
+							{
+								const int32 RH = 2 + (int32)(CMHash01(WX, WY, 7, 657) * 3.f);
+								for (int32 Z = 0; Z < RH; ++Z) { C.Decor.Set(VX, VY, Top + Z, Z == RH - 1 && R < 0.25f ? CMPal::Cattail : (R < 0.35f ? CMPal::Reed : CMPal::ReedDark)); }
+							}
 						}
 					}
 				}
@@ -3625,6 +3849,7 @@ void ACMArea::BuildWaterfalls()
 	// One fall per run of side-by-side waterfall tiles at the same height. Where the rock beside a
 	// run is not a fall, the water stops a voxel short of it (the channel on top does too).
 	TArray<ACMWaterfalls::FFall> Falls;
+	WaterfallTiles.Reset();
 	for (int32 TY = 0; TY < Map.Height; ++TY)
 		for (int32 TX = 0; TX < Map.Width; ++TX)
 		{
@@ -3638,7 +3863,28 @@ void ACMArea::BuildWaterfalls()
 			F.FaceY = (TY + 1) * TileSize;
 			F.TopZ = H * LevelHeight;
 			F.PoolZ = Map.HeightAt(TX, TY + 1) * LevelHeight - VoxelSize * 0.9f;
+			// v0.7.8: the water starts where its source is (see FFallPlan).
+			FFallPlan Plan;
+			if (FallPlanAt(Map, TX, TY, Plan))
+			{
+				if (Plan.Style == EFallStyle::Spring) { F.TopZ = (Plan.MouthR + 1) * VoxelSize; }
+				if (Plan.Style == EFallStyle::Cascade)
+				{
+					// The upper drop, from the mouth in the set-back face into the ledge pool...
+					ACMWaterfalls::FFall U = F;
+					U.X0 += VoxelSize * 2.f; U.X1 -= VoxelSize * 2.f;
+					U.FaceY = TY * TileSize + Plan.FaceLY * VoxelSize;
+					U.TopZ = (Plan.MouthR + 1) * VoxelSize;
+					U.PoolZ = Plan.LedgeR * VoxelSize - VoxelSize * 0.9f;
+					Falls.Add(U);
+					// ...then over the ledge's lip into the pool below.
+					F.TopZ = Plan.LedgeR * VoxelSize;
+				}
+				UE_LOG(LogCrystal, Log, TEXT("Waterfall %d-%d,%d: %s source, drop %d levels"), TX, TX1, TY,
+					Plan.Style == EFallStyle::Spring ? TEXT("spring mouth") : Plan.Style == EFallStyle::Pond ? TEXT("cliff-top pond") : TEXT("cascade with a ledge pool"), H - Map.HeightAt(TX, TY + 1));
+			}
 			Falls.Add(F);
+			WaterfallTiles.Add(FIntPoint((TX + TX1) / 2, TY));
 			TX = TX1;
 		}
 	if (Falls.Num() == 0) return;

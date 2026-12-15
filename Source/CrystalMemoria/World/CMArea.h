@@ -67,6 +67,9 @@ public:
 	/** File name (without .txt) under Content/MapData. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Area")
 	FString MapName = TEXT("Meadow");
+	const FString& GetMapName() const { return MapName; }
+	/** v0.7.8: one source tile (the middle of each run) per waterfall in this area. */
+	const TArray<FIntPoint>& GetWaterfallTiles() const { return WaterfallTiles; }
 
 	/** Display name shown when entering the area. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Area")
@@ -208,6 +211,7 @@ private:
 	/** v0.8: the animated water sheets, spray and foam of the waterfalls. */
 	void BuildWaterfalls();
 	UPROPERTY(Transient) TObjectPtr<class ACMWaterfalls> Waterfalls;
+	TArray<FIntPoint> WaterfallTiles;
 	/** Gatherable crystal clusters in the grass (they grow back each time the area is entered). */
 	void SpawnShardClusters();
 	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */

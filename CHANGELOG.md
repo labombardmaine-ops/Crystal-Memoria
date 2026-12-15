@@ -31,6 +31,17 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   where. A newly put item **flies to its slot**: a quick zoom in from the box you picked it in, with
   after-images, a small overshoot, a flash ring and sparkles as it lands and a soft click; whatever
   was there drops out and fades. A swap flies both.
+- **Waterfalls have a source now**, each to suit its spot:
+  - Tidewell's north fall is a **cascade**: water wells out of a dark mouth in a set-back upper
+    face, drops into a plunge pool on a ledge and spills over the ledge into the stream.
+  - Tidewell's east fall is fed by a **small pond on the cliff top**, with reeds and a channel
+    running to the lip.
+  - The Meadow's river comes out of **three spring mouths** in the cliff, with wet dark stone,
+    stone lips and moss around them.
+  The falling-water look, mist and splash stay as they were; the cliffs still block as before.
+- **Fire trail colours:** right behind the flame it burns white-yellow into orange and deep red, then
+  breaks into sparse embers that darken and go out, with only a thin grey wisp of smoke at the end;
+  the trail tapers and its blocks shrink as they age.
 - **Items tab: three full lines of boxes for items and two for key items**, so there is room to grow.
 - The options list scrolls (12 rows now), with little marks when there is more above or below.
 - **The puppy wheel:** Interact by the puppy opens a ring of seven choices over the running game

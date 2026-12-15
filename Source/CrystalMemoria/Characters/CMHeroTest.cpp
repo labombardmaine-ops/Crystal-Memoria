@@ -52,6 +52,8 @@ namespace
 }
 #endif
 
+static TAutoConsoleVariable<FString> CVarTestTag(TEXT("cm.Test.Tag"), TEXT("now"), TEXT("A word put in test screenshot names (before / after)."));
+
 void ACMHero::CMTest071(int32 Which)
 {
 #if !UE_BUILD_SHIPPING
@@ -1900,6 +1902,37 @@ void ACMHero::CMTest071(int32 Which)
 			GI->LockOnMode = W2->Lock; GI->HudMode = W2->Hud; GI->PromptStyle = W2->Prompt; GI->bRumble = W2->bRumble; GI->ApplyPromptStyle(); GI->SaveSettings();
 			if (OPC) { OPC->bForceFeedbackEnabled = GI->bRumble; }
 			return true; });
+	}
+	else if (Which == 20)
+	{
+		// --- v0.7.8: photos of every waterfall in this area (for before / after), two zooms each,
+		// day; with cm.Test.Night 1 at night. The tag in the file names comes from cm.Test.Tag. ---
+		const ACMArea* A = nullptr;
+		for (TActorIterator<ACMArea> It(GetWorld()); It; ++It) { A = *It; break; }
+		TArray<FIntPoint> Spots;
+		if (A) { Spots = A->GetWaterfallTiles(); }
+		UE_LOG(LogCrystal, Log, TEXT("T071   %d waterfalls here"), Spots.Num());
+		T->Check(Spots.Num() > 0, FString::Printf(TEXT("waterfalls found: %d"), Spots.Num()));
+		const FString Tag = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")) ? IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag"))->GetString() : TEXT("now");
+		const FString MapTag = A ? A->GetMapName() : TEXT("map");
+		for (const FIntPoint& Sp : Spots)
+		{
+			for (int32 Z : { 0, 1, 2 })
+			{
+				T->Steps.Add([this, Sp, Z](float) { CMGoto(Sp.X, Sp.Y + (Z == 2 ? 3 : 4)); CameraYaw = -90.f; ZoomLevel = Z; return true; });
+				T->Steps.Add(Wait(2.5f));
+				if (Z == 2)
+				{
+					// Frame rate at the closest zoom, looking at the fall.
+					T->Steps.Add([this, Sp, Tag](float) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(3.f, FString::Printf(TEXT("fall_%d_%d_%s"), Sp.X, Sp.Y, *Tag)); } return true; });
+					T->Steps.Add(Wait(3.6f));
+				}
+				T->Steps.Add([Sp, Z, Tag, MapTag](float) {
+					FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T20") / FString::Printf(TEXT("%s_%d_%d_z%d_%s.png"), *MapTag, Sp.X, Sp.Y, Z, *Tag)), false, false);
+					return true; });
+				T->Steps.Add(Wait(0.8f));
+			}
+		}
 	}
 	else if (Which == 19)
 	{
