@@ -847,10 +847,61 @@ ACMCrystalSnapper::ACMCrystalSnapper()
 	HitInvulnerability = 0.25f;
 }
 
+static TAutoConsoleVariable<int32> CVarSnapperModel(TEXT("cm.Snapper.Model"), 1,
+	TEXT("v0.7.8: which Snapper body: 1 = the Behemoth Crystal Snapper (Content/Models/BehemothSnapper.cmvox, 2.8 cm voxels, ")
+	TEXT("jointed legs, neck, tail, jaw and tongue), 0 = the classic one (Snapper.cmvox). Read when it spawns."));
+
+bool ACMCrystalSnapper::BuildBehemoth()
+{
+	const double T0 = FPlatformTime::Seconds();
+	BodyVoxelSize = 2.8f;
+	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("BehemothSnapper"), CrystalMaterial);
+	auto Get = [&M](const TCHAR* N) { return M.FindRef(FName(N)); };
+	static const TCHAR* Need[] = { TEXT("Body"), TEXT("Neck1"), TEXT("Neck2"), TEXT("Neck3"), TEXT("Neck4"), TEXT("Head"), TEXT("Jaw"), TEXT("Tail1"),
+		TEXT("HipFL"), TEXT("HipFR"), TEXT("HipBL"), TEXT("HipBR"), TEXT("KneeFL"), TEXT("KneeFR"), TEXT("KneeBL"), TEXT("KneeBR"),
+		TEXT("FootFL"), TEXT("FootFR"), TEXT("FootBL"), TEXT("FootBR"), TEXT("ShellCrystals") };
+	for (const TCHAR* N : Need)
+	{
+		if (!Get(N))
+		{
+			UE_LOG(LogCrystal, Warning, TEXT("Snapper: BehemothSnapper.cmvox has no part %s; using the classic body"), N);
+			for (UProceduralMeshComponent* P : Parts) { if (P) { P->DestroyComponent(); } }
+			Parts.Reset(); PartGrids.Reset(); PartPivots.Reset(); GlowColors.Reset();
+			return false;
+		}
+	}
+	bBehemoth = true;
+	AnimUnit = 7.f;
+	// The classic strike stretched a 35 cm neck; this neck runs 56 cm from Neck1 to the head.
+	NeckReachScale = 35.f / 56.f;
+	ShellPart = Get(TEXT("Body")); NeckPart = Get(TEXT("Neck1")); HeadPart = Get(TEXT("Head")); JawPart = Get(TEXT("Jaw")); TailPart = Get(TEXT("Tail1"));
+	TonguePart = Get(TEXT("Tongue"));
+	NeckChain = { Get(TEXT("Neck2")), Get(TEXT("Neck3")), Get(TEXT("Neck4")) };
+	for (const UProceduralMeshComponent* C : NeckChain) { NeckRest.Add(C->GetRelativeLocation()); }
+	for (int32 I = 2; I <= 5; ++I) { if (UProceduralMeshComponent* T = Get(*FString::Printf(TEXT("Tail%d"), I))) { TailChain.Add(T); } }
+	FrontLegs = { Get(TEXT("HipFL")), Get(TEXT("HipFR")) };
+	BackLegs = { Get(TEXT("HipBL")), Get(TEXT("HipBR")) };
+	static const TCHAR* Legs[4] = { TEXT("FL"), TEXT("FR"), TEXT("BL"), TEXT("BR") };
+	for (int32 L = 0; L < 4; ++L)
+	{
+		KneeParts.Add(Get(*FString::Printf(TEXT("Knee%s"), Legs[L])));
+		FootParts.Add(Get(*FString::Printf(TEXT("Foot%s"), Legs[L])));
+		for (int32 C = 1; C <= 6; ++C) { if (UProceduralMeshComponent* Cl = Get(*FString::Printf(TEXT("Claw%s%d"), Legs[L], C))) { ClawParts.Add(Cl); ClawLeg.Add(L); } }
+	}
+	Crystals.Add(Get(TEXT("ShellCrystals")));
+	HeadRest = HeadPart->GetRelativeLocation();
+	TailYaw = 0.f; TailPitch = 0.f;
+	AddCrystalLights();
+	int32 Vox = 0; for (const FCMVoxelGrid& G : PartGrids) { for (const uint8 V : G.Data) { Vox += V != 0; } }
+	UE_LOG(LogCrystal, Log, TEXT("Snapper: Behemoth body, %d parts, %d voxels, built in %.0f ms"), Parts.Num(), Vox, (FPlatformTime::Seconds() - T0) * 1000.0);
+	return true;
+}
+
 void ACMCrystalSnapper::BuildBody()
 {
 	// Voxelized from Matt's 3D model (Tools/voxelize_model.py); the hand-built body below is the fallback.
 	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
+	if (CVarSnapperModel.GetValueOnGameThread() == 1 && BuildBehemoth()) { return; }
 	BodyVoxelSize = 7.f;
 	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("Snapper"), CrystalMaterial);
 	if (M.Contains(TEXT("Shell")) && M.Contains(TEXT("Head")) && M.Contains(TEXT("Jaw")) && M.Contains(TEXT("Neck")) && M.Contains(TEXT("Tail")))
@@ -1054,7 +1105,7 @@ void ACMCrystalSnapper::AddCrystalLights()
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(this, *FString::Printf(TEXT("CrystalLight%d"), I));
 		L->SetupAttachment(Crystals[I]);
-		L->SetRelativeLocation(FVector(0, 0, 4.f * BodyVoxelSize));
+		L->SetRelativeLocation(FVector(0, 0, 4.f * AnimUnit));
 		L->SetIntensityUnits(ELightUnits::Candelas);
 		L->SetIntensity(0.f);
 		L->SetLightColor(CrystalColor());
@@ -1414,7 +1465,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 	if (State == EState::Recover && FMath::FRand() < DeltaSeconds * 14.f)
 	{
 		FCMVoxelParticle P;
-		P.Location = ShellPart->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(6.f, 22.f), FMath::FRandRange(-8.f, 8.f), 18.f) * BodyVoxelSize);
+		P.Location = ShellPart->GetComponentTransform().TransformPosition(FVector(FMath::FRandRange(6.f, 22.f), FMath::FRandRange(-8.f, 8.f), 18.f) * AnimUnit);
 		P.Velocity = FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(70.f, 140.f));
 		P.Color = FLinearColor(0.75f, 0.78f, 0.8f);
 		P.Size = FMath::FRandRange(8.f, 12.f); P.Life = 1.4f; P.FadeStart = 0.3f; P.Gravity = -40.f; P.Grow = 10.f; P.Drag = 0.5f;
@@ -1887,15 +1938,20 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 		C->SetRelativeRotation(FRotator(FMath::FInterpTo(R.Pitch, Target, DeltaSeconds, Interp), Yaw, Roll));
 	};
 	Pitch(ShellPart, ShellPitch);
-	Pitch(NeckPart, NeckPitch);
+	Pitch(NeckPart, bBehemoth ? NeckPitch * 0.4f : NeckPitch);
+	for (UProceduralMeshComponent* N : NeckChain) { Pitch(N, NeckPitch * 0.2f); } // the Behemoth's neck bends along its length
 	Pitch(HeadPart, HeadPitch);
 	Pitch(JawPart, -Jaw);
-	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), HeadRest + FVector(HeadFwd * BodyVoxelSize, 0.f, 0.f), DeltaSeconds, Interp));
+	if (TonguePart) { Pitch(TonguePart, Jaw * 0.3f); } // the tongue lifts a little as the jaw drops
+	HeadPart->SetRelativeLocation(FMath::VInterpTo(HeadPart->GetRelativeLocation(), HeadRest + FVector(HeadFwd * AnimUnit, 0.f, 0.f), DeltaSeconds, Interp));
 	// The neck stretches along its length for the strike; the head is scaled back so only the
 	// neck grows, and it rides out on the end of it.
 	if (State != EState::Strike) { NeckStretch = FMath::FInterpTo(NeckStretch, 1.f, DeltaSeconds, 10.f); }
-	NeckPart->SetRelativeScale3D(FVector(NeckStretch, 1.f, 1.f));
-	HeadPart->SetRelativeScale3D(FVector(1.f / NeckStretch, 1.f, 1.f));
+	{
+		const float Stretch = 1.f + (NeckStretch - 1.f) * NeckReachScale;
+		NeckPart->SetRelativeScale3D(FVector(Stretch, 1.f, 1.f));
+		HeadPart->SetRelativeScale3D(FVector(1.f / Stretch, 1.f, 1.f));
+	}
 
 	// Walking and charging: a heavy, stompy gait. Diagonal leg pairs lift, reach and plant;
 	// the body rocks from one side to the other as the weight lands, and every footfall thuds.
@@ -1908,7 +1964,7 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	if (LegRest.Num() == 0) { for (UProceduralMeshComponent* L : { FrontLegs[0], FrontLegs[1], BackLegs[0], BackLegs[1] }) { LegRest.Add(L ? L->GetRelativeLocation() : FVector::ZeroVector); } }
 	{
 		// A leg swinging forward is lifted off the ground; the planted ones stay down.
-		const float Lift = (bCharging ? 5.f : 3.5f) * BodyVoxelSize * Gait;
+		const float Lift = (bCharging ? 5.f : 3.5f) * AnimUnit * Gait;
 		UProceduralMeshComponent* Legs[4] = { FrontLegs[0], FrontLegs[1], BackLegs[0], BackLegs[1] };
 		const float Sign[4] = { 1.f, -1.f, -1.f, 1.f };
 		for (int32 I = 0; I < 4; ++I)
@@ -1924,6 +1980,20 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 				const float Tip = FMath::Max(0.f, Sign[I] * FMath::Cos(StepPhase)) * 18.f * Gait;
 				Pitch(FootParts[I], -Tip - (I < 2 ? FMath::Max(0.f, FrontLegPitch) * 0.3f : 0.f));
 			}
+			// Behemoth: the knee bends as the leg lifts (the shin swings forward), and planted it
+			// straightens under the weight.
+			if (KneeParts.IsValidIndex(I) && KneeParts[I])
+			{
+				const float Up01 = FMath::Max(0.f, Sign[I] * FMath::Cos(StepPhase)) * Gait;
+				Pitch(KneeParts[I], Up01 * (bCharging ? 30.f : 22.f) + (I < 2 ? -FMath::Max(0.f, FrontLegPitch) * 0.4f : 0.f));
+			}
+		}
+		// The claws curl as their foot lifts and spread flat as it plants.
+		for (int32 C = 0; C < ClawParts.Num(); ++C)
+		{
+			const int32 L = ClawLeg[C];
+			const float Up01 = FMath::Max(0.f, Sign[L] * FMath::Cos(StepPhase)) * Gait;
+			if (ClawParts[C]) { Pitch(ClawParts[C], -Up01 * 20.f); }
 		}
 	}
 	{
@@ -1937,7 +2007,16 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 		CMSfx::PlayAt(this, TEXT("SnapperStep"), Foot, bCharging ? 0.9f : 0.55f, FMath::FRandRange(0.9f, 1.05f), 0.05f);
 		if (Hero && DistToHero() < 1000.f) { Hero->AddCameraShake(bCharging ? 0.3f : 0.15f, 0.18f); }
 	}
-	TailPart->SetRelativeRotation(FRotator(TailPitch, TailYaw + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f));
+	if (bBehemoth)
+	{
+		// Five tail pieces: the sway travels down the tail, each piece a little behind the last.
+		TailPart->SetRelativeRotation(FRotator(TailPitch * 0.4f, TailYaw * 0.5f + FMath::Sin(AnimTime * 1.6f) * 4.f, 0.f));
+		for (int32 I = 0; I < TailChain.Num(); ++I)
+		{
+			if (TailChain[I]) { TailChain[I]->SetRelativeRotation(FRotator(TailPitch * 0.15f, TailYaw * 0.12f + FMath::Sin(AnimTime * 1.6f - (I + 1) * 0.6f) * (4.f + I * 1.5f), 0.f)); }
+		}
+	}
+	else { TailPart->SetRelativeRotation(FRotator(TailPitch, TailYaw + FMath::Sin(AnimTime * 1.6f) * 10.f, 0.f)); }
 	// Panting while it recovers, slow breathing while asleep.
 	// Asleep, the shell rises and falls with deep, slow breaths (bigger while the camera looks).
 	const float SleepBreath = (IntroTime >= 0.f && !bRoared) ? 0.05f : 0.025f;

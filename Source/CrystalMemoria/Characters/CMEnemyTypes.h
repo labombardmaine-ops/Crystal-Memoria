@@ -142,6 +142,10 @@ protected:
 	bool IsEnraged() const { return Health < MaxHealth * 0.5f; }
 	bool IsFromFront(const FCMHit& Hit) const;
 	FVector Forward() const { return FRotator(0, BodyYaw, 0).Vector(); }
+public:
+	/** For tests: which way it faces (world yaw). */
+	float GetFacingYawForTest() const { return BodyYaw + GetActorRotation().Yaw; }
+protected:
 	void StartImpact();
 	void TickEffects(float DeltaSeconds);
 	void HurtHero(float Damage, const FVector& From, float Knockback);
@@ -209,6 +213,22 @@ protected:
 	float EyeGlow = 0.f;
 	float CrystalGlow = 0.1f;
 	FVector HeadRest = FVector::ZeroVector;
+	/** v0.7.8 Behemoth model (cm.Snapper.Model 1): the extra joints its rig has. The first neck and
+	 *  tail pieces are NeckPart / TailPart; the hips are FrontLegs / BackLegs. */
+	bool bBehemoth = false;
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> NeckChain;   // Neck2..Neck4
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> TailChain;   // Tail2..Tail5
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> KneeParts;   // FL FR BL BR
+	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> ClawParts;   // every claw
+	TArray<int32> ClawLeg;                                                         // which leg each claw is on
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> TonguePart;
+	TArray<FVector> NeckRest;
+	/** Centimetres per "voxel" in the animation's offsets (the classic model's 7 cm voxels), so the
+	 *  moves stay the same size whatever the model's own voxel size. */
+	float AnimUnit = 7.f;
+	/** How far the strike's stretch reaches per unit, relative to the classic 35 cm neck. */
+	float NeckReachScale = 1.f;
+	bool BuildBehemoth();
 	/** Cyan lights in the crystal clusters, so their glow spills onto the shell, ground and hero. */
 	UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> CrystalLights;
 	float LightFlash = 0.f;

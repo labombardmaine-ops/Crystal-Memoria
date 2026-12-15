@@ -2078,6 +2078,43 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(3.5f));
 		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction().IsNone(), FString::Printf(TEXT("then back to idle (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); WatchActor = nullptr; if (ACMPuppy* Q = Pup()) { Q->Command(this, ACMPuppy::ECmd::Follow); } return true; });
 	}
+	else if (Which == 23)
+	{
+		// --- v0.7.8 (Meadow): pictures of the Snapper into T23 (tag cm.Test.Tag): asleep, waking with
+		// its roar, then the fight from the game camera; fps during the fight. ---
+		TSharedRef<TWeakObjectPtr<ACMCrystalSnapper>> Boss = MakeShared<TWeakObjectPtr<ACMCrystalSnapper>>();
+		auto Shot23 = [](const FString& N) { IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")); FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T23") / (N + TEXT("_") + (Tg ? Tg->GetString() : FString()) + TEXT(".png"))), false, false); };
+		T->Steps.Add([this, T, Boss](float) {
+			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
+			T->Check(Boss->IsValid(), TEXT("the Snapper is here"));
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f);
+			CMGoto(128, 25); return true; });
+		T->Steps.Add(Wait(1.5f));
+		// Asleep, from in front and a little to the side.
+		T->Steps.Add([this, Boss](float) { if (ACMCrystalSnapper* B = Boss->Get()) { WatchActor = B; const float ArmYaw = B->GetFacingYawForTest() + 180.f + 30.f; WatchYaw = B->GetActorRotation().Yaw + 180.f - ArmYaw; WatchPitch = -18.f; WatchDistance = 900.f; } return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([Shot23](float) { Shot23(TEXT("asleep")); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this](float) { WatchActor = nullptr; return true; });
+		T->Steps.Add([this, Boss](float In) -> bool {
+			if (!Boss->IsValid()) return true;
+			const FVector D = (*Boss)->GetActorLocation() - GetActorLocation();
+			InputRight = 0.f; InputUp = D.Size2D() > 700.f ? 1.f : 0.f;
+			return D.Size2D() <= 700.f || In > 8.f; });
+		// The wake-up scene (its own camera) with the roar, then the fight.
+		TSharedRef<int32> N = MakeShared<int32>(0);
+		T->Steps.Add([this, Shot23, N](float In) -> bool {
+			InputUp = 0.f; Health = MaxHealth;
+			if (In >= *N * 0.5f) { Shot23(FString::Printf(TEXT("wake_%02d"), *N)); ++*N; }
+			return In > 12.f; });
+		T->Steps.Add([this](float) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(4.f, TEXT("snapper_fight")); } return true; });
+		TSharedRef<int32> F = MakeShared<int32>(0);
+		T->Steps.Add([this, Shot23, F](float In) -> bool {
+			Health = MaxHealth;
+			if (In >= *F * 1.f) { Shot23(FString::Printf(TEXT("fight_%02d"), *F)); ++*F; }
+			return In > 10.f; });
+		T->Steps.Add([T](float) { T->Check(true, TEXT("pictures taken")); return true; });
+	}
 	else if (Which == 19)
 	{
 		// --- v0.7.8: the HUD behind the menu, items flying to their buttons, the bag's empty rows. ---
