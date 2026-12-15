@@ -2988,6 +2988,31 @@ void ACMHero::SetSwordSheathed(bool bSheathed)
 	}
 }
 
+void ACMHero::CMWalkWorld(float East, float South, float Seconds)
+{
+	// v0.7.9 (tests): walks in a world direction whatever way the camera is turned, and logs the way.
+	const FVector Want = FVector(East, South, 0.f).GetSafeNormal();
+	const float End = GetWorld()->GetTimeSeconds() + FMath::Max(0.05f, Seconds);
+	TSharedRef<FTimerHandle> H = MakeShared<FTimerHandle>();
+	TSharedRef<float> NextLog = MakeShared<float>(0.f);
+	GetWorldTimerManager().SetTimer(*H, FTimerDelegate::CreateWeakLambda(this, [this, Want, End, H, NextLog]()
+	{
+		const float Now = GetWorld()->GetTimeSeconds();
+		const FVector In = FRotator(0, -(CameraYaw + 90.f), 0).RotateVector(Want);
+		const bool bDone = Now >= End;
+		InputRight = bDone ? 0.f : In.X;
+		InputUp = bDone ? 0.f : -In.Y;
+		if (bDone || Now >= *NextLog)
+		{
+			*NextLog = Now + 2.f;
+			const FVector L = GetActorLocation();
+			const ACMArea* A = ACMArea::Current(this);
+			UE_LOG(LogCrystal, Log, TEXT("CMWalkWorld%s: hero at world tile %.1f %.1f, z %.0f, in %s"), bDone ? TEXT(" done") : TEXT(""), L.X / 100.f, L.Y / 100.f, L.Z, A ? *A->GetMapName() : TEXT("?"));
+		}
+		if (bDone) { GetWorldTimerManager().ClearTimer(*H); }
+	}), 0.05f, true);
+}
+
 void ACMHero::CMWalk(float Right, float Up, float Seconds)
 {
 	InputRight = Right;

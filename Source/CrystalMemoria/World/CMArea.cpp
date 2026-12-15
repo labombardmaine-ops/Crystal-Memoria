@@ -2761,12 +2761,13 @@ void ACMArea::Rebuild()
 
 struct ACMArea::FStreamState
 {
-	enum EStep : uint8 { Data, Sections, Collision, Cooking, Done };
+	enum EStep : uint8 { Data, Sections, SectionsDecor, SectionsWater, Collision, Cooking, Done };
 	struct FSlot
 	{
 		TSharedPtr<FChunkBuild, ESPMode::ThreadSafe> Build;
 		TFuture<void> Task;
-		UProceduralMeshComponent* Mesh = nullptr; // kept alive by ACMArea::ChunkMeshes
+		UProceduralMeshComponent* Mesh = nullptr; // the ground and its collision; kept alive by ACMArea::ChunkMeshes
+		UProceduralMeshComponent* Extra[2] = { nullptr, nullptr }; // decoration, water: meshes of their own, so no one step is long
 		EStep Step = Data;
 		bool bReady = false;                      // collision is in place
 		UBodySetup* SetupBefore = nullptr;
@@ -2964,10 +2965,9 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 	if (!S.Build.IsValid()) { S.Step = FStreamState::Done; return; }
 	FChunkBuild& B = *S.Build;
 	static const TArray<FProcMeshTangent> NoTangents;
-	if (S.Step == FStreamState::Sections)
+	auto NewMesh = [this, &B](bool bCollide)
 	{
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
-		Mesh->bUseAsyncCooking = !bSyncCook;
 		Mesh->SetupAttachment(Root);
 		Mesh->SetRelativeLocation(FVector(B.ChunkTile.X * TileSize, B.ChunkTile.Y * TileSize, 0));
 		Mesh->RegisterComponent();
@@ -2975,30 +2975,44 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 		// triangles are not used: as a trimesh their faces pointed inward for physics, so
 		// characters sank through the surface and stood about a meter inside the ground.
 		Mesh->bUseComplexAsSimpleCollision = false;
-		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-		if (!B.SolidMesh.IsEmpty())
-		{
-			Mesh->CreateMeshSection_LinearColor(SecSolid, B.SolidMesh.Vertices, B.SolidMesh.Triangles, B.SolidMesh.Normals,
-				B.SolidMesh.UVs, B.SolidMesh.Colors, NoTangents, false);
-		}
-		if (!B.DecorMesh.IsEmpty())
-		{
-			Mesh->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
-				B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
-		}
-		if (VoxelMaterial)
-		{
-			for (int32 Sec = 0; Sec < Mesh->GetNumSections(); ++Sec) { Mesh->SetMaterial(Sec, VoxelMaterial); }
-		}
-		if (!B.WaterMesh.IsEmpty())
-		{
-			Mesh->CreateMeshSection_LinearColor(SecWater, B.WaterMesh.Vertices, B.WaterMesh.Triangles, B.WaterMesh.Normals,
-				B.WaterMesh.UVs, B.WaterMesh.Colors, NoTangents, false);
-			Mesh->SetMaterial(SecWater, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
-		}
+		if (bCollide) { Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName); }
+		else { Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
 		Mesh->SetCastShadow(true);
 		ChunkMeshes.Add(Mesh);
-		S.Mesh = Mesh;
+		return Mesh;
+	};
+	if (S.Step == FStreamState::Sections)
+	{
+		S.Mesh = NewMesh(true);
+		S.Mesh->bUseAsyncCooking = !bSyncCook;
+		if (!B.SolidMesh.IsEmpty())
+		{
+			S.Mesh->CreateMeshSection_LinearColor(SecSolid, B.SolidMesh.Vertices, B.SolidMesh.Triangles, B.SolidMesh.Normals,
+				B.SolidMesh.UVs, B.SolidMesh.Colors, NoTangents, false);
+			if (VoxelMaterial) { S.Mesh->SetMaterial(SecSolid, VoxelMaterial); }
+		}
+		S.Step = FStreamState::SectionsDecor;
+	}
+	else if (S.Step == FStreamState::SectionsDecor)
+	{
+		if (!B.DecorMesh.IsEmpty())
+		{
+			S.Extra[0] = NewMesh(false);
+			S.Extra[0]->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
+				B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
+			if (VoxelMaterial) { S.Extra[0]->SetMaterial(SecDecor, VoxelMaterial); }
+		}
+		S.Step = FStreamState::SectionsWater;
+	}
+	else if (S.Step == FStreamState::SectionsWater)
+	{
+		if (!B.WaterMesh.IsEmpty())
+		{
+			S.Extra[1] = NewMesh(false);
+			S.Extra[1]->CreateMeshSection_LinearColor(SecWater, B.WaterMesh.Vertices, B.WaterMesh.Triangles, B.WaterMesh.Normals,
+				B.WaterMesh.UVs, B.WaterMesh.Colors, NoTangents, false);
+			S.Extra[1]->SetMaterial(SecWater, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
+		}
 		S.Step = FStreamState::Collision;
 	}
 	else if (S.Step == FStreamState::Collision)
@@ -3029,6 +3043,7 @@ void ACMArea::UpdateStreaming(const FVector& FocusLoc)
 		if (S.Mesh && Removed >= 2) continue; // a couple a frame
 		if (S.Task.IsValid() && !S.Task.IsReady()) { St.Orphans.Add(MoveTemp(S.Task)); }
 		if (S.Mesh) { ChunkMeshes.RemoveSingleSwap(S.Mesh); S.Mesh->DestroyComponent(); ++Removed; }
+		for (UProceduralMeshComponent* E : S.Extra) { if (E) { ChunkMeshes.RemoveSingleSwap(E); E->DestroyComponent(); } }
 		It.RemoveCurrent();
 	}
 	St.Orphans.RemoveAllSwap([](const TFuture<void>& F) { return !F.IsValid() || F.IsReady(); });
@@ -3104,7 +3119,7 @@ void ACMArea::UpdateStreaming(const FVector& FocusLoc)
 		}
 		if (!Best) break;
 		const double S0 = FPlatformTime::Seconds();
-		const bool bMeshStep = Best->Step == FStreamState::Sections;
+		const bool bMeshStep = Best->Step != FStreamState::Collision;
 		StepChunk(BestC, false);
 		const double Now = FPlatformTime::Seconds();
 		St.WorstStepMs = FMath::Max(St.WorstStepMs, (Now - S0) * 1000.0);

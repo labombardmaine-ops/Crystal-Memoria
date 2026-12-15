@@ -269,6 +269,8 @@ public:
 	UFUNCTION(Exec) void CMPress(int32 Slot) { OnSlot(Slot, true); OnSlot(Slot, false); }
 	/** Test helper: holds the move input (camera-relative) for a number of seconds. */
 	UFUNCTION(Exec) void CMWalk(float Right, float Up, float Seconds);
+	/** v0.7.9 test helper: walks in a world direction (east, south) for a number of seconds, logging the way. */
+	UFUNCTION(Exec) void CMWalkWorld(float East, float South, float Seconds);
 	/** Test run for v0.7.1: 1 the lantern flow, 2 the bag rows, 3 walking the big pier. Logs "T071" PASS/FAIL lines. */
 	UFUNCTION(Exec) void CMTest071(int32 Which);
 	UFUNCTION(Exec) void CMDodge() { OnDodge(FInputActionValue()); }
