@@ -16,6 +16,9 @@
 #include "RenderUtils.h"
 #include "Game/CMMenu.h"
 #include "Game/CMUIKit.h"
+#include "Game/CMSfx.h"
+#include "Game/CMGameInstance.h"
+#include "Misc/App.h"
 
 namespace
 {
@@ -261,7 +264,7 @@ void ACMHUD::DrawPoly(const TArray<FVector2D>& Pts, const FLinearColor& Color)
 	{
 		FCanvasUVTri T;
 		T.V0_Pos = Pts[0]; T.V1_Pos = Pts[I]; T.V2_Pos = Pts[I + 1];
-		T.V0_Color = T.V1_Color = T.V2_Color = Color;
+		T.V0_Color = T.V1_Color = T.V2_Color = Color * FLinearColor(1, 1, 1, HudAlpha);
 		Tris.Add(T);
 	}
 	FCanvasTriangleItem Item(Tris, GWhiteTexture);
@@ -275,7 +278,7 @@ void ACMHUD::DrawOutline(const TArray<FVector2D>& Pts, const FLinearColor& Color
 	{
 		const FVector2D& A = Pts[I];
 		const FVector2D& B = Pts[(I + 1) % Pts.Num()];
-		DrawLine(A.X, A.Y, B.X, B.Y, Color, Thickness);
+		HLine(A.X, A.Y, B.X, B.Y, Color, Thickness);
 	}
 }
 
@@ -298,7 +301,7 @@ void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor
 		const float A0 = I * 2.f * PI / Segments, A1 = (I + 1) * 2.f * PI / Segments;
 		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
 		FCanvasUVTri T;
-		T.V0_Color = T.V1_Color = T.V2_Color = Color;
+		T.V0_Color = T.V1_Color = T.V2_Color = Color * FLinearColor(1, 1, 1, HudAlpha);
 		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D0 * R1; T.V2_Pos = C + D1 * R1; Tris.Add(T);
 		T.V0_Pos = C + D0 * R0; T.V1_Pos = C + D1 * R1; T.V2_Pos = C + D1 * R0; Tris.Add(T);
 	}
@@ -321,17 +324,17 @@ void ACMHUD::DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray
 				const float L = 0.25f + 0.45f * Col.GetLuminance();
 				Col = FLinearColor(L, L, L, 0.75f);
 			}
-			DrawRect(Col, X + C * Pixel, Y + R * Pixel, Pixel, Pixel);
+			HRect(Col, X + C * Pixel, Y + R * Pixel, Pixel, Pixel);
 		}
 }
 
 void ACMHUD::DrawPanel(float X, float Y, float W, float H)
 {
-	DrawRect(PanelColor, X, Y, W, H);
-	DrawRect(EdgeColor, X, Y, W, 2.f);
-	DrawRect(EdgeColor, X, Y + H - 2.f, W, 2.f);
-	DrawRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X, Y, 2.f, H);
-	DrawRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X + W - 2.f, Y, 2.f, H);
+	HRect(PanelColor, X, Y, W, H);
+	HRect(EdgeColor, X, Y, W, 2.f);
+	HRect(EdgeColor, X, Y + H - 2.f, W, 2.f);
+	HRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X, Y, 2.f, H);
+	HRect(EdgeColor * FLinearColor(1, 1, 1, 0.5f), X + W - 2.f, Y, 2.f, H);
 }
 
 void ACMHUD::DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull)
@@ -347,22 +350,22 @@ void ACMHUD::DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull)
 		const float RowFromBottom = (Rows - R - 0.5f) / Rows;
 		FLinearColor C = RowFromBottom <= Fill ? CrystalOn : CrystalOff;
 		if (bFull) { C = FLinearColor::LerpUsingHSV(CrystalOn, FLinearColor::White, 0.4f + 0.4f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 12.f)); }
-		DrawRect(FLinearColor(0, 0, 0, 0.6f), CX - W * 0.5f - 1.f, Y - 0.5f, W + 2.f, RowH + 1.f);
-		DrawRect(C, CX - W * 0.5f, Y, W, RowH);
+		HRect(FLinearColor(0, 0, 0, 0.6f), CX - W * 0.5f - 1.f, Y - 0.5f, W + 2.f, RowH + 1.f);
+		HRect(C, CX - W * 0.5f, Y, W, RowH);
 	}
 }
 
 void ACMHUD::DrawTextShadow(const FString& Text, float X, float Y, const FLinearColor& Color, UFont* Font, float Scale)
 {
-	DrawText(Text, FLinearColor(0, 0, 0, Color.A * 0.8f), X + 2.f, Y + 2.f, Font, Scale);
-	DrawText(Text, Color, X, Y, Font, Scale);
+	HText(Text, FLinearColor(0, 0, 0, Color.A * 0.8f), X + 2.f, Y + 2.f, Font, Scale);
+	HText(Text, Color, X, Y, Font, Scale);
 }
 
 void ACMHUD::DrawTextBold(const FString& Text, float X, float Y, const FLinearColor& Color, UFont* Font, float Scale)
 {
-	DrawText(Text, FLinearColor(0, 0, 0, Color.A * 0.85f), X + 2.f, Y + 2.f, Font, Scale);
-	DrawText(Text, Color, X, Y, Font, Scale);
-	DrawText(Text, Color, X + 1.f, Y, Font, Scale);
+	HText(Text, FLinearColor(0, 0, 0, Color.A * 0.85f), X + 2.f, Y + 2.f, Font, Scale);
+	HText(Text, Color, X, Y, Font, Scale);
+	HText(Text, Color, X + 1.f, Y, Font, Scale);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -456,7 +459,7 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 			const FVector2D& A = Surface[K];
 			const FVector2D& B = Surface[K + 1];
 			const float Inset = FMath::Abs(A.X - CX) > HalfW * 0.88f || FMath::Abs(B.X - CX) > HalfW * 0.88f;
-			if (!Inset && A.Y > FullY - 7.f * UI && B.Y > FullY - 7.f * UI) { DrawLine(A.X, A.Y, B.X, B.Y, Shine, 2.f * UI); }
+			if (!Inset && A.Y > FullY - 7.f * UI && B.Y > FullY - 7.f * UI) { HLine(A.X, A.Y, B.X, B.Y, Shine, 2.f * UI); }
 		}
 
 		// Rising bubbles (hearts in HP, round in MP, none in ST).
@@ -510,7 +513,7 @@ void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 	DrawDisc(Coin + FVector2D(2.f, 2.f), R, FLinearColor(0, 0, 0, 0.5f));
 	DrawDisc(Coin, R, FLinearColor(0.62f, 0.4f, 0.06f));
 	DrawDisc(Coin, R * 0.8f, FLinearColor(1.f, 0.78f, 0.2f));
-	DrawRect(FLinearColor(0.72f, 0.48f, 0.08f), Coin.X - R * 0.16f, Coin.Y - R * 0.45f, R * 0.32f, R * 0.9f);
+	HRect(FLinearColor(0.72f, 0.48f, 0.08f), Coin.X - R * 0.16f, Coin.Y - R * 0.45f, R * 0.32f, R * 0.9f);
 	DrawDisc(Coin + FVector2D(-R * 0.38f, -R * 0.38f), R * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12);
 	const FString GoldText = FString::Printf(TEXT("%04d"), FMath::Clamp(Hero->Gold, 0, 9999));
 	float TW = 0.f, TH = 0.f;
@@ -546,11 +549,12 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Ability);
 		const bool bGray = !St.bKnown || !St.bUsable;
 		const FVector2D S = C + Dirs[I] * D;
+		SlotPos[Binds[I]] = S; SlotHalf[Binds[I]] = R * 0.75f;
 		const TArray<FVector2D> Diamond = { S + FVector2D(0, -R), S + FVector2D(R, 0), S + FVector2D(0, R), S + FVector2D(-R, 0) };
 
 		DrawPoly(Diamond, FLinearColor(0.03f, 0.05f, 0.09f, 0.68f));
 		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(R * 0.075f));
-		if (!Ability.IsNone())
+		if (!Ability.IsNone() && !IsAssigning(Binds[I]))
 		{
 			const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
 			DrawPixelIcon(Ability, IconPos.X, IconPos.Y, Pixel, bGray);
@@ -599,13 +603,14 @@ void ACMHUD::DrawDPad(const ACMHero* Hero, const FVector2D& Center, float UI)
 	for (int32 I = 0; I < 4; ++I)
 	{
 		const FVector2D S = Center + Dirs[I] * Gap;
+		SlotPos[Binds[I]] = S; SlotHalf[Binds[I]] = Cell * 0.5f;
 		const FName Ability = Hero->GetBinding(Binds[I]);
 		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Ability);
 		const bool bGray = Ability.IsNone() || !St.bKnown || !St.bUsable;
 		const TArray<FVector2D> Box = { S + FVector2D(-Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, Cell * 0.5f), S + FVector2D(-Cell * 0.5f, Cell * 0.5f) };
 		DrawPoly(Box, FLinearColor(0.03f, 0.05f, 0.09f, Ability.IsNone() ? 0.4f : 0.68f));
 		DrawOutline(Box, Outline * FLinearColor(1, 1, 1, Ability.IsNone() ? 0.4f : 0.85f), 1.5f * UI);
-		if (!Ability.IsNone())
+		if (!Ability.IsNone() && !IsAssigning(Binds[I]))
 		{
 			const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(Cell / 15.f));
 			DrawPixelIcon(Ability, S.X - 6.f * Pixel, S.Y - 6.f * Pixel, Pixel, bGray);
@@ -830,11 +835,11 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 				FCanvasUVTri A0, A1;
 				A0.V0_Pos = P0; A0.V1_Pos = P1; A0.V2_Pos = P2;
 				A1.V0_Pos = P0; A1.V1_Pos = P2; A1.V2_Pos = P3;
-				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Col;
+				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Col * FLinearColor(1, 1, 1, HudAlpha);
 				Tris.Add(A0); Tris.Add(A1);
 			}
 		FCanvasTriangleItem Item(Tris, GWhiteTexture);
-		Item.BlendMode = SE_BLEND_Opaque;
+		Item.BlendMode = HudAlpha < 0.999f ? SE_BLEND_Translucent : SE_BLEND_Opaque;
 		Canvas->DrawItem(Item);
 	}
 
@@ -899,10 +904,15 @@ void ACMHUD::DrawHUD()
 	if (!Canvas) return;
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 
-	// Full menus replace the HUD (the game behind them is blurred).
+	ACMHero* MenuHero = Cast<ACMHero>(GetOwningPawn());
+	if (MenuHero) { TickAssignments(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f)); }
+	// Full menus draw over the game. v0.7.8: the HUD stays on screen behind them (not on the title
+	// screens), a little dimmed, so assignments can be seen landing in their slots.
 	if (Menu && Menu->IsOpen())
 	{
+		if (MenuHero && !Menu->IsTitle() && !MenuHero->bCutsceneLock) { DrawHudWidgets(MenuHero, UI, 0.9f); }
 		Menu->Draw(Canvas);
+		if (MenuHero && !Menu->IsTitle()) { DrawAssignments(UI); }
 		return;
 	}
 	// The Hero Animation Stage replaces the game HUD with its own overlay.
@@ -952,21 +962,18 @@ void ACMHUD::DrawHUD()
 	}
 	if (Hero && Letterbox < 0.5f)
 	{
-		// HP, MP and ST vials, bottom left. Each vial's height follows its maximum, so a hero with
-		// more HP than MP has a taller HP vial.
-		const float HW = 26.f * UI;
-		const float Bottom = Canvas->ClipY - 62.f * UI;
-		auto VialH = [&](float Max) { return Canvas->ClipY * FMath::Clamp(0.08f + Max * 0.0035f, 0.14f, 0.38f); };
-		const float X1 = 30.f * UI + HW, X2 = X1 + 2.f * HW + 18.f * UI, X3 = X2 + 2.f * HW + 18.f * UI;
-		DrawVial(0, X1, Bottom - VialH(Hero->MaxHealth), Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
-		DrawVial(1, X2, Bottom - VialH(Hero->MaxMP), Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
-		DrawVial(2, X3, Bottom - VialH(Hero->MaxStamina), Bottom, HW, Hero->Stamina / FMath::Max(1.f, Hero->MaxStamina), STLiquid, TEXT("ST"), UI);
-		DrawCounters(Hero, X3 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
-
-		DrawActionWheel(Hero, UI);
-		DrawMinimap(Hero, UI);
-		DrawClock(UI);
+		// v0.7.8: Options > HUD display. On: always. Off: hidden (prompts, messages, dialogue and
+		// menus still show). Dynamic: fades out after a few quiet seconds, back in when it matters.
+		const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		const int32 Mode = GI ? GI->HudMode : 0;
+		TrackActivity(Hero);
+		const double NowT = GetWorld()->GetRealTimeSeconds();
+		const float Want = Mode == 1 ? 0.f : Mode == 2 ? ((NowT - LastActivity) < 4.0 ? 1.f : 0.f) : 1.f;
+		const float Dtr = FMath::Min((float)FApp::GetDeltaTime(), 0.05f);
+		HudShown = FMath::FInterpConstantTo(HudShown, Want, Dtr, Want > HudShown ? 6.f : 1.1f); // quick in, gentle out
+		if (HudShown > 0.002f) { DrawHudWidgets(Hero, UI, FMath::SmoothStep(0.f, 1.f, HudShown)); }
 	}
+	if (Hero) { DrawAssignments(UI); }
 
 	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
 	if (Kit) { Kit->Begin(Canvas); }
@@ -1009,6 +1016,139 @@ void ACMHUD::DrawHUD()
 	if (Hero && Kit) { DrawInteractPrompt(Hero, Kit, UI); }
 	if (GM && Kit) { DrawBubbles(GM, Kit, UI); }
 	// (The controls list lives in Options > Controls; nothing is printed over the game.)
+}
+
+void ACMHUD::DrawHudWidgets(ACMHero* Hero, float UI, float Alpha)
+{
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	HudAlpha = Alpha;
+	UCMUIKit::AlphaMul = Alpha;
+	// HP, MP and ST vials, bottom left. Each vial's height follows its maximum, so a hero with
+	// more HP than MP has a taller HP vial.
+	const float HW = 26.f * UI;
+	const float Bottom = Canvas->ClipY - 62.f * UI;
+	auto VialH = [&](float Max) { return Canvas->ClipY * FMath::Clamp(0.08f + Max * 0.0035f, 0.14f, 0.38f); };
+	const float X1 = 30.f * UI + HW, X2 = X1 + 2.f * HW + 18.f * UI, X3 = X2 + 2.f * HW + 18.f * UI;
+	DrawVial(0, X1, Bottom - VialH(Hero->MaxHealth), Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
+	DrawVial(1, X2, Bottom - VialH(Hero->MaxMP), Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
+	DrawVial(2, X3, Bottom - VialH(Hero->MaxStamina), Bottom, HW, Hero->Stamina / FMath::Max(1.f, Hero->MaxStamina), STLiquid, TEXT("ST"), UI);
+	DrawCounters(Hero, X3 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
+	DrawActionWheel(Hero, UI);
+	DrawMinimap(Hero, UI);
+	DrawClock(UI);
+	HudAlpha = 1.f;
+	UCMUIKit::AlphaMul = 1.f;
+	if (Kit) { Kit->Begin(Canvas); }
+}
+
+void ACMHUD::TrackActivity(const ACMHero* Hero)
+{
+	// A signature of everything the HUD shows; any change, a fight nearby, or the shield, charge or
+	// lock-on in use keeps it on screen. Stamina is rounded so a full bar idling does not count.
+	uint32 H = 0;
+	auto Mix = [&H](int32 V) { H = HashCombineFast(H, GetTypeHash(V)); };
+	Mix(FMath::RoundToInt(Hero->Health * 4.f)); Mix(FMath::RoundToInt(Hero->MP * 4.f)); Mix(FMath::RoundToInt(Hero->Stamina));
+	Mix(Hero->Arrows); Mix(Hero->Potions); Mix(Hero->Herbs); Mix(Hero->Gold); Mix(Hero->Shards);
+	for (int32 I = 0; I < ACMHero::NumBinds; ++I) { H = HashCombineFast(H, GetTypeHash(Hero->GetBinding(I))); }
+	bool bBusy = Hero->GetLockTarget() != nullptr || Hero->GetChargeProgress() > 0.f || Hero->IsBlocking();
+	if (!bBusy)
+	{
+		for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && FVector::DistSquared(It->GetActorLocation(), Hero->GetActorLocation()) < FMath::Square(1200.f)) { bBusy = true; break; }
+		}
+	}
+	if (H != LastSignature || bBusy) { LastActivity = GetWorld()->GetRealTimeSeconds(); }
+	LastSignature = H;
+}
+
+void ACMHUD::TickAssignments(const ACMHero* Hero, float Dt)
+{
+	for (int32 I = 0; I < ACMHero::NumBinds && I < 8; ++I)
+	{
+		const FName Now = Hero->GetBinding(I);
+		if (ShownBind[I] != Now)
+		{
+			// Something new on this button: it flies in from the menu box it came from.
+			if (!Now.IsNone() && Menu && Menu->IsOpen() && !Menu->IsTitle())
+			{
+				FAssignFX& F = Assign[I];
+				F.T = 0.f;
+				F.Icon = Now;
+				F.Old = ShownBind[I];
+				F.From = Menu->AssignSource.X >= 0.f ? Menu->AssignSource : FVector2D(Canvas ? Canvas->ClipX * 0.5f : 800.f, Canvas ? Canvas->ClipY * 0.5f : 450.f);
+				LastActivity = GetWorld()->GetRealTimeSeconds();
+			}
+			ShownBind[I] = Now;
+		}
+		if (Assign[I].T >= 0.f)
+		{
+			const float Before = Assign[I].T;
+			Assign[I].T += Dt;
+			if (Before < AssignTime && Assign[I].T >= AssignTime) { CMSfx::Play(this, TEXT("UIConfirm"), 0.3f, 1.6f, 0.03f); } // a soft click as it lands
+			if (Assign[I].T > AssignTime + 0.3f) { Assign[I].T = -1.f; }
+		}
+	}
+}
+
+void ACMHUD::DrawAssignments(float UI)
+{
+	if (!Canvas) return;
+	for (int32 I = 0; I < 8; ++I)
+	{
+		const FAssignFX& F = Assign[I];
+		if (F.T < 0.f || SlotHalf[I] <= 0.f) continue;
+		const FVector2D To = SlotPos[I];
+		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(SlotHalf[I] * 0.16f));
+		// The old one is pushed out: it drops and fades over the first part.
+		if (!F.Old.IsNone() && F.T < 0.2f)
+		{
+			const float K = F.T / 0.2f;
+			HudAlpha = 1.f - K;
+			DrawPixelIcon(F.Old, To.X - 6.f * Pixel, To.Y - 6.f * Pixel + K * SlotHalf[I], Pixel, true);
+			HudAlpha = 1.f;
+		}
+		auto PosAt = [&](float P) -> TPair<FVector2D, float>
+		{
+			P = FMath::Clamp(P, 0.f, 1.f);
+			// Back-out easing: overshoots the slot a little and settles.
+			const float C1 = 1.70158f, C3 = C1 + 1.f;
+			const float E = 1.f + C3 * FMath::Pow(P - 1.f, 3.f) + C1 * FMath::Pow(P - 1.f, 2.f);
+			const FVector2D Pos = FMath::Lerp(F.From, To, E);
+			const float Scale = FMath::Lerp(2.2f, 1.f, E); // zooms in from big to the slot's size
+			return TPair<FVector2D, float>(Pos, Scale);
+		};
+		const float P = F.T / AssignTime;
+		if (P < 1.f)
+		{
+			// After-images trailing behind, fainter and smaller.
+			for (int32 K = 4; K >= 1; --K)
+			{
+				const auto Q = PosAt(P - K * 0.07f);
+				const float Px = Pixel * Q.Value;
+				HudAlpha = 0.45f * (1.f - K / 5.f);
+				DrawPixelIcon(F.Icon, Q.Key.X - 6.f * Px, Q.Key.Y - 6.f * Px, Px, false);
+			}
+			HudAlpha = 1.f;
+		}
+		const auto Q = PosAt(P);
+		const float Px = Pixel * (P < 1.f ? Q.Value : 1.f);
+		DrawPixelIcon(F.Icon, Q.Key.X - 6.f * Px, Q.Key.Y - 6.f * Px, Px, false);
+		// Landing: a flash ring and four sparkles.
+		if (P >= 1.f)
+		{
+			const float L = FMath::Clamp((F.T - AssignTime) / 0.3f, 0.f, 1.f);
+			const float RR = SlotHalf[I] * (1.f + 0.8f * L);
+			DrawRing(To, RR - 3.f * UI, RR, FLinearColor(0.85f, 1.f, 1.f, 0.8f * (1.f - L)), 32);
+			for (int32 K = 0; K < 4; ++K)
+			{
+				const float A = K * PI * 0.5f + PI * 0.25f;
+				const FVector2D SP = To + FVector2D(FMath::Cos(A), FMath::Sin(A)) * (SlotHalf[I] * (0.9f + 0.9f * L));
+				const float SR = (6.f - 4.f * L) * UI;
+				DrawPoly({ SP + FVector2D(0, -SR), SP + FVector2D(SR * 0.4f, 0), SP + FVector2D(0, SR), SP + FVector2D(-SR * 0.4f, 0) }, FLinearColor(1.f, 0.95f, 0.7f, 1.f - L));
+			}
+		}
+	}
 }
 
 void ACMHUD::DrawInteractPrompt(const ACMHero* Hero, UCMUIKit* Kit, float UI)

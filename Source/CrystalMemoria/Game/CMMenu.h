@@ -45,6 +45,7 @@ public:
 	bool IsOpen() const { return Screen != ECMScreen::None; }
 	bool IsTitle() const { return Screen == ECMScreen::Title || Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions; }
 	UCMUIKit* GetKit() const { return Kit; }
+	FName GetFocusForTest() const { return Focus; }
 
 	void OpenTitle();
 	void OpenPause(int32 Tab = 0);
@@ -64,6 +65,7 @@ public:
 	void DevUpdateView(int32 View);
 	/** Dev: open Options (title screen or pause menu, whichever applies) and focus a widget by id. */
 	void DevOptions(FName FocusId);
+	void DrawControllerPicture(float X, float Y, float W, float H);
 	FName DevFocus;
 	/** Dev/test: fill every bag row to ten boxes with repeats; read the focus and the shop's note. */
 	int32 DevBagFill = 0;
@@ -128,6 +130,11 @@ private:
 	FString LevelUpHeading;
 	/** Equipment tab: the skill or item waiting for a button (after Confirm on it). */
 	FName BindPick;
+public:
+	/** v0.7.8: the screen point an equipment assignment flies from (the picked or focused box). */
+	FVector2D AssignSource = FVector2D(-1.f, -1.f);
+private:
+	FVector2D PickCenter = FVector2D(-1.f, -1.f), FocusCellCenter = FVector2D(-1.f, -1.f);
 	/** With BindPick == Sword: the blade picked in the Swords row. */
 	FName BindPickBlade;
 	/** Bag cells drawn this frame: what each puts on a button, and which blade (Swords row). */
@@ -148,6 +155,10 @@ private:
 	/** The full list of keyboard / mouse and gamepad bindings (Options > Controls). */
 	void DrawControls(float X, float Y, float W, float H);
 	bool bShowControls = false;
+	/** v0.7.8: the options list scrolls; the first row in view. */
+	int32 OptFirstRow = 0;
+	/** v0.7.8: the Controls screen shows the controller picture (true) or the full list. */
+	bool bControlsPad = true;
 	void DrawConfirm();
 	/** Asks to confirm, then fades out and reloads the start town with the title screen open. */
 	void ReturnToTitle();

@@ -2856,7 +2856,7 @@ void ACMArea::UpdateWaterSound()
 	if (!Hero) return;
 	const FIntPoint C = WorldToTile(Hero->GetActorLocation());
 	int32 Best = MAX_int32;
-	FIntPoint BestT;
+	FIntPoint BestT(0, 0);
 	for (int32 DY = -8; DY <= 8; ++DY)
 		for (int32 DX = -8; DX <= 8; ++DX)
 		{

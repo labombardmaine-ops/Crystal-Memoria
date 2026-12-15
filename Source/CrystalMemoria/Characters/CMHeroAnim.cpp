@@ -200,7 +200,7 @@ void ACMHero::ApplyFaceVisibility(const TMap<FName, FBonePose>& Pose)
 {
 	if (FaceParts.Num() == 0) return;
 	// The face only shows over the skinned body (the classic voxel head has its own painted face).
-	bFaceOn = SkelBody && SkelBody->IsShown();
+	bFaceOn = SkelBody && SkelBody->IsBodyShown();
 	const bool bBlink = BlinkLeft > 0.f;
 	for (const FFacePart& F : FaceParts)
 	{

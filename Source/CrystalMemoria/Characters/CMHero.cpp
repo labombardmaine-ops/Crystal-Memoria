@@ -742,6 +742,7 @@ void ACMHero::CreateInput()
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
 	BlockAction = MakeAction(TEXT("IA_Block"), EInputActionValueType::Boolean);
+	LockHoldAction = MakeAction(TEXT("IA_LockHold"), EInputActionValueType::Boolean);
 
 	InputContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Hero"));
 	auto Map = [this](UInputAction* A, const FKey& Key, bool bNegate = false, bool bDeadZone = false)
@@ -789,6 +790,8 @@ void ACMHero::CreateInput()
 	Map(InteractAction, EKeys::E);
 	// Shield: L2 / left trigger, Left Ctrl, or the mouse thumb button (middle mouse orbits the camera).
 	Map(BlockAction, EKeys::Gamepad_LeftTrigger); Map(BlockAction, EKeys::LeftControl); Map(BlockAction, EKeys::ThumbMouseButton);
+	// Hold-to-lock-on (Options > Lock-on: Hold): L1 / left bumper, Left Alt, or the second thumb button.
+	Map(LockHoldAction, EKeys::Gamepad_LeftShoulder); Map(LockHoldAction, EKeys::LeftAlt); Map(LockHoldAction, EKeys::ThumbMouseButton2);
 }
 
 void ACMHero::PawnClientRestart()
@@ -839,6 +842,8 @@ void ACMHero::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	EIC->BindAction(InteractAction, ETriggerEvent::Started, this, &ACMHero::OnInteract);
 	EIC->BindAction(BlockAction, ETriggerEvent::Started, this, &ACMHero::OnBlockPressed);
 	EIC->BindAction(BlockAction, ETriggerEvent::Completed, this, &ACMHero::OnBlockReleased);
+	EIC->BindActionValueLambda(LockHoldAction, ETriggerEvent::Started, [this](const FInputActionValue&) { bLockHeld = true; });
+	EIC->BindActionValueLambda(LockHoldAction, ETriggerEvent::Completed, [this](const FInputActionValue&) { bLockHeld = false; });
 }
 
 bool ACMHero::IsInDialogue() const

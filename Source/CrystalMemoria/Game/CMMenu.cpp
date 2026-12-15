@@ -37,6 +37,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/App.h"
+#include "HAL/PlatformApplicationMisc.h"
+
+static TAutoConsoleVariable<int32> CVarMenuMouseHover(TEXT("cm.Menu.MouseHover"), 1, TEXT("1: the mouse pointer moves the menu focus (only while the game window is in front). 0: off (automated test runs)."));
 
 /** Minimap tile colors (CMHUD.cpp), shared with the world map. */
 FLinearColor CMMapTileColor(TCHAR T, int32 Height, int32 X, int32 Y);
@@ -666,6 +669,10 @@ void UCMMenu::Draw(UCanvas* Canvas)
 		}
 	}
 	else if (bMouseValid) { bHoverArmed = true; }
+	// v0.7.8: only while the game is the window in front (with "Controller in background" on, a
+	// mouse moving over other windows no longer moves the menu's focus), and not in automated runs.
+	const bool bHoverOk = CVarMenuMouseHover.GetValueOnGameThread() != 0 && FPlatformApplicationMisc::IsThisApplicationForeground();
+	if (!bHoverOk) { Hovered = NAME_None; }
 	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
 	if (!DevFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DevFocus; })) { Focus = DevFocus; DevFocus = NAME_None; }
 	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
@@ -1269,7 +1276,10 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float BagY = Y + SH + SG;
 	const float Cell = 72.f * S, CG = 10.f * S, RowGap = 10.f * S;
 	const float SepH = 40.f * S;                       // the divider and label before the second group
-	const float BagH = 54.f * S + 4.f * (Cell + RowGap) + SepH + 6.f * S;
+	// v0.7.8: the Items tab always shows three full lines of item boxes and two of key items, so
+	// it is one line taller than the Equipment tab (the description panel below gives way).
+	const int32 BagLines = bItemsTab ? 5 : 4;
+	const float BagH = 54.f * S + BagLines * (Cell + RowGap) + SepH + 6.f * S;
 	Kit->Glass(RX, BagY, RW, BagH, Appear);
 	Kit->Text(bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const bool bPadUI = Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad();
@@ -1292,7 +1302,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const TArray<FName>& Inv = Hero->GetInventory();
 	const int32 SwordBind = Hero->FindBinding(TEXT("Sword"));
 	struct FCellEntry { FName Item; FName Ability; };
-	// Row ids: 0 swords, 1 armor, 2 shields, 3 tools (Equipment tab); 4 items, 5 key items (Items tab).
+	// Row ids: 0 swords, 1 armor, 2 shields, 3 tools (Equipment tab); 4, 6, 7 items and 5, 8 key
+	// items (Items tab: three lines of items, two of key items).
 	auto DrawRow = [&](int32 Row, float RY, const TCHAR* Label, const TArray<FCellEntry>& Entries)
 	{
 		Kit->Text(Label, RX + 24.f * S, RY + (Cell - 8.f * Px2) * 0.5f, Px2, Fade(UCMUIKit::TextDim));
@@ -1312,7 +1323,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const bool bPicked = !E.Ability.IsNone() && BindPick == E.Ability && (Row != 0 || BindPickBlade == E.Item);
 			Kit->Glass(CXp, RY, Cell, Cell, Appear * 0.88f, bPicked ? 1.f : F, 8.f * S);
 			const FCMItemDef* Def = E.Item.IsNone() ? nullptr : CMItems::Find(E.Item);
-			const bool bKey = Row == 5;
+			const bool bKey = Row == 5 || Row == 8;
 			if (!E.Ability.IsNone() && !bKey) { CellAbility.Add(Id, E.Ability); }
 			if (Row == 0 && Def) { CellBlade.Add(Id, E.Item); }
 			const FName IconName = Def ? Def->Icon : E.Ability;
@@ -1332,6 +1343,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
 			if (IsFocused(Id))
 			{
+				FocusCellCenter = FVector2D(CXp + Cell * 0.5f, RY + Cell * 0.5f);
 				if (Def) { FocusedItem = Def; }
 				if (Row >= 3) { FocusedSkill = E.Ability; }
 			}
@@ -1340,7 +1352,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 				Activated = NAME_None;
 				if (Row <= 2 && Def) { Hero->Equip(Def->Id); PlayUI(TEXT("UIConfirm")); } // swords, armor, shields: confirm wears it
 				else if (bKey) { PlayUI(TEXT("UIError")); } // key items: nothing to bind
-				else if (!E.Ability.IsNone()) { BindPick = E.Ability; BindPickBlade = NAME_None; }
+				else if (!E.Ability.IsNone()) { BindPick = E.Ability; BindPickBlade = NAME_None; PickCenter = FVector2D(CXp + Cell * 0.5f, RY + Cell * 0.5f); }
 			}
 		}
 	};
@@ -1390,10 +1402,18 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	}
 	else
 	{
-		DrawRow(4, RowsTop, TEXT("Use"), Consumables);
-		Divider(RowsTop + (Cell + RowGap) - RowGap, TEXT("KEY ITEMS"));
-		DrawRow(5, RowsTop + (Cell + RowGap) - RowGap + SepH, TEXT(""), KeyItems);
+		// Each group fills its lines left to right; boxes past what he carries are drawn empty.
+		auto Line = [&](const TArray<FCellEntry>& All, int32 L) { TArray<FCellEntry> Out; for (int32 I = L * Cols; I < FMath::Min(All.Num(), (L + 1) * Cols); ++I) { Out.Add(All[I]); } return Out; };
+		const float LH = Cell + RowGap;
+		DrawRow(4, RowsTop, TEXT("Use"), Line(Consumables, 0));
+		DrawRow(6, RowsTop + LH, TEXT(""), Line(Consumables, 1));
+		DrawRow(7, RowsTop + 2.f * LH, TEXT(""), Line(Consumables, 2));
+		Divider(RowsTop + 3.f * LH - RowGap, TEXT("KEY ITEMS"));
+		DrawRow(5, RowsTop + 3.f * LH - RowGap + SepH, TEXT(""), Line(KeyItems, 0));
+		DrawRow(8, RowsTop + 4.f * LH - RowGap + SepH, TEXT(""), Line(KeyItems, 1));
 	}
+
+	AssignSource = !BindPick.IsNone() ? PickCenter : FocusCellCenter;
 
 	// --- Description of the focused item ---
 	const float DY = BagY + BagH + SG, DH = Y + H - DY;
@@ -2040,98 +2060,132 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
 	if (!GI || !GUS) return;
 	if (bShowControls) { DrawControls(X, Y, W, H); return; }
-	// Nine rows, a hint line and the buttons; rows shrink a little to fit the panel.
+	// v0.7.8: twelve rows, more than fit: they scroll, keeping the focused row in view. Rows keep
+	// the size nine of them had; a hint line and the buttons sit below.
 	const float RG = 10.f * S;
 	const float RH = FMath::Clamp((H - 60.f * S) / 9.85f - RG, 46.f * S, 70.f * S);
-	float RY = Y;
-
-	if (OptionRow(TEXT("OptDOF"), X, RY, W, RH, TEXT("Depth of field"), GI->bDepthOfField ? TEXT("On") : TEXT("Off")) != 0)
-	{
-		GI->bDepthOfField = !GI->bDepthOfField;
-		GI->SaveSettings();
-		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+	const float ViewH = H - 50.f * S - RH * 0.85f - 14.f * S;
+	struct FOptRow { FName Id; TFunction<void(float)> Draw; };
+	TArray<FOptRow> Rows;
+	auto Hero = [this]() -> ACMHero* { const APlayerController* PC = HUD->GetOwningPlayerController(); return PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr; };
+	Rows.Add({ TEXT("OptDOF"), [&](float RY) {
+		if (OptionRow(TEXT("OptDOF"), X, RY, W, RH, TEXT("Depth of field"), GI->bDepthOfField ? TEXT("On") : TEXT("Off")) != 0)
 		{
-			if (ACMHero* Hero = Cast<ACMHero>(PC->GetPawn())) { Hero->ApplyDepthOfField(); }
-		}
-	}
-	RY += RH + RG;
-	if (OptionRow(TEXT("OptOutline"), X, RY, W, RH, TEXT("Show hero behind objects"), GI->bHeroOutline ? TEXT("On") : TEXT("Off")) != 0)
-	{
-		GI->bHeroOutline = !GI->bHeroOutline;
-		GI->SaveSettings();
-		if (const APlayerController* PC = HUD->GetOwningPlayerController())
+			GI->bDepthOfField = !GI->bDepthOfField; GI->SaveSettings();
+			if (ACMHero* Hr = Hero()) { Hr->ApplyDepthOfField(); }
+		} } });
+	Rows.Add({ TEXT("OptOutline"), [&](float RY) {
+		if (OptionRow(TEXT("OptOutline"), X, RY, W, RH, TEXT("Show hero behind objects"), GI->bHeroOutline ? TEXT("On") : TEXT("Off")) != 0)
 		{
-			if (ACMHero* Hero = Cast<ACMHero>(PC->GetPawn())) { Hero->ApplyHeroOutline(); }
-		}
-	}
-	RY += RH + RG;
-	if (OptionRow(TEXT("OptLockOn"), X, RY, W, RH, TEXT("Projectile auto lock-on"), GI->bProjectileLockOn ? TEXT("On") : TEXT("Off")) != 0)
-	{
-		GI->bProjectileLockOn = !GI->bProjectileLockOn;
-		GI->SaveSettings();
-	}
-	RY += RH + RG;
-	if (OptionRow(TEXT("OptBgPad"), X, RY, W, RH, TEXT("Controller in background"), GI->bBackgroundPad ? TEXT("On") : TEXT("Off")) != 0)
-	{
-		GI->bBackgroundPad = !GI->bBackgroundPad;
-		GI->ApplyBackground();
-		GI->SaveSettings();
-	}
-	RY += RH + RG;
-	if (OptionRow(TEXT("OptBgAudio"), X, RY, W, RH, TEXT("Sound in background"), GI->bBackgroundAudio ? TEXT("On") : TEXT("Off")) != 0)
-	{
-		GI->bBackgroundAudio = !GI->bBackgroundAudio;
-		GI->ApplyBackground();
-		GI->SaveSettings();
-	}
-	RY += RH + RG;
-	const float Music = Slider(TEXT("OptMusic"), X, RY, W, RH, TEXT("Music volume"), GI->MusicVolume);
-	RY += RH + RG;
-	const float Sound = Slider(TEXT("OptSound"), X, RY, W, RH, TEXT("Sound volume"), GI->SoundVolume);
-	RY += RH + RG;
-	if (!FMath::IsNearlyEqual(Music, GI->MusicVolume) || !FMath::IsNearlyEqual(Sound, GI->SoundVolume))
-	{
-		GI->MusicVolume = Music;
-		GI->SoundVolume = Sound;
-		GI->ApplyAudio(HUD.Get());
-		GI->SaveSettings();
-	}
-
-	static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::Windowed, EWindowMode::WindowedFullscreen };
-	static const TCHAR* ModeNames[3] = { TEXT("Fullscreen"), TEXT("Windowed"), TEXT("Borderless") };
-	const EWindowMode::Type Mode = PendingWindowMode >= 0 ? (EWindowMode::Type)PendingWindowMode : GUS->GetFullscreenMode();
-	int32 MI = Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::Windowed ? 1 : 2;
-	if (const int32 D = OptionRow(TEXT("OptWindow"), X, RY, W, RH, TEXT("Window mode"), ModeNames[MI]))
-	{
-		MI = (MI + D + 3) % 3;
-		PendingWindowMode = (int32)Modes[MI];
-		QueueDisplayApply();
-	}
-	RY += RH + RG;
-
-	if (Resolutions.Num() == 0)
-	{
-		UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
-		Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
-		for (int32 I = Resolutions.Num() - 1; I > 0; --I) { if (Resolutions[I] == Resolutions[I - 1]) { Resolutions.RemoveAt(I); } }
-		Resolutions.RemoveAll([](const FIntPoint& R) { return R.X < 1024 || R.Y < 600; });
-	}
-	const FIntPoint Res = PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution();
-	if (const int32 D = OptionRow(TEXT("OptRes"), X, RY, W, RH, TEXT("Resolution"), FString::Printf(TEXT("%d x %d"), Res.X, Res.Y)))
-	{
-		if (Resolutions.Num())
+			GI->bHeroOutline = !GI->bHeroOutline; GI->SaveSettings();
+			if (ACMHero* Hr = Hero()) { Hr->ApplyHeroOutline(); }
+		} } });
+	Rows.Add({ TEXT("OptLockOn"), [&](float RY) {
+		static const TCHAR* Names[3] = { TEXT("Off"), TEXT("Auto"), TEXT("Hold L1 / Alt") };
+		if (const int32 D = OptionRow(TEXT("OptLockOn"), X, RY, W, RH, TEXT("Lock-on for arrows and fire"), Names[FMath::Clamp(GI->LockOnMode, 0, 2)]))
 		{
-			int32 Idx = Resolutions.IndexOfByKey(Res);
-			Idx = Idx == INDEX_NONE ? 0 : (Idx + D + Resolutions.Num()) % Resolutions.Num();
-			PendingResolution = Resolutions[Idx];
-			QueueDisplayApply();
+			// Left / right step through Off, Auto, Hold; confirm steps forward.
+			GI->LockOnMode = (GI->LockOnMode + D + 3) % 3; GI->SaveSettings();
+		} } });
+	Rows.Add({ TEXT("OptHud"), [&](float RY) {
+		static const TCHAR* Names[3] = { TEXT("On"), TEXT("Off"), TEXT("Dynamic") };
+		if (const int32 D = OptionRow(TEXT("OptHud"), X, RY, W, RH, TEXT("HUD display"), Names[FMath::Clamp(GI->HudMode, 0, 2)]))
+		{
+			GI->HudMode = (GI->HudMode + D + 3) % 3; GI->SaveSettings();
+		} } });
+	Rows.Add({ TEXT("OptPrompts"), [&](float RY) {
+		if (OptionRow(TEXT("OptPrompts"), X, RY, W, RH, TEXT("Button prompts"), GI->PromptStyle == 1 ? TEXT("PlayStation") : TEXT("Xbox")) != 0)
+		{
+			GI->PromptStyle = 1 - GI->PromptStyle; GI->ApplyPromptStyle(); GI->SaveSettings();
+		} } });
+	Rows.Add({ TEXT("OptRumble"), [&](float RY) {
+		if (OptionRow(TEXT("OptRumble"), X, RY, W, RH, TEXT("Controller rumble"), GI->bRumble ? TEXT("On") : TEXT("Off")) != 0)
+		{
+			GI->bRumble = !GI->bRumble; GI->SaveSettings();
+			if (APlayerController* PC = HUD->GetOwningPlayerController())
+			{
+				PC->bForceFeedbackEnabled = GI->bRumble;
+				if (GI->bRumble) { PC->PlayDynamicForceFeedback(0.5f, 0.2f, true, true, true, true); } // a short buzz to feel it
+			}
+		} } });
+	Rows.Add({ TEXT("OptBgPad"), [&](float RY) {
+		if (OptionRow(TEXT("OptBgPad"), X, RY, W, RH, TEXT("Controller in background"), GI->bBackgroundPad ? TEXT("On") : TEXT("Off")) != 0)
+		{
+			GI->bBackgroundPad = !GI->bBackgroundPad; GI->ApplyBackground(); GI->SaveSettings();
+		} } });
+	Rows.Add({ TEXT("OptBgAudio"), [&](float RY) {
+		if (OptionRow(TEXT("OptBgAudio"), X, RY, W, RH, TEXT("Sound in background"), GI->bBackgroundAudio ? TEXT("On") : TEXT("Off")) != 0)
+		{
+			GI->bBackgroundAudio = !GI->bBackgroundAudio; GI->ApplyBackground(); GI->SaveSettings();
+		} } });
+	Rows.Add({ TEXT("OptMusic"), [&](float RY) {
+		const float Music = Slider(TEXT("OptMusic"), X, RY, W, RH, TEXT("Music volume"), GI->MusicVolume);
+		if (!FMath::IsNearlyEqual(Music, GI->MusicVolume)) { GI->MusicVolume = Music; GI->ApplyAudio(HUD.Get()); GI->SaveSettings(); } } });
+	Rows.Add({ TEXT("OptSound"), [&](float RY) {
+		const float Sound = Slider(TEXT("OptSound"), X, RY, W, RH, TEXT("Sound volume"), GI->SoundVolume);
+		if (!FMath::IsNearlyEqual(Sound, GI->SoundVolume)) { GI->SoundVolume = Sound; GI->ApplyAudio(HUD.Get()); GI->SaveSettings(); } } });
+	Rows.Add({ TEXT("OptWindow"), [&](float RY) {
+		static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::Windowed, EWindowMode::WindowedFullscreen };
+		static const TCHAR* ModeNames[3] = { TEXT("Fullscreen"), TEXT("Windowed"), TEXT("Borderless") };
+		const EWindowMode::Type Mode = PendingWindowMode >= 0 ? (EWindowMode::Type)PendingWindowMode : GUS->GetFullscreenMode();
+		int32 MI = Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::Windowed ? 1 : 2;
+		if (const int32 D = OptionRow(TEXT("OptWindow"), X, RY, W, RH, TEXT("Window mode"), ModeNames[MI]))
+		{
+			MI = (MI + D + 3) % 3; PendingWindowMode = (int32)Modes[MI]; QueueDisplayApply();
+		} } });
+	Rows.Add({ TEXT("OptRes"), [&](float RY) {
+		if (Resolutions.Num() == 0)
+		{
+			UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
+			Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+			for (int32 I = Resolutions.Num() - 1; I > 0; --I) { if (Resolutions[I] == Resolutions[I - 1]) { Resolutions.RemoveAt(I); } }
+			Resolutions.RemoveAll([](const FIntPoint& R) { return R.X < 1024 || R.Y < 600; });
 		}
+		const FIntPoint Res = PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution();
+		if (const int32 D = OptionRow(TEXT("OptRes"), X, RY, W, RH, TEXT("Resolution"), FString::Printf(TEXT("%d x %d"), Res.X, Res.Y)))
+		{
+			if (Resolutions.Num())
+			{
+				int32 Idx = Resolutions.IndexOfByKey(Res);
+				Idx = Idx == INDEX_NONE ? 0 : (Idx + D + Resolutions.Num()) % Resolutions.Num();
+				PendingResolution = Resolutions[Idx]; QueueDisplayApply();
+			}
+		} } });
+	// Scroll whole rows so the focused one is in view.
+	const float Pitch = RH + RG;
+	const int32 Fit = FMath::Max(1, FMath::FloorToInt((ViewH + RG) / Pitch));
+	const int32 FocusRow = Rows.IndexOfByPredicate([this](const FOptRow& R) { return R.Id == Focus; });
+	if (FocusRow != INDEX_NONE)
+	{
+		if (FocusRow < OptFirstRow) { OptFirstRow = FocusRow; }
+		if (FocusRow >= OptFirstRow + Fit) { OptFirstRow = FocusRow - Fit + 1; }
 	}
-	RY += RH + RG;
+	OptFirstRow = FMath::Clamp(OptFirstRow, 0, FMath::Max(0, Rows.Num() - Fit));
+	for (int32 I = 0; I < Rows.Num(); ++I)
+	{
+		const float RY = Y + (I - OptFirstRow) * Pitch;
+		if (I >= OptFirstRow && I < OptFirstRow + Fit) { Rows[I].Draw(RY); }
+		else { Register(Rows[I].Id, X, RY, W, RH, true); } // out of view: still reachable by the pad and keys
+	}
+	// Little arrows at the right when there is more above or below.
+	{
+		FLinearColor More = UCMUIKit::Accent; More.A = 0.8f * Appear;
+		const float AX = X + W + 22.f * S;
+		if (OptFirstRow > 0) { Kit->Diamond(AX, Y + 10.f * S + FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+		if (OptFirstRow + Fit < Rows.Num()) { Kit->Diamond(AX, Y + Fit * Pitch - RG - 10.f * S - FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+	}
+	float RY = Y + Fit * Pitch;
 	const TCHAR* Hint = Focus == TEXT("OptBgPad") ? TEXT("A gamepad still plays the game while another window is in front.")
+		: Focus == TEXT("OptLockOn") ? (GI->LockOnMode == 2 ? TEXT("Shots lock on only while you hold {LB} or Left Alt.") : GI->LockOnMode == 1 ? TEXT("Arrows and fire aim at the nearest enemy ahead.") : TEXT("Arrows and fire fly straight where he faces."))
+		: Focus == TEXT("OptHud") ? (GI->HudMode == 2 ? TEXT("The HUD fades away when nothing is happening and comes back when it matters.") : GI->HudMode == 1 ? TEXT("No HUD in play. Prompts, messages and menus still show.") : TEXT("The HUD is always on screen."))
+		: Focus == TEXT("OptPrompts") ? TEXT("Which controller's buttons the game shows: {A} {B} {X} {Y}")
+		: Focus == TEXT("OptRumble") ? TEXT("Controller vibration on hits, slams and roars.")
 		: Focus == TEXT("OptBgAudio") ? TEXT("Music and sounds keep playing while another window is in front.")
 		: TEXT("Changes apply right away and are remembered next time.");
-	Kit->TextCentered(Hint, X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	{
+		const float HW = Kit->TextWithButtons(Hint, 0, 0, Kit->FontPx(2.f), FLinearColor::White, false);
+		Kit->TextWithButtons(Hint, X + (W - HW) * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	}
 	RY += 50.f * S;
 	const float BW2 = 400.f * S, BG2 = 24.f * S;
 	const bool bPause = Screen == ECMScreen::Pause;
@@ -2154,6 +2208,7 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 		{ TEXT("Move"), TEXT("WASD / arrow keys"), TEXT("{LS}") },
 		{ TEXT("Sword (hold to charge a spin)"), TEXT("J / Left mouse"), TEXT("{Y}") },
 		{ TEXT("Block with the shield"), TEXT("Left Ctrl / mouse thumb"), TEXT("{LT}") },
+		{ TEXT("Hold to lock on (Lock-on: Hold)"), TEXT("Left Alt / mouse thumb 2"), TEXT("{LB}") },
 		{ TEXT("Bow"), TEXT("K / Right mouse"), TEXT("{X}") },
 		{ TEXT("Fire spell"), TEXT("L"), TEXT("{B}") },
 		{ TEXT("Potion (and other D-pad items)"), TEXT("1-4 (Q = 1)"), TEXT("{DPad}") },
@@ -2169,7 +2224,27 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 	};
 	const int32 N = UE_ARRAY_COUNT(Rows);
 	const float Px = Kit->FontPx(2.f);
-	const float LineH = FMath::Min(36.f * S, (H - 120.f * S) / (N + 1));
+	// v0.7.8: two pages, the controller picture (in the chosen button style) and the full list.
+	const float BtnY = Y + H - 70.f * S;
+	auto Buttons = [&]()
+	{
+		if (Button(TEXT("CtlPage"), X + W * 0.5f - 316.f * S, BtnY, 300.f * S, 56.f * S, bControlsPad ? TEXT("Full list") : TEXT("Controller")))
+		{
+			bControlsPad = !bControlsPad;
+		}
+		if (Button(TEXT("CtlBack"), X + W * 0.5f + 16.f * S, BtnY, 300.f * S, 56.f * S, TEXT("Back")))
+		{
+			bShowControls = false;
+			Focus = TEXT("OptControls");
+		}
+	};
+	if (bControlsPad)
+	{
+		DrawControllerPicture(X, Y, W, BtnY - Y - 16.f * S);
+		Buttons();
+		return;
+	}
+	const float LineH = FMath::Min(36.f * S, (BtnY - Y - 10.f * S) / (N + 1));
 	const float C0 = X + 20.f * S, C1 = X + W * 0.38f, C2 = X + W * 0.74f;
 	Kit->Text(TEXT("ACTION"), C0, Y, Px, Fade(UCMUIKit::Accent));
 	Kit->Text(TEXT("KEYBOARD / MOUSE"), C1, Y, Px, Fade(UCMUIKit::Accent));
@@ -2183,11 +2258,93 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 		Kit->TextWithButtons(Rows[I].Pad, C2, RY, Px, Fade(UCMUIKit::TextDim));
 		RY += LineH;
 	}
-	if (Button(TEXT("CtlBack"), X + W * 0.5f - 150.f * S, RY + 12.f * S, 300.f * S, 56.f * S, TEXT("Back")))
+	Buttons();
+}
+
+void UCMMenu::DrawControllerPicture(float X, float Y, float W, float H)
+{
+	// An original, generic pad drawn from shapes in the menu's glass style, with every button
+	// labelled by what it does. The layout follows the chosen prompt style: Xbox style has the
+	// left stick above the D-pad, PlayStation style the D-pad above two low sticks.
+	const float S = Kit->Scale();
+	const bool bPS = UCMUIKit::PromptStyle == 1;
+	const float Px = Kit->FontPx(2.f);
+	Kit->TextCentered(bPS ? TEXT("CONTROLLER  (PlayStation-style buttons)") : TEXT("CONTROLLER  (Xbox-style buttons)"), X + W * 0.5f, Y, Px, Fade(UCMUIKit::Accent));
+	const float CX = X + W * 0.5f, CY = Y + H * 0.55f;
+	const float BW = FMath::Min(W * 0.46f, H * 1.15f), BH = BW * 0.5f;
+	auto Circle = [&](float X0, float Y0, float R, const FLinearColor& C, int32 Seg = 28)
 	{
-		bShowControls = false;
-		Focus = TEXT("OptControls");
+		TArray<FVector2D> P;
+		for (int32 I = 0; I < Seg; ++I) { const float A = I * 2.f * PI / Seg; P.Add(FVector2D(X0 + FMath::Cos(A) * R, Y0 + FMath::Sin(A) * R)); }
+		Kit->Poly(P, C);
+	};
+	// Body: two round grips under a rounded top bar.
+	const FLinearColor Shell(0.012f, 0.018f, 0.03f, 0.97f * Appear), ShellHi(0.04f, 0.06f, 0.09f, 0.97f * Appear), Edge(0.62f, 0.9f, 0.98f, 0.8f * Appear);
+	for (const float Sx : { -1.f, 1.f })
+	{
+		const FVector2D G(CX + Sx * BW * 0.31f, CY + BH * 0.5f);
+		Kit->Poly({ FVector2D(CX + Sx * BW * 0.12f, CY), FVector2D(CX + Sx * BW * 0.46f, CY), FVector2D(G.X + Sx * BW * 0.13f, G.Y), FVector2D(G.X - Sx * BW * 0.13f, G.Y) }, Shell);
+		Circle(G.X, G.Y, BW * 0.13f, Shell, 32);
 	}
+	Kit->RoundRect(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, ShellHi, Shell);
+	Kit->RoundOutline(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, Edge, 2.f * S);
+	// Shoulder buttons along the top edge.
+	Kit->RoundRect(CX - BW * 0.46f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
+	Kit->RoundRect(CX + BW * 0.22f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
+	const float Rb = 19.f * S;
+	// Where everything sits.
+	const FVector2D LStick = bPS ? FVector2D(CX - BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX - BW * 0.32f, CY - BH * 0.08f);
+	const FVector2D RStick = bPS ? FVector2D(CX + BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX + BW * 0.15f, CY + BH * 0.22f);
+	const FVector2D DPad = bPS ? FVector2D(CX - BW * 0.33f, CY - BH * 0.06f) : FVector2D(CX - BW * 0.15f, CY + BH * 0.22f);
+	const FVector2D Face(CX + BW * 0.32f, CY - BH * 0.06f);
+	const float FG = BW * 0.068f;
+	for (const FVector2D& St : { LStick, RStick })
+	{
+		Circle(St.X, St.Y, BW * 0.075f, FLinearColor(0.05f, 0.07f, 0.1f, Appear));
+		Circle(St.X, St.Y, BW * 0.055f, FLinearColor(0.09f, 0.12f, 0.17f, Appear));
+	}
+	Kit->PadButton(TEXT("DPad"), DPad.X, DPad.Y, BW * 0.07f, Appear);
+	const FVector2D FacePos[4] = { Face + FVector2D(0, FG), Face + FVector2D(FG, 0), Face + FVector2D(-FG, 0), Face + FVector2D(0, -FG) };
+	static const TCHAR* FaceNames[4] = { TEXT("A"), TEXT("B"), TEXT("X"), TEXT("Y") };
+	for (int32 I = 0; I < 4; ++I) { Kit->PadButton(FaceNames[I], FacePos[I].X, FacePos[I].Y, Rb, Appear); }
+	const FVector2D BackP(CX - BW * 0.11f, CY - BH * 0.24f), StartP(CX + BW * 0.11f, CY - BH * 0.24f);
+	Kit->PadButton(TEXT("Back"), BackP.X, BackP.Y, Rb * 0.6f, Appear);
+	Kit->PadButton(TEXT("Start"), StartP.X, StartP.Y, Rb * 0.6f, Appear);
+	const FVector2D LB(CX - BW * 0.34f, CY - BH * 0.56f), RB(CX + BW * 0.34f, CY - BH * 0.56f);
+	const FVector2D LT(CX - BW * 0.34f, CY - BH * 0.82f), RT(CX + BW * 0.34f, CY - BH * 0.82f);
+	Kit->PadButton(TEXT("LB"), LB.X, LB.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RB"), RB.X, RB.Y, Rb * 0.85f, Appear);
+	Kit->PadButton(TEXT("LT"), LT.X, LT.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RT"), RT.X, RT.Y, Rb * 0.85f, Appear);
+	// Labels: a line from each button out to its text at the side.
+	struct FLabel { FVector2D At; const TCHAR* Text; bool bRight; };
+	const TArray<FLabel> Labels = {
+		{ LT, TEXT("Block with the shield"), false }, { LB, TEXT("Hold to lock on"), false },
+		{ LStick, TEXT("Move"), false }, { DPad, TEXT("Potion and D-pad items"), false }, { BackP, TEXT("World map"), false },
+		{ RT, TEXT("Dodge"), true }, { RB, TEXT("Menu tabs"), true }, { StartP, TEXT("Menu"), true },
+		{ FacePos[3], TEXT("Sword (hold: spin)"), true }, { FacePos[2], TEXT("Bow"), true }, { FacePos[1], TEXT("Fire spell"), true },
+		{ FacePos[0], TEXT("Interact"), true }, { RStick, TEXT("Camera  (press: zoom)"), true },
+	};
+	// Spread each side's labels evenly in the order of their buttons' heights.
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		TArray<const FLabel*> L;
+		for (const FLabel& Lb : Labels) { if (Lb.bRight == (Side == 1)) { L.Add(&Lb); } }
+		L.Sort([](const FLabel& A, const FLabel& B) { return A.At.Y < B.At.Y; });
+		const float Top = Y + 40.f * S, Bot = Y + H - 10.f * S;
+		for (int32 I = 0; I < L.Num(); ++I)
+		{
+			const float TY = Top + (Bot - Top) * (L.Num() == 1 ? 0.5f : I / float(L.Num() - 1));
+			const float TX = Side == 1 ? CX + BW * 0.62f : CX - BW * 0.62f;
+			const FLinearColor LineC(0.62f, 0.9f, 0.98f, 0.55f * Appear);
+			// One straight leader from the button to its label.
+			const FVector2D A0 = L[I]->At, A1(Side == 1 ? TX - 10.f * S : TX + 10.f * S, TY + Px * 3.5f);
+			const FVector2D N = FVector2D(-(A1.Y - A0.Y), A1.X - A0.X).GetSafeNormal() * S;
+			Kit->Poly({ A0 - N, A1 - N, A1 + N, A0 + N }, LineC);
+			Circle(L[I]->At.X, L[I]->At.Y, 3.f * S, FLinearColor(0.85f, 1.f, 1.f, 0.9f * Appear), 10);
+			if (Side == 1) { Kit->Text(L[I]->Text, TX, TY, Px, Fade(UCMUIKit::TextColor)); }
+			else { Kit->TextRight(L[I]->Text, TX, TY, Px, Fade(UCMUIKit::TextColor)); }
+		}
+	}
+	Kit->TextCentered(TEXT("Jumping Boots go on any button you choose in Menu > Equipment."), CX, Y + H - 2.f * S, Kit->FontPx(1.6f), Fade(UCMUIKit::TextDim));
 }
 
 // =================================================================================================

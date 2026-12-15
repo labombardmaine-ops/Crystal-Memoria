@@ -1565,7 +1565,10 @@ void ACMCrystalSnapper::StartRoarImpact(float Len, float Strength)
 	}
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
-		PC->PlayDynamicForceFeedback(Strength, Len, true, true, true, true);
+		// v0.7.8: Options > Controller rumble.
+		const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		PC->bForceFeedbackEnabled = !GI || GI->bRumble;
+		if (PC->bForceFeedbackEnabled) { PC->PlayDynamicForceFeedback(Strength, Len, true, true, true, true); }
 	}
 }
 

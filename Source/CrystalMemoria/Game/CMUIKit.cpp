@@ -265,8 +265,9 @@ float UCMUIKit::TextWidth(const FString& Text, float Px) const
 	return FMath::Max(0.f, W - Px);
 }
 
-void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinearColor& Color, bool bShadow)
+void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinearColor& InColor, bool bShadow)
 {
+	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
 	if (!Canvas || !FontTexture) return;
 	FTextureResource* Res = FontTexture->GetResource();
 	if (!Res) return;
@@ -325,8 +326,9 @@ TArray<FString> UCMUIKit::Wrap(const FString& Str, float Px, float MaxWidth) con
 	return Lines;
 }
 
-void UCMUIKit::Rect(float X, float Y, float W, float H, const FLinearColor& Color)
+void UCMUIKit::Rect(float X, float Y, float W, float H, const FLinearColor& InColor)
 {
+	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
 	if (!Canvas) return;
 	FCanvasTileItem Item(FVector2D(X, Y), GWhiteTexture, FVector2D(W, H), Color);
 	Item.BlendMode = SE_BLEND_Translucent;
@@ -354,8 +356,9 @@ namespace
 	}
 }
 
-void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const FLinearColor& Top, const FLinearColor& Bottom)
+void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const FLinearColor& InTop, const FLinearColor& InBottom)
 {
+	const FLinearColor Top(InTop.R, InTop.G, InTop.B, InTop.A * AlphaMul), Bottom(InBottom.R, InBottom.G, InBottom.B, InBottom.A * AlphaMul);
 	if (!Canvas || W <= 0.f || H <= 0.f) return;
 	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	const FVector2D C(X + W * 0.5f, Y + H * 0.5f);
@@ -373,8 +376,9 @@ void UCMUIKit::RoundRect(float X, float Y, float W, float H, float Radius, const
 	Canvas->DrawItem(Item);
 }
 
-void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, const FLinearColor& Color, float Thickness)
+void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, const FLinearColor& InColor, float Thickness)
 {
+	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
 	if (!Canvas) return;
 	const TArray<FVector2D> P = KitRoundedPoints(X, Y, W, H, Radius);
 	// Thick outline as a band of quads between an inner and outer contour.
@@ -396,8 +400,9 @@ void UCMUIKit::RoundOutline(float X, float Y, float W, float H, float Radius, co
 	Canvas->DrawItem(Item);
 }
 
-void UCMUIKit::Poly(const TArray<FVector2D>& Pts, const FLinearColor& Color)
+void UCMUIKit::Poly(const TArray<FVector2D>& Pts, const FLinearColor& InColor)
 {
+	const FLinearColor Color(InColor.R, InColor.G, InColor.B, InColor.A * AlphaMul);
 	if (!Canvas || Pts.Num() < 3) return;
 	TArray<FCanvasUVTri> Tris;
 	for (int32 I = 1; I + 1 < Pts.Num(); ++I)
@@ -439,8 +444,9 @@ void UCMUIKit::Glass(float X, float Y, float W, float H, float Alpha, float High
 	RoundOutline(X, Y, W, H, Radius, Edge, FMath::Max(1.f, 1.6f * S));
 }
 
-void UCMUIKit::Icon(FName IconName, float X, float Y, float Pixel, float Alpha)
+void UCMUIKit::Icon(FName IconName, float X, float Y, float Pixel, float InAlpha)
 {
+	const float Alpha = InAlpha * AlphaMul;
 	const TCHAR* const* Rows = KitIconRows(IconName);
 	if (!Rows || !Canvas) return;
 	TArray<FCanvasUVTri> Tris;
@@ -475,6 +481,22 @@ namespace
 	{
 		return IsFaceButton(B) || IsDPad(B) || B == TEXT("LB") || B == TEXT("RB") || B == TEXT("LT") || B == TEXT("RT") || B == TEXT("R3") || B == TEXT("L3") || B == TEXT("Start") || B == TEXT("Back") || B == TEXT("LS") || B == TEXT("RS");
 	}
+	// The PlayStation-style face glyphs on the 12 x 12 button grid: A cross, B circle, X square, Y triangle.
+	bool FaceGlyph(const FString& B, int32 I, int32 J)
+	{
+		const float X = I + 0.5f - 6.f, Y = J + 0.5f - 6.f;
+		if (B == TEXT("A")) { return FMath::Abs(X) <= 3.f && FMath::Abs(Y) <= 3.f && (FMath::Abs(X - Y) < 1.f || FMath::Abs(X + Y) < 1.f); }
+		if (B == TEXT("B")) { const float D = FMath::Sqrt(X * X + Y * Y); return D > 1.9f && D < 3.4f; }
+		if (B == TEXT("X")) { return FMath::Max(FMath::Abs(X), FMath::Abs(Y)) <= 3.f && FMath::Max(FMath::Abs(X), FMath::Abs(Y)) > 2.f; }
+		if (B == TEXT("Y"))
+		{
+			// An outlined triangle, apex up.
+			if (Y < -3.f || Y > 2.5f) return false;
+			const float Half = (Y + 3.f) * 0.62f;
+			return (FMath::Abs(X) <= Half && FMath::Abs(X) > Half - 1.2f) || (Y > 1.5f && FMath::Abs(X) <= Half);
+		}
+		return false;
+	}
 	FLinearColor FaceColor(const FString& B)
 	{
 		if (B == TEXT("A")) return FLinearColor(0.16f, 0.7f, 0.22f);
@@ -485,17 +507,36 @@ namespace
 	}
 }
 
-float UCMUIKit::PadButtonWidth(const FString& B, float R) const
+int32 UCMUIKit::PromptStyle = 0;
+float UCMUIKit::AlphaMul = 1.f;
+
+FString UCMUIKit::StyleLabel(const FString& B)
 {
+	if (PromptStyle != 1) return B;
+	if (B == TEXT("LB")) return TEXT("L1");
+	if (B == TEXT("RB")) return TEXT("R1");
+	if (B == TEXT("LT")) return TEXT("L2");
+	if (B == TEXT("RT")) return TEXT("R2");
+	if (B == TEXT("Start")) return TEXT("Options");
+	if (B == TEXT("Back")) return TEXT("Share");
+	return B;
+}
+
+float UCMUIKit::PadButtonWidth(const FString& InB, float R) const
+{
+	const FString B = IsFaceButton(InB) ? InB : StyleLabel(InB);
 	if (IsFaceButton(B) || IsDPad(B) || B == TEXT("R3") || B == TEXT("L3") || B == TEXT("LS") || B == TEXT("RS")) return 2.f * R;
 	const float PxCell = FMath::Max(1.f, FMath::RoundToFloat(2.f * R / 12.f));
 	const float Px = FMath::Max(1.f, FMath::RoundToFloat(PxCell * 0.9f));
 	return FMath::Max(2.f * R, TextWidth(B, Px) + 6.f * PxCell);
 }
 
-void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Alpha)
+void UCMUIKit::PadButton(const FString& InB, float CX, float CY, float R, float Alpha)
 {
 	if (!Canvas) return;
+	const bool bPS = PromptStyle == 1;
+	const FString B = IsFaceButton(InB) ? InB : StyleLabel(InB);
+	const bool bPadWord = IsPadWord(InB);
 	// A 12 x 12 grid of chunky pixels.
 	const float PxCell = FMath::Max(1.f, FMath::RoundToFloat(2.f * R / 12.f));
 	const float Size = PxCell * 12.f;
@@ -535,7 +576,9 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 	{
 		// A round button: dark rim, the colored face, a bright sheen band at the top left, a
 		// specular highlight, and a shadowed lower right.
-		const FLinearColor Face = FaceColor(B);
+		// PlayStation style: a dark button carrying a pale shape instead of a coloured letter.
+		const bool bShape = bPS && IsFaceButton(B);
+		const FLinearColor Face = bShape ? FLinearColor(0.2f, 0.21f, 0.24f) : FaceColor(B);
 		for (int32 J = 0; J < 12; ++J)
 			for (int32 I = 0; I < 12; ++I)
 			{
@@ -554,6 +597,18 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 				Px(I, J, C);
 			}
 		Px(3, 2, White); Px(2, 3, White); Px(3, 3, Light(Face, 0.75f)); // specular
+		if (bShape)
+		{
+			const FLinearColor Ink(0.9f, 0.93f, 0.97f, 1.f);
+			for (int32 J = 0; J < 12; ++J)
+				for (int32 I = 0; I < 12; ++I)
+				{
+					if (!FaceGlyph(B, I, J)) continue;
+					Px(I, J + 1, FLinearColor(0.04f, 0.04f, 0.06f, 0.8f)); // a dark drop shadow
+					Px(I, J, Ink);
+				}
+			return;
+		}
 		// The letter in dark ink, with a light emboss under it.
 		const FString L = B.Left(1);
 		const float TW = TextWidth(L, FontPxSize);
@@ -564,7 +619,7 @@ void UCMUIKit::PadButton(const FString& B, float CX, float CY, float R, float Al
 	}
 
 	// Shoulder buttons, Start / Back and keyboard keys: a rounded pixel keycap with a sheen.
-	const bool bPad = IsPadWord(B);
+	const bool bPad = bPadWord;
 	const FLinearColor Face = bPad ? FLinearColor(0.3f, 0.32f, 0.36f, 1.f) : FLinearColor(0.88f, 0.9f, 0.93f, 1.f);
 	const float W = PadButtonWidth(B, R);
 	const int32 Cols = FMath::Max(12, FMath::RoundToInt(W / PxCell));

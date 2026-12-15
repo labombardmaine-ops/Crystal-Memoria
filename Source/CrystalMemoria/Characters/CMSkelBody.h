@@ -38,7 +38,7 @@ public:
 
 	/** Show the skinned body (true) or the classic voxel parts (false). */
 	void SetShown(bool bOn);
-	bool IsShown() const { return bShown; }
+	bool IsBodyShown() const { return bShown; }
 
 	/** Copy the parts onto the bones now. */
 	void Sync();

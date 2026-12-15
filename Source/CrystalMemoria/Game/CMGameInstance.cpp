@@ -1,4 +1,5 @@
 #include "Game/CMGameInstance.h"
+#include "Game/CMUIKit.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
 #include "Game/CMAnimStage.h"
@@ -19,6 +20,7 @@ void UCMGameInstance::Init()
 	Super::Init();
 	LoadSettings();
 	ApplyBackground();
+	ApplyPromptStyle();
 	ResetJourney();
 	Music = NewObject<UCMMusic>(this);
 	Music->Start(this);
@@ -138,7 +140,10 @@ void UCMGameInstance::LoadSettings()
 	{
 		bDepthOfField = S->bDepthOfField;
 		bHeroOutline = S->bHeroOutline;
-		bProjectileLockOn = S->bProjectileLockOn;
+		LockOnMode = S->LockOnMode >= 0 ? FMath::Clamp(S->LockOnMode, 0, 2) : (S->bProjectileLockOn ? 1 : 0);
+		PromptStyle = FMath::Clamp(S->PromptStyle, 0, 1);
+		bRumble = S->bRumble;
+		HudMode = FMath::Clamp(S->HudMode, 0, 2);
 		bBackgroundPad = S->bBackgroundPad;
 		bBackgroundAudio = S->bBackgroundAudio;
 		MusicVolume = S->MusicVolume;
@@ -152,12 +157,21 @@ void UCMGameInstance::SaveSettings()
 	UCMSettingsSave* S = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
 	S->bDepthOfField = bDepthOfField;
 	S->bHeroOutline = bHeroOutline;
-	S->bProjectileLockOn = bProjectileLockOn;
+	S->bProjectileLockOn = LockOnMode != 0; // what older builds read
+	S->LockOnMode = LockOnMode;
+	S->PromptStyle = PromptStyle;
+	S->bRumble = bRumble;
+	S->HudMode = HudMode;
 	S->bBackgroundPad = bBackgroundPad;
 	S->bBackgroundAudio = bBackgroundAudio;
 	S->MusicVolume = MusicVolume;
 	S->SoundVolume = SoundVolume;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
+}
+
+void UCMGameInstance::ApplyPromptStyle()
+{
+	UCMUIKit::PromptStyle = FMath::Clamp(PromptStyle, 0, 1);
 }
 
 void UCMGameInstance::ApplyBackground()

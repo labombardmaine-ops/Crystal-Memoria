@@ -50,6 +50,16 @@ public:
 	 * Right or DPad for the whole pad), or a keyboard key (any other label, drawn as a keycap).
 	 */
 	void PadButton(const FString& Button, float CX, float CY, float R, float Alpha = 1.f);
+	/**
+	 * v0.7.8: which controller's buttons every prompt shows: 0 Xbox style (A B X Y, LB RB LT RT),
+	 * 1 PlayStation style (the four shapes, L1 R1 L2 R2). Prompts are always named in the Xbox
+	 * style in code and text; PadButton draws them in the chosen style.
+	 */
+	static int32 PromptStyle;
+	/** v0.7.8: every kit drawing call is multiplied by this (the HUD fades with it). Keep at 1 otherwise. */
+	static float AlphaMul;
+	/** The label a shoulder / system button carries in the current style (LB -> L1 and so on). */
+	static FString StyleLabel(const FString& Button);
 	/** Width PadButton needs for a label at radius R (keycaps grow with longer labels). */
 	float PadButtonWidth(const FString& Button, float R) const;
 	/** Text with button glyphs: words in braces, like "Press {X} {Y} {B} or {DPad}", draw as buttons. Returns the width. */

@@ -13,6 +13,26 @@ The next step after 0.7.7 (the dev test build says 0.7.8-dev). Still to come on 
 more refinement of the hero's and the puppy's moves, cutscenes and the story.
 
 ### Added
+- **Lock-on choice (Options):** *Off*, *Auto* (the default, as before) or *Hold L1 / Alt*: shots lock
+  on only while the left bumper / L1, Left Alt or the second mouse thumb button is held, and the
+  target marker shows only then. For arrows and fire. Older settings carry over (on is Auto, off is
+  Off). Listed on the Controls screen.
+- **Button prompts (Options): Xbox or PlayStation style.** Every prompt in the game switches at once:
+  the four face shapes in the same pixel style, L1 / R1 / L2 / R2, Options and Share. The game can't
+  tell which controller is plugged in (both come in the same way), so Xbox style stays the default.
+- **Controller picture on the Controls screen**, in the chosen style, every button labelled with what
+  it does; *Full list* shows the keyboard and mouse list as before.
+- **Controller rumble (Options):** On / Off.
+- **HUD display (Options): On, Off or Dynamic.** Off hides the vials, wheel, D-pad, counters, minimap
+  and clock (prompts, messages, dialogue, shops and menus still show). Dynamic fades it all out after
+  a few quiet seconds and brings it straight back on a change to HP, MP, ST, arrows, items or
+  buttons, with an enemy near, the shield up, a charge or a lock-on.
+- **The HUD stays on screen behind the menu** (not on the title screen), so you can see what is
+  where. A newly put item **flies to its slot**: a quick zoom in from the box you picked it in, with
+  after-images, a small overshoot, a flash ring and sparkles as it lands and a soft click; whatever
+  was there drops out and fades. A swap flies both.
+- **Items tab: three full lines of boxes for items and two for key items**, so there is room to grow.
+- The options list scrolls (12 rows now), with little marks when there is more above or below.
 - **The puppy wheel:** Interact by the puppy opens a ring of seven choices over the running game
   (mouse, keys or gamepad): Follow, Stay, Go Home, Feed, Give Bone, Pet and Play. Greyed choices
   say why ("No bones", "Not hungry", "Not now" in a fight), and the current order is marked.
@@ -67,6 +87,10 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   `CMLayoutInfo` lists what was applied. The town map in the pause menu shows the layout too.
 
 ### Fixed
+- The menu followed the mouse pointer even when another window was in front, so a mouse moving
+  over other windows (with *Controller in background* on) could move the menu's highlight. It now
+  follows the mouse only while the game is the window in front.
+- The last three compiler warnings in the build log are gone.
 - Packaged builds logged yellow "SkipPackage" warnings about missing sound files (SFX_Block_3,
   SFX_AmbWater_1, SFX_UIMove_1 and others). No sound was missing: the sound loader asked for one
   numbered variant past the last one, and for "_1" of sounds that come as a single file. It now only

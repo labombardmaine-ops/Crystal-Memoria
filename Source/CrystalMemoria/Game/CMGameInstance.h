@@ -83,6 +83,15 @@ public:
 	UPROPERTY(SaveGame) bool bHeroOutline = false;
 	/** v0.8.0: arrows and fireballs aim at the nearest enemy ahead (on by default). */
 	UPROPERTY(SaveGame) bool bProjectileLockOn = true;
+	/** v0.7.8: lock-on mode, 0 off, 1 auto, 2 only while L1 / Left Alt is held. -1 in older saves
+	 * (then bProjectileLockOn decides: on is auto, off is off). */
+	UPROPERTY(SaveGame) int32 LockOnMode = -1;
+	/** v0.7.8: button prompts, 0 Xbox style, 1 PlayStation style. */
+	UPROPERTY(SaveGame) int32 PromptStyle = 0;
+	/** v0.7.8: controller rumble (on by default). */
+	UPROPERTY(SaveGame) bool bRumble = true;
+	/** v0.7.8: HUD display, 0 on, 1 off, 2 dynamic (fades when nothing is happening). */
+	UPROPERTY(SaveGame) int32 HudMode = 0;
 	/** v0.8.0: a gamepad still plays the game while another window has focus (off by default). */
 	UPROPERTY(SaveGame) bool bBackgroundPad = false;
 	/** v0.8.0: music and sounds keep playing while another window has focus (off by default). */
@@ -170,7 +179,13 @@ public:
 	// --- Options ---
 	bool bDepthOfField = true;
 	bool bHeroOutline = false;
-	bool bProjectileLockOn = true;
+	/** 0 off, 1 auto (the default), 2 hold L1 / Left Alt. */
+	int32 LockOnMode = 1;
+	int32 PromptStyle = 0;
+	bool bRumble = true;
+	int32 HudMode = 0;
+	/** Puts the button prompt style into effect everywhere (the UI kit draws every prompt). */
+	void ApplyPromptStyle();
 	bool bBackgroundPad = false;
 	bool bBackgroundAudio = false;
 	/** Puts the two background options into effect (gamepad focus rule, unfocused volume). */

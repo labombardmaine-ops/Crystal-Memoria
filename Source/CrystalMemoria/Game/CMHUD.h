@@ -92,4 +92,35 @@ private:
 	void DrawTitleCard(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
 	void DrawBubbles(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
 	float Letterbox = 0.f;
+
+	// v0.7.8: HUD display option (On / Off / Dynamic), the HUD behind menus, and assignments
+	// flying into their slots.
+	/** Everything the HUD widgets draw is multiplied by this. */
+	float HudAlpha = 1.f;
+	/** The faded-in amount (0..1) the HUD widgets are drawn at in play. */
+	float HudShown = 1.f;
+	double LastActivity = -100.0;
+	uint32 LastSignature = 0;
+	/** Draws the vials, counters, wheel, minimap and clock at an alpha. */
+	void DrawHudWidgets(ACMHero* Hero, float UI, float Alpha);
+	/** Whether something worth seeing just happened (Dynamic mode). */
+	void TrackActivity(const ACMHero* Hero);
+	void HRect(const FLinearColor& C, float X, float Y, float W, float H) { DrawRect(C * FLinearColor(1, 1, 1, HudAlpha), X, Y, W, H); }
+	void HLine(float X0, float Y0, float X1, float Y1, const FLinearColor& C, float T = 0.f) { DrawLine(X0, Y0, X1, Y1, C * FLinearColor(1, 1, 1, HudAlpha), T); }
+	void HText(const FString& S, const FLinearColor& C, float X, float Y, UFont* F = nullptr, float Scale = 1.f) { DrawText(S, C * FLinearColor(1, 1, 1, HudAlpha), X, Y, F, Scale); }
+	/** Where each binding's slot is on screen (from the last frame drawn) and its half size. */
+	FVector2D SlotPos[8];
+	float SlotHalf[8] = { 0 };
+	FName ShownBind[8];
+	struct FAssignFX { float T = -1.f; FVector2D From = FVector2D::ZeroVector; FName Icon, Old; };
+	FAssignFX Assign[8];
+	bool IsAssigning(int32 Slot) const { return Slot >= 0 && Slot < 8 && Assign[Slot].T >= 0.f && Assign[Slot].T < AssignTime; }
+	static constexpr float AssignTime = 0.34f;
+	void TickAssignments(const ACMHero* Hero, float Dt);
+	void DrawAssignments(float UI);
+public:
+	/** For tests: how many assignment animations are running, and the HUD's current alpha in play. */
+	int32 NumAssigning() const { int32 N = 0; for (int32 I = 0; I < 8; ++I) { N += IsAssigning(I) ? 1 : 0; } return N; }
+	float GetHudShown() const { return HudShown; }
+	FName GetShownBind(int32 Slot) const { return Slot >= 0 && Slot < 8 ? ShownBind[Slot] : NAME_None; }
 };

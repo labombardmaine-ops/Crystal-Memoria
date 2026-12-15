@@ -345,7 +345,7 @@ void ACMPuppy::StartGame(ACMHero* H)
 	for (const FName G : Games) { if (G != PrevGameForPick) { Pick.Add(G); } }
 	FName G = !ForceGame.IsNone() ? ForceGame : Pick[FMath::RandRange(0, Pick.Num() - 1)];
 	ForceGame = NAME_None;
-	FVector Spot;
+	FVector Spot = FVector::ZeroVector;
 	if (G == TEXT("Fetch") && !FindThrowSpot(H, Spot))
 	{
 		UE_LOG(LogCrystal, Log, TEXT("Puppy game: no safe spot to throw the ball here, another game"));

@@ -698,6 +698,12 @@ protected:
 	void OnBlockPressed(const FInputActionValue& V);
 	void OnBlockReleased(const FInputActionValue& V);
 	bool bBlockHeld = false;
+	/** v0.7.8: L1 / left bumper, Left Alt or the second mouse thumb button: with lock-on set to
+	 * Hold, shots lock on only while this is held. */
+	UPROPERTY(Transient) TObjectPtr<UInputAction> LockHoldAction;
+public:
+	bool bLockHeld = false;
+protected:
 	float BlockPose = 0.f, BlockFlash = 0.f;
 	bool bLastHitBlocked = false;
 	float SlowMul = 1.f, SlowUntil = -1.f;

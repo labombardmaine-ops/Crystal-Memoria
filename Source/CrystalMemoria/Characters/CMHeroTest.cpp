@@ -1,6 +1,8 @@
 // Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Characters/CMHero.h"
+#include "Game/CMHUD.h"
+#include "Game/CMUIKit.h"
 #include "Components/CapsuleComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Characters/CMNPC.h"
@@ -451,9 +453,12 @@ void ACMHero::CMTest071(int32 Which)
 			for (TActorIterator<ACMProjectile> It(GetWorld()); It; ++It) { if (It->GetGameTimeSinceCreation() < BestAge) { BestAge = It->GetGameTimeSinceCreation(); Newest = *It; } }
 			return Newest && BestAge < 0.6f ? Newest->GetActorRotation().Yaw : 9999.f;
 		};
-		struct FShot { bool bLock; FName Ability; const TCHAR* Name; };
-		const TArray<FShot> Shots = { { true, TEXT("Bow"), TEXT("arrow, lock-on on") }, { false, TEXT("Bow"), TEXT("arrow, lock-on off") },
-			{ true, TEXT("Fire"), TEXT("fire, lock-on on") }, { false, TEXT("Fire"), TEXT("fire, lock-on off") } };
+		// v0.7.8: three modes. Mode 2 (Hold) locks on only while L1 / Left Alt is held.
+		struct FShot { int32 Mode; bool bHeld; bool bLock; FName Ability; const TCHAR* Name; };
+		const TArray<FShot> Shots = { { 1, false, true, TEXT("Bow"), TEXT("arrow, lock-on Auto") }, { 0, false, false, TEXT("Bow"), TEXT("arrow, lock-on Off") },
+			{ 1, false, true, TEXT("Fire"), TEXT("fire, lock-on Auto") }, { 0, false, false, TEXT("Fire"), TEXT("fire, lock-on Off") },
+			{ 2, true, true, TEXT("Bow"), TEXT("arrow, lock-on Hold, L1 held") }, { 2, false, false, TEXT("Bow"), TEXT("arrow, lock-on Hold, not held") },
+			{ 2, true, true, TEXT("Fire"), TEXT("fire, lock-on Hold, L1 held") }, { 2, false, false, TEXT("Fire"), TEXT("fire, lock-on Hold, not held") } };
 		T->Steps.Add([this](float) { CMGoto(8, 40); Arrows = MaxArrows; return true; });
 		T->Steps.Add(Wait(1.0f));
 		for (const FShot& Sh : Shots)
@@ -462,7 +467,7 @@ void ACMHero::CMTest071(int32 Which)
 			T->Steps.Add([this, Sh, SpawnFoe, FaceYaw](float) {
 				for (TActorIterator<ACMProjectile> It(GetWorld()); It; ++It) { It->Destroy(); }
 				BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); *FaceYaw = BodyYaw;
-				SpawnFoe(); CMLockOn(Sh.bLock ? 1 : 0); MP = MaxMP; Arrows = MaxArrows;
+				SpawnFoe(); CMLockOn(Sh.Mode); bLockHeld = Sh.bHeld; MP = MaxMP; Arrows = MaxArrows;
 				CMUse(Sh.Ability, 0.f); return true; });
 			T->Steps.Add([this, T, Sh, Foe, FaceYaw, LastProjectileYaw](float In) -> bool {
 				const float Y = LastProjectileYaw(ECMProjectileKind::Arrow);
@@ -473,13 +478,26 @@ void ACMHero::CMTest071(int32 Which)
 				else { T->Check(DFace < 3.f && DFoe > 25.f, FString::Printf(TEXT("%s: flies straight ahead (shot yaw %.1f, facing %.1f)"), Sh.Name, Y, *FaceYaw)); }
 				return true; });
 			T->Steps.Add(Wait(0.8f));
+			T->Steps.Add([this, T, Sh](float) {
+				if (Sh.Mode == 2) { T->Check((GetLockTarget() != nullptr) == Sh.bHeld, FString::Printf(TEXT("%s: the target marker %s"), Sh.Name, Sh.bHeld ? TEXT("shows while held") : TEXT("is hidden"))); }
+				bLockHeld = false; return true; });
 		}
 		T->Steps.Add([this, T](float) {
 			UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
-			CMLockOn(0); GI->SaveSettings(); GI->bProjectileLockOn = true; GI->LoadSettings();
-			T->Check(!GI->bProjectileLockOn, TEXT("lock-on off is saved in the settings"));
-			CMLockOn(1); GI->SaveSettings(); GI->bProjectileLockOn = false; GI->LoadSettings();
-			T->Check(GI->bProjectileLockOn, TEXT("lock-on on is saved in the settings"));
+			for (int32 M : { 0, 2, 1 })
+			{
+				CMLockOn(M); GI->SaveSettings(); GI->LockOnMode = (M + 1) % 3; GI->LoadSettings();
+				T->Check(GI->LockOnMode == M, FString::Printf(TEXT("lock-on mode %d is saved in the settings (read back %d)"), M, GI->LockOnMode));
+			}
+			// An older save has only the on/off switch: on becomes Auto, off becomes Off.
+			for (const bool bOld : { false, true })
+			{
+				UCMSettingsSave* Old = Cast<UCMSettingsSave>(UGameplayStatics::CreateSaveGameObject(UCMSettingsSave::StaticClass()));
+				Old->bProjectileLockOn = bOld; Old->LockOnMode = -1;
+				UGameplayStatics::SaveGameToSlot(Old, TEXT("CMSettings"), 0); GI->LoadSettings();
+				T->Check(GI->LockOnMode == (bOld ? 1 : 0), FString::Printf(TEXT("an older save with lock-on %s reads as %s"), bOld ? TEXT("on") : TEXT("off"), bOld ? TEXT("Auto") : TEXT("Off")));
+			}
+			CMLockOn(1); GI->SaveSettings();
 			return true; });
 		T->Steps.Add([this, XP0, SpawnFoe](float) { SpawnFoe(); *XP0 = TotalXP; return true; });
 		T->Steps.Add(Wait(0.3f));
@@ -851,6 +869,22 @@ void ACMHero::CMTest071(int32 Which)
 			if (SleepAfter) { SleepAfter->Set(3.f, ECVF_SetByConsole); }
 			OnceBase = NAME_None; InputUp = 0.f; InputRight = 0.f; CMGoto(38, 60);
 			return true; });
+		// The nap needs a clear, level, dry spot (puddles come and go with the weather): step to the
+		// nearest tile where he can lie down.
+		{
+			TSharedRef<int32> Try = MakeShared<int32>(0);
+			TSharedRef<int32> Settle = MakeShared<int32>(3);
+			T->Steps.Add([this, Try, Settle](float In) -> bool {
+				if (--*Settle > 0) return false; // a few ticks on each tile before looking
+				*Settle = 3;
+				FString Why;
+				if (CanNapHere(&Why) || *Try >= 48) { UE_LOG(LogCrystal, Log, TEXT("T071   nap spot after %d tries (%s)"), *Try, Why.IsEmpty() ? TEXT("clear") : *Why); return true; }
+				++*Try;
+				const int32 R = 1 + (*Try - 1) / 8, K = (*Try - 1) % 8;
+				static const int32 DX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, DY[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+				CMGoto(38 + DX[K] * R * 2, 60 + DY[K] * R * 2);
+				return false; });
+		}
 		T->Steps.Add([this, T](float In) -> bool {
 			if (!HasClip(TEXT("Sleeping"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no Sleeping clip here: sleep checks skipped")); return true; }
 			if (SleepStageForTest() == 0 && In < 20.f) return false;
@@ -1780,6 +1814,124 @@ void ACMHero::CMTest071(int32 Which)
 			return true; });
 		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
 		T->Steps.Add([GI, Was](float) { GI->bBackgroundPad = Was->Key; GI->bBackgroundAudio = Was->Value; GI->ApplyBackground(); GI->SaveSettings(); return true; });
+
+		// --- v0.7.8: lock-on, HUD display, button prompts and rumble, through the (scrolling) options list. ---
+		struct FWas2 { int32 Lock, Hud, Prompt; bool bRumble; };
+		TSharedRef<FWas2> W2 = MakeShared<FWas2>(FWas2{ GI->LockOnMode, GI->HudMode, GI->PromptStyle, GI->bRumble });
+		auto Shot15 = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T15") / FString::Printf(TEXT("%s.png"), Name)), true, false); };
+		auto HudOf = [OPC]() { return OPC ? Cast<ACMHUD>(OPC->GetHUD()) : nullptr; };
+		T->Steps.Add([GI](float) { GI->LockOnMode = 1; GI->HudMode = 0; GI->PromptStyle = 0; GI->ApplyPromptStyle(); GI->bRumble = true; GI->SaveSettings(); return true; });
+		// Lock-on: right steps Auto -> Hold -> Off, left steps back.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptLockOn")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Right")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, Shot15](float) { T->Check(GI->LockOnMode == 2, FString::Printf(TEXT("lock-on: right from Auto gives Hold (%d)"), GI->LockOnMode)); Shot15(TEXT("options_lock_on")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Right")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, OPC](float) { T->Check(GI->LockOnMode == 0, FString::Printf(TEXT("lock-on: then Off (%d)"), GI->LockOnMode)); OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI](float) { T->Check(GI->LockOnMode == 1, FString::Printf(TEXT("lock-on: left twice goes back to Auto (%d)"), GI->LockOnMode)); return true; });
+		// The list scrolls: the last row (resolution) is reachable and shows.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptRes")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([Shot15](float) { Shot15(TEXT("options_scrolled")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		// Button prompts: PlayStation style everywhere at once, the controller picture in both styles.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptPrompts")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, Shot15](float) {
+			T->Check(GI->PromptStyle == 1 && UCMUIKit::PromptStyle == 1 && UCMUIKit::StyleLabel(TEXT("LB")) == TEXT("L1"), TEXT("button prompts: PlayStation style takes effect at once (LB shows as L1)"));
+			Shot15(TEXT("options_prompts_ps")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptControls")); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([Shot15](float) { Shot15(TEXT("controls_ps")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([GI](float) { GI->PromptStyle = 0; GI->ApplyPromptStyle(); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot15](float) { Shot15(TEXT("controls_xbox")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		// Rumble off: the controller's force feedback is turned off.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptRumble")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, OPC](float) { T->Check(!GI->bRumble && OPC && !OPC->bForceFeedbackEnabled, FString::Printf(TEXT("controller rumble off: force feedback is off (option %d, pad %d, focus %s)"), GI->bRumble ? 1 : 0, OPC && OPC->bForceFeedbackEnabled ? 1 : 0, OPC && OPC->GetMenu() ? *OPC->GetMenu()->GetFocusForTest().ToString() : TEXT("?"))); return true; });
+		// HUD display: Off hides it, On shows it, Dynamic fades it when quiet and brings it back.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptHud")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Right")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, Shot15](float) { T->Check(GI->HudMode == 1, FString::Printf(TEXT("HUD display: right from On gives Off (%d)"), GI->HudMode)); Shot15(TEXT("options_hud")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() < 0.02f, FString::Printf(TEXT("HUD Off: hidden in play (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_off")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([GI](float) { GI->HudMode = 0; return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() > 0.98f, FString::Printf(TEXT("HUD On: shown (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_on")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([GI](float) { GI->HudMode = 2; return true; });
+		T->Steps.Add(Wait(6.5f));
+		T->Steps.Add([T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() < 0.2f, FString::Printf(TEXT("HUD Dynamic: faded after a quiet while (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_dynamic_faded")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this](float) { Arrows = FMath::Max(0, Arrows - 1); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([this, T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() > 0.9f, FString::Printf(TEXT("HUD Dynamic: back when the arrows change (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_dynamic_back")); Arrows += 1; return true; });
+		T->Steps.Add(Wait(0.5f));
+		// All four are saved.
+		T->Steps.Add([T, GI](float) {
+			GI->LockOnMode = 2; GI->HudMode = 1; GI->PromptStyle = 1; GI->bRumble = false; GI->SaveSettings();
+			GI->LockOnMode = 0; GI->HudMode = 0; GI->PromptStyle = 0; GI->bRumble = true; GI->LoadSettings(); GI->ApplyPromptStyle();
+			T->Check(GI->LockOnMode == 2 && GI->HudMode == 1 && GI->PromptStyle == 1 && !GI->bRumble && UCMUIKit::PromptStyle == 1, TEXT("lock-on, HUD display, prompts and rumble are saved"));
+			return true; });
+		T->Steps.Add([GI, OPC, W2](float) {
+			GI->LockOnMode = W2->Lock; GI->HudMode = W2->Hud; GI->PromptStyle = W2->Prompt; GI->bRumble = W2->bRumble; GI->ApplyPromptStyle(); GI->SaveSettings();
+			if (OPC) { OPC->bForceFeedbackEnabled = GI->bRumble; }
+			return true; });
+	}
+	else if (Which == 19)
+	{
+		// --- v0.7.8: the HUD behind the menu, items flying to their buttons, the bag's empty rows. ---
+		ACMPlayerController* OPC = Cast<ACMPlayerController>(GetController());
+		auto HudOf = [OPC]() { return OPC ? Cast<ACMHUD>(OPC->GetHUD()) : nullptr; };
+		TSharedRef<int32> Seq = MakeShared<int32>(0);
+		auto Shot19 = [Seq](const FString& Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T19") / FString::Printf(TEXT("%02d_%s.png"), (*Seq)++, *Name)), false, false); };
+		TSharedRef<FName> Was = MakeShared<FName>(GetBinding(BindX));
+		T->Steps.Add([OPC](float) { OPC->CMMenu(UCMMenu::TabItems); return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([Shot19](float) { Shot19(TEXT("items_tab")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMMenu(UCMMenu::TabEquipment); return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([Shot19](float) { Shot19(TEXT("equipment_tab_hud_behind")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		// Put the fire spell on X (it was the bow): it flies in, the bow is pushed out.
+		T->Steps.Add([this](float) { BindAbility(TEXT("Fire"), BindX); return true; });
+		for (int32 K = 0; K < 6; ++K)
+		{
+			T->Steps.Add([T, HudOf, Shot19, K](float) {
+				if (K == 0) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->NumAssigning() >= 1, FString::Printf(TEXT("a new assignment flies in (%d running, a swap moves both)"), Hd ? Hd->NumAssigning() : -1)); }
+				Shot19(FString::Printf(TEXT("assign_%d"), K)); return true; });
+			T->Steps.Add(Wait(0.06f));
+		}
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([this, T, HudOf](float) {
+			const ACMHUD* Hd = HudOf();
+			T->Check(Hd && Hd->NumAssigning() == 0 && Hd->GetShownBind(BindX) == TEXT("Fire"), TEXT("it lands and the slot shows the fire spell"));
+			return true; });
+		T->Steps.Add([this, Was, OPC](float) { BindAbility(*Was, BindX); OPC->CMMenuKey(TEXT("Escape")); return true; });
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

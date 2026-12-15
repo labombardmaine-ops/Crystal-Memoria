@@ -188,7 +188,8 @@ void ACMHero::TickBow(float DeltaSeconds)
 AActor* ACMHero::FindLockTarget() const
 {
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
-	if (GI && !GI->bProjectileLockOn) return nullptr;
+	// v0.7.8: off, auto, or only while L1 / Left Alt is held.
+	if (GI && (GI->LockOnMode == 0 || (GI->LockOnMode == 2 && !bLockHeld))) return nullptr;
 	// The nearest living enemy within 13 m and 70 degrees either side of where he faces.
 	const FVector Me = GetActorLocation();
 	const FVector Fwd = FacingVector();
@@ -248,7 +249,8 @@ void ACMHero::ReleaseArrow()
 
 void ACMHero::CMLockOn(int32 On)
 {
-	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->bProjectileLockOn = On != 0; }
+	// 0 off, 1 auto, 2 hold L1 / Left Alt.
+	if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->LockOnMode = FMath::Clamp(On, 0, 2); }
 }
 
 bool ACMHero::BowClipActive() const
