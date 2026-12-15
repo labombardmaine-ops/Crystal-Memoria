@@ -280,10 +280,15 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
     <div class="row"><select id="autoGoal" class="grow" aria-label="What to aim for"><option value="quality">Quality (the checks score)</option><option value="match">Match the reference picture</option><option value="both" selected>Both</option></select></div>
     <div class="row" style="margin-top:8px"><input type="text" id="autoFocus" class="grow" placeholder="Focus on (optional), e.g. the face and hair" aria-label="Focus on"></div>
     <div class="row" style="margin-top:8px"><label class="chk">Rounds <select id="autoRounds" aria-label="Rounds"><option>5</option><option selected>10</option><option>20</option><option>40</option></select></label><label class="chk" title="Stop when this many small changes in a row don't help"><input type="checkbox" id="autoMiss" checked> Stop after 4 misses in a row</label></div></div>
+   <div class="sect"><h4>Strict focus</h4>
+    <div class="row"><select id="autoStrict" class="grow" aria-label="Strict focus"><option value="none" selected>None: any kind of small change</option><option value="structure">Model structure: shape only, no recolouring</option><option value="color">Colour matching: colours only, no shape changes</option><option value="quality">Quality matching: judged only on the quality score</option></select></div>
+    <div class="help" id="strictHelp" style="margin-top:6px"></div></div>
    <div class="sect"><h4>Reference picture</h4>
     <div class="row"><button id="refBtn">Upload picture</button><button id="refClear" hidden>Remove</button><input type="file" id="refInput" accept="image/png,image/jpeg,image/webp" hidden><span class="help grow">or paste one here</span></div>
     <img id="refImg" alt="Reference picture" hidden style="margin-top:8px;max-width:100%;max-height:220px;border-radius:8px;border:1px solid var(--line);display:block">
-    <div class="row" style="margin-top:8px"><label class="chk">The picture shows the model from the <select id="refAngle" aria-label="Angle of the reference picture"><option value="front">front</option><option value="three" selected>front, three-quarter</option><option value="side">left side</option><option value="back">back</option></select></label></div></div>
+    <div class="row" style="margin-top:8px"><label class="chk">Picture type <select id="refKind" aria-label="Picture type"><option value="single">One view of the model</option><option value="card">Model card: Front | Side | Back</option></select></label></div>
+    <div class="help" id="cardHelp" hidden style="margin-top:4px">A model card is one picture with the front, left side and back views side by side, in that order. The Lab renders the model the same three ways and compares all three at once.</div>
+    <div class="row" id="refAngleRow" style="margin-top:8px"><label class="chk">The picture shows the model from the <select id="refAngle" aria-label="Angle of the reference picture"><option value="front">front</option><option value="three" selected>front, three-quarter</option><option value="side">left side</option><option value="back">back</option></select></label></div></div>
    <div class="sect"><h4 id="runHead">This run</h4><div id="autoSum" hidden></div>
     <div id="chartBox" hidden><svg id="autoChart" viewBox="0 0 340 150" role="img" aria-label="Score after each round"></svg><div class="legendl"><span><i style="background:#45e0e8"></i>Quality</span><span id="lgMatch"><i style="background:#ff5fa8"></i>Match to the picture</span><span><i style="background:#7be38a"></i>Kept</span><span><i style="border:2px solid #e0a0a0;width:6px;height:6px"></i>Tried and undone</span></div></div>
     <div id="autoLog"><div class="help">Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.</div></div></div>
@@ -1486,6 +1491,33 @@ async function shot(angle, size = 560) {
   hlChip(); applyPose(S.t);
   return new Promise(res => out.toBlob(res, 'image/jpeg', 0.85));
 }
+// Front, left side and back in one picture, to compare with a model card.
+async function sheet(size = 400) {
+  const pics = [];
+  for (const a of ['front', 'side', 'back']) pics.push(await createImageBitmap(await shot(a, size)));
+  const c = document.createElement('canvas'); c.width = size * 3; c.height = size;
+  const g = c.getContext('2d'); pics.forEach((b, i) => g.drawImage(b, i * size, 0));
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+// How a change altered the model: voxels added or removed (shape) and voxels that only changed colour.
+function voxMap(m) {
+  const abs = C.absPivots(m), map = new Map();
+  for (const p of m.parts) {
+    const g = p.grid, A = abs[p.name];
+    for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
+      const v = g.d[g.i(x, y, z)]; if (!v) continue;
+      map.set(p.name + '|' + Math.round((A[0] + x - p.pivot[0]) * 2) + ',' + Math.round((A[1] + y - p.pivot[1]) * 2) + ',' + Math.round((A[2] + z - p.pivot[2]) * 2), v);
+    }
+  }
+  return map;
+}
+function changeKind(a, b) {
+  const A = voxMap(a), B = voxMap(b); let shape = 0, recolor = 0;
+  for (const [k, v] of A) { const w = B.get(k); if (w == null) shape++; else if (w !== v) recolor++; }
+  for (const k of B.keys()) if (!A.has(k)) shape++;
+  const pal = JSON.stringify(a.palette) !== JSON.stringify(b.palette);
+  return { shape, recolor, palette: pal };
+}
 // The reference picture, kept per model (shrunk so it fits in one saved record).
 async function loadRef(id) {
   S.ref = null; showRef();
@@ -1494,14 +1526,15 @@ async function loadRef(id) {
 }
 function showRef() {
   const r = S.ref; $('refImg').hidden = !r; $('refClear').hidden = !r;
-  if (r) { $('refImg').src = r.dataUrl; $('refAngle').value = r.angle || 'three'; }
+  if (r) { $('refImg').src = r.dataUrl; $('refAngle').value = r.angle || 'three'; $('refKind').value = r.kind || 'single'; }
+  refKindUi();
 }
 async function setRef(file) {
   if (!file || !/^image\//.test(file.type) || !S.cur) return;
   const img = await createImageBitmap(file), k = Math.min(1, 768 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  S.ref = { dataUrl: c.toDataURL('image/jpeg', 0.82), name: file.name || 'pasted picture', angle: $('refAngle').value, at: new Date().toISOString() };
+  S.ref = { dataUrl: c.toDataURL('image/jpeg', 0.82), name: file.name || 'pasted picture', angle: $('refAngle').value, kind: $('refKind').value, at: new Date().toISOString() };
   showRef();
   if ($('autoGoal').value === 'quality') $('autoGoal').value = 'both';
   if (S.db) await S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => toast('The reference picture could not be saved; it will last until you close the page.'));
@@ -1511,6 +1544,11 @@ $('refInput').onchange = e => { setRef(e.target.files[0]); e.target.value = ''; 
 $('auto').addEventListener('paste', e => { const f = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file'); if (f) { e.preventDefault(); setRef(f.getAsFile()); } });
 $('auto').addEventListener('dragover', e => e.preventDefault());
 $('auto').addEventListener('drop', e => { e.preventDefault(); setRef(e.dataTransfer.files[0]); });
+function refKindUi() { const card = $('refKind').value === 'card'; $('refAngleRow').hidden = card; $('cardHelp').hidden = !card; }
+$('refKind').onchange = () => { refKindUi(); if (S.ref) { S.ref.kind = $('refKind').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
+const STRICT_HELP = { none: 'Claude may change shape or colour, whichever helps most.', structure: 'Only the shape changes: voxels are added, removed or moved, and the picture is judged on silhouette and proportions only. A try that recolours existing voxels is undone.', color: 'Only colours change: the shape stays exactly as it is, and the picture is judged on colours only. A try that adds, removes or moves voxels is undone.', quality: 'A change is kept only if the quality score goes up. If you have a reference picture, the change must also not make the match worse.' };
+const strictUi = () => { $('strictHelp').textContent = STRICT_HELP[$('autoStrict').value]; };
+$('autoStrict').onchange = strictUi; strictUi();
 $('refAngle').onchange = () => { if (S.ref) { S.ref.angle = $('refAngle').value; if (S.db) S.db.doc('models/' + S.cur + '/refs/main').set(S.ref).catch(() => {}); } };
 $('refClear').onclick = async () => { S.ref = null; showRef(); if (S.db && S.cur) await S.db.doc('models/' + S.cur + '/refs/main').delete().catch(() => {}); };
 // Decoded by hand: the page is not allowed to fetch() a data: address, which is what broke the first real run.
@@ -1528,11 +1566,14 @@ function qualityOf(m) {
 }
 const JUDGE = `You compare a voxel model to a reference picture for the game Crystal Memoria. Image 1 is the reference. Image 2 is version A of the model and image 3 is version B, both rendered from about the same angle as the reference, in a plain rest pose. The model is chunky voxel art, so judge how well each one captures the reference's shapes, proportions, silhouette, colours and details at that level of detail, not photo realism. Small differences matter: A and B differ by one small change.
 Reply with JSON only: {"a": 0-100 match score for A, "b": 0-100 match score for B, "better": "A" | "B" | "same", "changed": one short sentence on what differs between A and B, "next": [up to 3 short strings: the biggest remaining differences between B and the reference, most important first, each saying where on the model]}`;
-async function judge(refB, aImg, bImg) {
-  const r = await S.sample([{ role: 'user', content: JUDGE }], { images: [refB, aImg, bImg], modelTier: $('careful').checked ? 'complex' : 'default', signal: S.autoRun && S.autoRun.ctl.signal });
+const JUDGE_CARD = '\nThe reference is a model card: three views side by side, front, left side and back. Images 2 and 3 show the model the same three ways, in the same order. Score how well all three views match.';
+const JUDGE_FOCUS = { structure: '\nSTRICT FOCUS: judge ONLY the shape: silhouette, proportions, the size and placement of each body part. Ignore colours completely.', color: '\nSTRICT FOCUS: judge ONLY the colours: which colours are where, shading and the palette. Ignore any difference in shape completely.' };
+async function judge(refB, aImg, bImg, how = {}) {
+  const r = await S.sample([{ role: 'user', content: JUDGE + (how.card ? JUDGE_CARD : '') + (JUDGE_FOCUS[how.strict] || '') }], { images: [refB, aImg, bImg], modelTier: $('careful').checked ? 'complex' : 'default', signal: S.autoRun && S.autoRun.ctl.signal });
   const m = (r.text || '').match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : r.text);
   j.a = +j.a || 0; j.b = +j.b || 0; return j;
 }
+const MICRO_STRICT = { structure: '\nSTRICT FOCUS: MODEL STRUCTURE. Change only the shape: add, remove or move voxels, or move or resize parts. Do not recolour any voxel that is already there (new voxels should use the colour of their neighbours). Do not touch the palette.', color: '\nSTRICT FOCUS: COLOUR MATCHING. Change only colours: recolour existing voxels or adjust palette colours. Do not add, remove or move any voxel, and do not move or resize parts.', quality: '\nSTRICT FOCUS: QUALITY. Fix one problem from the quality list; the change is kept only if the quality score goes up.' };
 const MICRO = `AUTO REFINEMENT ROUND. Matt has turned on automatic refinement and is not typing this. Make exactly ONE small, focused improvement to the model: at most 3 edits, touching one small area (a few to a few dozen voxels, or one colour), aimed at the most important item in the list below. Do not change part names, animations or joints, and do not redo a change that was already tried and undone. Look at the part with view_part first if you need to. Then reply with one short sentence in plain words saying what you changed and where.`;
 
 // ---- What Matt sees while a run goes: a banner on the model, progress, every try with its scores, a chart, a summary.
@@ -1564,7 +1605,7 @@ function renderRun(run) {
   const box = $('autoLog'); box.replaceChildren();
   document.querySelectorAll('.past').forEach(b => b.classList.toggle('on', !!run && b.dataset.id === run.id));
   if (!run) { const h = document.createElement('div'); h.className = 'help'; h.textContent = 'Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.'; box.append(h); $('chartBox').hidden = true; $('autoSum').hidden = true; return; }
-  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', 'Aiming for ' + GOAL_TXT[run.goal] + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
+  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', 'Aiming for ' + GOAL_TXT[run.goal] + (run.strict && run.strict !== 'none' ? ', strict focus on ' + { structure: 'model structure', color: 'colour matching', quality: 'quality' }[run.strict] : '') + (run.refKind === 'card' ? ', using a Front | Side | Back model card' : '') + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
   for (const t of run.tries) logRow(box, t.k, t.change || 'Choosing a small change…', t.res, trySub(t));
   if (run.end) logRow(box, '', run.end, 'info');
   drawChart(run); renderSum(run);
@@ -1685,7 +1726,7 @@ function autoUi() {
   $('autoBtn').textContent = on ? 'Turn off' : 'Turn on'; $('autoBtn').classList.toggle('primary', !on);
   $('autoBtn').disabled = !S.model || !S.sample || (!!S.busy && !on);
   $('autoCnt').hidden = !on; $('autoNow').hidden = !on;
-  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle', 'autoFocus', 'autoMiss']) $(id).disabled = on;
+  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle', 'refKind', 'autoStrict', 'autoFocus', 'autoMiss']) $(id).disabled = on;
   $('sendPrompt').disabled = on || !!S.busy || !S.sample;
   if (!on) {
     const why = !S.model ? 'Pick a model in the list first.' : !S.sample ? 'Claude is not available in this view, so auto refinement cannot run here.' : S.busy ? 'Waiting for Claude to finish the change it is making now.' : null;
@@ -1702,11 +1743,12 @@ async function autoRefine() {
   let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
   const wantMatch = goal !== 'quality', wantQual = goal !== 'match';
   if (wantMatch && !S.ref) { toast('Add a reference picture first, or aim for quality only.'); return; }
-  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value;
+  const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value, strict = $('autoStrict').value, card = $('refKind').value === 'card';
+  const view = () => card ? sheet() : shot(angle);
   const ctl = new AbortController();
   const startedAt = new Date().toISOString();
   let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0;
-  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
+  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, strict, refKind: wantMatch ? (card ? 'card' : 'single') : null, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
   S.autoRun = { ctl, stop: false, run, k: 1, rounds, step: 'Starting…', stepAt: Date.now(), phase: 0 };
   S.busy = { ctl, status: { set textContent(t) { setStep(t, S.autoRun && S.autoRun.phaseName, S.autoRun && S.autoRun.phase); } } };
   S.autoDone = null;
@@ -1727,14 +1769,14 @@ async function autoRefine() {
       const t = { k, change: null, res: 'run', q0: curQ.score, a0: curAcc };
       run.tries.push(t); renderRun(run);
       setStep('Claude is choosing a small change', 'claude', 0.1);
-      const before = wantMatch ? await shot(angle) : null;
+      const before = wantMatch ? await view() : null;
       const todo = [];
       if (focus) todo.push('Matt wants the work focused on: ' + focus);
       if (wantMatch) next.forEach(n => todo.push('Closer to the reference: ' + n));
-      if (wantQual) curQ.q.issues.filter(i => i.fix && i.sev !== 'info').slice(0, 4).forEach(i => todo.push('Quality: ' + i.fix + ' (' + i.title + '; ' + i.detail.replace(/\s*Click to highlight\./, '') + ')'));
+      if (wantQual || strict === 'quality') curQ.q.issues.filter(i => i.fix && i.sev !== 'info' && (strict === 'color' ? /colou?r/i.test(i.title + i.fix) : strict === 'structure' ? !/colou?r/i.test(i.title) : true)).slice(0, 4).forEach(i => todo.push('Quality: ' + i.fix + ' (' + i.title + '; ' + i.detail.replace(/\s*Click to highlight\./, '') + ')'));
       if (!todo.length) todo.push(wantMatch ? 'Compare the model with the reference picture and fix the most visible difference.' : 'Tidy the most visible rough spot: stray colours, one-voxel tips, lumpy or noisy areas.');
       S.work = C.clone(cur); S.done = [];
-      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(cur)) + '\n\n' + MICRO + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (wantMatch ? '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.' : '') + notesForClaude() }];
+      const turns = [{ role: 'user', content: RULES + '\n\nTHE MODEL NOW\n' + JSON.stringify(C.overview(cur)) + '\n\n' + MICRO + (MICRO_STRICT[strict] || '') + '\n\nWHAT TO WORK ON\n- ' + todo.join('\n- ') + (tried.length ? '\n\nALREADY TRIED AND UNDONE (did not help)\n- ' + tried.slice(-8).join('\n- ') : '') + (wantMatch ? (card ? '\n\nThe first image is Matt\'s model card: front, left side and back views side by side. The second shows the model now from the same three angles, in the same order.' : '\n\nThe first image is the reference picture Matt wants the model to match (seen from the ' + $('refAngle').selectedOptions[0].textContent + '); the second shows the model now from about the same angle.') : '') + notesForClaude() }];
       const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default' };
       if (lim && lim.images) opts.images = wantMatch ? [refB, before] : [await snapshot()];
       let said = '';
@@ -1742,25 +1784,36 @@ async function autoRefine() {
       said = said.trim().split('\n').pop().slice(0, 240) || 'A small change.';
       t.change = said;
       if (!S.done.length) { miss++; t.res = 'undone'; t.why = 'Claude made no change this round'; tried.push('(no change) ' + said); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
-      const cand = S.work, candQ = qualityOf(cand);
+      const cand = S.work;
+      if (strict === 'structure' || strict === 'color') {
+        const d = changeKind(cur, cand); t.shape = d.shape; t.recolor = d.recolor;
+        const bad = strict === 'structure' ? (d.recolor > 0 || d.palette ? 'it recoloured ' + (d.palette ? 'the palette' : d.recolor + ' voxel' + (d.recolor > 1 ? 's' : '')) + ', and Strict focus is on structure' : null)
+          : (d.shape > 0 ? 'it changed the shape (' + d.shape + ' voxel' + (d.shape > 1 ? 's' : '') + '), and Strict focus is on colour' : null);
+        if (bad) { miss++; t.res = 'undone'; t.why = bad; tried.push(said + ' (broke the strict focus: ' + bad + ')'); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
+      }
+      const candQ = qualityOf(cand);
       setModel(cand, curN, true);
       t.q1 = candQ.score; t.edits = S.done.length;
       setStep('Scoring the change', 'score', 0.6); renderRun(run);
       let j = null;
       if (wantMatch) {
         setStep('Comparing with the reference picture', 'judge', 0.75);
-        j = await judge(refB, before, await shot(angle));
+        j = await judge(refB, before, await view(), { card, strict });
         if (curAcc == null) { curAcc = j.a; run.startA = j.a; t.a0 = j.a; }
         t.a1 = j.b;
       }
       const dQ = candQ.value - curQ.value, dA = j ? j.b - j.a : 0;
-      const better = goal === 'quality' ? dQ > 0.0001
+      const better = strict === 'quality' ? dQ > 0.0001 && (!j || j.better !== 'A')
+        : strict === 'color' && goal !== 'quality' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
+        : goal === 'quality' ? dQ > 0.0001
         : goal === 'match' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
         : ((j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 2) || (dQ > 0.0001 && j.better !== 'A' && dA >= -1));
       if (j && j.next && j.next.length) next = j.next.slice(0, 3);
       if (!better) {
         miss++; tried.push(said); t.res = 'undone';
-        t.why = goal === 'quality' ? (dQ < 0 ? 'quality went down' : 'quality did not go up')
+        t.why = strict === 'quality' ? (dQ <= 0.0001 ? (dQ < 0 ? 'quality went down' : 'quality did not go up') : 'the picture match got worse')
+          : strict === 'color' && goal !== 'quality' ? (j.better === 'A' ? 'the colours matched the picture less well' : 'the colour match did not improve enough')
+          : goal === 'quality' ? (dQ < 0 ? 'quality went down' : 'quality did not go up')
           : j.better === 'A' ? 'the picture match got worse' : dA < 2 && candQ.score < curQ.score ? 'quality went down and the match did not improve enough' : candQ.score < curQ.score - 2 ? 'quality dropped too much' : 'the match did not improve enough';
         setModel(cur, curN, true); renderRun(run); saveRun(run); continue;
       }
