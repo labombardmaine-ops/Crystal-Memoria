@@ -30,6 +30,15 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 .group{color:var(--dim);font-size:12px;margin:14px 8px 4px}
 .item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:8px;padding:8px;min-height:44px}
 .item:hover{background:var(--panel2);border-color:transparent}
+.irow{display:flex;align-items:center;gap:2px}
+.irow .item{flex:1}
+.irow .rm{min-height:30px;width:30px;padding:0;border-color:transparent;background:none;color:var(--dim);font-size:16px;opacity:.35}
+.irow:hover .rm,.irow .rm:focus-visible{opacity:1}
+.irow .rm:hover{color:#ff9b9b;border-color:#5a3040}
+.irow.gone{padding:4px 8px;font-size:13px;color:var(--dim)}
+.irow.gone .nm{flex:1}
+.irow.gone button{min-height:30px;padding:2px 8px;font-size:12px}
+.gonebtn{display:block;width:100%;margin-top:14px;background:none;border-style:dashed;color:var(--dim);font-size:12px;min-height:34px}
 .item.on{background:var(--panel2);border-color:var(--accent)}
 .item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{font-size:11px;padding:2px 7px;border-radius:99px;background:#2c2850;color:var(--dim);white-space:nowrap}
@@ -525,7 +534,7 @@ function loop(now) {
   if (S.hlMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
   placeCamera(camera, orbit);
   // The floor hides when Matt turns it off, or when the camera looks from below it.
-  ground.visible = ring.visible = S.floor && camera.position.y > ground.position.y + 1;
+  ground.visible = ring.visible = !!rig && S.floor && camera.position.y > ground.position.y + 1;
   under.intensity = camera.position.y < ground.position.y + 1 ? 0.6 : 0;
   renderer.render(scene, camera);
   placeLabels(); placePins();
@@ -707,21 +716,53 @@ function status(meta) {
 }
 function renderList() {
   const list = $('list'); list.replaceChildren();
-  const metas = [...S.metas.values()];
-  if (!metas.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No models yet. Pull one in from the game to start.'; list.append(d); return; }
+  const all = [...S.metas.values()], metas = all.filter(m => !m.removed), gone = all.filter(m => m.removed);
+  if (!metas.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No models yet. Pull one in from the game to start.'; list.append(d); }
   for (const k of ['hero', 'boss', 'enemy', 'npc']) {
     const group = metas.filter(m => m.kind === k).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (!group.length) continue;
     const h = document.createElement('div'); h.className = 'group'; h.textContent = KIND[k]; list.append(h);
     for (const m of group) {
+      const row = document.createElement('div'); row.className = 'irow';
       const b = document.createElement('button'); b.className = 'item' + (m.id === S.cur ? ' on' : '');
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
       const [txt, cls] = status(m), ch = document.createElement('span'); ch.className = 'chip ' + cls; ch.textContent = txt;
       b.append(nm);
       if (m.score != null) { const sc = document.createElement('span'); sc.className = 'score ' + scoreCls(m.score); sc.textContent = m.score; sc.title = 'Quality score of the latest version'; b.append(sc); }
-      b.append(ch); b.onclick = () => openModel(m.id); list.append(b);
+      b.append(ch); b.onclick = () => openModel(m.id);
+      const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '×'; rm.title = 'Remove ' + m.name + ' from the list'; rm.setAttribute('aria-label', 'Remove ' + m.name + ' from the list');
+      rm.onclick = () => removeModel(m.id);
+      row.append(b, rm); list.append(row);
     }
   }
+  if (gone.length) {
+    const t = document.createElement('button'); t.className = 'gonebtn'; t.textContent = (S.showRemoved ? 'Hide' : 'Show') + ' removed models (' + gone.length + ')';
+    t.onclick = () => { S.showRemoved = !S.showRemoved; renderList(); }; list.append(t);
+    if (S.showRemoved) for (const m of gone.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      const row = document.createElement('div'); row.className = 'irow gone';
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
+      const r = document.createElement('button'); r.textContent = 'Put back'; r.onclick = () => saveMeta(m.id, { removed: false }).then(() => toast(m.name + ' is back in the list.')).catch(() => toast('That could not be saved.'));
+      row.append(nm, r); list.append(row);
+    }
+  }
+}
+// Removing only hides a model from the list: its versions, notes and score stay, and it can be put back.
+async function removeModel(id) {
+  const m = S.metas.get(id); if (!m) return;
+  if (S.busy && S.cur === id) { toast('Claude is working on this model. Wait for it to finish, or stop it, first.'); return; }
+  if (S.cur === id) closeModel();
+  try { await saveMeta(id, { removed: true }); } catch (e) { toast('That could not be saved.'); return; }
+  toast(m.name + ' was removed from the list. Its versions are kept: “Show removed models” at the bottom of the list puts it back.');
+}
+function closeModel() {
+  if (S.cmp) setComparison(null);
+  S.cur = null; S.model = null; S.versions = []; S.viewN = null; S.qc = null; S.qcFor = null; S.notes = []; S.review = null; S.ref = null;
+  hlClear(); showModel(null);
+  for (const id of ['controls', 'sendBtn', 'panPad', 'verBox', 'oldBanner']) $(id).hidden = true;
+  $('title').replaceChildren(); $('legend').style.display = 'none';
+  $('prompt').disabled = true; $('sendPrompt').disabled = true;
+  $('log').replaceChildren(); renderChecks(); renderNotes(); renderReview(); showRef(); autoUi();
+  $('review').replaceChildren(); $('reviewBtn').disabled = true; $('metrics').replaceChildren();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -948,7 +989,7 @@ async function addModel(text, again) {
   const n = versions.length;
   const v = { n, by: 'import', prompt: null, reply: (n ? 'Pulled in again from the game' : 'Pulled in from the game') + ' (' + m.source + ').', edits: [], model: enc, createdAt: now };
   await saveVersion(id, v);
-  const meta = Object.assign({}, S.metas.get(id) || {}, { id, name: m.name, kind: m.kind, source: m.source, head: n, versions: n + 1, updatedAt: now });
+  const meta = Object.assign({}, S.metas.get(id) || {}, { id, name: m.name, kind: m.kind, source: m.source, head: n, versions: n + 1, updatedAt: now, removed: false });
   if (!n) meta.importedAt = now;
   await saveMeta(id, meta);
   await openModel(id);
