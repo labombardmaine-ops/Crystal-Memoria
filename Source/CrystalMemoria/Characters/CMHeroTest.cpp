@@ -2260,7 +2260,7 @@ void ACMHero::CMTest071(int32 Which)
 			T->Steps.Add(Wait(1.2f));
 			T->Steps.Add(Freeze(0.f)); T->Steps.Add(Wait(0.3f));
 			T->Steps.Add([Shot, Z](float) { Shot(FString::Printf(TEXT("zoom%d_rest"), Z)); return true; }); T->Steps.Add(Wait(0.3f));
-			T->Steps.Add(Freeze(3.8f)); T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Freeze(7.6f)); T->Steps.Add(Wait(0.3f)); // the extreme of the Studio's 8 deg sway
 			T->Steps.Add([Shot, Z](float) { Shot(FString::Printf(TEXT("zoom%d_sway"), Z)); return true; }); T->Steps.Add(Wait(0.3f));
 		}
 		// Close up on the face, the swing doubled (8 deg) both ways, and from behind: no hole.
