@@ -854,6 +854,9 @@ static TAutoConsoleVariable<int32> CVarSnapperModel(TEXT("cm.Snapper.Model"), 1,
 static TAutoConsoleVariable<int32> CVarSnapperPreload(TEXT("cm.Snapper.Preload"), 1,
 	TEXT("v0.7.8: load the Snapper's sounds and the boss music when it spawns (1) rather than when the fight starts (0)."));
 
+USceneComponent* ACMCrystalSnapper::HeadForTest() const { return HeadPart; }
+float ACMCrystalSnapper::JawForTest() const { return JawPart ? -JawPart->GetRelativeRotation().Pitch : 0.f; }
+
 bool ACMCrystalSnapper::BuildBehemoth()
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -1816,6 +1819,7 @@ void ACMCrystalSnapper::Tick(float DeltaSeconds)
 	if (bFightOn && Hero && Hero->IsDead()) { bAwaitReset = true; }
 	if (bAwaitReset && Hero && !Hero->IsDead()) { ResetFight(); return; }
 	TickEffects(DeltaSeconds);
+	UpdateSeeThrough(DeltaSeconds);
 	if (IntroTime >= 0.f && IntroTime < 999.f) { TickIntro(DeltaSeconds); }
 	// Below half health: a shorter, half-strength roar as it enrages.
 	if (IsEnraged() && !IsPhase3() && !bEnrageRoared && IntroTime >= 999.f)

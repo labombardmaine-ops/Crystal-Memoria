@@ -121,6 +121,17 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BodyMaterial;
 
+	/** v0.7.8, for big creatures (the Snapper): the parts standing between the camera and the hero
+	 *  fade to a see-through dither, so he is never lost behind it. Call each tick. */
+	void UpdateSeeThrough(float DeltaSeconds);
+	TArray<float> SeeFade;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> SeeOrigMat;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> SeeMID;
+public:
+	/** Tests: the most any part is faded now (0 solid .. 1). */
+	float SeeThroughForTest() const { float M = 0.f; for (const float F : SeeFade) { M = FMath::Max(M, F); } return M; }
+protected:
+
 	bool bDead = false;
 	float LastHitTime = -100.f;
 	float FlashAmount = 0.f;

@@ -11,6 +11,55 @@
 #include "TimerManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarSeeThrough(TEXT("cm.SeeThrough"), 0.65f,
+	TEXT("v0.7.8: how far a big creature's parts fade when they hide the hero from the camera (0 off, 1 gone)."));
+
+void ACMCombatCharacter::UpdateSeeThrough(float DeltaSeconds)
+{
+	static UMaterialInterface* FadeBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_VoxelFade.M_VoxelFade"));
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!FadeBase || !Cam || !Hero) return;
+	SeeFade.SetNum(Parts.Num()); SeeOrigMat.SetNum(Parts.Num()); SeeMID.SetNum(Parts.Num());
+	const FVector Eye = Cam->GetCameraLocation();
+	// His feet, middle and head: any of them hidden counts.
+	const FVector Mid = Hero->GetActorLocation();
+	const FVector Pts[3] = { Mid - FVector(0, 0, 70.f), Mid, Mid + FVector(0, 0, 60.f) };
+	const float Want = bDead ? 0.f : FMath::Clamp(CVarSeeThrough.GetValueOnGameThread(), 0.f, 0.95f);
+	for (int32 I = 0; I < Parts.Num(); ++I)
+	{
+		UProceduralMeshComponent* P = Parts[I];
+		if (!P || !P->IsVisible()) continue;
+		bool bHides = false;
+		if (Want > 0.f)
+		{
+			const FBox B = P->Bounds.GetBox().ExpandBy(10.f);
+			for (const FVector& Pt : Pts)
+			{
+				// Only what is in front of him, seen from the camera.
+				if (B.IsInside(Eye)) { bHides = true; break; }
+				FVector HitL, HitN; float HitT;
+				if (FMath::LineExtentBoxIntersection(B, Eye, Pt, FVector::ZeroVector, HitL, HitN, HitT) && HitT < 0.97f) { bHides = true; break; }
+			}
+		}
+		const float Old = SeeFade[I];
+		const float New = FMath::FInterpConstantTo(Old, bHides ? Want : 0.f, DeltaSeconds, bHides ? 4.f : 2.5f);
+		SeeFade[I] = New;
+		if (New <= 0.001f)
+		{
+			if (Old > 0.001f && SeeOrigMat[I]) { P->SetMaterial(0, SeeOrigMat[I]); }
+			continue;
+		}
+		if (!SeeMID[I]) { SeeMID[I] = UMaterialInstanceDynamic::Create(FadeBase, this); }
+		SeeMID[I]->SetScalarParameterValue(TEXT("Fade"), New);
+		// (Re-taken each time: a part rebuilt with its own material, the phase-3 crystals say, keeps it.)
+		if (P->GetMaterial(0) != SeeMID[I]) { SeeOrigMat[I] = P->GetMaterial(0); P->SetMaterial(0, SeeMID[I]); }
+	}
+}
 
 ACMCombatCharacter::ACMCombatCharacter()
 {

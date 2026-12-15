@@ -1,5 +1,8 @@
 // Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Characters/CMHero.h"
 #include "Game/CMHUD.h"
 #include "Game/CMUIKit.h"
@@ -2129,6 +2132,68 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(3.5f));
 		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction().IsNone(), FString::Printf(TEXT("then back to idle (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); WatchActor = nullptr; if (ACMPuppy* Q = Pup()) { Q->Command(this, ACMPuppy::ECmd::Follow); } return true; });
 	}
+	else if (Which == 25)
+	{
+		// --- Naps, many ways (Matt: "sometimes stays horizontal after waking"): random wake inputs
+		// at random moments of dozing, sleeping and getting up; afterwards he walks a little and his
+		// torso and head must be upright, the actor square, facing the way he walks. ---
+		IConsoleVariable* SleepAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"));
+		TSharedRef<FRandomStream> Rng = MakeShared<FRandomStream>(7801);
+		TSharedRef<int32> Fails = MakeShared<int32>(0);
+		T->Steps.Add([this](float) { Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		static const TCHAR* Ways[] = { TEXT("move"), TEXT("attack"), TEXT("roll"), TEXT("interact"), TEXT("jump"), TEXT("knock-back hit"), TEXT("menu then move"), TEXT("tool") };
+		for (int32 Cy = 0; Cy < 32; ++Cy)
+		{
+			TSharedRef<int32> Way = MakeShared<int32>(0), Stage = MakeShared<int32>(0);
+			TSharedRef<float> At = MakeShared<float>(0.f);
+			T->Steps.Add([this, Rng, Way, Stage, At, SleepAfter, Cy](float) {
+				if (SleepAfter) { SleepAfter->Set(1.5f, ECVF_SetByConsole); }
+				CMGoto(38, 60); BodyYaw = FRotator::NormalizeAxis(Cy * 73.f); BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				*Way = Rng->RandRange(0, 7); *Stage = Rng->RandRange(1, 3); *At = Rng->FRandRange(0.f, *Stage == 3 ? 1.6f : 2.5f);
+				InputUp = InputRight = 0.f; return true; });
+			// Wait for the stage (1 dozing, 2 asleep, 3 getting up: woken by a move first), then the moment.
+			T->Steps.Add([this, Stage](float In) -> bool {
+				if (In > 20.f) return true;
+				if (*Stage == 3 && SleepStageForTest() == 2 && AsleepFor() > 0.5f) { NudgeAwake(TEXT("test: up")); return false; }
+				return SleepStageForTest() == *Stage; });
+			T->Steps.Add([At](float In) { return In >= *At; });
+			T->Steps.Add([this, Way, Stage, Cy](float Tm) -> bool {
+				const int32 W = *Way;
+				if (Tm < 0.01f)
+				{
+					UE_LOG(LogCrystal, Log, TEXT("T071   cycle %d: %s at stage %d (now %d)"), Cy, Ways[W], *Stage, SleepStageForTest());
+					switch (W)
+					{
+					case 0: InputUp = 1.f; break;
+					case 1: OnAttackPressed(FInputActionValue(true)); OnAttackReleased(FInputActionValue(false)); break;
+					case 2: OnDodge(FInputActionValue(true)); break;
+					case 3: InteractTarget = FindInteractTarget(); OnInteract(FInputActionValue(true)); break;
+					case 4: OnJumpPressed(FInputActionValue(true)); break;
+					case 5: { FCMHit H; H.Damage = 1.f; H.Source = this; H.Direction = FRotator(0, BodyYaw + 90.f, 0).Vector(); H.Knockback = 600.f; ReceiveHit(H); break; }
+					case 6: if (ACMPlayerController* C = Cast<ACMPlayerController>(GetController())) { C->CMMenu(0); } break;
+					case 7: OnSlot(1, true); OnSlot(1, false); break;
+					}
+				}
+				if (W == 0 && Tm >= 0.4f) { InputUp = 0.f; }
+				if (W == 6 && Tm >= 0.5f && Tm < 0.6f) { if (ACMPlayerController* C = Cast<ACMPlayerController>(GetController())) { C->CMCloseMenu(); } InputUp = 1.f; }
+				if (W == 6 && Tm >= 0.9f) { InputUp = 0.f; }
+				return Tm >= 1.0f; });
+			T->Steps.Add([this, SleepAfter](float Tm) { if (SleepAfter) { SleepAfter->Set(60.f, ECVF_SetByConsole); } return (!IsAsleep() && Tm > 1.0f) || Tm > 6.f; });
+			// He walks off a little; look at him mid-walk.
+			T->Steps.Add([this](float Tm) { InputRight = 1.f; InputUp = 0.f; return Tm > 1.6f; }); // getting up can only be cut short after 0.9 s
+			T->Steps.Add([this, T, Way, Stage, Cy, Fails](float) {
+				auto UpOf = [](const USceneComponent* C) { return C ? FVector::DotProduct(C->GetComponentQuat().GetUpVector(), FVector::UpVector) : 1.f; };
+				const FRotator Tilt = BodyTiltForTest(); const FRotator A = GetActorRotation();
+				const float TorsoUp = UpOf(Torso), RootUp = UpOf(BodyRoot);
+				const bool bOk = !IsAsleep() && RootUp > 0.97f && TorsoUp > 0.85f && FMath::IsNearlyZero(A.Pitch, 0.5f) && FMath::IsNearlyZero(A.Roll, 0.5f);
+				if (!bOk) { ++*Fails; }
+				T->Check(bOk, FString::Printf(TEXT("cycle %d: %s at stage %d -> body up %.2f torso up %.2f (tilt p%.0f r%.0f y%.0f, actor %.0f/%.0f, asleep %d)"),
+					Cy, Ways[*Way], *Stage, RootUp, TorsoUp, Tilt.Pitch, Tilt.Roll, Tilt.Yaw, A.Pitch, A.Roll, IsAsleep() ? 1 : 0));
+				InputRight = 0.f; return true; });
+			T->Steps.Add(Wait(0.6f));
+		}
+	}
 	else if (Which == 24)
 	{
 		// --- v0.7.8 puppy wheel pictures (Tidewell) into T24: the wheel open over the game, a trick
@@ -2222,7 +2287,57 @@ void ACMHero::CMTest071(int32 Which)
 			}
 			if (In >= *C * 0.3f && In > 0.6f) { Shot23(FString::Printf(TEXT("close_%02d"), *C)); ++*C; }
 			return In > 12.f; });
-		T->Steps.Add([this, T](float) { WatchActor = nullptr; T->Check(true, TEXT("pictures taken")); return true; });
+		T->Steps.Add([this](float) { WatchActor = nullptr; return true; });
+		// The roar and bites up close: a camera of its own in front of the head, a frame whenever
+		// the jaw is wide open (and a few regardless).
+		TSharedRef<TWeakObjectPtr<ACameraActor>> HeadCam = MakeShared<TWeakObjectPtr<ACameraActor>>();
+		TSharedRef<int32> J = MakeShared<int32>(0);
+		TSharedRef<float> MaxJaw = MakeShared<float>(0.f);
+		T->Steps.Add([this, Boss, HeadCam, Shot23, J, MaxJaw](float In) -> bool {
+			Health = MaxHealth;
+			ACMCrystalSnapper* B = Boss->Get();
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			if (!B || !B->HeadForTest() || !PC) return true;
+			if (!HeadCam->IsValid()) { FActorSpawnParameters Sp; *HeadCam = GetWorld()->SpawnActor<ACameraActor>(Sp); if (HeadCam->IsValid()) { (*HeadCam)->GetCameraComponent()->SetFieldOfView(45.f); PC->SetViewTarget(HeadCam->Get()); } }
+			if (ACameraActor* C = HeadCam->Get())
+			{
+				const USceneComponent* Hd = B->HeadForTest();
+				const FVector H = Hd->Bounds.Origin;
+				const FVector Fw = FRotator(0, B->GetFacingYawForTest(), 0).Vector();
+				const FVector At = H + Fw * 330.f + FVector::CrossProduct(FVector::UpVector, Fw) * 140.f + FVector(0, 0, 35.f);
+				C->SetActorLocation(At); C->SetActorRotation((H - At).Rotation());
+			}
+			const float Jw = B->JawForTest(); *MaxJaw = FMath::Max(*MaxJaw, Jw);
+			if (In > 0.5f && ((Jw > 30.f && FMath::Fmod(In, 0.2f) < 0.02f) || (In >= *J * 1.f)) && *J < 40) { Shot23(FString::Printf(TEXT("head_%02d_jaw%02d"), *J, FMath::RoundToInt(Jw))); ++*J; }
+			return In > 14.f; });
+		T->Steps.Add([this, T, HeadCam, MaxJaw](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } if (HeadCam->IsValid()) { (*HeadCam)->Destroy(); }
+			UE_LOG(LogCrystal, Log, TEXT("T071   widest jaw %.0f deg"), *MaxJaw); return true; });
+		// Behind it from the game camera: the parts in the way fade so he can be seen (three spots).
+		for (int32 K = 0; K < 3; ++K)
+		{
+			T->Steps.Add([this, Boss, K](float) {
+				if (ACMCrystalSnapper* B = Boss->Get())
+				{
+					const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0);
+					const FVector F = Cm ? Cm->GetCameraRotation().Vector().GetSafeNormal2D() : FVector(1, 0, 0);
+					const FVector Side = FVector::CrossProduct(FVector::UpVector, F);
+					const FVector To = B->GetActorLocation() + F * 330.f + Side * (K - 1) * 150.f;
+					SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+				Health = MaxHealth; return true; });
+			T->Steps.Add([this](float In) { Health = MaxHealth; return In > 0.8f; });
+			T->Steps.Add([this, T, Boss, Shot23, K](float) {
+				const ACMCrystalSnapper* B = Boss->Get();
+				const float F = B ? B->SeeThroughForTest() : 0.f;
+				T->Check(F > 0.3f, FString::Printf(TEXT("behind it (spot %d) the parts in the way fade (%.2f)"), K, F));
+				Shot23(FString::Printf(TEXT("behind_%d"), K)); return true; });
+			T->Steps.Add(Wait(0.3f));
+		}
+		// Back in the open: solid again.
+		T->Steps.Add([this, Boss](float) { if (ACMCrystalSnapper* B = Boss->Get()) { const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector F = Cm ? Cm->GetCameraRotation().Vector().GetSafeNormal2D() : FVector(1, 0, 0); const FVector To = B->GetActorLocation() - F * 500.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } return true; });
+		T->Steps.Add([this](float In) { Health = MaxHealth; return In > 1.2f; });
+		T->Steps.Add([T, Boss](float) { const ACMCrystalSnapper* B = Boss->Get(); const float F = B ? B->SeeThroughForTest() : 1.f; T->Check(F < 0.05f, FString::Printf(TEXT("in front of it, it is solid again (%.2f)"), F)); return true; });
+		T->Steps.Add([T](float) { T->Check(true, TEXT("pictures taken")); return true; });
 	}
 	else if (Which == 19)
 	{

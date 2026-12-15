@@ -93,6 +93,8 @@ more refinement of the hero's and the puppy's moves, cutscenes and the story.
   a four-piece neck, a jaw and a tongue. Same size, same moves, timings, damage and hitboxes; it
   builds in under 0.2 s when the Meadow loads. Its sounds and the boss music now load with the
   Meadow rather than on first play.
+- **You can always see the hero behind the Snapper:** the parts of it between the camera and him fade
+  to a see-through dither, and turn solid again as soon as he steps out (`cm.SeeThrough`).
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
 
