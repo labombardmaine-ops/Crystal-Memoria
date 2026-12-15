@@ -11,15 +11,17 @@
     // Every filled voxel, with its centre in model space (voxels, from the feet), in half-voxel keys.
     const all = [];
     const at = new Map(); // half-unit key -> voxel
-    const hk = (x, y, z) => Math.round(x * 2) + ',' + Math.round(y * 2) + ',' + Math.round(z * 2);
+    const hn = (X, Y, Z) => ((X + 4096) * 8192 + (Y + 4096)) * 8192 + (Z + 4096); // numeric keys: fast on big models
+    const hk = (x, y, z) => hn(Math.round(x * 2), Math.round(y * 2), Math.round(z * 2));
     let total = 0, interior = 0, surface = 0;
+    const cell = new Map(), gridOf = new Map(m.parts.map(p => [p.name, p.grid])); // part -> voxel entries by grid index
     for (const p of m.parts) {
-      const g = p.grid, A = abs[p.name];
+      const g = p.grid, A = abs[p.name], cl = new Array(g.sx * g.sy * g.sz); cell.set(p.name, cl);
       for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
         const v = g.d[g.i(x, y, z)]; if (!v) continue;
         const c = [A[0] + x + 0.5 - p.pivot[0], A[1] + y + 0.5 - p.pivot[1], A[2] + z + 0.5 - p.pivot[2]];
-        const e = { part: p.name, x, y, z, v, c, key: p.name + ',' + x + ',' + y + ',' + z, hidden: !!p.hidden };
-        all.push(e); { const k = hk(...c), l = at.get(k); if (l) l.push(e); else at.set(k, [e]); } total++;
+        const e = { part: p.name, x, y, z, v, c, key: p.name + ',' + x + ',' + y + ',' + z, hidden: !!p.hidden, seen: false };
+        cl[g.i(x, y, z)] = e; all.push(e); { const k = hk(c[0], c[1], c[2]), l = at.get(k); if (l) l.push(e); else at.set(k, [e]); } total++;
         let open = 0; for (const d of N6) if (!g.get(x + d[0], y + d[1], z + d[2])) open++;
         if (open) surface++; else interior++;
         e.open = open;
@@ -31,16 +33,33 @@
 
     // 1. Floating bits: pieces of a part that touch nothing else in the model.
     {
-      const seen = new Set(), comps = [];
+      const comps = [];
+      // Each part's box in half voxels, grown by the touching distance: only voxels inside another part's box can touch it.
+      const boxes = [];
       for (const e of vis) {
-        if (seen.has(e)) continue;
-        const comp = [], q = [e]; seen.add(e);
+        let b = boxes[boxes.length - 1];
+        if (!b || b.part !== e.part) { b = boxes.find(q => q.part === e.part); if (!b) { b = { part: e.part, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }; boxes.push(b); } }
+        for (let k = 0; k < 3; k++) { const h = Math.round(e.c[k] * 2); if (h - 2 < b.lo[k]) b.lo[k] = h - 2; if (h + 2 > b.hi[k]) b.hi[k] = h + 2; }
+      }
+      for (const e of vis) {
+        if (e.seen) continue;
+        const comp = [], q = [e]; e.seen = true;
         while (q.length) {
           const a = q.pop(); comp.push(a);
           // Touching includes edges and corners, and voxels of other parts half a voxel off.
+          // Same part: the 26 voxels around it. Other parts: looked up only from surface voxels.
+          const g = gridOf.get(a.part), cl = cell.get(a.part);
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+            const x = a.x + dx, y = a.y + dy, z = a.z + dz;
+            if (x < 0 || y < 0 || z < 0 || x >= g.sx || y >= g.sy || z >= g.sz) continue;
+            const b = cl[g.i(x, y, z)]; if (b && !b.hidden && !b.seen) { b.seen = true; q.push(b); }
+          }
+          if (!a.open) continue;
+          const ax = Math.round(a.c[0] * 2), ay = Math.round(a.c[1] * 2), az = Math.round(a.c[2] * 2);
+          if (!boxes.some(b => b.part !== a.part && ax >= b.lo[0] && ax <= b.hi[0] && ay >= b.lo[1] && ay <= b.hi[1] && az >= b.lo[2] && az <= b.hi[2])) continue;
           for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
-                        const l = at.get((Math.round(a.c[0] * 2) + dx) + ',' + (Math.round(a.c[1] * 2) + dy) + ',' + (Math.round(a.c[2] * 2) + dz));
-            if (l) for (const b of l) if (!b.hidden && !seen.has(b)) { seen.add(b); q.push(b); }
+            const l = at.get(hn(ax + dx, ay + dy, az + dz));
+            if (l) for (const b of l) if (b.part !== a.part && !b.hidden && !b.seen) { b.seen = true; q.push(b); }
           }
         }
         comps.push(comp);
@@ -61,12 +80,27 @@
     }
 
     // 2. Gaps between a part and its parent at rest (what shows as a crack when it moves).
+    const byPart = new Map(); for (const e of vis) { const l = byPart.get(e.part); if (l) l.push(e); else byPart.set(e.part, [e]); }
     for (const p of m.parts) {
       if (!p.parent || p.hidden) continue;
-      const mine = vis.filter(e => e.part === p.name); if (!mine.length) continue;
-      const par = vis.filter(e => e.part === p.parent); if (!par.length) continue;
+      const mine = byPart.get(p.name); if (!mine) continue;
+      const par0 = byPart.get(p.parent); if (!par0) continue;
       let best = Infinity;
-      for (const a of mine) {
+      // Quick test: a parent voxel within one voxel of any of this part's surface voxels.
+      touch: for (const a of mine) {
+        if (!a.open) continue;
+        const ax = Math.round(a.c[0] * 2), ay = Math.round(a.c[1] * 2), az = Math.round(a.c[2] * 2);
+        for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+          const l = at.get(hn(ax + dx, ay + dy, az + dz));
+          if (l) for (const b of l) if (b.part === p.parent && !b.hidden) {
+            const d = Math.max(Math.abs(a.c[0] - b.c[0]), Math.abs(a.c[1] - b.c[1]), Math.abs(a.c[2] - b.c[2]));
+            if (d <= 1) { best = d; break touch; }
+          }
+        }
+      }
+      // Otherwise measure the gap; the nearest parent voxel to an outside point is on its surface.
+      const par = best <= 1 ? [] : par0.filter(e => e.open);
+      for (const a of best <= 1 ? [] : mine) {
         if (!a.open) continue;
         for (const b of par) {
           const d = Math.max(Math.abs(a.c[0] - b.c[0]), Math.abs(a.c[1] - b.c[1]), Math.abs(a.c[2] - b.c[2]));
@@ -146,7 +180,8 @@
 
     // 8. Size.
     {
-      const lo = [0, 1, 2].map(k => Math.min(...vis.map(e => e.c[k] - 0.5))), hi = [0, 1, 2].map(k => Math.max(...vis.map(e => e.c[k] + 0.5)));
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const e of vis) for (let k = 0; k < 3; k++) { if (e.c[k] - 0.5 < lo[k]) lo[k] = e.c[k] - 0.5; if (e.c[k] + 0.5 > hi[k]) hi[k] = e.c[k] + 0.5; }
       metrics.sizeCm = [0, 1, 2].map(k => Math.round((hi[k] - lo[k]) * m.voxelSize));
       metrics.interior = interior;
       if (total > 60000) issues.push({ sev: 'info', title: 'Heavy model', detail: total.toLocaleString() + ' voxels. Fine for the hero or a boss; many of these on screen at once will cost frame rate.', keys: [], penalty: 0 });

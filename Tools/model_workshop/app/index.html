@@ -633,7 +633,8 @@ function hlList(set) {
   for (const k of set) { const [p, x, y, z] = k.split(','); (by.get(p) || by.set(p, []).get(p)).push([+x, +y, +z]); }
   let budget = 160;
   const lines = [...by].map(([p, list]) => {
-    const lo = [0, 1, 2].map(i => Math.min(...list.map(v => v[i]))), hi = [0, 1, 2].map(i => Math.max(...list.map(v => v[i])));
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const v of list) for (let i = 0; i < 3; i++) { if (v[i] < lo[i]) lo[i] = v[i]; if (v[i] > hi[i]) hi[i] = v[i]; }
     let s = '- ' + p + ': ' + list.length + ' voxel' + (list.length > 1 ? 's' : '') + ', x ' + lo[0] + '-' + hi[0] + ', y ' + lo[1] + '-' + hi[1] + ', z ' + lo[2] + '-' + hi[2];
     if (list.length <= budget) { s += '; voxels ' + list.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]).map(v => '[' + v.join(',') + ']').join(' '); budget -= list.length; }
     else s += ' (too many to list; the bounds above enclose them)';
