@@ -2191,6 +2191,42 @@ void ACMHero::CMTest071(int32 Which)
 			return In > Secs; }; };
 		T->Steps.Add(Follow(0, 14.f));
 		T->Steps.Add(Follow(1, 14.f));
+		// The back hip at the top of its step (its leg lifted ~12 voxels into the shell): at the normal
+		// game camera, then close up from the side. Mode 0 game camera, 1 close.
+		auto HipShot = [this, Boss, Cam, Shot, Rec](int32 Mode) { return [this, Boss, Cam, Shot, Rec, Mode](float In) -> bool {
+			Health = MaxHealth; Rec();
+			ACMCrystalSnapper* B = Boss->Get();
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			if (!B || !PC) return true;
+			const FVector Fw = FRotator(0, B->GetFacingYawForTest(), 0).Vector();
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Fw);
+			if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f || FMath::Fmod(In, 3.f) < 0.02f)
+			{
+				const FVector To = B->GetActorLocation() + Fw * 430.f;
+				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			TArray<TPair<FName, FTransform>> D; B->JointDeltasForTest(D);
+			float Lift = 0.f; FName Which; for (const auto& J : D) { if (J.Key == FName(TEXT("HipBL")) && J.Value.GetTranslation().Size() > Lift) { Lift = J.Value.GetTranslation().Size(); Which = J.Key; } }
+			if (Mode == 1)
+			{
+				if (!Cam->IsValid()) { FActorSpawnParameters Sp; *Cam = GetWorld()->SpawnActor<ACameraActor>(Sp); if (Cam->IsValid()) { (*Cam)->GetCameraComponent()->SetFieldOfView(40.f); } }
+				TArray<TPair<FName, FTransform>> Dummy;
+				if (ACameraActor* C = Cam->Get())
+				{
+					if (PC->GetViewTarget() != C) { PC->SetViewTarget(C); }
+					const FVector At = B->GetActorLocation() - Fw * 120.f - Side * 140.f - FVector(0, 0, 40.f);
+					const FVector Eye = At - Side * 560.f - Fw * 120.f + FVector(0, 0, 60.f);
+					C->SetActorLocation(Eye); C->SetActorRotation((At - Eye).Rotation());
+				}
+			}
+			else if (PC->GetViewTarget() != this) { PC->SetViewTarget(this); }
+			static int32 Taken = 0; if (In < 0.01f) { Taken = 0; }
+			const TCHAR* Tag = Mode == 0 ? TEXT("hip_game") : TEXT("hip_close");
+			if (In > 1.f && !(Taken & 1) && Lift > 9.5f) { Taken |= 1; Shot(FString::Printf(TEXT("%s_lifted"), Tag)); UE_LOG(LogCrystal, Log, TEXT("T071   %s: %s lifted %.1f voxels"), Tag, *Which.ToString(), Lift); }
+			if (In > 1.f && (Taken & 1) && !(Taken & 2) && Lift < 1.f) { Taken |= 2; Shot(FString::Printf(TEXT("%s_planted"), Tag)); }
+			return Taken == 3 || In > 12.f; }; };
+		T->Steps.Add(HipShot(0));
+		T->Steps.Add(HipShot(1));
 		T->Steps.Add([this, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } return true; });
 		T->Steps.Add([this, Boss, Rec](float In) { Health = MaxHealth; Rec(); if (ACMCrystalSnapper* B = Boss->Get()) { if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f) { const FVector To = B->GetActorLocation() + FRotator(0, B->GetFacingYawForTest(), 0).Vector() * 450.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } }
 			if (In < 0.01f) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(4.f, TEXT("snapper_joints")); } }
