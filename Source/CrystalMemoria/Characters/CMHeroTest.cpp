@@ -2040,9 +2040,38 @@ void ACMHero::CMTest071(int32 Which)
 		}
 		T->Steps.Add([](float) { IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.JawTest"))->Set(0.f); return true; });
 		T->Steps.Add(Wait(0.5f));
+		// At the game camera's own angles (close zoom looks down 22 degrees, normal 40), in front of
+		// the puppy: the mouth held open, shut, then the three clips.
+		// Him well off to one side so he is not in the shot.
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { SetActorLocation(P->GetActorLocation() + FVector(0.f, 450.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), false, nullptr, ETeleportType::TeleportPhysics); } return true; });
+		T->Steps.Add(Wait(1.2f));
+		for (const int32 Zm : { 2, 1 })
+		{
+			T->Steps.Add([this, Pup, Zm](float) {
+				if (ACMPuppy* P = Pup()) { WatchActor = P; const float ArmYaw = P->GetHeadYaw() + 180.f + 25.f; WatchYaw = P->GetActorRotation().Yaw + 180.f - ArmYaw; WatchPitch = Zm == 2 ? -22.f : -40.f; WatchDistance = Zm == 2 ? 230.f : 330.f; }
+				IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.JawTest"))->Set(-40.f); return true; });
+			T->Steps.Add(Wait(0.7f));
+			T->Steps.Add([Shot22, Zm](float) { Shot22(FString::Printf(TEXT("game_z%d_open"), Zm)); return true; });
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([](float) { IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.JawTest"))->Set(0.f); return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add([Shot22, Zm](float) { Shot22(FString::Printf(TEXT("game_z%d_shut"), Zm)); return true; });
+			T->Steps.Add(Wait(0.3f));
+		}
+		for (const TCHAR* C : { TEXT("Yawn"), TEXT("BarkAlert"), TEXT("Panting") })
+		{
+			const FString Clip = C;
+			T->Steps.Add([this, Pup, Clip](float) { if (ACMPuppy* P = Pup()) { const float ArmYaw = P->GetHeadYaw() + 180.f + 25.f; WatchYaw = P->GetActorRotation().Yaw + 180.f - ArmYaw; WatchPitch = -22.f; WatchDistance = 230.f; P->ForceReact(FName(*Clip)); } return true; });
+			T->Steps.Add(Wait(Clip == TEXT("Yawn") ? 0.9f : 0.4f));
+			T->Steps.Add([Shot22, Clip](float) { Shot22(TEXT("game_") + Clip); return true; });
+			T->Steps.Add(Wait(2.f));
+		}
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Follow); } return true; });
+		T->Steps.Add(Wait(1.5f));
 		// A long run, then a stop: it pants.
-		T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->TestLongRun(6.f); } return true; });
-		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->CurrentReaction().IsNone() || In > 10.f; });
+		T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->TestLongRun(30.f); } return true; });
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->CurrentReaction() == FName(TEXT("Panting")) || In > 6.f; });
 		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction() == FName(TEXT("Panting")), FString::Printf(TEXT("after a long run it pants (%s)"), P ? *P->CurrentReaction().ToString() : TEXT("-"))); return true; });
 		T->Steps.Add(Wait(2.f));
 		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->CurrentReaction() == FName(TEXT("Panting")), TEXT("still panting after 2 s (it loops a while)")); return true; });

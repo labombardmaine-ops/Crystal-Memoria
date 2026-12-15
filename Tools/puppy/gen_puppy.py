@@ -64,6 +64,10 @@ def jaw():
     g[2, :, 0] = WSHADE
     g[2, 1:3, 0] = TONGUE
     g[3, :, 0] = WSHADE
+    # The middle of the jaw behind the old tongue tip is the floor of the mouth: dark red, so an
+    # open mouth reads as a mouth from the game's camera above. Shut, the head covers its top and
+    # its sides touch other jaw cells, so only its underside could show (from below).
+    g[0:2, 1:3, 0] = MOUTH
     return g
 
 
