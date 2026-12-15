@@ -161,7 +161,29 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
  #stage{height:62vh}
   #log{max-height:40vh}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#autoBanner{position:absolute;left:50%;transform:translateX(-50%);top:112px;z-index:4;display:flex;gap:10px;align-items:center;width:min(560px,calc(100% - 140px));padding:8px 8px 8px 12px;border-radius:12px;background:rgba(14,30,40,.94);border:1px solid var(--accent);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+#autoBanner.done{border-color:var(--ok);background:rgba(16,34,22,.94)}
+#autoBanner.fail{border-color:var(--gold);background:rgba(40,32,12,.94)}
+#autoBanner .ab-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+#autoBanner b{font-size:14px}#autoBanner #abStep{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#autoBanner button{min-height:32px;padding:4px 10px;font-size:13px;flex:none}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--accent);flex:none;animation:pulse 1.2s ease-in-out infinite}
+#autoBanner.done .dot{background:var(--ok);animation:none}#autoBanner.fail .dot{background:var(--gold);animation:none}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+.aprog{height:6px;border-radius:99px;background:#24304a;overflow:hidden}.aprog i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+#autoBanner.done .aprog i{background:var(--ok)}
+#autoNow{margin-top:10px;padding:10px;border-radius:10px;background:#11262f;border:1px solid #1f5560}
+#autoNow b{display:block;font-size:14px;margin-bottom:4px}#autoNow .step{font-size:12px;color:var(--dim);margin-top:6px}
+#autoSum{margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:#142a1c;border:1px solid #2f6a3f;font-size:13px}
+#autoSum.none{background:#2a2414;border-color:#6a5a2f}
+#autoSum b{display:block;font-size:15px;margin-bottom:4px}
+#autoSum .nums{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}#autoSum .nums div{font-size:12px;color:var(--dim)}#autoSum .nums span{display:block;font:400 16px Silkscreen,monospace;color:var(--ink)}
+#autoChart{display:block;width:100%;height:150px;margin-bottom:6px}
+.legendl{display:flex;gap:12px;font-size:11px;color:var(--dim);margin-bottom:8px;flex-wrap:wrap}.legendl i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.past{display:flex;gap:8px;align-items:center;width:100%;text-align:left;font-size:12px;padding:6px 8px;margin-bottom:4px;min-height:0}
+.past.on{border-color:var(--accent)}.past span{flex:1}
+.chip.auto{background:#13414a;color:var(--accent)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.dot{animation:none}}
 </style>
 </head>
 <body>
@@ -197,6 +219,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
    <div class="vlabel" id="lblMain" hidden>Working model</div>
    <div class="vlabel cmp" id="lblCmp" hidden></div>
    <div id="cmpTag" hidden><span id="cmpName"></span><button id="cmpRemove" title="Remove the comparison model">Remove</button></div>
+   <div id="autoBanner" hidden role="status" aria-live="polite"><span class="dot"></span><div class="ab-tx"><b id="abHead"></b><span id="abStep"></span><div class="aprog"><i id="abBar"></i></div></div><button id="abShow">Details</button><button id="abStop">Turn off</button><button id="abClose" hidden aria-label="Close this message">×</button></div>
    <div class="toast" id="toast"></div>
    <div class="bottom" id="controls" hidden>
     <div class="bar" id="anims"></div>
@@ -221,11 +244,10 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
     </div>
    </div>
   </section>
-  </section>
  </main>
  <section id="right">
   <div class="tabs" role="tablist">
-   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button><button data-tab="auto">Auto<span class="cnt" id="autoCnt" hidden>on</span></button>
+   <button data-tab="talk" class="on">Claude</button><button data-tab="checks">Checks<span class="cnt" id="chkCnt" hidden></span></button><button data-tab="notes">Notes<span class="cnt" id="noteCnt" hidden></span></button><button data-tab="auto">Auto<span class="cnt" id="autoCnt" hidden></span></button>
   </div>
   <div class="pane" id="talk">
    <div id="log"><div class="msg sys">Tell Claude what to change about the model, like “make the tusks longer and curl them up” or “the walk feels stiff, add more bounce”.</div></div>
@@ -252,7 +274,8 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
   </div>
   <div class="pane" id="auto" hidden>
    <div class="sect"><div class="row"><div class="grow"><b>Auto Iteration Refinement</b><div class="help">Claude makes one small change at a time, the Lab scores it, and it keeps the change only if the score goes up. Kept changes are saved as versions you can revert.</div></div></div>
-    <div class="row" style="margin-top:10px"><button id="autoBtn" class="primary" disabled>Turn on</button><span class="help grow" id="autoState">Off</span></div></div>
+    <div class="row" style="margin-top:10px"><button id="autoBtn" class="primary" disabled>Turn on</button><span class="help grow" id="autoState">Off</span></div>
+    <div id="autoNow" hidden><b id="anHead"></b><div class="aprog"><i id="anBar"></i></div><div class="step" id="anStep"></div></div></div>
    <div class="sect"><h4>Aim for</h4>
     <div class="row"><select id="autoGoal" class="grow" aria-label="What to aim for"><option value="quality">Quality (the checks score)</option><option value="match">Match the reference picture</option><option value="both" selected>Both</option></select></div>
     <div class="row" style="margin-top:8px"><input type="text" id="autoFocus" class="grow" placeholder="Focus on (optional), e.g. the face and hair" aria-label="Focus on"></div>
@@ -261,7 +284,10 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
     <div class="row"><button id="refBtn">Upload picture</button><button id="refClear" hidden>Remove</button><input type="file" id="refInput" accept="image/png,image/jpeg,image/webp" hidden><span class="help grow">or paste one here</span></div>
     <img id="refImg" alt="Reference picture" hidden style="margin-top:8px;max-width:100%;max-height:220px;border-radius:8px;border:1px solid var(--line);display:block">
     <div class="row" style="margin-top:8px"><label class="chk">The picture shows the model from the <select id="refAngle" aria-label="Angle of the reference picture"><option value="front">front</option><option value="three" selected>front, three-quarter</option><option value="side">left side</option><option value="back">back</option></select></label></div></div>
-   <div class="sect"><h4>This run</h4><div id="autoLog"><div class="help">Nothing run yet.</div></div></div>
+   <div class="sect"><h4 id="runHead">This run</h4><div id="autoSum" hidden></div>
+    <div id="chartBox" hidden><svg id="autoChart" viewBox="0 0 340 150" role="img" aria-label="Score after each round"></svg><div class="legendl"><span><i style="background:#45e0e8"></i>Quality</span><span id="lgMatch"><i style="background:#ff5fa8"></i>Match to the picture</span><span><i style="background:#7be38a"></i>Kept</span><span><i style="border:2px solid #e0a0a0;width:6px;height:6px"></i>Tried and undone</span></div></div>
+    <div id="autoLog"><div class="help">Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.</div></div></div>
+   <div class="sect" id="pastSect" hidden><h4>Earlier runs</h4><div id="pastRuns"></div></div>
   </div>
   <div class="pane" id="notes" hidden>
    <div class="sect"><div class="help">Notes stay with the model until you tick them off. Pin one to a spot: press “Pin a note”, then click the model. Open notes go to Claude with every message.</div>
@@ -285,7 +311,8 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
 const $ = id => document.getElementById(id);
 const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
-const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses' };
+const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses', pet: 'Pets' };
+const kindOrder = metas => { const base = ['hero', 'boss', 'enemy', 'npc', 'pet']; return base.concat([...new Set(metas.map(m => m.kind || 'other'))].filter(k => !base.includes(k))); };
 const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false };
 
 // ---------------------------------------------------------------------------------------
@@ -718,10 +745,10 @@ function renderList() {
   const list = $('list'); list.replaceChildren();
   const all = [...S.metas.values()], metas = all.filter(m => !m.removed), gone = all.filter(m => m.removed);
   if (!metas.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'No models yet. Pull one in from the game to start.'; list.append(d); }
-  for (const k of ['hero', 'boss', 'enemy', 'npc']) {
-    const group = metas.filter(m => m.kind === k).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  for (const k of kindOrder(metas)) {
+    const group = metas.filter(m => (m.kind || 'other') === k).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (!group.length) continue;
-    const h = document.createElement('div'); h.className = 'group'; h.textContent = KIND[k]; list.append(h);
+    const h = document.createElement('div'); h.className = 'group'; h.textContent = KIND[k] || (k === 'other' ? 'Other' : k[0].toUpperCase() + k.slice(1)); list.append(h);
     for (const m of group) {
       const row = document.createElement('div'); row.className = 'irow';
       const b = document.createElement('button'); b.className = 'item' + (m.id === S.cur ? ' on' : '');
@@ -729,7 +756,9 @@ function renderList() {
       const [txt, cls] = status(m), ch = document.createElement('span'); ch.className = 'chip ' + cls; ch.textContent = txt;
       b.append(nm);
       if (m.score != null) { const sc = document.createElement('span'); sc.className = 'score ' + scoreCls(m.score); sc.textContent = m.score; sc.title = 'Quality score of the latest version'; b.append(sc); }
-      b.append(ch); b.onclick = () => openModel(m.id);
+      if (S.autoRun && m.id === S.cur) { ch.className = 'chip auto'; ch.textContent = 'auto ' + S.autoRun.k + '/' + S.autoRun.rounds; ch.title = 'Auto refinement is running on this model'; }
+      b.append(ch);
+      b.onclick = () => openModel(m.id);
       const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '×'; rm.title = 'Remove ' + m.name + ' from the list'; rm.setAttribute('aria-label', 'Remove ' + m.name + ' from the list');
       rm.onclick = () => removeModel(m.id);
       row.append(b, rm); list.append(row);
@@ -761,6 +790,7 @@ function closeModel() {
   for (const id of ['controls', 'sendBtn', 'panPad', 'verBox', 'oldBanner']) $(id).hidden = true;
   $('title').replaceChildren(); $('legend').style.display = 'none';
   $('prompt').disabled = true; $('sendPrompt').disabled = true;
+  S.autoDone = null; S.runs = []; $('autoBanner').hidden = true; renderRun(null); renderPast();
   $('log').replaceChildren(); renderChecks(); renderNotes(); renderReview(); showRef(); autoUi();
   $('review').replaceChildren(); $('reviewBtn').disabled = true; $('metrics').replaceChildren();
 }
@@ -769,12 +799,13 @@ function closeModel() {
 // Opening a model, its versions and the conversation
 // ---------------------------------------------------------------------------------------
 async function openModel(id, n) {
-  if (S.busy) return;
+  if (S.busy) { if (id !== S.cur) toast(S.autoRun ? 'Auto refinement is running on this model. Turn it off first to open another one.' : 'Claude is still working on this model. Wait for it to finish first.'); return; }
+  if (S.autoDone && S.autoDone.model !== id) { S.autoDone = null; $('autoBanner').hidden = true; }
   S.cur = id; renderList();
   S.versions = await loadVersions(id);
   if (!S.versions.length) { toast('This model has no saved versions yet.'); return; }
   const v = n != null ? S.versions.find(x => x.n === n) : S.versions[S.versions.length - 1];
-  S.review = null; S.notes = []; S.pendingPin = null; renderNotes(); loadRef(id);
+  S.review = null; S.notes = []; S.pendingPin = null; renderNotes(); loadRef(id); loadRuns(id);
   setModel(C.decode(v.model), v.n);
   renderLog(); loadNotes(id);
   $('prompt').disabled = false; $('sendPrompt').disabled = !S.sample; autoUi();
@@ -1499,25 +1530,165 @@ async function judge(refB, aImg, bImg) {
 }
 const MICRO = `AUTO REFINEMENT ROUND. Matt has turned on automatic refinement and is not typing this. Make exactly ONE small, focused improvement to the model: at most 3 edits, touching one small area (a few to a few dozen voxels, or one colour), aimed at the most important item in the list below. Do not change part names, animations or joints, and do not redo a change that was already tried and undone. Look at the part with view_part first if you need to. Then reply with one short sentence in plain words saying what you changed and where.`;
 
-function autoRow(k, text, res, sub) {
-  const box = $('autoLog'); if (box.firstChild && box.firstChild.className === 'help') box.replaceChildren();
+// ---- What Matt sees while a run goes: a banner on the model, progress, every try with its scores, a chart, a summary.
+const fmtT = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const GOAL_TXT = { quality: 'quality (the checks score)', match: 'matching the reference picture', both: 'quality and matching the reference picture' };
+let runView = null;
+function liveRun() { return S.autoRun ? S.autoRun.run : null; }
+function trySub(t) {
+  if (t.res === 'run') return t.step || '';
+  const p = [];
+  if (t.q1 != null) p.push('Quality ' + t.q0 + ' → ' + t.q1);
+  if (t.a1 != null) p.push('match ' + t.a0 + ' → ' + t.a1);
+  if (t.n != null) p.push('saved as version ' + t.n);
+  if (t.why) p.push(t.why);
+  return p.join(' · ');
+}
+function logRow(box, k, text, res, sub) {
   const r = document.createElement('div'); r.className = 'arow';
   const kk = document.createElement('span'); kk.className = 'k'; kk.textContent = k;
   const tx = document.createElement('div'); tx.className = 'tx'; const t = document.createElement('span'); t.textContent = text; const sm = document.createElement('small'); sm.textContent = sub || ''; tx.append(t, sm);
-  const rs = document.createElement('span'); rs.className = 'res ' + (res || 'run'); rs.textContent = { kept: 'kept', undone: 'undone', run: 'working', info: '' }[res || 'run'];
-  if (res === 'info') rs.hidden = true;
-  r.append(kk, tx, rs); box.append(r); box.parentElement.parentElement.scrollTop = 1e9;
-  return { set(text2, res2, sub2) { if (text2 != null) t.textContent = text2; rs.className = 'res ' + res2; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working' }[res2] || ''; if (sub2 != null) sm.textContent = sub2; } };
+  r.append(kk, tx);
+  if (res && res !== 'info') { const rs = document.createElement('span'); rs.className = 'res ' + res; rs.textContent = { kept: 'kept', undone: 'undone', run: 'working…' }[res]; r.append(rs); }
+  box.append(r);
 }
+function renderRun(run) {
+  runView = run;
+  const live = !!run && run === liveRun();
+  $('runHead').textContent = !run || live ? 'This run' : run === S.autoDone ? 'Last run' : 'Run from ' + new Date(run.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const box = $('autoLog'); box.replaceChildren();
+  document.querySelectorAll('.past').forEach(b => b.classList.toggle('on', !!run && b.dataset.id === run.id));
+  if (!run) { const h = document.createElement('div'); h.className = 'help'; h.textContent = 'Nothing run yet. Press Turn on and every small change Claude tries will show up here, with its score before and after.'; box.append(h); $('chartBox').hidden = true; $('autoSum').hidden = true; return; }
+  logRow(box, '', 'Started from version ' + run.startN + '. Quality ' + run.startQ + (run.startA != null ? ', match ' + run.startA : '') + '.', 'info', 'Aiming for ' + GOAL_TXT[run.goal] + ', up to ' + run.rounds + ' rounds' + (run.focus ? ', focused on ' + run.focus : '') + '.');
+  for (const t of run.tries) logRow(box, t.k, t.change || 'Choosing a small change…', t.res, trySub(t));
+  if (run.end) logRow(box, '', run.end, 'info');
+  drawChart(run); renderSum(run);
+  if (live) { const pane = $('auto'); pane.scrollTop = pane.scrollHeight; }
+}
+function drawChart(run) {
+  const svg = $('autoChart'), W = 340, H = 150, L = 30, R = 10, T = 10, B = 22;
+  const tries = run.tries.filter(t => t.q1 != null);
+  $('chartBox').hidden = !run.tries.length;
+  if (!run.tries.length) return;
+  const hasA = run.startA != null || tries.some(t => t.a1 != null);
+  $('lgMatch').hidden = !hasA;
+  const vals = [run.startQ]; for (const t of tries) { vals.push(t.q0, t.q1); if (t.a0 != null) vals.push(t.a0); if (t.a1 != null) vals.push(t.a1); }
+  if (run.startA != null) vals.push(run.startA);
+  let lo = Math.min(...vals), hi = Math.max(...vals); if (hi - lo < 10) { const m = (hi + lo) / 2; lo = m - 5; hi = m + 5; } lo = Math.max(0, Math.floor(lo - 2)); hi = Math.min(100, Math.ceil(hi + 2));
+  const n = Math.max(run.rounds, 1), x = k => L + (W - L - R) * k / n, y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
+  const ns = 'http://www.w3.org/2000/svg', el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  svg.replaceChildren();
+  for (const v of [lo, Math.round((lo + hi) / 2), hi]) { svg.append(el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#2e2a50', 'stroke-width': 1 })); const t = el('text', { x: L - 5, y: y(v) + 3, 'text-anchor': 'end', fill: '#a29dc4', 'font-size': 10 }); t.textContent = v; svg.append(t); }
+  const step = n <= 10 ? 1 : n <= 20 ? 2 : 5;
+  for (let k = 0; k <= n; k += step) { const t = el('text', { x: x(k), y: H - 6, 'text-anchor': 'middle', fill: '#a29dc4', 'font-size': 10 }); t.textContent = k === 0 ? 'start' : k; svg.append(t); }
+  const series = (key0, key1, start, color) => {
+    if (start == null && !tries.some(t => t[key1] != null)) return;
+    let cur = start != null ? start : (tries.find(t => t[key0] != null) || {})[key0];
+    const pts = [[0, cur]];
+    for (const t of tries) { if (t.res === 'kept' && t[key1] != null) cur = t[key1]; else if (cur == null && t[key0] != null) cur = t[key0]; pts.push([t.k, cur]); }
+    svg.append(el('polyline', { points: pts.filter(p => p[1] != null).map(p => x(p[0]) + ',' + y(p[1])).join(' '), fill: 'none', stroke: color, 'stroke-width': 2.2, 'stroke-linejoin': 'round' }));
+    for (const t of tries) if (t[key1] != null) {
+      const kept = t.res === 'kept';
+      const c = el('circle', { cx: x(t.k), cy: y(t[key1]), r: kept ? 4.5 : 3.5, fill: kept ? '#7be38a' : '#1c1930', stroke: kept ? '#7be38a' : '#e0a0a0', 'stroke-width': 1.6 });
+      const tt = el('title', {}); tt.textContent = 'Round ' + t.k + ': ' + (t.change || '') + ' (' + (kept ? 'kept' : 'undone') + ')'; c.append(tt); svg.append(c);
+    }
+  };
+  series('q0', 'q1', run.startQ, '#45e0e8');
+  if (hasA) series('a0', 'a1', run.startA, '#ff5fa8');
+}
+function renderSum(run) {
+  const box = $('autoSum');
+  if (!run.end) { box.hidden = true; return; }
+  const tried = run.tries.filter(t => (t.res === 'kept' || t.res === 'undone') && !t.aborted).length;
+  box.hidden = false; box.className = run.kept ? '' : 'none'; box.replaceChildren();
+  const b = document.createElement('b');
+  b.textContent = run.kept ? 'Finished: kept ' + run.kept + ' of ' + tried + ' small change' + (tried === 1 ? '' : 's') : run.failed ? 'Stopped early: nothing was kept' : run.stopped ? 'Turned off: nothing was kept' : 'Finished: no small change helped, so the model is as it was';
+  const p = document.createElement('div'); p.textContent = run.endWhy || '';
+  const nums = document.createElement('div'); nums.className = 'nums';
+  const num = (label, val) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = val; d.append(s, label); nums.append(d); };
+  num('quality', run.startQ + ' → ' + run.endQ);
+  if (run.startA != null) num('match', run.startA + ' → ' + run.endA);
+  num('rounds', tried + ' of ' + run.rounds);
+  num('time', fmtT(new Date(run.finishedAt) - new Date(run.startedAt)));
+  box.append(b, p, nums);
+  if (run.kept && S.cur === run.model) {
+    const r = document.createElement('div'); r.className = 'row'; r.style.marginTop = '8px';
+    const c = document.createElement('button'); c.textContent = 'Compare with where it started';
+    c.onclick = () => { const v = S.versions.find(x => x.n === run.startN); if (v) setComparison(C.decode(v.model), 'version ' + v.n + ' (before the run)'); else toast('That version could not be found.'); };
+    r.append(c); box.append(r);
+  }
+}
+function renderPast() {
+  const box = $('pastRuns'); box.replaceChildren();
+  const runs = (S.runs || []).filter(r => r !== liveRun());
+  $('pastSect').hidden = !runs.length;
+  for (const r of runs.slice(0, 8)) {
+    const b = document.createElement('button'); b.className = 'past'; b.dataset.id = r.id;
+    const s = document.createElement('span'); s.textContent = new Date(r.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ': ' + (r.end ? (r.kept ? 'kept ' + r.kept : 'nothing kept') + ', quality ' + r.startQ + ' → ' + r.endQ : 'did not finish');
+    b.append(s); b.onclick = () => renderRun(r); box.append(b);
+  }
+}
+async function loadRuns(id) {
+  S.runs = []; if (!S.autoRun) renderRun(null); renderPast();
+  if (!S.db) return;
+  try {
+    const snap = await S.db.collection('models/' + id + '/autoruns').get();
+    if (S.cur !== id) return;
+    S.runs = snap.docs.map(d => d.data()).sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+  } catch (e) { S.runs = []; }
+  if (!S.autoRun && S.runs.length) renderRun(S.runs[0]);
+  renderPast();
+}
+function saveRun(run) { if (S.db) S.db.doc('models/' + run.model + '/autoruns/' + run.id).set(JSON.parse(JSON.stringify(run))).catch(() => {}); }
+// The banner on the model, the progress card in the Auto tab, the tab badge and the browser tab title.
+function updateLive() {
+  const A = S.autoRun; if (!A) return;
+  const run = A.run, t = run.tries[run.tries.length - 1];
+  const frac = Math.min(1, (A.k - 1 + (A.phase || 0)) / run.rounds);
+  const head = 'Round ' + A.k + ' of ' + run.rounds;
+  let step = A.step + ' · ' + fmtT(Date.now() - A.stepAt);
+  if (A.phaseName === 'claude' && S.done && S.done.length) step += ' · ' + S.done.length + ' edit' + (S.done.length > 1 ? 's' : '') + ' so far';
+  const keptTxt = run.kept ? 'Kept ' + run.kept + ' so far' : 'Nothing kept yet';
+  $('abHead').textContent = 'Auto refining ' + (S.model ? S.model.name : '') + ' · ' + head;
+  $('abStep').textContent = step + ' · ' + keptTxt;
+  $('abBar').style.width = (frac * 100).toFixed(1) + '%'; $('anBar').style.width = (frac * 100).toFixed(1) + '%';
+  $('anHead').textContent = head + ' · ' + keptTxt + ' · running for ' + fmtT(Date.now() - new Date(run.startedAt));
+  $('anStep').textContent = step;
+  $('autoCnt').textContent = A.k + '/' + run.rounds;
+  document.title = '● Auto ' + A.k + '/' + run.rounds + ' · Model Refinement Lab';
+  if (t && t.res === 'run') { t.step = step; const last = $('autoLog').lastElementChild; if (runView === run && last) { const sm = last.querySelector('small'); if (sm) sm.textContent = step; } }
+}
+function setStep(text, phaseName, phase) {
+  const A = S.autoRun; if (!A) return;
+  A.step = text; A.phaseName = phaseName; A.phase = phase; A.stepAt = Date.now();
+  $('autoState').textContent = 'Running. ' + text;
+  updateLive();
+}
+function bannerDone(run) {
+  const bn = $('autoBanner'); bn.hidden = false; bn.className = run.failed ? 'fail' : 'done';
+  $('abHead').textContent = run.kept ? 'Auto refinement finished: kept ' + run.kept + ' change' + (run.kept > 1 ? 's' : '') : run.failed ? 'Auto refinement stopped' : run.stopped ? 'Auto refinement turned off' : 'Auto refinement finished: nothing helped';
+  $('abStep').textContent = 'Quality ' + run.startQ + ' → ' + run.endQ + (run.startA != null ? ' · match ' + run.startA + ' → ' + run.endA : '') + (run.endWhy ? ' · ' + run.endWhy : '');
+  $('abBar').style.width = '100%'; $('abStop').hidden = true; $('abClose').hidden = false;
+  document.title = 'Model Refinement Lab';
+}
+$('abShow').onclick = () => { showTab('auto'); if (runView) renderRun(runView); };
+$('abStop').onclick = () => $('autoBtn').click();
+$('abClose').onclick = () => { $('autoBanner').hidden = true; };
+
 function autoUi() {
   const on = !!S.autoRun;
   $('autoBtn').textContent = on ? 'Turn off' : 'Turn on'; $('autoBtn').classList.toggle('primary', !on);
   $('autoBtn').disabled = !S.model || !S.sample || (!!S.busy && !on);
-  $('autoCnt').hidden = !on;
-  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle']) $(id).disabled = on;
+  $('autoCnt').hidden = !on; $('autoNow').hidden = !on;
+  for (const id of ['autoGoal', 'autoRounds', 'refBtn', 'refClear', 'refAngle', 'autoFocus', 'autoMiss']) $(id).disabled = on;
   $('sendPrompt').disabled = on || !!S.busy || !S.sample;
+  if (!on) {
+    const why = !S.model ? 'Pick a model in the list first.' : !S.sample ? 'Claude is not available in this view, so auto refinement cannot run here.' : S.busy ? 'Waiting for Claude to finish the change it is making now.' : null;
+    if (why) $('autoState').textContent = why;
+    else if (!S.autoDone) $('autoState').textContent = 'Off. Press Turn on to start.';
+  }
 }
-$('autoBtn').onclick = () => { if (S.autoRun) { S.autoRun.stop = true; S.autoRun.ctl.abort(); $('autoState').textContent = 'Stopping after this step…'; } else autoRefine(); };
+$('autoBtn').onclick = () => { if (S.autoRun) { S.autoRun.stop = true; S.autoRun.ctl.abort(); setStep('Turning off after this step…', S.autoRun.phaseName, S.autoRun.phase); } else autoRefine(); };
 
 async function autoRefine() {
   if (!S.model || !S.sample || S.busy) return;
@@ -1526,24 +1697,32 @@ async function autoRefine() {
   let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
   const wantMatch = goal !== 'quality', wantQual = goal !== 'match';
   if (wantMatch && !S.ref) { toast('Add a reference picture first, or aim for quality only.'); return; }
-  const lim = await S.sample.limits().catch(() => null);
-  if (wantMatch && !(lim && lim.images)) { toast('Pictures can\'t be sent to Claude from this view, so matching a reference is not possible here.'); return; }
   const rounds = +$('autoRounds').value, maxMiss = $('autoMiss').checked ? 4 : Infinity, focus = $('autoFocus').value.trim(), angle = $('refAngle').value;
   const ctl = new AbortController();
-  S.autoRun = { ctl, stop: false }; S.busy = { ctl, status: { set textContent(t) { $('autoState').textContent = t; } } };
-  autoUi(); $('autoLog').replaceChildren();
+  const startedAt = new Date().toISOString();
+  let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0;
+  const run = { id: startedAt.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6), model: S.cur, startedAt, goal, rounds, focus, startN: curN, startQ: curQ.score, startA: null, tries: [], kept: 0 };
+  S.autoRun = { ctl, stop: false, run, k: 1, rounds, step: 'Starting…', stepAt: Date.now(), phase: 0 };
+  S.busy = { ctl, status: { set textContent(t) { setStep(t, S.autoRun && S.autoRun.phaseName, S.autoRun && S.autoRun.phase); } } };
+  S.autoDone = null;
   if (S.hlMode) $('hlBtn').click(); if (S.pinMode) setPinMode(false);
-  let cur = C.clone(S.model), curN = S.viewN, curQ = qualityOf(cur), curAcc = null, next = [], tried = [], miss = 0, kept = 0;
-  const startQ = curQ.score; let startAcc = null;
-  const refB = wantMatch ? await refBlob() : null;
-  autoRow('', 'Started from version ' + curN + '. Quality ' + curQ.score + '.', 'info', wantMatch ? 'Measuring the match to the reference with the first change.' : '');
+  autoUi(); showTab('auto'); renderRun(run); renderPast(); renderList();
+  $('autoBanner').hidden = false; $('autoBanner').className = ''; $('abStop').hidden = false; $('abClose').hidden = true;
+  const ticker = setInterval(updateLive, 1000);
+  setStep('Getting ready…', 'prep', 0);
+  toast('Auto refinement is on. Watch the banner over the model, or the Auto tab, for each change it tries.');
+  saveRun(run);
   try {
+    const lim = await S.sample.limits().catch(() => null);
+    if (wantMatch && !(lim && lim.images)) throw Object.assign(new Error('Pictures can\'t be sent to Claude from this view, so matching a reference is not possible here.'), { code: 'noimages' });
+    const refB = wantMatch ? await refBlob() : null;
     for (let k = 1; k <= rounds && !S.autoRun.stop; k++) {
-      if (miss >= maxMiss) { autoRow('', 'Stopped: ' + miss + ' small changes in a row did not help. Try a different focus, or ask Claude for a bigger change in the Claude tab.', 'info'); break; }
-      $('autoState').textContent = 'Round ' + k + ' of ' + rounds + ': Claude is choosing a small change…';
-      const row = autoRow(k, 'Choosing a small change…', 'run');
+      if (miss >= maxMiss) { run.endWhy = miss + ' small changes in a row did not help. Try a different focus, or ask Claude for a bigger change in the Claude tab.'; break; }
+      S.autoRun.k = k; renderList();
+      const t = { k, change: null, res: 'run', q0: curQ.score, a0: curAcc };
+      run.tries.push(t); renderRun(run);
+      setStep('Claude is choosing a small change', 'claude', 0.1);
       const before = wantMatch ? await shot(angle) : null;
-      // What to work on: the reference differences and the checks' problems.
       const todo = [];
       if (focus) todo.push('Matt wants the work focused on: ' + focus);
       if (wantMatch) next.forEach(n => todo.push('Closer to the reference: ' + n));
@@ -1554,42 +1733,61 @@ async function autoRefine() {
       const opts = { tools: TOOLS(), signal: ctl.signal, modelTier: $('careful').checked ? 'complex' : 'default' };
       if (lim && lim.images) opts.images = wantMatch ? [refB, before] : [await snapshot()];
       let said = '';
-      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { setModel(cur, curN, true); row.set('Stopped before this change was finished; nothing from it was kept.', 'undone'); break; } throw err; }
+      try { said = (await S.sample(turns, opts)).text || ''; } catch (err) { if (err.code === 'cancelled' || S.autoRun.stop) { setModel(cur, curN, true); t.change = 'Stopped before this change was finished.'; t.res = 'undone'; t.why = 'nothing from it was kept'; t.aborted = true; break; } throw err; }
       said = said.trim().split('\n').pop().slice(0, 240) || 'A small change.';
-      if (!S.done.length) { miss++; row.set(said, 'undone', 'Claude made no change this round.'); tried.push('(no change) ' + said); setModel(cur, curN, true); continue; }
+      t.change = said;
+      if (!S.done.length) { miss++; t.res = 'undone'; t.why = 'Claude made no change this round'; tried.push('(no change) ' + said); setModel(cur, curN, true); renderRun(run); saveRun(run); continue; }
       const cand = S.work, candQ = qualityOf(cand);
       setModel(cand, curN, true);
-      row.set(said, 'run', 'Scoring it…');
+      t.q1 = candQ.score; t.edits = S.done.length;
+      setStep('Scoring the change', 'score', 0.6); renderRun(run);
       let j = null;
-      if (wantMatch) { $('autoState').textContent = 'Round ' + k + ': comparing with the reference…'; j = await judge(refB, before, await shot(angle)); if (curAcc == null) { curAcc = j.a; startAcc = j.a; } }
+      if (wantMatch) {
+        setStep('Comparing with the reference picture', 'judge', 0.75);
+        j = await judge(refB, before, await shot(angle));
+        if (curAcc == null) { curAcc = j.a; run.startA = j.a; t.a0 = j.a; }
+        t.a1 = j.b;
+      }
       const dQ = candQ.value - curQ.value, dA = j ? j.b - j.a : 0;
       const better = goal === 'quality' ? dQ > 0.0001
         : goal === 'match' ? (j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 3)
         : ((j.better === 'B' && dA >= 2 && candQ.score >= curQ.score - 2) || (dQ > 0.0001 && j.better !== 'A' && dA >= -1));
-      const sub = 'Quality ' + curQ.score + ' → ' + candQ.score + (j ? ' · match ' + j.a + ' → ' + j.b : '');
       if (j && j.next && j.next.length) next = j.next.slice(0, 3);
-      if (!better) { miss++; tried.push(said); row.set(said, 'undone', sub); setModel(cur, curN, true); continue; }
-      // Keep it: a new version, like a change Matt asked for.
-      miss = 0; kept++;
+      if (!better) {
+        miss++; tried.push(said); t.res = 'undone';
+        t.why = goal === 'quality' ? (dQ < 0 ? 'quality went down' : 'quality did not go up')
+          : j.better === 'A' ? 'the picture match got worse' : dA < 2 && candQ.score < curQ.score ? 'quality went down and the match did not improve enough' : candQ.score < curQ.score - 2 ? 'quality dropped too much' : 'the match did not improve enough';
+        setModel(cur, curN, true); renderRun(run); saveRun(run); continue;
+      }
+      setStep('Saving the kept change', 'save', 0.9);
+      miss = 0; run.kept++;
       const now = new Date().toISOString(), acc = j ? j.b : curAcc;
+      const sub = 'Quality ' + curQ.score + ' → ' + candQ.score + (j ? ' · match ' + j.a + ' → ' + j.b : '');
       const v = { n: nextN(), by: 'auto', prompt: null, change: said, reply: 'Auto refinement: ' + said + ' (' + sub + ')', edits: S.done, model: JSON.stringify(C.encode(cand)), createdAt: now, score: candQ.score, match: acc };
       await saveVersion(S.cur, v); S.versions.push(v);
       await saveMeta(S.cur, { head: v.n, versions: v.n + 1, updatedAt: now, score: candQ.score });
       cur = cand; curN = v.n; curQ = candQ; curAcc = acc;
-      setModel(cur, curN, true); renderLog();
-      row.set(said, 'kept', sub + ' · saved as version ' + v.n);
+      t.res = 'kept'; t.n = v.n;
+      setModel(cur, curN, true); renderLog(); renderRun(run); saveRun(run);
     }
+    if (!run.endWhy && !S.autoRun.stop) run.endWhy = run.tries.length >= rounds ? 'All ' + rounds + ' rounds are done.' : '';
   } catch (err) {
-    const msg = { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : 'Something went wrong: ' + (err.message || err.code));
-    autoRow('', 'Stopped. ' + msg + ' Everything kept so far is saved.', 'info');
+    const msg = err.code === 'noimages' ? err.message : { cancelled: 'Turned off.', not_granted: 'Claude was not allowed for this page.', rate_limited: 'Claude is busy or your usage limit was reached. Try again in a little while.', refused: 'Claude could not help with that one.' }[err.code] || (err instanceof SyntaxError ? 'A score came back in a form the page could not read.' : 'Something went wrong: ' + (err.message || err.code));
+    const t = run.tries[run.tries.length - 1]; if (t && t.res === 'run') { t.res = 'undone'; t.why = 'stopped before it was scored'; t.aborted = true; }
+    if (err.code !== 'cancelled') run.failed = true;
+    run.endWhy = msg + (run.kept ? ' Everything kept so far is saved.' : '');
     setModel(cur, curN, true);
   }
+  clearInterval(ticker);
   const stopped = S.autoRun.stop;
   S.busy = null; S.work = null; S.autoRun = null;
-  const summary = (stopped ? 'Turned off. ' : '') + (kept ? 'Kept ' + kept + ' change' + (kept > 1 ? 's' : '') + ' (versions up to ' + curN + '). Quality ' + startQ + ' → ' + curQ.score + (startAcc != null ? ', match ' + startAcc + ' → ' + curAcc : '') + '.' : (stopped ? 'Nothing was kept from this run.' : 'No change helped, so the model is as it was.'));
-  autoRow('', 'Done. ' + summary, 'info');
-  $('autoState').textContent = 'Off. ' + summary;
-  autoUi(); renderLog(); renderTitle();
+  run.stopped = stopped; run.finishedAt = new Date().toISOString(); run.endQ = curQ.score; run.endA = curAcc; run.endN = curN;
+  run.end = (stopped ? 'Turned off. ' : run.failed ? 'Stopped. ' : 'Done. ') + (run.kept ? 'Kept ' + run.kept + ' change' + (run.kept > 1 ? 's' : '') + ' (versions up to ' + curN + '). Quality ' + run.startQ + ' → ' + curQ.score + (run.startA != null ? ', match ' + run.startA + ' → ' + curAcc : '') + '.' : 'Nothing was kept, so the model is as it was.');
+  saveRun(run);
+  if (S.cur === run.model) { S.runs = [run].concat((S.runs || []).filter(r => r.id !== run.id)); }
+  S.autoDone = run;
+  $('autoState').textContent = 'Off. Last run: ' + (run.kept ? 'kept ' + run.kept + ', quality ' + run.startQ + ' → ' + run.endQ : 'nothing kept') + '.';
+  autoUi(); renderRun(run); renderPast(); renderLog(); renderTitle(); renderList(); bannerDone(run);
 }
 // ---------------------------------------------------------------------------------------
 // Start
@@ -1598,7 +1796,7 @@ async function autoRefine() {
   const use = n => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
   const [db, files, sample] = await Promise.all([use('db'), use('files'), use('sample')]);
   S.db = db; S.files = files; S.sample = sample;
-  if (S.cur) { $('sendPrompt').disabled = !S.sample; autoUi(); }
+  $('sendPrompt').disabled = !S.cur || !S.sample; autoUi();
   if (!db) {
     $('list').replaceChildren(); renderList();
     const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Saving is not available in this view, so models and versions last only until you close the page.'; $('list').append(d);
