@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
@@ -55,4 +55,6 @@ private:
 public:
 	/** Runs a console command after a delay in real seconds (works while paused), for scripted test runs. */
 	UFUNCTION(Exec) void CMAfter(float Seconds, const FString& Command);
+	/** Dev: measures frames for Seconds and logs "CMPerf <Tag>: ..." (fps, game/render/GPU ms, draw calls, primitives, mesh counts). */
+	UFUNCTION(Exec) void CMPerf(float Seconds, const FString& Tag);
 };

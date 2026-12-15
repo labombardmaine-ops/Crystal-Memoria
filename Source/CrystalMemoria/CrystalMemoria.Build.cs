@@ -9,7 +9,7 @@ public class CrystalMemoria : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
-			"ProceduralMeshComponent", "AIModule", "RenderCore", "EngineSettings", "MediaAssets", "HTTP", "Json", "Slate", "SlateCore"
+			"ProceduralMeshComponent", "AIModule", "RenderCore", "RHI", "EngineSettings", "MediaAssets", "HTTP", "Json", "Slate", "SlateCore"
 		});
 	}
 }

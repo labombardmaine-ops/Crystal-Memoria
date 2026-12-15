@@ -59,6 +59,49 @@ public:
 	int32 HeartsForTest = 0;
 	bool IsBeingPetted() const { return PetTime >= 0.f; }
 
+	// --- v0.8.0 puppy wheel (Interact opens it; see UCMMenu::DrawPupWheel) ---
+	enum class EOrder : uint8 { Follow = 0, Stay = 1, Home = 2 };
+	enum class ECmd : uint8 { Follow, Stay, Home, Feed, Bone, Pet, Play, Count };
+	EOrder GetOrder() const { return Order; }
+	/** Why a wedge is greyed (empty when it can be picked). */
+	FString CmdBlocked(const ACMHero* H, ECmd C) const;
+	/** Carries out a wheel choice (the hero's gesture is played by the hero). */
+	void Command(ACMHero* H, ECmd C);
+	/** Opens the wheel, or throws the ball again while it lies at his feet. */
+	void OnHeroInteract(ACMHero* H);
+	/** The petting without the PetaDog clip (the quick reach as before). */
+	void PetPlain(ACMHero* H);
+	/** The ball leaves his hand (the ThrowBall clip's Release event, or a timer). */
+	void LaunchBall(const FVector& From);
+	/** GiveTreat's Give: the food or the bone leaves his hand. */
+	void OnTreatGiven();
+	/** A fight near the hero (an enemy aggro on him): it takes cover. */
+	bool IsFightNear() const { return bFightNear; }
+	/** Game, trick or treat in progress (None when it is just following or idling). */
+	FName ActivityName() const;
+	bool IsAtCover() const { return Activity == EAct::Cover && bAtCover; }
+	bool IsAtHomeSpot() const;
+	/** Curled up asleep against him (he has slept 10 s or more). */
+	/** Tests: why Interact can't reach it now (empty when it can). */
+	FString InteractBlockForTest(const ACMHero* H) const;
+	bool IsSnuggling() const { return Activity == EAct::Snuggle && Phase >= 1; }
+	bool IsAway() const { return bAway; }
+	FVector GetBedSpot() const { return BedSpot; }
+	int32 ThrowsForTest = 0, TricksForTest = 0;
+	FName LastTrick, LastGame;
+	FVector BallLocation() const;
+	bool IsBallOut() const { return BallState != EBall::Hidden; }
+	/** Tests: the spot a throw would go to now (false if there is none). */
+	bool FindThrowSpot(const ACMHero* H, FVector& Out) const;
+	/** Tests: force the next game (Fetch, Chase, TailShow). */
+	FName ForceGame;
+	/** Every trick it can do: Puppy clips named Trick*, plus Sit, Bark, TailChase, PlayBow, Celebrate. */
+	static TArray<FName> TrickList();
+	/** Picks cover now (tests). */
+	void DebugPickCover() { CoverPickTime = -100.f; }
+	FVector CoverSpotForTest() const { return CoverSpot; }
+	bool HasCoverSpot() const { return bCoverIsCover; }
+
 	// --- The Hero Animation Stage drives the puppy directly (no following) ---
 	void SetStaged(bool bOn);
 	bool IsStaged() const { return bStaged; }
@@ -171,6 +214,8 @@ private:
 	FVector SnapperHome = FVector::ZeroVector;
 	float HoldRadius = 0.f;
 	bool bHoldActive = false;
+	/** He is at the Snapper's clearing and the puppy waits outside it. */
+	bool bHolding = false;
 	void ScanSurroundings(ACMHero* H);
 
 	// --- Idle life ---
@@ -201,6 +246,63 @@ private:
 
 	// --- Stage ---
 	bool bStaged = false;
+
+	// --- v0.8.0: orders, games, treats, home and taking cover (CMPuppyPlay.cpp) ---
+	EOrder Order = EOrder::Follow;
+	bool bOrderSynced = false;
+	enum class EAct : uint8 { None, Rejoin, GoHome, Eat, Trick, Chew, Fetch, Chase, TailShow, Cover, Snuggle };
+	EAct Activity = EAct::None;
+	int32 Phase = 0;
+	float ActTime = 0.f, PhaseTime = 0.f, StuckTime = 0.f;
+	FVector ActTarget = FVector::ZeroVector;
+	FName PrevGameForPick;
+	TArray<FName> ShowQueue;
+	float ShowNext = 0.f;
+	bool bAway = false;                 // gone home from another area: hidden until he is back in town
+	FVector BedSpot = FVector::ZeroVector;
+	float BedYaw = 0.f;
+	float BedYawFacing() const;
+	bool bHaveBed = false;
+	void AnimateActivity(float Dt);
+	// The treat in his hand until GiveTreat's Give (or a timer), then the bowl on the ground or the bone in its mouth.
+	FName TreatPending;
+	float TreatWait = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> HandBone;
+	void BeginTreat(ACMHero* H, FName Kind);
+	void OnPupEvent(FName Event);
+	UPROPERTY(Transient) TObjectPtr<AActor> Bed;
+	void SetupHome();
+	void SetOrder(EOrder O, ACMHero* H);
+	void StartActivity(EAct A, ACMHero* H);
+	void EndActivity(ACMHero* H, bool bRejoin);
+	void TickActivity(ACMHero* H, float Dt);
+	void TickOrder(ACMHero* H, float Dt);
+	/** Walks freely towards Target (ground, no walls, no water); true once there. */
+	bool StepToward(const FVector& Target, float WantSpeed, float Dt, float Accept = 22.f);
+	bool CanStandAt(const FVector& From, const FVector& To, float& OutZ) const;
+	bool IsWaterAt(const FVector& P) const;
+	bool PathClear(const FVector& From, const FVector& To, float MaxStep = 40.f) const;
+	void StartGame(ACMHero* H);
+	// Ball
+	enum class EBall : uint8 { Hidden, Held, Flying, Rolling, Resting, Carried };
+	EBall BallState = EBall::Hidden;
+	FVector BallFrom = FVector::ZeroVector, BallTo = FVector::ZeroVector, BallVel = FVector::ZeroVector;
+	float BallTime = 0.f, BallDur = 1.f;
+	int32 BallBounces = 0;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BallMesh;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BoneMesh;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BowlMesh;
+	void EnsureProps();
+	void TickBall(float Dt);
+	void SetBall(EBall S);
+	// Cover in a fight
+	bool bAtCover = false, bCoverIsCover = false;
+	FVector CoverSpot = FVector::ZeroVector;
+	float CoverPickTime = -100.f, FightCalm = 0.f, FightLength = 0.f;
+	EAct ActBeforeFight = EAct::None;
+	FVector FightCenter = FVector::ZeroVector;
+	bool PickCover(ACMHero* H);
+	bool bWheelFightClosed = false;
 
 	// --- v0.8.0 reactions ---
 	TMap<FName, double> ReactNext;

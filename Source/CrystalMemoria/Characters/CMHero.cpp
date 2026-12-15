@@ -911,6 +911,7 @@ FVector ACMHero::GetInteractPromptLocation() const
 
 void ACMHero::OnInteract(const FInputActionValue& V)
 {
+	if (NudgeAwake(TEXT("interact"))) return;
 	if (bDead) return;
 	if (bCutsceneLock) { bSkipCutscene = true; return; }
 	ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
@@ -995,9 +996,12 @@ void ACMHero::OnInteract(const FInputActionValue& V)
 		}
 		if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->React(TEXT("HappyHop"), 10.f, TEXT("chest opened")); }
 	}
-	else if (ACMPuppy* Pup = Cast<ACMPuppy>(InteractTarget.Get()); Pup && PetWithClip(Pup))
+	else if (ACMPuppy* Pup = Cast<ACMPuppy>(InteractTarget.Get()))
 	{
-		// Petting with the PetaDog clip (without it, the plain reach below as before).
+		// v0.8.0: the puppy wheel (or another throw of the ball at his feet).
+		BodyYaw = (Pup->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+		Pup->Interact(this);
 	}
 	else if (ICMInteractable* I = Cast<ICMInteractable>(InteractTarget.Get()))
 	{
@@ -1130,6 +1134,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.bHasBoots = bHasBoots;
 	Out.Herbs = Herbs; Out.Shards = Shards; Out.LanternStage = LanternStage;
 	Out.Arrows = Arrows;
+	Out.Bones = Bones; Out.PuppyFood = PuppyFood; Out.bPupTreatsGiven = true; Out.PuppyOrder = PuppyOrder;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -1141,6 +1146,12 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	TotalXP = In.TotalXP; Potions = In.Potions;
 	Herbs = In.Herbs; Shards = In.Shards; LanternStage = In.LanternStage;
 	Arrows = In.Arrows >= 0 ? FMath::Min(In.Arrows, MaxArrows) : 20;
+	// v0.8.0: older saves get three bones and three tins of food once, to try the puppy wheel.
+	Bones = FMath::Clamp(In.Bones + (In.bPupTreatsGiven ? 0 : 3), 0, MaxBones);
+	PuppyFood = FMath::Clamp(In.PuppyFood + (In.bPupTreatsGiven ? 0 : 3), 0, MaxPuppyFood);
+	// Told to stay somewhere else, it catches up after a trip or a load (it is never left behind);
+	// sent home, it stays home in Tidewell.
+	PuppyOrder = In.PuppyOrder == 2 ? 2 : 0;
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.
@@ -1155,6 +1166,7 @@ void ACMHero::LoadState(const FCMHeroState& In)
 
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
 {
+	if (NudgeAwake(TEXT("attack"))) return;
 	if (bDead || IsInDialogue()) return;
 	if (bCutsceneLock) { bSkipCutscene = true; return; }
 	bAttackHeld = true;
@@ -1185,6 +1197,7 @@ void ACMHero::OnAttackReleased(const FInputActionValue& V)
 
 void ACMHero::OnDodge(const FInputActionValue& V)
 {
+	if (NudgeAwake(TEXT("roll"))) return;
 	if (bDead || IsInDialogue() || DodgeTime >= 0.f || DodgeCooldown > 0.f || SpinTime >= 0.f || bCutsceneLock || SlipStage > 0) return;
 	if (!UseStamina(DodgeStamina)) { CMSfx::Play(this, TEXT("UIError"), 0.3f, 1.2f, 0.f); return; }
 	const FVector Dir = CameraRelative(InputRight, InputUp);
@@ -1892,6 +1905,7 @@ void ACMHero::CMBlock(float Seconds)
 
 ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 {
+	NudgeAwake(TEXT("hit"));
 	// Shield block: a hit from the front (within about 70 degrees) loses the shield's share of
 	// its damage and most of its push. Heavy blows (a goring boar, a slam) still shove you back a bit.
 	const FCMItemDef* Shield = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]);
@@ -2115,6 +2129,7 @@ void ACMHero::GiveBoots()
 
 void ACMHero::OnSlot(int32 Slot, bool bPressed)
 {
+	if (bPressed && NudgeAwake(TEXT("tool"))) return;
 	if (Slot < 0 || Slot >= NumBinds) return;
 	if (bCutsceneLock) { if (bPressed) { bSkipCutscene = true; } return; }
 	const FName A = Binds[Slot];
@@ -2318,7 +2333,7 @@ void ACMHero::Tick(float DeltaSeconds)
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaSeconds);
 	BowCooldown = FMath::Max(0.f, BowCooldown - DeltaSeconds);
 	FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
-	FVector MoveDir = (IsInDialogue() || bCutsceneLock || SlipStage > 0) ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
+	FVector MoveDir = (IsInDialogue() || bCutsceneLock || SlipStage > 0 || (IsWaking() && WakeClock < 0.9f)) ? FVector::ZeroVector : CameraRelative(InputRight, InputUp);
 	if (MoveDir.SizeSquared() > 1.f) { MoveDir.Normalize(); }
 
 	if (DodgeTime >= 0.f)
@@ -2429,10 +2444,15 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		KneeL += 25.f * L; KneeR += 12.f * L;
 	}
 	const FRotator ThighLT(Leg + HipBend + LungeL, 0, 0), ThighRT(-Leg + HipBend + LungeR, 0, 0);
-	LegL->SetRelativeRotation(FMath::RInterpTo(LegL->GetRelativeRotation(), ThighLT, DeltaSeconds, 30.f));
-	LegR->SetRelativeRotation(FMath::RInterpTo(LegR->GetRelativeRotation(), ThighRT, DeltaSeconds, 30.f));
-	ShinL->SetRelativeRotation(FMath::RInterpTo(ShinL->GetRelativeRotation(), FRotator(-KneeL, 0, 0), DeltaSeconds, 30.f));
-	ShinR->SetRelativeRotation(FMath::RInterpTo(ShinR->GetRelativeRotation(), FRotator(-KneeR, 0, 0), DeltaSeconds, 30.f));
+	// (eased from their own last values: see the arms below)
+	ProcLegL = FMath::RInterpTo(ProcLegL, ThighLT, DeltaSeconds, 30.f);
+	ProcLegR = FMath::RInterpTo(ProcLegR, ThighRT, DeltaSeconds, 30.f);
+	ProcShinL = FMath::RInterpTo(ProcShinL, FRotator(-KneeL, 0, 0), DeltaSeconds, 30.f);
+	ProcShinR = FMath::RInterpTo(ProcShinR, FRotator(-KneeR, 0, 0), DeltaSeconds, 30.f);
+	LegL->SetRelativeRotation(ProcLegL);
+	LegR->SetRelativeRotation(ProcLegR);
+	ShinL->SetRelativeRotation(ProcShinL);
+	ShinR->SetRelativeRotation(ProcShinR);
 
 	const float Bob = (Moving > 0.05f ? FMath::Abs(FMath::Cos(WalkPhase)) * 0.8f : FMath::Sin(WalkPhase * 0.5f) * 0.15f) * BodyVoxelSize;
 	Torso->SetRelativeLocation(TorsoRest + FVector(0, 0, Bob));
@@ -2566,8 +2586,14 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 		default: break;
 		}
 	}
-	if (HandL) { HandL->SetRelativeRotation(FMath::RInterpTo(HandL->GetRelativeRotation(), FRotator(WristL, 0, 0), DeltaSeconds, 25.f)); }
-	if (HandR) { HandR->SetRelativeRotation(FMath::RInterpTo(HandR->GetRelativeRotation(), FRotator(WristR, 0, 0), DeltaSeconds, 35.f)); }
+	// The procedural joints ease from their own last values (kept here), never from the part's
+	// rotation read back: a clip that turns a part past 90 degrees of pitch (Sleeping's arms at 188)
+	// leaves it stored as the same turn in other angles (yaw 180, roll 180), and easing from that
+	// shook the right arm from frame to frame while he slept.
+	ProcHandL = FMath::RInterpTo(ProcHandL, FRotator(WristL, 0, 0), DeltaSeconds, 25.f);
+	ProcHandR = FMath::RInterpTo(ProcHandR, FRotator(WristR, 0, 0), DeltaSeconds, 35.f);
+	if (HandL) { HandL->SetRelativeRotation(ProcHandL); }
+	if (HandR) { HandR->SetRelativeRotation(ProcHandR); }
 
 	// Feet: kept near flat to the ground through the stride, toes pointed in the air and tucked
 	// in the roll.
@@ -2579,15 +2605,20 @@ void ACMHero::Animate(float DeltaSeconds, float Speed)
 			if (bAir) { P -= 18.f; }
 			return FMath::Clamp(P, -50.f, 50.f);
 		};
-		if (FootL) { FootL->SetRelativeRotation(FMath::RInterpTo(FootL->GetRelativeRotation(), FRotator(FootPitch(ThighLT.Pitch, KneeL), 0, 0), DeltaSeconds, 25.f)); }
-		if (FootR) { FootR->SetRelativeRotation(FMath::RInterpTo(FootR->GetRelativeRotation(), FRotator(FootPitch(ThighRT.Pitch, KneeR), 0, 0), DeltaSeconds, 25.f)); }
+		ProcFootL = FMath::RInterpTo(ProcFootL, FRotator(FootPitch(ThighLT.Pitch, KneeL), 0, 0), DeltaSeconds, 25.f);
+		ProcFootR = FMath::RInterpTo(ProcFootR, FRotator(FootPitch(ThighRT.Pitch, KneeR), 0, 0), DeltaSeconds, 25.f);
+		if (FootL) { FootL->SetRelativeRotation(ProcFootL); }
+		if (FootR) { FootR->SetRelativeRotation(ProcFootR); }
 	}
 	ArmL->SetRelativeRotation(LeftArm);
-	ArmR->SetRelativeRotation(FMath::RInterpTo(ArmR->GetRelativeRotation(), RightArm, DeltaSeconds, 40.f));
-	ForearmL->SetRelativeRotation(FMath::RInterpTo(ForearmL->GetRelativeRotation(), FRotator(ElbowL, 0, 0), DeltaSeconds, 30.f));
-	ForearmR->SetRelativeRotation(FMath::RInterpTo(ForearmR->GetRelativeRotation(), FRotator(ElbowR, 0, 0), DeltaSeconds, 40.f));
-	if (bSwordSheathed) { Sword->SetRelativeRotation(SwordRot); }
-	else { Sword->SetRelativeRotation(FMath::RInterpTo(Sword->GetRelativeRotation(), SwordRot, DeltaSeconds, 40.f)); }
+	ProcArmR = FMath::RInterpTo(ProcArmR, RightArm, DeltaSeconds, 40.f);
+	ProcForearmL = FMath::RInterpTo(ProcForearmL, FRotator(ElbowL, 0, 0), DeltaSeconds, 30.f);
+	ProcForearmR = FMath::RInterpTo(ProcForearmR, FRotator(ElbowR, 0, 0), DeltaSeconds, 40.f);
+	ProcSword = bSwordSheathed ? SwordRot : FMath::RInterpTo(ProcSword, SwordRot, DeltaSeconds, 40.f);
+	ArmR->SetRelativeRotation(ProcArmR);
+	ForearmL->SetRelativeRotation(ProcForearmL);
+	ForearmR->SetRelativeRotation(ProcForearmR);
+	Sword->SetRelativeRotation(ProcSword);
 
 	if (ActTime >= 0.f)
 	{

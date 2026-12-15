@@ -1,6 +1,8 @@
-﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Characters/CMHero.h"
+#include "Components/CapsuleComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Characters/CMNPC.h"
 #include "Game/CMMenu.h"
 #include "Game/CMItems.h"
@@ -18,6 +20,7 @@
 #include "Characters/CMAnimClip.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "CrystalMemoria.h"
 #include "EngineUtils.h"
@@ -857,15 +860,42 @@ void ACMHero::CMTest071(int32 Which)
 			T->Check(OnceBase == TEXT("Sleeping") && AnimBase.Current == TEXT("Sleeping"), FString::Printf(TEXT("then the Sleeping loop (%s)"), *AnimBase.Current.ToString()));
 			return true; });
 		T->Steps.Add(Wait(3.5f)); // a Zzz and the nose bubble (frames for the pictures)
+		// Asleep 10 s: the puppy comes over and snuggles in (the Studio's SnuggleIn, SnuggleSleep),
+		// any input then plays WakeUp and the puppy's SnuggleWake. Frames into Saved/Screenshots/T9.
+		TSharedRef<int32> SnSeq = MakeShared<int32>(0);
+		auto SnShot = [SnSeq](const FString& Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T9") / FString::Printf(TEXT("snuggle_%02d_%s.png"), (*SnSeq)++, *Name)), false, false); };
+		const bool bSnuggleClips = CMAnim::FLibrary::Get().Find(TEXT("Puppy"), TEXT("SnuggleIn")) && CMAnim::FLibrary::Get().Find(TEXT("Puppy"), TEXT("SnuggleSleep"));
+		T->Steps.Add([this, bSnuggleClips](float In) { const ACMPuppy* P = ACMPuppy::Get(GetWorld()); return !bSnuggleClips || !HasClip(TEXT("Sleeping")) || !P || P->IsSnuggling() || In > 20.f || !IsAsleep(); });
+		TSharedRef<int32> InShots = MakeShared<int32>(0);
+		T->Steps.Add([SnShot, InShots, bSnuggleClips](float In) { if (!bSnuggleClips) return true; if (*InShots < 4 && In >= *InShots * 0.75f) { SnShot(FString::Printf(TEXT("in%d"), *InShots)); ++*InShots; } return *InShots >= 4 && In >= 3.0f; });
+		T->Steps.Add([this, T, SnShot, bSnuggleClips](float) {
+			if (!HasClip(TEXT("Sleeping"))) return true;
+			if (!bSnuggleClips) { UE_LOG(LogCrystal, Log, TEXT("T071   no SnuggleIn/SnuggleSleep clips: snuggle checks skipped")); return true; }
+			const ACMPuppy* P = ACMPuppy::Get(GetWorld());
+			const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			const FVector Rel = P ? P->GetActorLocation() - Feet : FVector::ZeroVector;
+			const FVector Fw = GetFacing().GetSafeNormal2D();
+			const float Back = -FVector::DotProduct(Rel, Fw), Right = FVector::DotProduct(Rel, FVector::CrossProduct(FVector::UpVector, Fw));
+			const float YawOff = P ? FMath::Abs(FMath::FindDeltaAngleDegrees(GetFacing().Rotation().Yaw + 180.f, P->GetActorRotation().Yaw)) : 999.f;
+			T->Check(P && P->IsSnuggling() && Back > 55.f && Back <= 92.f && Right > 45.f && Right < 75.f && Rel.Size2D() >= 60.f && YawOff < 10.f,
+				FString::Printf(TEXT("asleep %.0f s: the puppy snuggles in along his right side (%.0f behind, %.0f right, facing his head within %.0f deg)"), AsleepFor(), Back, Right, YawOff));
+			SnShot(TEXT("sleep"));
+			return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([SnShot](float) { SnShot(TEXT("sleep2")); return true; });
 		T->Steps.Add([this](float) { InputUp = 1.f; return true; });
-		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Wait(0.15f));
 		T->Steps.Add([this, T, SleepAfter, OldSleepAfter](float) {
 			InputUp = 0.f;
 			if (SleepAfter) { SleepAfter->Set(OldSleepAfter, ECVF_SetByConsole); }
 			if (!HasClip(TEXT("Sleeping"))) return true;
-			T->Check(!IsAsleep() && OnceBase.IsNone(), FString::Printf(TEXT("any input wakes him (%s)"), *OnceBase.ToString()));
+			const bool bWake = HasClip(TEXT("WakeUp"));
+			T->Check(bWake ? (IsWaking() && OnceBase == TEXT("WakeUp")) : (!IsAsleep() && OnceBase.IsNone()), FString::Printf(TEXT("any input wakes him (%s)"), *OnceBase.ToString()));
 			return true; });
-		T->Steps.Add(Wait(0.6f));
+		TSharedRef<int32> WakeShots = MakeShared<int32>(0);
+		T->Steps.Add([SnShot, WakeShots, bSnuggleClips](float In) { if (bSnuggleClips && *WakeShots < 4 && In >= *WakeShots * 0.45f) { SnShot(FString::Printf(TEXT("wake%d"), *WakeShots)); ++*WakeShots; } return In >= 2.2f; });
+		T->Steps.Add([this, T, bSnuggleClips](float) { if (!HasClip(TEXT("Sleeping"))) return true; const ACMPuppy* P = ACMPuppy::Get(GetWorld());
+			T->Check(!IsAsleep() && (!bSnuggleClips || (P && !P->IsSnuggling() && P->ActivityName() != TEXT("Snuggle"))), FString::Printf(TEXT("he is up after WakeUp; the puppy got up too (%s)"), P ? *P->ActivityName().ToString() : TEXT("-"))); return true; });
 		// Petting the puppy with PetaDog: he kneels to it, it stays and sits, hearts on the Heart events.
 		TSharedRef<int32> Hearts0 = MakeShared<int32>(0);
 		T->Steps.Add([this, T, Pup, Hearts0](float) {
@@ -1021,6 +1051,559 @@ void ACMHero::CMTest071(int32 Which)
 			T->Steps.Add(Wait(0.4f));
 		}
 		T->Steps.Add([this, T](float) { CMWatch(TEXT("None")); T->Check(true, FString::Printf(TEXT("play pass done"))); return true; });
+	}
+
+	else if (Which == 11)
+	{
+		// --- v0.8.0 puppy wheel: opening and closing, pointing, every option (with the Studio's clips
+		// and then without any), item counts and greying, save/load of the order and the treats,
+		// fetch never going into water. ---
+		UCMGameInstance* GI = Cast<UCMGameInstance>(GetGameInstance());
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		auto Water = [Area](const FVector& P) { const FIntPoint Tl = Area->WorldToTile(P); const TCHAR C = Area->GetMap().TerrainAt(Tl.X, Tl.Y); return C == TEXT('W') || C == TEXT('w'); };
+		auto Place = [this, Pup]() {
+			// The puppy just in front of him, still, following.
+			if (ACMPuppy* P = Pup()) { P->SetActorLocation(GetActorLocation() + GetFacing().GetSafeNormal2D() * 85.f - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())); }
+		};
+		auto Open = [this](float) { InteractTarget = ACMPuppy::Get(GetWorld()); OnInteract(FInputActionValue(true)); return true; };
+		auto Pick = [Menu, Key](int32 W) { return [Menu, Key, W](float In) {
+			if (In < 0.05f) { Menu->DevFocus = FName(*FString::Printf(TEXT("Wedge%d"), W)); return false; }
+			if (In < 0.3f) return false;
+			Key(EKeys::Enter); return true; }; };
+		auto WaitIdle = [this, Pup](float Max) { return [this, Pup, Max](float In) { const ACMPuppy* P = Pup(); return !P || (In > 0.5f && P->ActivityName() == TEXT("None")) || In > Max; }; };
+		T->Steps.Add([this, GI](float) {
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f);
+			CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			Bones = 3; PuppyFood = 3; PuppyOrder = 0; if (GI) { GI->PupFedUntil = -1.f; }
+			CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([Place](float) { Place(); return true; });
+		T->Steps.Add(Wait(0.6f));
+		// Opening and closing.
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->IsPupWheelOpen() && Menu->DevWheelFocus() == 5, FString::Printf(TEXT("Interact by the puppy opens the wheel, Pet focused (focus %d)"), Menu->DevWheelFocus())); Key(EKeys::Escape); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) { T->Check(!Menu->IsPupWheelOpen(), TEXT("Esc closes it")); return true; });
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Right); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) { T->Check(!Menu->IsPupWheelOpen(), TEXT("gamepad B closes it")); return true; });
+		// The real Interact path (the target it finds itself), with the puppy in front of him.
+		// As a player would: walk up to where it sits and face it.
+		T->Steps.Add([this](float) { if (const ACMPuppy* P = ACMPuppy::Get(GetWorld())) {
+			const FVector To = P->GetActorLocation(); FVector D = (To - GetActorLocation()).GetSafeNormal2D(); if (D.IsNearlyZero()) { D = FVector(1, 0, 0); }
+			SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z) - D * 85.f, false, nullptr, ETeleportType::TeleportPhysics);
+			BodyYaw = D.Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			UE_LOG(LogCrystal, Log, TEXT("T071   walked up: %s"), *P->InteractBlockForTest(this)); } return true; });
+		T->Steps.Add([this](float In) { if (const ACMPuppy* P = ACMPuppy::Get(GetWorld())) { UE_LOG(LogCrystal, Log, TEXT("T071   +%.2f: %s hero %s pup %s"), In, *P->InteractBlockForTest(this), *GetActorLocation().ToCompactString(), *P->GetActorLocation().ToCompactString()); } return In >= 0.6f; });
+		T->Steps.Add([this](float) { CMInteract(); UE_LOG(LogCrystal, Log, TEXT("T071   interact target: %s (%s)"), InteractTarget.IsValid() ? *InteractTarget->GetName() : TEXT("none"), ACMPuppy::Get(GetWorld()) ? *ACMPuppy::Get(GetWorld())->InteractBlockForTest(this) : TEXT("-")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, this](float) {
+			T->Check(Menu->IsPupWheelOpen() && !GetWorld()->IsPaused(), FString::Printf(TEXT("it opens again; the game keeps running (paused %d)"), GetWorld()->IsPaused()));
+			return true; });
+		// Pointing: arrows and WASD, one at a time and diagonals.
+		T->Steps.Add([T, Menu](float) {
+			auto Hold = [Menu](std::initializer_list<FKey> Ks) { for (const FKey& K : Ks) { Menu->HandleKey(K, IE_Pressed); } const int32 F = Menu->DevWheelFocus(); for (const FKey& K : Ks) { Menu->HandleKey(K, IE_Released); } return F; };
+			const int32 U = Hold({ EKeys::W }), R = Hold({ EKeys::Right }), D = Hold({ EKeys::S }), L = Hold({ EKeys::Left }), UR = Hold({ EKeys::Up, EKeys::Right }), DL = Hold({ EKeys::A, EKeys::Down });
+			T->Check(U == 0 && R == 2 && D == 3 && L == 5 && UR == 1 && DL == 4, FString::Printf(TEXT("pointing: up %d right %d down %d left %d up-right %d down-left %d"), U, R, D, L, UR, DL));
+			return true; });
+		// Walking away closes it.
+		T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->SetActorLocation(P->GetActorLocation() + FVector(900, 0, 0)); } return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([T, Menu, Place](float) { T->Check(!Menu->IsPupWheelOpen(), TEXT("the puppy far away closes it")); Place(); return true; });
+		T->Steps.Add(Wait(0.5f));
+		// A hit closes it.
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this](float) { Health -= 5.f; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, this](float) { T->Check(!Menu->IsPupWheelOpen(), TEXT("losing HP closes it")); Health = MaxHealth; return true; });
+
+		// Every option, twice: first with the Studio's clips, then with none at all.
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FString Tag = Pass == 0 ? TEXT("clips") : TEXT("no clips");
+			T->Steps.Add([this, Pass, GI, Place](float) { CMClips(Pass == 0 ? 1 : 0); Bones = 3; PuppyFood = 3; if (GI) { GI->PupFedUntil = -1.f; } Place(); return true; });
+			T->Steps.Add(Wait(0.6f));
+			// Feed.
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(3));
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add([this, T, Pup, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->ActivityName() == TEXT("Eat") && PuppyFood == 2, FString::Printf(TEXT("%s: Feed uses one food and it eats (%s, food %d)"), *Tag, P ? *P->ActivityName().ToString() : TEXT("-"), PuppyFood)); return true; });
+			T->Steps.Add(WaitIdle(14.f));
+			T->Steps.Add([this, T, Pup, Tag](float) { const ACMPuppy* P = Pup(); const FString W = P ? P->CmdBlocked(this, ACMPuppy::ECmd::Feed) : FString(); T->Check(W == TEXT("Not hungry"), FString::Printf(TEXT("%s: then Feed is greyed '%s'"), *Tag, *W)); return true; });
+			// Give Bone twice: two different tricks.
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(4));
+			T->Steps.Add(Wait(0.4f));
+			TSharedRef<FName> First = MakeShared<FName>();
+			T->Steps.Add([this, T, Pup, Tag, First](float) { const ACMPuppy* P = Pup(); *First = P ? P->LastTrick : NAME_None; T->Check(P && P->ActivityName() == TEXT("Trick") && Bones == 2, FString::Printf(TEXT("%s: Give Bone uses a bone, trick %s"), *Tag, *First->ToString())); return true; });
+			T->Steps.Add(WaitIdle(20.f));
+			T->Steps.Add([Place](float) { Place(); return true; });
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(4));
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add([this, T, Pup, Tag, First](float) { const ACMPuppy* P = Pup(); T->Check(P && P->LastTrick != *First && Bones == 1, FString::Printf(TEXT("%s: the next bone, another trick (%s after %s)"), *Tag, P ? *P->LastTrick.ToString() : TEXT("-"), *First->ToString())); return true; });
+			T->Steps.Add(WaitIdle(20.f));
+			// No bones: greyed with its reason, and the wheel stays open.
+			T->Steps.Add([this, Place](float) { Bones = 0; Place(); return true; });
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(4));
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add([T, Menu, Key, Tag](float) { T->Check(Menu->IsPupWheelOpen() && Menu->DevWheelNote() == TEXT("No bones"), FString::Printf(TEXT("%s: no bones greys it ('%s'), the wheel stays"), *Tag, *Menu->DevWheelNote())); Key(EKeys::Escape); return true; });
+			// Pet.
+			TSharedRef<int32> Hearts = MakeShared<int32>(0);
+			T->Steps.Add([Pup, Hearts, Place](float) { Place(); if (const ACMPuppy* P = Pup()) { *Hearts = P->HeartsForTest; } return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(5));
+			T->Steps.Add(Wait(3.5f));
+			T->Steps.Add([T, Pup, Hearts, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && (P->HeartsForTest > *Hearts || P->IsBeingPetted()), FString::Printf(TEXT("%s: Pet pets it (hearts %d -> %d)"), *Tag, *Hearts, P ? P->HeartsForTest : -1)); return true; });
+			T->Steps.Add(WaitIdle(8.f));
+			// Play: fetch, with a re-throw from the dropped ball; the ball never lands in water.
+			TSharedRef<bool> BallWet = MakeShared<bool>(false);
+			T->Steps.Add([Pup, Place](float) { Place(); if (ACMPuppy* P = Pup()) { P->ForceGame = TEXT("Fetch"); } return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(6));
+			T->Steps.Add([this, T, Pup, BallWet, Water](float In) -> bool {
+				const ACMPuppy* P = Pup();
+				if (!P) return true;
+				if (P->IsBallOut() && Water(P->BallLocation())) { *BallWet = true; }
+				// Lying at his feet, ready to throw again.
+				return (P->ActivityName() == TEXT("Fetch") && P->ThrowsForTest >= 1 && P->CanInteract(this) && P->GetInteractVerb().ToString() == TEXT("Throw")) || In > 25.f; });
+			T->Steps.Add([this, T, Pup, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->LastGame == TEXT("Fetch") && P->ThrowsForTest >= 1 && P->ActivityName() == TEXT("Fetch"), FString::Printf(TEXT("%s: Play fetch: thrown, fetched, dropped at his feet (throws %d, %s)"), *Tag, P ? P->ThrowsForTest : -1, P ? *P->ActivityName().ToString() : TEXT("-")));
+				UE_LOG(LogCrystal, Log, TEXT("T071   before the re-throw: %s"), P ? *P->InteractBlockForTest(this) : TEXT("-"));
+				InteractTarget = ACMPuppy::Get(GetWorld()); OnInteract(FInputActionValue(true)); return true; });
+			T->Steps.Add(Wait(0.8f));
+			T->Steps.Add([T, Pup, Menu, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->ThrowsForTest == 2 && !Menu->IsPupWheelOpen(), FString::Printf(TEXT("%s: Interact on the dropped ball throws again (throws %d)"), *Tag, P ? P->ThrowsForTest : -1)); return true; });
+			T->Steps.Add([this, T, Pup, BallWet, Water](float In) -> bool { const ACMPuppy* P = Pup(); if (P && P->IsBallOut() && Water(P->BallLocation())) { *BallWet = true; } return !P || P->ActivityName() == TEXT("None") || In > 40.f || (P->ThrowsForTest >= 2 && P->GetInteractVerb().ToString() == TEXT("Throw") && In > 2.f); });
+			T->Steps.Add([this, T, BallWet, Tag](float) { T->Check(!*BallWet, FString::Printf(TEXT("%s: the ball never touches water"), *Tag)); CMWalk(1.f, 0.f, 0.f); return true; });
+			// Walking away ends the game.
+			T->Steps.Add([Pup](float) { if (ACMPuppy* P = Pup()) { P->SetActorLocation(P->GetActorLocation()); } return true; });
+			T->Steps.Add([this](float) { SetActorLocation(GetActorLocation() + FVector(0, 1400, 0), false, nullptr, ETeleportType::TeleportPhysics); return true; });
+			T->Steps.Add(Wait(1.f));
+			T->Steps.Add([T, Pup, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->ActivityName() != TEXT("Fetch") && !P->IsBallOut(), FString::Printf(TEXT("%s: walking away ends the game (%s)"), *Tag, P ? *P->ActivityName().ToString() : TEXT("-"))); return true; });
+			T->Steps.Add([this](float) { CMGoto(38, 60); return true; });
+			T->Steps.Add(Wait(1.f));
+			// The other games: chase and the tail-chase show, each starting and ending on its own.
+			for (const TCHAR* G : { TEXT("Chase"), TEXT("TailShow") })
+			{
+				T->Steps.Add([Pup, Place, G](float) { Place(); if (ACMPuppy* P = Pup()) { P->ForceGame = G; } return true; });
+				T->Steps.Add(Wait(0.4f));
+				T->Steps.Add(Open);
+				T->Steps.Add(Wait(0.3f));
+				T->Steps.Add(Pick(6));
+				T->Steps.Add(Wait(0.6f));
+				T->Steps.Add([T, Pup, Tag, G](float) { const ACMPuppy* P = Pup(); T->Check(P && P->ActivityName() == FName(G), FString::Printf(TEXT("%s: Play %s starts (%s)"), *Tag, G, P ? *P->ActivityName().ToString() : TEXT("-"))); return true; });
+				T->Steps.Add(WaitIdle(30.f));
+				T->Steps.Add([T, Pup, Tag, G](float) { const ACMPuppy* P = Pup(); T->Check(P && P->ActivityName() == TEXT("None"), FString::Printf(TEXT("%s: %s ends by itself"), *Tag, G)); return true; });
+			}
+			// Stay, then Follow.
+			T->Steps.Add([Place](float) { Place(); return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(1));
+			TSharedRef<FVector> StaySpot = MakeShared<FVector>();
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([this, Pup, StaySpot](float) { if (const ACMPuppy* P = Pup()) { *StaySpot = P->GetActorLocation(); } CMWalk(1.f, 0.f, 2.5f); return true; });
+			T->Steps.Add(Wait(3.f));
+			T->Steps.Add([this, T, Pup, StaySpot, Tag](float) { const ACMPuppy* P = Pup(); const float Moved = P ? FVector::Dist2D(P->GetActorLocation(), *StaySpot) : -1.f;
+				T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Stay && Moved < 60.f && PuppyOrder == 1, FString::Printf(TEXT("%s: Stay: it waits while he walks off (moved %.0f cm)"), *Tag, Moved)); return true; });
+			T->Steps.Add([this](float) { InteractTarget = ACMPuppy::Get(GetWorld()); if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { SetActorLocation(P->GetActorLocation() + FVector(-130, 0, 60)); } return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(0));
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([T, Pup, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow, FString::Printf(TEXT("%s: Follow calls it back"), *Tag)); return true; });
+			// Go Home: it trots to its bed by the Hero's House.
+			T->Steps.Add(WaitIdle(8.f));
+			T->Steps.Add([Place](float) { Place(); return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(2));
+			T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->IsAtHomeSpot() || In > 40.f; });
+			T->Steps.Add([T, Pup, Tag](float) { const ACMPuppy* P = Pup(); T->Check(P && P->IsAtHomeSpot(), FString::Printf(TEXT("%s: Go Home: it reaches its bed by the Hero's House"), *Tag)); return true; });
+			T->Steps.Add([this, T, Pup, Tag](float) { const ACMPuppy* P = Pup(); const FString W = P ? P->CmdBlocked(this, ACMPuppy::ECmd::Home) : FString();
+				T->Check(W == TEXT("Already home"), FString::Printf(TEXT("%s: then Go Home is greyed '%s'"), *Tag, *W)); return true; });
+			// Back to following for the next pass.
+			T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { SetActorLocation(P->GetActorLocation() + FVector(-130, 0, 60)); } return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Pick(0));
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add(WaitIdle(10.f));
+			T->Steps.Add([this](float) { CMGoto(38, 60); return true; });
+			T->Steps.Add(Wait(1.5f));
+		}
+		T->Steps.Add([this](float) { CMClips(1); return true; });
+		// Save and load: the order and the treats, as a map change or a file load carries them.
+		T->Steps.Add([this, T](float) {
+			FCMHeroState S;
+			Bones = 4; PuppyFood = 2; PuppyOrder = 2; SaveState(S);
+			Bones = 0; PuppyFood = 0; PuppyOrder = 0; LoadState(S);
+			const bool bHome = Bones == 4 && PuppyFood == 2 && PuppyOrder == 2;
+			PuppyOrder = 1; SaveState(S); PuppyOrder = 0; LoadState(S);
+			const bool bStay = PuppyOrder == 0;
+			FCMHeroState Old; Old.Bones = 0; Old.PuppyFood = 0; Old.bPupTreatsGiven = false; LoadState(Old);
+			const bool bGift = Bones == 3 && PuppyFood == 3;
+			T->Check(bHome && bStay && bGift, FString::Printf(TEXT("save/load: Home and the counts kept %d, Stay comes back as Follow %d, an old save gets 3 + 3 once %d"), bHome, bStay, bGift));
+			PuppyOrder = 0; return true; });
+		// Fetch near water: throw spots by the shore are never in the water.
+		T->Steps.Add([this, T, Area, Water](float) {
+			const FCMTileMap& M = Area->GetMap();
+			int32 Spots = 0, Wet = 0, Tried = 0;
+			for (int32 Y = 2; Y < M.Height - 2 && Tried < 6; Y += 3)
+			{
+				for (int32 X = 2; X < M.Width - 2 && Tried < 6; X += 3)
+				{
+					const TCHAR C = M.TerrainAt(X, Y);
+					if (C == TEXT('W') || C == TEXT('w') || C == TEXT('E')) continue;
+					bool bShore = false;
+					for (int32 D = -3; D <= 3 && !bShore; ++D) { const TCHAR N = M.TerrainAt(X + D, Y); const TCHAR N2 = M.TerrainAt(X, Y + D); bShore = N == TEXT('W') || N == TEXT('w') || N2 == TEXT('W') || N2 == TEXT('w'); }
+					if (!bShore) continue;
+					++Tried;
+					CMGoto(X, Y);
+					const ACMPuppy* P = ACMPuppy::Get(GetWorld());
+					for (int32 K = 0; P && K < 12; ++K) { FVector Sp; if (P->FindThrowSpot(this, Sp)) { ++Spots; Wet += Water(Sp) ? 1 : 0; } }
+				}
+			}
+			T->Check(Tried > 0 && Wet == 0, FString::Printf(TEXT("throw spots by the water: %d shore places, %d spots, %d in water"), Tried, Spots, Wet));
+			CMGoto(38, 60);
+			return true; });
+	}
+	else if (Which == 12)
+	{
+		// --- v0.8.0 fight cover (run in the Meadow): it barks, hides behind a tree or rock or
+		// stands off behind him, never between him and the foe, never in water, and comes back after. ---
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		auto Water = [Area](const FVector& P) { const FIntPoint Tl = Area->WorldToTile(P); const TCHAR C = Area->GetMap().TerrainAt(Tl.X, Tl.Y); return C == TEXT('W') || C == TEXT('w'); };
+		TSharedRef<TWeakObjectPtr<ACMEnemy>> Foe = MakeShared<TWeakObjectPtr<ACMEnemy>>();
+		TSharedRef<int32> Round = MakeShared<int32>(0);
+		T->Steps.Add([this](float) { Health = MaxHealth = FMath::Max(MaxHealth, 2000.f); PuppyOrder = 0; CMZoom(1); return true; });
+		T->Steps.Add(Wait(1.f));
+		for (int32 R = 0; R < 3; ++R)
+		{
+			T->Steps.Add([this, T, Foe, R](float) -> bool {
+				// The R-th enemy (by distance from the arrival); stand 5 m from it.
+				TArray<ACMEnemy*> All;
+				for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead()) { All.Add(*It); } }
+				const FVector Me = GetActorLocation();
+				All.Sort([Me](const ACMEnemy& A, const ACMEnemy& B) { return FVector::DistSquared(A.GetActorLocation(), Me) < FVector::DistSquared(B.GetActorLocation(), Me); });
+				if (!All.IsValidIndex(R)) { T->Check(false, FString::Printf(TEXT("round %d: an enemy to fight"), R)); return true; }
+				ACMEnemy* E = All[R];
+				*Foe = E;
+				const FVector To = E->GetActorLocation();
+				const FIntPoint ET = GetWorld()->GetAuthGameMode<ACMGameMode>()->GetArea()->WorldToTile(To);
+				static const FIntPoint Offs[] = { {-5, 0}, {5, 0}, {0, -5}, {0, 5}, {-4, -3}, {4, 3}, {-4, 3}, {4, -3}, {-6, 0}, {6, 0} };
+				bool bPlacedOk = false;
+				for (const FIntPoint& O : Offs)
+				{
+					CMGoto(ET.X + O.X, ET.Y + O.Y);
+					const float D = FVector::Dist2D(GetActorLocation(), To);
+					if (D > 350.f && D < 720.f && FMath::Abs(GetActorLocation().Z - To.Z) < 160.f) { bPlacedOk = true; break; }
+				}
+				UE_LOG(LogCrystal, Log, TEXT("T071   round %d: %s at %.0f cm from %s"), R, bPlacedOk ? TEXT("placed") : TEXT("NOT placed"), FVector::Dist2D(GetActorLocation(), To), *E->GetName());
+				BodyYaw = (To - GetActorLocation()).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+				if (ACMPuppy* Pp = ACMPuppy::Get(GetWorld())) { Pp->SetActorLocation(GetActorLocation() - BodyRoot->GetForwardVector() * 120.f - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())); }
+				return true; });
+			T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->IsFightNear() || In > 6.f; });
+			T->Steps.Add([T, Pup, R](float) { const ACMPuppy* P = Pup(); T->Check(P && P->IsFightNear(), FString::Printf(TEXT("round %d: the puppy notices the fight"), R)); return true; });
+			T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->IsAtCover() || In > 10.f; });
+			T->Steps.Add([this, T, Pup, Foe, R, Water](float) {
+				const ACMPuppy* P = Pup();
+				const ACMEnemy* E = Foe->Get();
+				if (!P || !E) { T->Check(false, FString::Printf(TEXT("round %d: puppy and foe present"), R)); return true; }
+				const FVector H = GetActorLocation(), Ep = E->GetActorLocation(), Pp = P->GetActorLocation();
+				const FVector HE = (Ep - H).GetSafeNormal2D();
+				const float Along = FVector::DotProduct(Pp - H, HE);
+				const float Side = FVector::CrossProduct(HE, Pp - H).Size2D();
+				const float ToFoe = FVector::Dist2D(Pp, Ep), ToHero = FVector::Dist2D(Pp, H);
+				const bool bBetween = Along > 0.f && Along < FVector::Dist2D(H, Ep) && Side < 200.f;
+				T->Check(P->IsAtCover() && !bBetween && !Water(Pp) && ToFoe > FVector::Dist2D(H, Ep) * 0.9f,
+					FString::Printf(TEXT("round %d: at %s %.0f cm from him, %.0f from the foe (he is %.0f away), along %.0f side %.0f, water %d"),
+						R, P->HasCoverSpot() ? TEXT("cover") : TEXT("stand-off"), ToHero, ToFoe, FVector::Dist2D(H, Ep), Along, Side, Water(Pp)));
+				// Peeking picture for the first round.
+				if (R == 0) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T12") / TEXT("cover_peek.png")), false, false); }
+				return true; });
+			T->Steps.Add(Wait(1.5f));
+			// Every foe that could keep the fight going (again each frame: one in its hit stun shrugs off a blow).
+			T->Steps.Add([this, Pup](float In) { CMKillNear(3000.f); const ACMPuppy* P = Pup();
+				const bool bDone = !P || (In > 1.f && P->ActivityName() != TEXT("Cover") && !P->IsFightNear()) || In > 12.f;
+				if (bDone && P && P->IsFightNear()) { for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { const float D = FVector::Dist2D(It->GetActorLocation(), GetActorLocation()); if (!It->IsDead() && D < 1500.f) { UE_LOG(LogCrystal, Log, TEXT("T071   still alive: %s at %.0f cm (hidden %d)"), *It->GetName(), D, It->IsHidden() ? 1 : 0); } } }
+				return bDone; });
+			T->Steps.Add(Wait(3.f));
+			T->Steps.Add([this, T, Pup, R](float) { const ACMPuppy* P = Pup(); const float D = P ? FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) : -1.f;
+				T->Check(P && P->ActivityName() != TEXT("Cover") && D < 450.f, FString::Printf(TEXT("round %d: after the fight it comes back (%.0f cm, %s)"), R, D, P ? *P->ActivityName().ToString() : TEXT("-"))); return true; });
+		}
+		// Go Home in the Meadow (out of any fight): it runs off and is away, and Follow brings it back.
+		T->Steps.Add([this, Pup](float In) { CMKillNear(3000.f); const ACMPuppy* P = Pup(); return !P || (!P->IsFightNear() && P->ActivityName() == TEXT("None")) || In > 10.f; });
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Home); } return true; });
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->IsAway() || In > 12.f; });
+		T->Steps.Add([T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->IsAway(), TEXT("meadow: Go Home runs off and fades out")); return true; });
+		T->Steps.Add([this](float) { FCMHeroState S; SaveState(S); PuppyOrder = 0; LoadState(S); return true; });
+		T->Steps.Add([T, Pup, this](float) { T->Check(PuppyOrder == 2, TEXT("meadow: the Home order survives a trip (saved and loaded)")); return true; });
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Follow); } return true; });
+		T->Steps.Add(Wait(2.5f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && !P->IsAway() && P->GetOrder() == ACMPuppy::EOrder::Follow, TEXT("meadow: Follow brings it back")); return true; });
+	}
+
+	else if (Which == 13)
+	{
+		// --- v0.8.0 puppy pictures (frames, not checks) into Saved/Screenshots/T13: the wheel open,
+		// a fetch strip, a trick strip, the puppy at its bed. ---
+		TSharedRef<int32> Seq = MakeShared<int32>(0);
+		auto Shot = [Seq](const FString& Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T13") / FString::Printf(TEXT("%03d_%s.png"), (*Seq)++, *Name)), false, false); };
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		auto Place = [this, Pup]() { if (ACMPuppy* P = Pup()) { P->SetActorLocation(GetActorLocation() + GetFacing().GetSafeNormal2D() * 110.f - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())); } };
+		auto Every = [Shot](const FString& Name, int32 N, float Gap) { TSharedRef<int32> Got = MakeShared<int32>(0); return [Shot, Name, N, Gap, Got](float In) -> bool { if (*Got < N && In >= *Got * Gap) { Shot(FString::Printf(TEXT("%s_%d"), *Name, *Got)); ++*Got; } return *Got >= N && In >= N * Gap; }; };
+		auto Wedge = [Menu, Key](int32 W) { return [Menu, Key, W](float In) { if (In < 0.05f) { Menu->DevFocus = FName(*FString::Printf(TEXT("Wedge%d"), W)); return false; } if (In < 0.3f) return false; Key(EKeys::Enter); return true; }; };
+		auto Open = [this](float) { InteractTarget = ACMPuppy::Get(GetWorld()); OnInteract(FInputActionValue(true)); return true; };
+		UCMGameInstance* GI = Cast<UCMGameInstance>(GetGameInstance());
+		T->Steps.Add([this, GI](float) { Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); Bones = 5; PuppyFood = 3; PuppyOrder = 0; if (GI) { GI->PupFedUntil = -1.f; } CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([Place](float) { Place(); return true; });
+		T->Steps.Add(Wait(0.8f));
+		// The wheel, focus moved round so one wedge is lit, a greyed one shown too.
+		T->Steps.Add([this](float) { Bones = 0; return true; });
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("Wedge6"); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add(Every(TEXT("wheel"), 1, 0.2f));
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("Wedge4"); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add(Every(TEXT("wheel_grey"), 1, 0.2f));
+		T->Steps.Add([Key, this](float) { Key(EKeys::Escape); Bones = 5; return true; });
+		T->Steps.Add(Wait(0.5f));
+		// Tricks: a strip each for three bones.
+		for (int32 K = 0; K < 3; ++K)
+		{
+			T->Steps.Add([Place](float) { Place(); return true; });
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add(Open);
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(Wedge(4));
+			T->Steps.Add(Every(FString::Printf(TEXT("trick%d"), K), 8, 0.35f));
+			T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->ActivityName() == TEXT("None") || In > 20.f; });
+		}
+		// Fetch strip.
+		T->Steps.Add([Place, Pup](float) { Place(); if (ACMPuppy* P = Pup()) { P->ForceGame = TEXT("Fetch"); } return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this](float) { CMZoom(1); return true; });
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Wedge(6));
+		T->Steps.Add(Every(TEXT("fetch"), 16, 0.4f));
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->ActivityName() == TEXT("None") || In > 30.f; });
+		// Home: it trots to its bed; a picture there.
+		T->Steps.Add([this, Place](float) { CMZoom(2); Place(); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add(Open);
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add(Wedge(2));
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || P->IsAtHomeSpot() || In > 40.f; });
+		T->Steps.Add([this, Pup](float) { if (const ACMPuppy* P = Pup()) { const FVector B = P->GetBedSpot(); SetActorLocation(B + FVector(-260.f, -120.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics); BodyYaw = (B - GetActorLocation()).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); } return true; });
+		T->Steps.Add(Wait(4.f));
+		T->Steps.Add(Every(TEXT("home"), 3, 1.5f));
+		T->Steps.Add([this, T, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Follow); } T->Check(true, TEXT("puppy pictures done")); return true; });
+	}
+
+	else if (Which == 14)
+	{
+		// --- Naps: many sleeps and wake-ups with different inputs at different moments; he must end
+		// upright, facing the way he was, on his own spot. Then no nap against a wall or on a step,
+		// and the arms hold still while he sleeps. ---
+		IConsoleVariable* SleepAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"));
+		IConsoleVariable* SnugAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Pup.SnuggleAfter"));
+		T->Steps.Add([this, SleepAfter, SnugAfter](float) { if (SleepAfter) { SleepAfter->Set(2.f, ECVF_SetByConsole); } if (SnugAfter) { SnugAfter->Set(3.f, ECVF_SetByConsole); }
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); CMZoom(2); return true; });
+		T->Steps.Add(Wait(1.5f));
+		if (!HasClip(TEXT("Sleeping"))) { T->Steps.Add([T](float) { T->Check(true, TEXT("no Sleeping clip: nap test skipped")); return true; }); }
+		else
+		{
+			static const TCHAR* Inputs[] = { TEXT("move"), TEXT("attack"), TEXT("roll"), TEXT("interact"), TEXT("tool"), TEXT("menu then move"), TEXT("hit") };
+			static const TCHAR* Whens[] = { TEXT("dozing off"), TEXT("first second asleep"), TEXT("snuggled") };
+			TSharedRef<float> Yaw0 = MakeShared<float>(0.f);
+			TSharedRef<FVector> Spot0 = MakeShared<FVector>();
+			TSharedRef<float> MaxArmJump = MakeShared<float>(0.f);
+			TSharedRef<FQuat> PrevArm = MakeShared<FQuat>(FQuat::Identity);
+			TSharedRef<FIntPoint> Open = MakeShared<FIntPoint>(38, 60);
+			T->Steps.Add([this, T, Open](float) {
+				// An open spot near the plaza where he has room to lie down whichever way he faces.
+				for (int32 R = 0; R < 12; ++R) for (int32 DY = -R; DY <= R; ++DY) for (int32 DX = -R; DX <= R; ++DX)
+				{
+					if (FMath::Max(FMath::Abs(DX), FMath::Abs(DY)) != R) continue;
+					CMGoto(38 + DX, 60 + DY);
+					bool bAll = true;
+					for (int32 K = 0; K < 8 && bAll; ++K) { BodyYaw = K * 45.f; bAll = CanNapHere(); }
+					if (bAll) { *Open = FIntPoint(38 + DX, 60 + DY); UE_LOG(LogCrystal, Log, TEXT("T071   nap spot %d,%d"), Open->X, Open->Y); return true; }
+				}
+				T->Check(false, TEXT("an open spot to nap in"));
+				return true; });
+			int32 Cycle = 0;
+			for (int32 W = 0; W < 3; ++W)
+			{
+				for (int32 I = 0; I < 7; ++I, ++Cycle)
+				{
+					const int32 In = (I + W * 3) % 7;
+					// Stand still facing a fresh way; wait for the nap to reach the moment.
+					T->Steps.Add([this, Cycle, Yaw0, Spot0, Open, SleepAfter](float) { if (SleepAfter) { SleepAfter->Set(2.f, ECVF_SetByConsole); } CMGoto(Open->X, Open->Y); BodyYaw = FRotator::NormalizeAxis(60.f + Cycle * 47.f); BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); return true; });
+					T->Steps.Add(Wait(0.4f));
+					T->Steps.Add([this, Yaw0, Spot0](float) { *Yaw0 = BodyYaw; *Spot0 = GetActorLocation(); return true; });
+					T->Steps.Add([this, W, PrevArm, MaxArmJump](float In) -> bool {
+						if (W == 0) return SleepStageForTest() == 1 && In > 0.5f || In > 15.f;
+						if (SleepStageForTest() == 2 && ArmR)
+						{
+							// The arms while asleep: how far ArmR turns from one frame to the next.
+							const FQuat Q = ArmR->GetRelativeRotation().Quaternion();
+							if (AsleepFor() > 0.3f) { *MaxArmJump = FMath::Max(*MaxArmJump, FMath::RadiansToDegrees(Q.AngularDistance(*PrevArm))); }
+							*PrevArm = Q;
+						}
+						if (W == 1) return (SleepStageForTest() == 2 && AsleepFor() > 0.6f) || In > 15.f;
+						const ACMPuppy* P = ACMPuppy::Get(GetWorld());
+						return (P && P->IsSnuggling() && AsleepFor() > 7.f) || In > 25.f; });
+					T->Steps.Add([this, T, In, W](float Tm) -> bool {
+						if (Tm < 0.01f)
+						{
+							// No dozing off again while the result is looked at.
+							if (IConsoleVariable* SA = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"))) { SA->Set(60.f, ECVF_SetByConsole); }
+							UE_LOG(LogCrystal, Log, TEXT("T071   nap: wake by %s while %s (stage %d)"), Inputs[In], Whens[W], SleepStageForTest());
+							switch (In)
+							{
+							case 0: InputUp = 1.f; break;
+							case 1: OnAttackPressed(FInputActionValue(true)); OnAttackReleased(FInputActionValue(false)); break;
+							case 2: OnDodge(FInputActionValue(true)); break;
+							case 3: InteractTarget = FindInteractTarget(); OnInteract(FInputActionValue(true)); break;
+							case 4: OnSlot(1, true); OnSlot(1, false); break;
+							case 5: if (ACMPlayerController* C = Cast<ACMPlayerController>(GetController())) { C->CMMenu(0); } break;
+							case 6: { FCMHit H; H.Damage = 1.f; H.Source = this; H.Direction = FVector(1, 0, 0); H.Knockback = 0.f; ReceiveHit(H); break; }
+							}
+						}
+						if (In == 0 && Tm >= 0.3f) { InputUp = 0.f; }
+						if (In == 5 && Tm >= 0.5f && Tm < 0.6f) { if (ACMPlayerController* C = Cast<ACMPlayerController>(GetController())) { C->CMCloseMenu(); } InputUp = 1.f; }
+						if (In == 5 && Tm >= 0.8f) { InputUp = 0.f; }
+						return Tm >= 1.0f; });
+					// Up and settled.
+					T->Steps.Add([this](float Tm) { return (!IsAsleep() && Tm > 1.2f) || Tm > 5.f; });
+					T->Steps.Add([this, T, In, W, Yaw0, Spot0](float) {
+						const FRotator Tilt = BodyTiltForTest();
+						const FRotator A = GetActorRotation();
+						const bool bMoved = In == 0 || In == 2 || In == 5 || In == 6;
+						const float Off = FVector::Dist2D(GetActorLocation(), *Spot0);
+						const float YawErr = FMath::Abs(FMath::FindDeltaAngleDegrees(*Yaw0, BodyYaw));
+						T->Check(!IsAsleep() && FMath::Abs(Tilt.Pitch) < 3.f && FMath::Abs(Tilt.Roll) < 3.f && FMath::Abs(Tilt.Yaw) < 3.f && FMath::IsNearlyZero(A.Pitch, 0.5f) && FMath::IsNearlyZero(A.Roll, 0.5f)
+							&& (bMoved || (Off < 40.f && YawErr < 5.f)),
+							FString::Printf(TEXT("nap: %s while %s -> upright (pitch %.1f roll %.1f, body yaw off %.1f, actor %.1f/%.1f), moved %.0f cm, facing off %.0f"),
+								Inputs[In], Whens[W], Tilt.Pitch, Tilt.Roll, Tilt.Yaw, A.Pitch, A.Roll, Off, YawErr));
+						InputUp = 0.f; return true; });
+					T->Steps.Add(Wait(0.5f));
+				}
+			}
+			T->Steps.Add([T, MaxArmJump](float) { T->Check(*MaxArmJump < 2.f, FString::Printf(TEXT("the right arm holds still while he sleeps (largest frame-to-frame turn %.2f deg)"), *MaxArmJump)); return true; });
+			// No nap with something in the way: his back to a wall or cliff, on a step.
+			for (int32 Kind = 0; Kind < 2; ++Kind)
+			{
+				TSharedRef<bool> Found = MakeShared<bool>(false);
+				T->Steps.Add([this, T, Kind, Found, Area, SleepAfter](float) {
+					if (SleepAfter) { SleepAfter->Set(2.f, ECVF_SetByConsole); }
+					const FCMTileMap& M = Area->GetMap();
+					for (int32 Y = 3; Y < M.Height - 3 && !*Found; ++Y)
+					{
+						for (int32 X = 3; X < M.Width - 3 && !*Found; ++X)
+						{
+							const TCHAR C = M.TerrainAt(X, Y);
+							if (C == TEXT('W') || C == TEXT('w') || C == TEXT('E') || C == TEXT('H')) continue;
+							const int32 H0 = M.HeightAt(X, Y);
+							const int32 Hb = M.HeightAt(X - 1, Y);
+							const bool bWant = Kind == 0 ? (Hb >= H0 + 3 || M.TerrainAt(X - 1, Y) == TEXT('H')) : (Hb == H0 + 1 && M.HeightAt(X + 1, Y) == H0);
+							if (!bWant || (X * 7 + Y * 3) % 5 != 0) continue;
+							CMGoto(X, Y);
+							// Back to the -X side, standing near that edge of the tile.
+							SetActorLocation(GetActorLocation() - FVector(25.f, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+							BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator(0, 0, 0));
+							*Found = true;
+							UE_LOG(LogCrystal, Log, TEXT("T071   nap block test at %d,%d (%s)"), X, Y, Kind == 0 ? TEXT("wall") : TEXT("step"));
+						}
+					}
+					if (!*Found) { T->Check(false, FString::Printf(TEXT("a %s to test against"), Kind == 0 ? TEXT("wall") : TEXT("step"))); }
+					return true; });
+				T->Steps.Add([this](float Tm) { return IsAsleep() || Tm > 8.f; });
+				T->Steps.Add([this, T, Kind, Found](float) { FString Why; const bool bRoom = CanNapHere(&Why);
+					if (*Found) { T->Check(!IsAsleep() && !bRoom, FString::Printf(TEXT("no nap with his back to a %s (%s)"), Kind == 0 ? TEXT("wall") : TEXT("step"), *Why)); }
+					NudgeAwake(TEXT("test")); return true; });
+				T->Steps.Add(Wait(2.5f));
+			}
+			// Someone standing behind him: no nap either.
+			TSharedRef<TWeakObjectPtr<ACMNPC>> Npc = MakeShared<TWeakObjectPtr<ACMNPC>>();
+			TSharedRef<FVector> NpcAt = MakeShared<FVector>();
+			T->Steps.Add([this, Open, Npc, NpcAt, SleepAfter](float) {
+				if (SleepAfter) { SleepAfter->Set(2.f, ECVF_SetByConsole); }
+				CMGoto(Open->X, Open->Y); BodyYaw = 0.f; BodyRoot->SetRelativeRotation(FRotator(0, 0, 0));
+				for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { *Npc = *It; *NpcAt = It->GetActorLocation(); It->SetActorLocation(GetActorLocation() - FVector(110.f, 0, 0)); break; } }
+				return true; });
+			T->Steps.Add([this](float Tm) { return IsAsleep() || Tm > 7.f; });
+			T->Steps.Add([this, T, Npc, NpcAt](float) { FString Why; const bool bRoom = CanNapHere(&Why);
+				T->Check(Npc->IsValid() && !IsAsleep() && !bRoom, FString::Printf(TEXT("no nap with a villager standing behind him (%s)"), *Why));
+				if (Npc->IsValid()) { (*Npc)->SetActorLocation(*NpcAt); }
+				NudgeAwake(TEXT("test")); return true; });
+			T->Steps.Add(Wait(2.5f));
+			// And in the open he does nap.
+			T->Steps.Add([this, Open, SleepAfter](float) { if (SleepAfter) { SleepAfter->Set(2.f, ECVF_SetByConsole); } CMGoto(Open->X, Open->Y); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); return true; });
+			T->Steps.Add([this](float Tm) { return IsAsleep() || Tm > 10.f; });
+			T->Steps.Add([this, T](float) { FString Why; T->Check(IsAsleep(), FString::Printf(TEXT("in the open he naps (%s)"), CanNapHere(&Why) ? TEXT("room") : *Why)); NudgeAwake(TEXT("test")); return true; });
+			T->Steps.Add(Wait(2.5f));
+		}
+		T->Steps.Add([SleepAfter, SnugAfter](float) { if (SleepAfter) { SleepAfter->Set(30.f, ECVF_SetByConsole); } if (SnugAfter) { SnugAfter->Set(10.f, ECVF_SetByConsole); } return true; });
+	}
+	else if (Which == 15)
+	{
+		// --- The two background options, through the options screen: they take effect at once and
+		// are saved. Ends with both as they were. ---
+		UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		ACMPlayerController* OPC = Cast<ACMPlayerController>(GetController());
+		TSharedRef<TPair<bool, bool>> Was = MakeShared<TPair<bool, bool>>(GI->bBackgroundPad, GI->bBackgroundAudio);
+		auto PadCvar = []() { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.RequireFocusForGamepadInput")); return V ? V->GetInt() : -1; };
+		auto Idle = []() { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("t.IdleWhenNotForeground")); return V ? V->GetInt() : -1; };
+		T->Steps.Add([GI](float) { GI->bBackgroundPad = GI->bBackgroundAudio = false; GI->ApplyBackground(); GI->SaveSettings(); return true; });
+		T->Steps.Add([T, PadCvar](float) {
+			T->Check(PadCvar() == 1 && FApp::GetUnfocusedVolumeMultiplier() == 0.f, FString::Printf(TEXT("both off: pad needs focus (%d), muted behind other windows (%.2f)"), PadCvar(), FApp::GetUnfocusedVolumeMultiplier())); return true; });
+		for (int32 K = 0; K < 2; ++K)
+		{
+			const FName Id = K == 0 ? FName(TEXT("OptBgPad")) : FName(TEXT("OptBgAudio"));
+			T->Steps.Add([OPC, Id](float) { OPC->CMOptions(Id); return true; });
+			T->Steps.Add(Wait(0.6f));
+			T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+			T->Steps.Add(Wait(0.4f));
+		}
+		T->Steps.Add([T, GI, PadCvar, Idle](float) {
+			T->Check(GI->bBackgroundPad && PadCvar() == 0 && Idle() == 0, FString::Printf(TEXT("controller in background: on at once (pad cvar %d, idle %d)"), PadCvar(), Idle()));
+			T->Check(GI->bBackgroundAudio && FApp::GetUnfocusedVolumeMultiplier() == 1.f, FString::Printf(TEXT("sound in background: on at once (%.2f)"), FApp::GetUnfocusedVolumeMultiplier()));
+			return true; });
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptBgPad")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([](float) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T15") / TEXT("options_background.png")), true, false); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, GI](float) {
+			GI->bBackgroundPad = GI->bBackgroundAudio = false; GI->LoadSettings();
+			T->Check(GI->bBackgroundPad && GI->bBackgroundAudio, TEXT("both on are saved in the settings"));
+			GI->bBackgroundAudio = false; GI->ApplyBackground(); GI->SaveSettings(); GI->bBackgroundAudio = true; GI->LoadSettings();
+			T->Check(GI->bBackgroundPad && !GI->bBackgroundAudio, TEXT("each is saved on its own (pad on, sound off)"));
+			return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add([GI, Was](float) { GI->bBackgroundPad = Was->Key; GI->bBackgroundAudio = Was->Value; GI->ApplyBackground(); GI->SaveSettings(); return true; });
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

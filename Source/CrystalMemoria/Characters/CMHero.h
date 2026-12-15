@@ -84,6 +84,22 @@ public:
 	/** Blue Herbs restore 40% of MP. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Herbs = 0;
 	static constexpr int32 MaxHerbs = 5;
+	/** v0.8.0 puppy treats (the puppy wheel's Give Bone and Feed); the puppy's order (Follow 0, Stay 1, Home 2). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Bones = 3;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 PuppyFood = 3;
+	static constexpr int32 MaxBones = 9;
+	static constexpr int32 MaxPuppyFood = 9;
+	int32 PuppyOrder = 0;
+	/** The puppy wheel's gesture: the clip if it exists, else the quick reach (Feed, Give Bone) or nothing. */
+	void PupGesture(FName Clip);
+	/** Pet from the wheel: the PetaDog kneel if the clip exists, else the quick reach. */
+	void PetPuppy(class ACMPuppy* Pup);
+	/** Fetch: turns to the spot and throws (ThrowBall's Release event, or a timer). */
+	void ThrowBallFor(class ACMPuppy* Pup, const FVector& Spot);
+	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }
+	void CancelBallThrow() { BallPup.Reset(); BallThrowAt = -1.f; }
+	FVector HandLocation() const;
+	void TurnToYaw(float InYaw);
 	/** Crystal Shards gathered from the meadow's crystal clusters. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Shards = 0;
 	/** The shopkeeper's lantern: 0 not asked yet, 1 bringing him shards, 2 the hero has it. */
@@ -587,12 +603,35 @@ protected:
 	bool bSleepAbsentLogged = false;
 	void TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActing, bool bDialogue);
 	TWeakObjectPtr<class ACMPuppy> PettingPup;
+	TWeakObjectPtr<class ACMPuppy> BallPup;
+	float BallThrowAt = -1.f;   // seconds left until the fallback release (-1: none); waits for the Release event when the clip has one
+	bool bBallWaitsForEvent = false;
+	void TickBallThrow(float DeltaSeconds);
 	float BubbleLife = 1.2f;
 	FVector FaceFront() const;     // just in front of his nose, in the world
 	void SleepZ();
 	void NoseBubble(bool bPop);
 public:
 	bool IsAsleep() const { return SleepStage > 0; }
+	/** Getting up from sleep (the WakeUp clip). */
+	bool IsWaking() const { return SleepStage == 3; }
+	float WakeClock = 0.f;
+	/** The procedural joints' own eased angles (see AnimateBody). */
+	FRotator ProcHandL = FRotator::ZeroRotator, ProcHandR = FRotator::ZeroRotator, ProcFootL = FRotator::ZeroRotator, ProcFootR = FRotator::ZeroRotator;
+	FRotator ProcArmR = FRotator::ZeroRotator, ProcForearmL = FRotator::ZeroRotator, ProcForearmR = FRotator::ZeroRotator, ProcSword = FRotator::ZeroRotator;
+	FRotator ProcLegL = FRotator::ZeroRotator, ProcLegR = FRotator::ZeroRotator, ProcShinL = FRotator::ZeroRotator, ProcShinR = FRotator::ZeroRotator;
+	/** Tests: the body's pitch and roll relative to upright (0, 0 when standing). */
+	FRotator BodyTiltForTest() const;
+	void StandUpright();
+	/** Room to lie down here: a level, dry patch about 2 m by 1 m behind him with nothing in it. Why says what is in the way. */
+	bool CanNapHere(FString* Why = nullptr) const;
+	FString LastNapBlock;
+	/** A button while he naps (attack, roll, interact, a tool, a hit): he wakes instead. True if he was asleep. */
+	bool NudgeAwake(const TCHAR* Why);
+	bool bNudgeWake = false;
+	/** Seconds in the sleeping loop (0 when awake or dozing off). */
+	float AsleepFor() const { return SleepStage == 2 ? SleepingTime : 0.f; }
+	float SleepingTime = 0.f;
 	int32 SleepStageForTest() const { return SleepStage; }
 	/** Pets the puppy: with the PetaDog clip he kneels to it at the clip's reach; false when there is no clip. */
 	bool PetWithClip(class ACMPuppy* Pup);

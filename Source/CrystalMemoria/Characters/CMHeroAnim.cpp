@@ -9,6 +9,9 @@
 #include "Voxel/CMVoxelMesher.h"
 #include "Voxel/CMVoxelTypes.h"
 #include "Game/CMGameMode.h"
+#include "World/CMArea.h"
+#include "Engine/OverlapResult.h"
+#include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "CrystalMemoria.h"
 #include "Game/CMSfx.h"
@@ -247,6 +250,7 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	}
 	ResetFaceToRest();
 	if (bClipsEnabled) { TickClipTriggers(DeltaSeconds, Speed); }
+	TickBallThrow(DeltaSeconds); // the fetch ball leaves his hand with or without clips
 
 	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	const bool bAir = Move && Move->IsFalling();
@@ -408,6 +412,14 @@ void ACMHero::ApplyClips(float DeltaSeconds, float Speed)
 	// The arms and torso belong to the procedural poses while blocking, acting, or charging
 	// without a charge clip, and while the sword is being put away. A masked overlay clip
 	// (a Slash made for the upper body) leaves the legs to Walk or Run.
+	// The body starts each frame upright and the clips tip it from there, so a clip that lays him
+	// down (Sleeping, Slip, KnockDown) can never leave its last angle behind once it has faded out.
+	// Not while the game itself is posing the body: the drowning sway, a roll or a fall without clips.
+	if (DrownTime < 0.f && !(DodgeTime >= 0.f && !bDodgeClip) && !(bDead && !bDeathClip) && FlounderTime < 0.f)
+	{
+		const FRotator R0 = BodyRoot->GetRelativeRotation();
+		if (!FMath::IsNearlyZero(R0.Pitch, 0.01f) || !FMath::IsNearlyZero(R0.Roll, 0.01f)) { BodyRoot->SetRelativeRotation(FRotator(0.f, R0.Yaw, 0.f)); }
+	}
 	const bool bUpperBusy = !OnceC && !DeathC && !DodgeC && (BlockPose > 0.05f || (ActWeight() > 0.f && !bActClip) || (bCharging && !bChargeClip) || SheatheAnim >= 0.f);
 	AnimBase.Evaluate(Pose, bUpperBusy ? &LowerBody() : nullptr);
 	if (FBonePose* RP = Pose.Find(RootTrack))
@@ -497,6 +509,10 @@ void ACMHero::ApplyClipPose(const TMap<FName, FBonePose>& Pose)
 			const FVector Off = Facing.UnrotateVector(L - Base) / FMath::Max(0.01f, HeroScale);
 			L = Base + Facing.RotateVector(FVector(Blend(Off.X, P.V[X], P.W[X]), Blend(Off.Y, P.V[Y], P.W[Y]), Blend(Off.Z, P.V[Z], P.W[Z]))) * HeroScale;
 			BodyRoot->SetRelativeLocation(L);
+			// Pitch and roll blend over what the game put there (upright, or a drowning sway), never
+			// over last frame's clip result: else a clip fading out (Sleeping, Slip) would leave its
+			// last angle on him for good once no clip keys the root any more.
+			// (The body was stood upright at the start of this frame's pose, see TickClips.)
 			const FRotator R = BodyRoot->GetRelativeRotation();
 			BodyRoot->SetRelativeRotation(FRotator(BlendAngle(R.Pitch, P.V[Pitch], P.W[Pitch]),
 				BodyYaw + BlendAngle(FMath::FindDeltaAngleDegrees(BodyYaw, R.Yaw), P.V[Yaw], P.W[Yaw]), BlendAngle(R.Roll, P.V[Roll], P.W[Roll])));
@@ -568,9 +584,12 @@ void ACMHero::OnClipEvent(FName Event)
 	}
 	else if (Event == TEXT("Release"))
 	{
-		ReleaseArrow();
+		// ThrowBall's Release lets the puppy's ball go; the bow's lets the arrow go.
+		if (ACMPuppy* P = BallPup.Get(); P && OnceBase == TEXT("ThrowBall")) { BallPup.Reset(); BallThrowAt = -1.f; P->LaunchBall(HandLocation()); }
+		else { ReleaseArrow(); }
 	}
 	else if (Event == TEXT("Zzz")) { SleepZ(); }
+	else if (Event == TEXT("Give")) { if (ACMPuppy* P = ACMPuppy::Get(GetWorld())) { P->OnTreatGiven(); } }
 	else if (Event == TEXT("BubbleStart")) { NoseBubble(false); }
 	else if (Event == TEXT("BubblePop")) { NoseBubble(true); }
 	else if (Event == TEXT("Heart")) { if (ACMPuppy* P = PettingPup.Get()) { P->SpawnHeart(); } }
@@ -707,6 +726,14 @@ void ACMHero::TickClipTriggers(float DeltaSeconds, float Speed)
 	const bool bActing = SwingTime >= 0.f || DodgeTime >= 0.f || SpinTime >= 0.f || ActTime >= 0.f;
 	const bool bDialogue = IsInDialogue();
 
+	// Asleep: the first input plays WakeUp (when it exists) instead of snapping to the idle.
+	const bool bNudged = bNudgeWake;
+	bNudgeWake = false;
+	if (SleepStage == 2 && OnceBase == TEXT("Sleeping") && (bInput || bNudged || Speed >= 30.f) && Lib.Find(TEXT("Hero"), TEXT("WakeUp")))
+	{
+		if (PlayClip(TEXT("WakeUp"), EClipLayer::Base, TEXT("woken by input"))) { bOnceNoCancel = true; SleepStage = 3; WakeClock = 0.f; }
+	}
+	else if (bNudged && (SleepStage == 1 || SleepStage == 2) && !OnceBase.IsNone()) { OnceBase = NAME_None; } // no WakeUp clip, or still dozing off
 	// A once clip on the base gives way to any input (a fanfare only once its pose is being held).
 	if (!OnceBase.IsNone() && (bInput || Speed >= 30.f))
 	{
@@ -912,6 +939,7 @@ void ACMHero::TickSlip(float DeltaSeconds, float Speed)
 
 void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActing, bool bDialogue)
 {
+	SleepingTime = SleepStage == 2 ? SleepingTime + DeltaSeconds : 0.f;
 	if (!bClipsEnabled) { SleepStage = 0; SleepClock = 0.f; return; }
 	FLibrary& Lib = FLibrary::Get();
 	const bool bQuiet = !bInput && Speed < 30.f && !bDead && !bDialogue && !bActing && !bCutsceneLock && SlipStage == 0 && DrownTime < 0.f
@@ -923,6 +951,15 @@ void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActi
 		if (SleepClock >= CVarSleepAfter.GetValueOnGameThread() && OnceBase.IsNone())
 		{
 			if (NearEnemy(1200.f)) { SleepClock = 0.f; return; }
+			// Only where he can lie down clear of things; looked at again every 3 s.
+			FString Why;
+			if (!CanNapHere(&Why))
+			{
+				if (Why != LastNapBlock) { UE_LOG(LogCrystal, Log, TEXT("Sleep: no room to lie down here (%s)"), *Why); LastNapBlock = Why; }
+				SleepClock = CVarSleepAfter.GetValueOnGameThread() - 3.f;
+				return;
+			}
+			LastNapBlock.Reset();
 			if (!Lib.Find(TEXT("Hero"), TEXT("Sleeping")))
 			{
 				if (!bSleepAbsentLogged) { UE_LOG(LogCrystal, Log, TEXT("Clip trigger: Sleeping absent (idle %.0f s)"), SleepClock); bSleepAbsentLogged = true; }
@@ -938,7 +975,7 @@ void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActi
 	if (SleepStage == 1)
 	{
 		const FClip* C = Lib.Find(TEXT("Hero"), TEXT("FallAsleep"));
-		if (OnceBase != TEXT("FallAsleep") || !C) { SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: woken while dozing off")); return; }
+		if (OnceBase != TEXT("FallAsleep") || !C) { SleepStage = 0; StandUpright(); UE_LOG(LogCrystal, Log, TEXT("Sleep: woken while dozing off")); return; }
 		// Straight into the sleeping loop as the doze ends (no step back through the idle).
 		if (bOnceBaseStarted && AnimBase.Current == OnceBase && AnimBase.Time >= C->Duration - 0.05f && bQuiet)
 		{
@@ -946,7 +983,92 @@ void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActi
 		}
 		return;
 	}
-	if (OnceBase != TEXT("Sleeping")) { SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: woken up")); }
+	if (SleepStage == 3)
+	{
+		// Getting up: it plays out, but a move held past the first 0.9 s cuts straight to walking.
+		WakeClock += DeltaSeconds;
+		const bool bMove = !FMath::IsNearlyZero(InputRight) || !FMath::IsNearlyZero(InputUp);
+		if (OnceBase != TEXT("WakeUp")) { SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: up again")); }
+		else if (bMove && WakeClock >= 0.9f) { OnceBase = NAME_None; bOnceNoCancel = false; SleepStage = 0; UE_LOG(LogCrystal, Log, TEXT("Sleep: up again (walked off at %.1f s)"), WakeClock); }
+		if (SleepStage == 0) { StandUpright(); }
+		return;
+	}
+	if (OnceBase != TEXT("Sleeping")) { SleepStage = 0; StandUpright(); UE_LOG(LogCrystal, Log, TEXT("Sleep: woken up")); }
+}
+
+bool ACMHero::CanNapHere(FString* Why) const
+{
+	auto No = [Why](const FString& W) { if (Why) { *Why = W; } return false; };
+	const UCharacterMovementComponent* MC = GetCharacterMovement();
+	if (!MC || !MC->IsMovingOnGround()) return No(TEXT("not on the ground"));
+	if (DrownTime >= 0.f) return No(TEXT("water"));
+	const FVector Feet = FeetLocation();
+	const FVector Fwd = FRotator(0.f, BodyYaw, 0.f).Vector();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(CMNapRoom), false, this);
+	if (const ACMPuppy* Pup = ACMPuppy::Get(GetWorld())) { Q.AddIgnoredActor(Pup); }
+	// The floor under where he lies (Sleeping lays him back along -Fwd, about 1.8 m): level, no
+	// step or drop, no water, nothing slippery.
+	const ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>();
+	for (int32 I = 0; I <= 4; ++I)
+	{
+		for (int32 J = -1; J <= 1; ++J)
+		{
+			const FVector P = Feet - Fwd * (I * 50.f - 15.f) + Right * (J * 45.f);
+			FHitResult Hit;
+			if (!GetWorld()->LineTraceSingleByObjectType(Hit, P + FVector(0, 0, 60.f), P - FVector(0, 0, 80.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q)) return No(TEXT("a drop"));
+			if (FMath::Abs(Hit.ImpactPoint.Z - Feet.Z) > 12.f) return No(FString::Printf(TEXT("uneven ground (%.0f cm)"), Hit.ImpactPoint.Z - Feet.Z));
+			if (Hit.ImpactNormal.Z < 0.94f) return No(TEXT("a slope"));
+			if (GM && GM->GetArea())
+			{
+				const FIntPoint T = GM->GetArea()->WorldToTile(Hit.ImpactPoint);
+				const TCHAR C = GM->GetArea()->GetMap().TerrainAt(T.X, T.Y);
+				if (C == TEXT('W') || C == TEXT('w')) return No(TEXT("water"));
+			}
+		}
+	}
+	for (TObjectIterator<UCMSlipperyComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == GetWorld() && FVector::Dist2D(It->GetComponentLocation(), Feet - Fwd * 90.f) < 200.f) return No(TEXT("a slippery puddle"));
+	}
+	// Nothing standing in that space: walls, fences, props, trees, chests, doors, people.
+	const FVector Center = Feet - Fwd * 85.f + FVector(0, 0, 8.f + 45.f);
+	const FCollisionShape Box = FCollisionShape::MakeBox(FVector(115.f, 60.f, 45.f));
+	TArray<FOverlapResult> Hits;
+	FCollisionObjectQueryParams Obj;
+	Obj.AddObjectTypesToQuery(ECC_WorldStatic); Obj.AddObjectTypesToQuery(ECC_WorldDynamic); Obj.AddObjectTypesToQuery(ECC_Pawn); Obj.AddObjectTypesToQuery(ECC_PhysicsBody);
+	if (GetWorld()->OverlapMultiByObjectType(Hits, Center, FRotator(0.f, BodyYaw, 0.f).Quaternion(), Obj, Box, Q))
+	{
+		for (const FOverlapResult& O : Hits)
+		{
+			const UPrimitiveComponent* C = O.GetComponent();
+			if (!C || C->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Ignore) continue;
+			const AActor* A = O.GetActor();
+			return No(FString::Printf(TEXT("%s in the way"), A ? *A->GetName() : *C->GetName()));
+		}
+	}
+	return true;
+}
+
+bool ACMHero::NudgeAwake(const TCHAR* Why)
+{
+	if (SleepStage == 0) return false;
+	if (SleepStage != 3) { bNudgeWake = true; UE_LOG(LogCrystal, Log, TEXT("Sleep: woken by %s"), Why); }
+	return true;
+}
+
+void ACMHero::StandUpright()
+{
+	// Leaving sleep: the actor itself is never tipped (only yaw); the body's tilt is the clip
+	// blend's to fade (ApplyClipPose), so only the actor is squared up here.
+	const FRotator A = GetActorRotation();
+	if (!FMath::IsNearlyZero(A.Pitch) || !FMath::IsNearlyZero(A.Roll)) { SetActorRotation(FRotator(0.f, A.Yaw, 0.f)); }
+}
+
+FRotator ACMHero::BodyTiltForTest() const
+{
+	const FRotator R = BodyRoot->GetRelativeRotation();
+	return FRotator(FRotator::NormalizeAxis(R.Pitch), FMath::FindDeltaAngleDegrees(BodyYaw, R.Yaw), FRotator::NormalizeAxis(R.Roll));
 }
 
 FVector ACMHero::FaceFront() const
@@ -1025,6 +1147,71 @@ void ACMHero::NoseBubble(bool bPop)
 		P.Size = 1.6f; P.Life = 0.4f; P.FadeStart = 0.3f; P.Gravity = 300.f;
 		P.Glow = 0.4f; P.GlowDecay = 2.f;
 		FX->Add(P);
+	}
+}
+
+FVector ACMHero::HandLocation() const
+{
+	return HandR ? HandR->GetComponentLocation() : GetActorLocation() + GetFacing().GetSafeNormal2D() * 30.f + FVector(0, 0, 20.f);
+}
+
+void ACMHero::TurnToYaw(float InYaw)
+{
+	BodyYaw = FRotator::NormalizeAxis(InYaw);
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+}
+
+void ACMHero::PupGesture(FName Clip)
+{
+	if (bClipsEnabled && HasClip(Clip)) { PlayClip(Clip, EClipLayer::Base, TEXT("puppy wheel")); return; }
+	UE_LOG(LogCrystal, Log, TEXT("Clip trigger: %s absent (puppy wheel)"), *Clip.ToString());
+	if (Clip == TEXT("GiveTreat")) { StartAct(ActInteract, 0.45f); }
+}
+
+void ACMHero::PetPuppy(ACMPuppy* Pup)
+{
+	if (!Pup || PetWithClip(Pup)) return;
+	BodyYaw = (Pup->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+	StartAct(ActInteract, 0.45f);
+	Pup->PetPlain(this);
+}
+
+void ACMHero::ThrowBallFor(ACMPuppy* Pup, const FVector& Spot)
+{
+	if (!Pup) return;
+	BodyYaw = (Spot - GetActorLocation()).Rotation().Yaw;
+	BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+	BallPup = Pup;
+	const FClip* C = bClipsEnabled ? FLibrary::Get().Find(TEXT("Hero"), TEXT("ThrowBall")) : nullptr;
+	float ReleaseAt = -1.f;
+	if (C) { for (const FAnimEvent& E : C->Events) { if (E.Name == TEXT("Release")) { ReleaseAt = E.T; break; } } }
+	if (C && PlayClip(TEXT("ThrowBall"), EClipLayer::Base, TEXT("fetch")))
+	{
+		// The ball goes on the clip's Release (a timer stands in when the clip has none).
+		bBallWaitsForEvent = ReleaseAt >= 0.f;
+		BallThrowAt = ReleaseAt >= 0.f ? ReleaseAt + 0.6f : FMath::Min(0.45f, C->Duration * 0.5f);
+	}
+	else
+	{
+		UE_LOG(LogCrystal, Log, TEXT("Clip trigger: ThrowBall absent (fetch)"));
+		StartAct(ActInteract, 0.45f);
+		bBallWaitsForEvent = false;
+		BallThrowAt = 0.25f;
+	}
+}
+
+void ACMHero::TickBallThrow(float DeltaSeconds)
+{
+	if (BallThrowAt < 0.f) return;
+	ACMPuppy* P = BallPup.Get();
+	if (!P) { BallThrowAt = -1.f; return; }
+	BallThrowAt -= DeltaSeconds;
+	if (BallThrowAt <= 0.f)
+	{
+		BallThrowAt = -1.f;
+		BallPup.Reset();
+		P->LaunchBall(HandLocation());
 	}
 }
 

@@ -43,6 +43,8 @@ namespace CMItems
 	constexpr int32 HerbPrice = 12;
 	constexpr int32 ArrowBundlePrice = 10; // v0.8.0: 10 arrows for 10 gold
 	constexpr int32 ArrowBundle = 10;
+	constexpr int32 BonePrice = 5;      // v0.8.0 puppy treats
+	constexpr int32 PuppyFoodPrice = 3;
 	/** "+2 Attack", "+1 Defense, blocks 67%". */
 	CRYSTALMEMORIA_API FString StatLine(const FCMItemDef& Def);
 	/** "Weapon", "Armor", "Shield". */

@@ -10,14 +10,50 @@ Work toward **0.8.0**: more refinement of the hero's model and moves, the puppy'
 and the story.
 
 ### Added
+- **The puppy wheel:** Interact by the puppy opens a ring of seven choices over the running game
+  (mouse, keys or gamepad): Follow, Stay, Go Home, Feed, Give Bone, Pet and Play. Greyed choices
+  say why ("No bones", "Not hungry", "Not now" in a fight), and the current order is marked.
+  - **Stay** waits on the spot; **Go Home** trots to its own dog bed by the Hero's House (outside
+    Tidewell it runs off home). Stay turns back into Follow after a map change or a load, so the
+    puppy can never be lost; Go Home is kept in the save.
+  - **Feed** (Puppy Food) and **Give Bone**: he holds the treat out (GiveTreat) and the puppy eats
+    from its bowl, or first does a trick for the bone (never the same twice running), then chews it.
+  - **Play** picks a game: fetch (he throws a ball, the puppy brings it back and drops it at his
+    feet; Interact throws again, three times a game), a chase with zoomies, or a tail-chase show.
+    The ball never lands in water, off a ledge or through a wall.
+  - **Bones** (5 gold) and **Puppy Food** (3 gold) at the item shop, shown in the bag; old saves
+    get 3 of each once, and meadow monsters sometimes drop a bone.
+- **The puppy hides in fights:** it barks, then runs to cover behind a tree or rock away from the
+  enemies (or waits 8-10 m behind him), peeks out, cowers or whimpers, and comes back once the
+  fight is over.
+- **Snuggling:** when he has been asleep 10 s the puppy comes over and curls up along his side,
+  and gets up with him.
+- **Two new options** (Options tab, both off at first, saved with your settings and in effect at
+  once): **Controller in background** lets a gamepad keep playing the game while another window is
+  in front (keyboard and mouse still only work when the game is in front), and **Sound in
+  background** keeps the music and sounds playing behind other windows. The game keeps running at
+  full speed behind other windows either way.
 - **Falling asleep:** standing idle for about 30 s out of a fight, the hero dozes off and sleeps,
-  with floating z's and a nose bubble, and the puppy naps beside him. Any key wakes him.
+  with floating z's and a nose bubble, and the puppy naps beside him. Any key wakes him with a
+  proper getting-up move (WakeUp). He only lies down where there is room: level ground about
+  2 m by 1 m behind him with nothing in it (no wall, step, water, fence or villager).
 - **Petting with a kneel:** with the new PetaDog move, petting the puppy kneels him beside it, with
   little hearts, and the puppy hops for joy afterwards.
 
 ### Changed
 - A clip file whose name inside differs from its file name now warns in the log (the file name
   has always been the one that counts).
+
+### Fixed
+- After waking up he could stay lying flat (or tipped back) while walking and fighting: a clip that
+  tilts his whole body (Sleeping, Slip, KnockDown, the rolls) left its last angle behind once it
+  ended. The body now starts upright every frame and the clips tilt it from there.
+- His right arm shook and looked half see-through while he slept (an angle past 90 degrees read
+  back the other way round each frame).
+- Any button while he sleeps (attack, roll, a tool, Interact, a hit) now wakes him instead of
+  acting from the floor.
+- In the meadow the puppy's reactions (barks, growls, cowering) were all off while the Snapper
+  was alive; now only at its clearing.
 
 ## [0.7.7] - 2026-12-14
 

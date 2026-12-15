@@ -90,6 +90,7 @@ namespace
 		case 'M': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender shoulders
 		case 'r': Out = FLinearColor(0.71f, 0.57f, 0.87f); return true;    // lavender collar
 		case 'e': Out = FLinearColor(0.3f, 0.66f, 0.38f); return true;     // boot green
+		case 'k': Out = FLinearColor(1.f, 0.8f, 0.64f); return true;       // skin
 		default: return false;
 		}
 	}
@@ -153,8 +154,52 @@ namespace
 		TEXT("............"),
 	};
 
+	// v0.8.0 puppy wheel and treats.
+	const TCHAR* const KitBoneIcon[12] = {
+		TEXT("............"), TEXT("............"), TEXT(".KK......KK."), TEXT("KWWK....KWWK"),
+		TEXT("KWWWKKKKWWWK"), TEXT(".KWWWWWWWWK."), TEXT(".KWWSSSSWWK."), TEXT("KWWWKKKKWWWK"),
+		TEXT("KWSK....KSWK"), TEXT(".KK......KK."), TEXT("............"), TEXT("............"),
+	};
+	const TCHAR* const KitFoodIcon[12] = {
+		TEXT("............"), TEXT("............"), TEXT("............"), TEXT("....bBb....."),
+		TEXT("..bBbBbBb..."), TEXT(".KKKKKKKKKK."), TEXT(".KRRRRRRRRK."), TEXT(".KRWRRRRRRK."),
+		TEXT("..KRRRRRRK.."), TEXT("...KKKKKK..."), TEXT("............"), TEXT("............"),
+	};
+	const TCHAR* const KitPawIcon[12] = {
+		TEXT("....KK.KK..."), TEXT("...KBBKBBK.."), TEXT(".KKKBBKBBKK."), TEXT("KBBKKKKKKBBK"),
+		TEXT("KBBK....KBBK"), TEXT(".KK.KKKK.KK."), TEXT("...KBBBBK..."), TEXT("..KBBBBBBK.."),
+		TEXT(".KBBBBBBBBK."), TEXT(".KBBBBBBBBK."), TEXT("..KBBKKBBK.."), TEXT("...KK..KK..."),
+	};
+	const TCHAR* const KitPalmIcon[12] = {
+		TEXT("..K.KK.K...."), TEXT(".KkKkkKkK..."), TEXT(".KkKkkKkK.K."), TEXT(".KkKkkKkKKkK"),
+		TEXT(".KkkkkkkKkK."), TEXT(".KkkkkkkkkK."), TEXT(".KkkkkkkkK.."), TEXT("..KkkkkkkK.."),
+		TEXT("..KkkkkkK..."), TEXT("...KkkkkK..."), TEXT("...KCCCCK..."), TEXT("...KKKKKK..."),
+	};
+	const TCHAR* const KitHomeIcon[12] = {
+		TEXT(".....KK....."), TEXT("....KRRK...."), TEXT("...KRRRRK..."), TEXT("..KRRRRRRK.."),
+		TEXT(".KRRRRRRRRK."), TEXT("KKKKKKKKKKKK"), TEXT(".KbbbbbbbbK."), TEXT(".KbLLbbBBbK."),
+		TEXT(".KbLLbbBBbK."), TEXT(".KbbbbbBBbK."), TEXT(".KbbbbbBBbK."), TEXT(".KKKKKKKKKK."),
+	};
+	const TCHAR* const KitHeartIcon[12] = {
+		TEXT("............"), TEXT("..KK....KK.."), TEXT(".KPPK..KPPK."), TEXT("KPWPPKKPPPPK"),
+		TEXT("KPWPPPPPPPPK"), TEXT("KPPPPPPPPPPK"), TEXT(".KPPPPPPPPK."), TEXT("..KPPPPPPK.."),
+		TEXT("...KPPPPK..."), TEXT("....KPPK...."), TEXT(".....KK....."), TEXT("............"),
+	};
+	const TCHAR* const KitBallIcon[12] = {
+		TEXT("............"), TEXT("....KKKK...."), TEXT("..KKRRRRKK.."), TEXT(".KRWRRRRRRK."),
+		TEXT(".KRRRRRRRRK."), TEXT("KWWWWWWWWWWK"), TEXT("KWWWWWWWWWWK"), TEXT(".KRRRRRRRRK."),
+		TEXT(".KRRRRRRRRK."), TEXT("..KKRRRRKK.."), TEXT("....KKKK...."), TEXT("............"),
+	};
+
 	const TCHAR* const* KitIconRows(FName Icon)
 	{
+		if (Icon == TEXT("Bone")) return KitBoneIcon;
+		if (Icon == TEXT("PuppyFood")) return KitFoodIcon;
+		if (Icon == TEXT("Paw")) return KitPawIcon;
+		if (Icon == TEXT("Palm")) return KitPalmIcon;
+		if (Icon == TEXT("Home")) return KitHomeIcon;
+		if (Icon == TEXT("Heart")) return KitHeartIcon;
+		if (Icon == TEXT("Ball")) return KitBallIcon;
 		if (Icon == TEXT("Herb")) return KitHerbIcon;
 		if (Icon == TEXT("Shard")) return KitShardIcon;
 		if (Icon == TEXT("Lantern")) return KitLanternIcon;

@@ -284,6 +284,16 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 {
 	ACMGameMode* GM = HUD.IsValid() ? HUD->GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr;
 	const bool bDialogue = !IsOpen() && GM && GM->IsDialogueOpen();
+	if (Screen == ECMScreen::PupWheel && Event != IE_Axis)
+	{
+		const EAction DA = ActionFor(Key);
+		if (DA == EAction::Up || DA == EAction::Down || DA == EAction::Left || DA == EAction::Right)
+		{
+			if (Event == IE_Released) { WheelHeld.Remove(Key); return true; }
+			if (Event == IE_Pressed || Event == IE_Repeat) { WheelHeld.Add(Key); PointWheel(); }
+			return true;
+		}
+	}
 	const bool bModal = IsOpen() || bDialogue;
 
 	if (Key == EKeys::LeftMouseButton)
@@ -373,6 +383,13 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		}
 	}
 	if (Screen == ECMScreen::LevelUp && (A == EAction::Back || A == EAction::Menu)) return true; // must choose
+	if (Screen == ECMScreen::PupWheel)
+	{
+		if (A == EAction::Up || A == EAction::Down || A == EAction::Left || A == EAction::Right) { PointWheel(); return true; }
+		if (A == EAction::Back || A == EAction::Menu) { Close(); return true; }
+		if (A == EAction::Confirm) { Activated = Focus; return true; }
+		return true;
+	}
 	OnAction(A);
 	return true;
 }
@@ -671,7 +688,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 		TransDir = GI->TransitionDir;
 		Blur = 1.f;
 	}
-	UpdateBlur(IsOpen() ? 1.f : 0.f, Dt);
+	UpdateBlur(IsOpen() && Screen != ECMScreen::PupWheel ? 1.f : 0.f, Dt);
 	float WipeEdge = -1.f;
 	bool bWipeCoverBehind = true;
 	if (TransOut >= 0.f)
@@ -718,6 +735,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	case ECMScreen::SavePicker: DrawSavePicker(); break;
 	case ECMScreen::Shop: DrawShop(); break;
 	case ECMScreen::LevelUp: DrawLevelUp(); break;
+	case ECMScreen::PupWheel: DrawPupWheel(); break;
 	default: break;
 	}
 	bBlockWidgets = false;
@@ -1308,7 +1326,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			// On a button: the button's badge. The worn blade carries the sword's button.
 			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() && !bKey ? Hero->FindBinding(E.Ability) : -1);
 			if (B >= 0) { Kit->PadButton(ACMHero::BindButtonName(B, bPadUI), CXp + Cell - 11.f * S, RY + 11.f * S, 10.f * S, Appear); }
-			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards : -1;
+			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards
+				: E.Ability == TEXT("Bone") ? Hero->Bones : E.Ability == TEXT("PuppyFood") ? Hero->PuppyFood : -1;
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
 			if (IsFocused(Id))
 			{
@@ -1348,6 +1367,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	Consumables.Add({ NAME_None, TEXT("Herb") });
 	if (Hero->HasLantern()) { KeyItems.Add({ NAME_None, TEXT("Lantern") }); }
 	if (Hero->Shards > 0 || Hero->LanternStage == 1) { KeyItems.Add({ NAME_None, TEXT("Shard") }); }
+	if (Hero->Bones > 0) { KeyItems.Add({ NAME_None, TEXT("Bone") }); }
+	if (Hero->PuppyFood > 0) { KeyItems.Add({ NAME_None, TEXT("PuppyFood") }); }
 #if !UE_BUILD_SHIPPING
 	if (DevBagFill) // test aid: repeat what each row holds so all ten boxes are in use
 	{
@@ -1389,6 +1410,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{ TEXT("Herb"), { TEXT("Blue Herb"), TEXT("Restores 40% of your MP. Sold at the item shop.") } },
 			{ TEXT("Lantern"), { TEXT("Lantern"), TEXT("Hangs on your belt and lights itself from dusk to dawn.") } },
 			{ TEXT("Shard"), { TEXT("Crystal Shards"), TEXT("Broken off the little crystal clusters in the meadow. They hum faintly in your pack.") } },
+			{ TEXT("Bone"), { TEXT("Bone"), TEXT("A meaty treat. Give it to your puppy (Interact by the puppy) and it shows you a trick first. Sold at the item shop; meadow monsters sometimes drop one.") } },
+			{ TEXT("PuppyFood"), { TEXT("Puppy Food"), TEXT("A tin of puppy food. Feed your puppy from its wheel (Interact by the puppy). Sold at the item shop.") } },
 			{ TEXT("Boots"), { TEXT("Jumping Boots"), TEXT("Lets you jump up ledges. Equip to a button. With a keyboard, Space jumps whenever you own them.") } },
 		};
 		if (const TPair<FString, FString>* T = SkillText.Find(Sk)) { Title = T->Key; Desc = T->Value; }
@@ -1396,7 +1419,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		Foot = !BindPick.IsNone() ? (B >= 0 ? FString(TEXT("Press a button (its own one takes it off)")) : FString(TEXT("Press a button to put it there")))
 			: (B >= 0 ? FString::Printf(TEXT("On %s  -  %s again takes it off"), *ACMHero::BindButtonName(B, bPadUI), *ACMHero::BindButtonName(B, bPadUI)) : FString(TEXT("Not on a button  -  press one to equip")));
 		FootCol = UCMUIKit::GoldText;
-		if (Sk == TEXT("Shard") || Sk == TEXT("Lantern")) { Foot = Sk == TEXT("Lantern") ? TEXT("Key item  -  always with you") : FString::Printf(TEXT("Key item  -  %d carried"), Hero->Shards); FootCol = UCMUIKit::Accent; }
+		if (Sk == TEXT("Bone") || Sk == TEXT("PuppyFood")) { Foot = FString::Printf(TEXT("Puppy treat  -  %d carried"), Sk == TEXT("Bone") ? Hero->Bones : Hero->PuppyFood); FootCol = UCMUIKit::Accent; }
+		else if (Sk == TEXT("Shard") || Sk == TEXT("Lantern")) { Foot = Sk == TEXT("Lantern") ? TEXT("Key item  -  always with you") : FString::Printf(TEXT("Key item  -  %d carried"), Hero->Shards); FootCol = UCMUIKit::Accent; }
 	}
 	else
 	{
@@ -1819,7 +1843,7 @@ void UCMMenu::DrawShop()
 
 	// Wares on the left, details on the right.
 	const TArray<FName> Stock = CMItems::ShopStock(ShopKind);
-	const float LX = PX + 40.f * S, LY = PY + 100.f * S, LW = PW * 0.55f - 60.f * S, RowH = 96.f * S, RowG = 12.f * S;
+	const float LX = PX + 40.f * S, LY = PY + 100.f * S, LW = PW * 0.55f - 60.f * S, RowH = (Stock.Num() > 4 ? 78.f : 96.f) * S, RowG = (Stock.Num() > 4 ? 9.f : 12.f) * S;
 	FName FocusedId;
 	for (int32 I = 0; I < Stock.Num(); ++I)
 	{
@@ -1828,7 +1852,9 @@ void UCMMenu::DrawShop()
 		const bool bHerb = ItemId == TEXT("Herb");
 		const bool bLantern = ItemId == TEXT("Lantern");
 		const bool bArrows = ItemId == TEXT("Arrows");
-		const bool bConsumable = bPotion || bHerb || bArrows;
+		const bool bBone = ItemId == TEXT("Bone");
+		const bool bFood = ItemId == TEXT("PuppyFood");
+		const bool bConsumable = bPotion || bHerb || bArrows || bBone || bFood;
 		const FCMItemDef* Def = (bConsumable || bLantern) ? nullptr : CMItems::Find(ItemId);
 		if (!bConsumable && !bLantern && !Def) continue;
 		const FName Id(*FString::Printf(TEXT("Ware%d"), I));
@@ -1837,16 +1863,18 @@ void UCMMenu::DrawShop()
 		const float F = FocusAnim(Id);
 		Kit->Glass(LX, RY, LW, RowH, Appear * 0.9f, F * 0.8f, 10.f * S);
 		if (IsFocused(Id)) { FocusedId = ItemId; }
-		const int32 Price = bPotion ? CMItems::PotionPrice : bHerb ? CMItems::HerbPrice : bArrows ? CMItems::ArrowBundlePrice : bLantern ? 0 : Def->Price;
+		const int32 Price = bPotion ? CMItems::PotionPrice : bHerb ? CMItems::HerbPrice : bArrows ? CMItems::ArrowBundlePrice : bBone ? CMItems::BonePrice : bFood ? CMItems::PuppyFoodPrice : bLantern ? 0 : Def->Price;
 		const bool bOwned = bLantern ? Hero->HasLantern() : (!bConsumable && Hero->HasItem(ItemId));
 		const bool bOut = bLantern && !Hero->HasLantern();
-		const bool bFull = (bPotion && Hero->Potions >= ACMHero::MaxPotions) || (bHerb && Hero->Herbs >= ACMHero::MaxHerbs) || (bArrows && Hero->Arrows >= ACMHero::MaxArrows);
+		const bool bFull = (bPotion && Hero->Potions >= ACMHero::MaxPotions) || (bHerb && Hero->Herbs >= ACMHero::MaxHerbs) || (bArrows && Hero->Arrows >= ACMHero::MaxArrows)
+			|| (bBone && Hero->Bones >= ACMHero::MaxBones) || (bFood && Hero->PuppyFood >= ACMHero::MaxPuppyFood);
 		const bool bAfford = Hero->Gold >= Price;
 		const float Dim = bOut ? 0.5f : 1.f;
 		const FName Icon = bArrows ? FName(TEXT("Bow")) : bConsumable || bLantern ? ItemId : Def->Icon;
 		Kit->Icon(Icon, LX + 16.f * S, RY + (RowH - 60.f * S) * 0.5f, 5.f * S, Appear * Dim);
-		const FString Name = bPotion ? FString(TEXT("Potion")) : bHerb ? FString(TEXT("Blue Herb")) : bArrows ? FString(TEXT("Arrows (10)")) : bLantern ? FString(TEXT("Lantern")) : Def->Name.ToString();
+		const FString Name = bPotion ? FString(TEXT("Potion")) : bHerb ? FString(TEXT("Blue Herb")) : bArrows ? FString(TEXT("Arrows (10)")) : bBone ? FString(TEXT("Bone")) : bFood ? FString(TEXT("Puppy Food")) : bLantern ? FString(TEXT("Lantern")) : Def->Name.ToString();
 		const FString Sub = bPotion ? FString(TEXT("Restores half your HP")) : bHerb ? FString(TEXT("Restores 40% of your MP")) : bArrows ? FString(TEXT("A bundle of wooden arrows"))
+			: bBone ? FString::Printf(TEXT("A treat for a trick (%d / %d)"), Hero->Bones, ACMHero::MaxBones) : bFood ? FString::Printf(TEXT("A meal for your puppy (%d / %d)"), Hero->PuppyFood, ACMHero::MaxPuppyFood)
 			: bLantern ? FString(TEXT("Lights your way after dark")) : CMItems::StatLine(*Def);
 		Kit->Text(Name, LX + 96.f * S, RY + 18.f * S, Px3, Fade(UCMUIKit::TextColor * FLinearColor(Dim, Dim, Dim, 1.f)));
 		Kit->Text(Sub, LX + 96.f * S, RY + 56.f * S, Px2, Fade(UCMUIKit::TextDim * FLinearColor(Dim, Dim, Dim, 1.f)));
@@ -1877,7 +1905,7 @@ void UCMMenu::DrawShop()
 			}
 			if (bOwned || bFull || !bAfford) { PlayUI(TEXT("UIError")); }
 			if (bOwned) { ShopNote = TEXT("You already have that."); }
-			else if (bFull) { ShopNote = bArrows ? TEXT("Your quiver is full.") : bHerb ? TEXT("You can't carry more herbs.") : TEXT("You can't carry more potions."); }
+			else if (bFull) { ShopNote = bArrows ? TEXT("Your quiver is full.") : (bBone || bFood) ? TEXT("Your puppy's bag is full.") : bHerb ? TEXT("You can't carry more herbs.") : TEXT("You can't carry more potions."); }
 			else if (!bAfford) { ShopNote = FString::Printf(TEXT("You need %d more gold."), Price - Hero->Gold); }
 			else
 			{
@@ -1885,6 +1913,8 @@ void UCMMenu::DrawShop()
 				PlayUI(TEXT("Buy"));
 				if (bPotion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + 1); ShopNote = TEXT("Bought a potion."); }
 				else if (bHerb) { Hero->Herbs = FMath::Min(ACMHero::MaxHerbs, Hero->Herbs + 1); ShopNote = TEXT("Bought a Blue Herb."); }
+				else if (bBone) { Hero->Bones = FMath::Min(ACMHero::MaxBones, Hero->Bones + 1); ShopNote = TEXT("Bought a bone."); }
+				else if (bFood) { Hero->PuppyFood = FMath::Min(ACMHero::MaxPuppyFood, Hero->PuppyFood + 1); ShopNote = TEXT("Bought puppy food."); }
 				else if (bArrows) { const int32 Got = Hero->AddArrows(CMItems::ArrowBundle); ShopNote = FString::Printf(TEXT("Bought arrows: +%d (%d / %d)."), Got, Hero->Arrows, ACMHero::MaxArrows); }
 				else
 				{
@@ -1904,7 +1934,17 @@ void UCMMenu::DrawShop()
 	Kit->Glass(DX, DY, DW, DH, Appear * 0.85f, 0.f, 10.f * S);
 	if (FocusedId.IsNone() && Stock.Num()) { FocusedId = Stock[0]; }
 	float TY = DY + 24.f * S;
-	if (FocusedId == TEXT("Herb") || FocusedId == TEXT("Lantern"))
+	if (FocusedId == TEXT("Bone") || FocusedId == TEXT("PuppyFood"))
+	{
+		const bool bB = FocusedId == TEXT("Bone");
+		Kit->Text(bB ? TEXT("Bone") : TEXT("Puppy Food"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
+		const TCHAR* Desc = bB ? TEXT("A meaty bone. Give it to your puppy from its wheel and it shows you a trick for it, then chews it happily.")
+			: TEXT("A tin of puppy food. Feed your puppy from its wheel; it stays well fed for a few minutes.");
+		for (const FString& L : Kit->Wrap(Desc, Px2, DW - 48.f * S)) { Kit->Text(L, DX + 24.f * S, TY, Px2, Fade(UCMUIKit::TextDim)); TY += 28.f * S; }
+		TY += 16.f * S;
+		Kit->Text(FString::Printf(TEXT("Carrying %d / %d"), bB ? Hero->Bones : Hero->PuppyFood, bB ? ACMHero::MaxBones : ACMHero::MaxPuppyFood), DX + 24.f * S, TY, Px2, Fade(UCMUIKit::Accent));
+	}
+	else if (FocusedId == TEXT("Herb") || FocusedId == TEXT("Lantern"))
 	{
 		const bool bH = FocusedId == TEXT("Herb");
 		Kit->Text(bH ? TEXT("Blue Herb") : TEXT("Lantern"), DX + 24.f * S, TY, Px3, Fade(UCMUIKit::TextColor)); TY += 48.f * S;
@@ -1998,7 +2038,9 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
 	if (!GI || !GUS) return;
 	if (bShowControls) { DrawControls(X, Y, W, H); return; }
-	const float RH = 70.f * S, RG = 14.f * S;
+	// Nine rows, a hint line and the buttons; rows shrink a little to fit the panel.
+	const float RG = 10.f * S;
+	const float RH = FMath::Clamp((H - 60.f * S) / 9.85f - RG, 46.f * S, 70.f * S);
 	float RY = Y;
 
 	if (OptionRow(TEXT("OptDOF"), X, RY, W, RH, TEXT("Depth of field"), GI->bDepthOfField ? TEXT("On") : TEXT("Off")) != 0)
@@ -2024,6 +2066,20 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	if (OptionRow(TEXT("OptLockOn"), X, RY, W, RH, TEXT("Projectile auto lock-on"), GI->bProjectileLockOn ? TEXT("On") : TEXT("Off")) != 0)
 	{
 		GI->bProjectileLockOn = !GI->bProjectileLockOn;
+		GI->SaveSettings();
+	}
+	RY += RH + RG;
+	if (OptionRow(TEXT("OptBgPad"), X, RY, W, RH, TEXT("Controller in background"), GI->bBackgroundPad ? TEXT("On") : TEXT("Off")) != 0)
+	{
+		GI->bBackgroundPad = !GI->bBackgroundPad;
+		GI->ApplyBackground();
+		GI->SaveSettings();
+	}
+	RY += RH + RG;
+	if (OptionRow(TEXT("OptBgAudio"), X, RY, W, RH, TEXT("Sound in background"), GI->bBackgroundAudio ? TEXT("On") : TEXT("Off")) != 0)
+	{
+		GI->bBackgroundAudio = !GI->bBackgroundAudio;
+		GI->ApplyBackground();
 		GI->SaveSettings();
 	}
 	RY += RH + RG;
@@ -2070,7 +2126,10 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		}
 	}
 	RY += RH + RG;
-	Kit->TextCentered(TEXT("Changes apply right away and are remembered next time."), X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+	const TCHAR* Hint = Focus == TEXT("OptBgPad") ? TEXT("A gamepad still plays the game while another window is in front.")
+		: Focus == TEXT("OptBgAudio") ? TEXT("Music and sounds keep playing while another window is in front.")
+		: TEXT("Changes apply right away and are remembered next time.");
+	Kit->TextCentered(Hint, X + W * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
 	RY += 50.f * S;
 	const float BW2 = 400.f * S, BG2 = 24.f * S;
 	const bool bPause = Screen == ECMScreen::Pause;

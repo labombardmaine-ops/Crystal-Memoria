@@ -73,7 +73,7 @@ namespace CMItems
 	TArray<FName> ShopStock(FName Shop)
 	{
 		if (Shop == TEXT("Weapon")) { return { TEXT("WoodenShield"), TEXT("ShortSword"), TEXT("LeatherArmor"), TEXT("IronShield") }; }
-		return { TEXT("Potion"), TEXT("Herb"), TEXT("Arrows"), TEXT("Lantern") };
+		return { TEXT("Potion"), TEXT("Herb"), TEXT("Arrows"), TEXT("Lantern"), TEXT("Bone"), TEXT("PuppyFood") };
 	}
 
 	FString StatLine(const FCMItemDef& Def)

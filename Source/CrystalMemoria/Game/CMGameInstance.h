@@ -41,6 +41,11 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) int32 LanternStage = 0;
 	/** v0.8.0: arrows in the quiver (-1 in older saves: they start with 20). */
 	UPROPERTY(SaveGame) int32 Arrows = -1;
+	/** v0.8.0: puppy treats, whether the 3 + 3 to try them were given (older saves: no), the puppy's order. */
+	UPROPERTY(SaveGame) int32 Bones = 0;
+	UPROPERTY(SaveGame) int32 PuppyFood = 0;
+	UPROPERTY(SaveGame) bool bPupTreatsGiven = false;
+	UPROPERTY(SaveGame) int32 PuppyOrder = 0;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */
@@ -78,6 +83,10 @@ public:
 	UPROPERTY(SaveGame) bool bHeroOutline = false;
 	/** v0.8.0: arrows and fireballs aim at the nearest enemy ahead (on by default). */
 	UPROPERTY(SaveGame) bool bProjectileLockOn = true;
+	/** v0.8.0: a gamepad still plays the game while another window has focus (off by default). */
+	UPROPERTY(SaveGame) bool bBackgroundPad = false;
+	/** v0.8.0: music and sounds keep playing while another window has focus (off by default). */
+	UPROPERTY(SaveGame) bool bBackgroundAudio = false;
 	UPROPERTY(SaveGame) float MusicVolume = 0.8f;
 	UPROPERTY(SaveGame) float SoundVolume = 0.8f;
 };
@@ -127,6 +136,8 @@ public:
 	UPROPERTY() TSet<FName> OpenedChests;
 	/** Seconds played on this journey (game time, not counting menus). */
 	UPROPERTY() float PlayTime = 0.f;
+	/** v0.8.0: the puppy is well fed until PlayTime reaches this. */
+	float PupFedUntil = -1.f;
 	/** One-off world events (an ancient statue used, ...). */
 	UPROPERTY() TSet<FName> WorldFlags;
 	/** Hour of the day, 0..24 (carried across areas and saved). */
@@ -158,6 +169,10 @@ public:
 	bool bDepthOfField = true;
 	bool bHeroOutline = false;
 	bool bProjectileLockOn = true;
+	bool bBackgroundPad = false;
+	bool bBackgroundAudio = false;
+	/** Puts the two background options into effect (gamepad focus rule, unfocused volume). */
+	void ApplyBackground();
 	float MusicVolume = 0.8f;
 	float SoundVolume = 0.8f;
 	void SaveSettings();

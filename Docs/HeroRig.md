@@ -180,6 +180,18 @@ Stand-in clips for testing: `python Tools/anim/make_trigger_test_clips.py <dir>`
   - A big chest's clip can't be cancelled by moving.
 - **Slip and SlipGetUp:** see the next section.
 
+## Tilting the whole body (_root pitch and roll)
+
+A clip may lay the hero down or tip him over with `_root` pitch or roll (Sleeping and WakeUp at 84,
+Slip, KnockDown, Death, the rolls). The game starts the body upright every frame and the clip tilts
+it from there, so when the clip fades out he always comes back upright; no clip has to key a
+"back to 0" at its end. Angles past 90 degrees (Sleeping's arms at 188) are fine: the game never
+reads a part's angle back to ease from it.
+
+A nap only starts where he has room to lie down: level ground about 2 m by 1 m behind him with
+nothing standing in it. Any button wakes him (WakeUp plays if it exists); a move held past the
+first 0.9 s of WakeUp cuts straight to walking.
+
 ## Slippery patches (v0.8.0)
 
 `UCMSlipperyComponent` (World/CMSlippery.h) is a round patch: Radius 40, HalfHeight 30, SlipChance 0.25, Cooldown 6 s. Add it to anything that should be slippery.

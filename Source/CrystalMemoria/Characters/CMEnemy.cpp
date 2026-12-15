@@ -2,6 +2,8 @@
 #include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Combat/CMPickup.h"
+#include "Game/CMGameMode.h"
+#include "World/CMArea.h"
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -199,4 +201,9 @@ void ACMEnemy::Die(const FCMHit& Hit)
 	if (Gold > 0) { ACMPickup::SpawnPickup(GetWorld(), Loc, ECMPickupType::Gold, Gold); }
 	if (FMath::FRand() < HeartChance) { ACMPickup::SpawnPickup(GetWorld(), Loc + FVector(30, 30, 0), ECMPickupType::Heart, 8); }
 	if (FMath::FRand() < PotionChance) { ACMPickup::SpawnPickup(GetWorld(), Loc + FVector(-30, 30, 0), ECMPickupType::Potion, 1); }
+	// v0.8.0: now and then a bone for the puppy, from the meadow's monsters.
+	if (const ACMGameMode* GMB = GetWorld()->GetAuthGameMode<ACMGameMode>(); GMB && GMB->GetArea() && GMB->GetArea()->MapName == TEXT("Meadow") && FMath::FRand() < 0.1f)
+	{
+		ACMPickup::SpawnPickup(GetWorld(), Loc + FVector(30, -30, 0), ECMPickupType::Bone, 1);
+	}
 }

@@ -55,6 +55,13 @@ void ACMPickup::BeginPlay()
 		G.Box(2, 2, 6, 2, 2, 7, Cork);
 		G.Set(0, 1, 2, FireCore);
 	}
+	else if (Type == ECMPickupType::Bone)
+	{
+		// A little bone for the puppy (v0.8.0).
+		G.Init(3, 9, 3);
+		G.Box(1, 1, 1, 1, 7, 1, Linen);
+		for (const int32 Y : { 0, 1, 7, 8 }) { G.Box(0, Y, 0, 2, Y, 2, Linen); G.Set(1, Y, 1, Ivory); }
+	}
 	else
 	{
 		G.Init(1, 7, 6);
@@ -82,13 +89,15 @@ void ACMPickup::Tick(float DeltaSeconds)
 	FVector Loc = GetActorLocation();
 
 	ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0));
-	const bool bWanted = Type != ECMPickupType::Potion || (Hero && Hero->Potions < ACMHero::MaxPotions);
+	const bool bWanted = Type == ECMPickupType::Potion ? (Hero && Hero->Potions < ACMHero::MaxPotions)
+		: Type == ECMPickupType::Bone ? (Hero && Hero->Bones < ACMHero::MaxBones) : true;
 	if (Hero && !Hero->IsDead() && Age > 0.4f && bWanted)
 	{
 		const FVector To = Hero->GetActorLocation() - Loc;
 		if (To.Size2D() < 60.f && FMath::Abs(To.Z) < 150.f)
 		{
 			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); CMSfx::Play(this, TEXT("Coin"), 0.45f, 1.f, 0.04f); }
+			else if (Type == ECMPickupType::Bone) { Hero->Bones = FMath::Min(ACMHero::MaxBones, Hero->Bones + Amount); CMSfx::Play(this, TEXT("Coin"), 0.4f, 0.8f, 0.03f); }
 			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 0.85f, 0.f); }
 			else { Hero->Heal(Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 1.f, 0.02f); }
 			Hero->OnPickedUp();
@@ -118,7 +127,7 @@ void ACMPickup::Tick(float DeltaSeconds)
 	}
 	Mesh->SetRelativeLocation(FVector(0, 0, 6.f + FMath::Sin(Age * 4.f) * 5.f));
 	Mesh->SetRelativeRotation(FRotator(0, Age * 180.f, 0));
-	const float Life = Type == ECMPickupType::Potion ? 45.f : 22.f; // potions linger so a full bag can come back for them
+	const float Life = (Type == ECMPickupType::Potion || Type == ECMPickupType::Bone) ? 45.f : 22.f; // potions linger so a full bag can come back for them
 	if (Age > Life - 4.f) { Mesh->SetVisibility(FMath::Fmod(Age, 0.2f) < 0.1f); }
 	if (Age > Life) { Destroy(); }
 }

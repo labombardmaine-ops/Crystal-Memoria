@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -18,7 +18,7 @@ class UTexture2D;
 class UTexture;
 class UMediaPlayer;
 
-enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp };
+enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp, PupWheel };
 
 /**
  * All menus and text boxes, drawn with the glass UI kit in immediate mode: each frame a screen
@@ -54,6 +54,12 @@ public:
 	/** Level up (or the ancient statue): choose an attribute to raise. Stays until every raise is chosen. */
 	void OpenLevelUp(const FString& Heading = FString());
 	void Close();
+	/** v0.8.0: the puppy wheel (game keeps running, no blur). */
+	void OpenPupWheel(class ACMPuppy* Pup);
+	bool IsPupWheelOpen() const { return Screen == ECMScreen::PupWheel; }
+	/** Tests: the wedge focused (0 Follow .. 6 Play), and the reason shown for a greyed one. */
+	int32 DevWheelFocus() const;
+	FString DevWheelNote() const { return WheelNote; }
 	/** Dev: 0 opens Check for Updates, 1 its release notes, 2 the notes scrolled to the end. */
 	void DevUpdateView(int32 View);
 	/** Dev: open Options (title screen or pause menu, whichever applies) and focus a widget by id. */
@@ -109,6 +115,16 @@ private:
 	TSharedPtr<class FCMUpdateCheck> Updater;
 	void DrawShop();
 	void DrawLevelUp();
+	void DrawPupWheel();
+	/** Points the wheel at the wedge nearest the held direction keys (or the left stick). */
+	void PointWheel();
+	TWeakObjectPtr<class ACMPuppy> WheelPup;
+	float WheelHP = 0.f;
+	FString WheelNote;
+	float WheelNoteTime = -10.f;
+	bool bWheelStickArmed = true;
+	/** Direction keys held while the wheel is open (the menu eats them, so the player input never sees them). */
+	TSet<FKey> WheelHeld;
 	FString LevelUpHeading;
 	/** Equipment tab: the skill or item waiting for a button (after Confirm on it). */
 	FName BindPick;

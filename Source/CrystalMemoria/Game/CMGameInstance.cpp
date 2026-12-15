@@ -1,4 +1,6 @@
 #include "Game/CMGameInstance.h"
+#include "Misc/App.h"
+#include "HAL/IConsoleManager.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMMusic.h"
 #include "Characters/CMHero.h"
@@ -16,6 +18,7 @@ void UCMGameInstance::Init()
 {
 	Super::Init();
 	LoadSettings();
+	ApplyBackground();
 	ResetJourney();
 	Music = NewObject<UCMMusic>(this);
 	Music->Start(this);
@@ -136,6 +139,8 @@ void UCMGameInstance::LoadSettings()
 		bDepthOfField = S->bDepthOfField;
 		bHeroOutline = S->bHeroOutline;
 		bProjectileLockOn = S->bProjectileLockOn;
+		bBackgroundPad = S->bBackgroundPad;
+		bBackgroundAudio = S->bBackgroundAudio;
 		MusicVolume = S->MusicVolume;
 		SoundVolume = S->SoundVolume;
 	}
@@ -148,9 +153,23 @@ void UCMGameInstance::SaveSettings()
 	S->bDepthOfField = bDepthOfField;
 	S->bHeroOutline = bHeroOutline;
 	S->bProjectileLockOn = bProjectileLockOn;
+	S->bBackgroundPad = bBackgroundPad;
+	S->bBackgroundAudio = bBackgroundAudio;
 	S->MusicVolume = MusicVolume;
 	S->SoundVolume = SoundVolume;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
+}
+
+void UCMGameInstance::ApplyBackground()
+{
+	// The gamepad: Slate polls pads only while the game is the active app when this is set (keyboard
+	// and mouse are focus-only anyway: Windows sends their keys to the focused window alone).
+	if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.RequireFocusForGamepadInput"))) { V->Set(bBackgroundPad ? 0 : 1, ECVF_SetByCode); }
+	// Keep the game running at full speed behind another window (no idling when not in front).
+	if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("t.IdleWhenNotForeground"))) { V->Set(0, ECVF_SetByCode); }
+	// The sound: the engine scales all audio by this while the window is not focused.
+	FApp::SetUnfocusedVolumeMultiplier(bBackgroundAudio ? 1.f : 0.f);
+	UE_LOG(LogCrystal, Log, TEXT("Background options: controller %s, audio %s"), bBackgroundPad ? TEXT("on") : TEXT("off"), bBackgroundAudio ? TEXT("on") : TEXT("off"));
 }
 
 void UCMGameInstance::ApplyAudio(UObject* Context)

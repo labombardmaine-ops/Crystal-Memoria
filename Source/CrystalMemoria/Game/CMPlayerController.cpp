@@ -1,4 +1,12 @@
 #include "Game/CMPlayerController.h"
+#include "RHIStats.h"
+#include "Components/LightComponent.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "EngineUtils.h"
+#include "Containers/Ticker.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMHUD.h"
 #include "Game/CMMenu.h"
@@ -210,4 +218,38 @@ void ACMPlayerController::CMOverhead(int32 LongPx, float MarginTiles, float Expo
 		if (SkyW.IsValid()) { SkyW->SetCloudsHidden(false); }
 		return false;
 	}), 0.1f);
+}
+
+void ACMPlayerController::CMPerf(float Seconds, const FString& Tag)
+{
+#if !UE_BUILD_SHIPPING
+	// What is in the world: procedural mesh components, their sections and triangles (visible ones).
+	int32 Pmc = 0, Sections = 0, Shadowed = 0; int64 Tris = 0; int32 Ism = 0; int64 Instances = 0;
+	for (TObjectIterator<UProceduralMeshComponent> It; It; ++It)
+	{
+		if (It->GetWorld() != GetWorld() || !It->IsRegistered() || !It->IsVisible()) continue;
+		++Pmc; Shadowed += It->CastShadow ? 1 : 0;
+		for (int32 S = 0; S < It->GetNumSections(); ++S) { if (const FProcMeshSection* Sec = It->GetProcMeshSection(S)) { if (Sec->bSectionVisible && Sec->ProcIndexBuffer.Num()) { ++Sections; Tris += Sec->ProcIndexBuffer.Num() / 3; } } }
+	}
+	for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It) { if (It->GetWorld() == GetWorld() && It->IsRegistered()) { ++Ism; Instances += It->GetInstanceCount(); } }
+	int32 Lights = 0; for (TObjectIterator<ULightComponent> It; It; ++It) { if (It->GetWorld() == GetWorld() && It->IsRegistered() && It->IsVisible() && It->Intensity > 0.f) { ++Lights; } }
+	struct FAcc { double T = 0; int32 N = 0; double Game = 0, Render = 0, Gpu = 0; double Draws = 0, Prims = 0; TArray<float> Dts; };
+	TSharedRef<FAcc> A = MakeShared<FAcc>();
+	const FString Info = FString::Printf(TEXT("pmc %d (shadow %d) sections %d tris %lld ism %d (%lld inst) lights %d"), Pmc, Shadowed, Sections, Tris, Ism, Instances, Lights);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([A, Seconds, Tag, Info](float Dt) -> bool
+	{
+		A->T += Dt; ++A->N; A->Dts.Add(Dt);
+		A->Game += FPlatformTime::ToMilliseconds(GGameThreadTime);
+		A->Render += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+		A->Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
+		A->Draws += GNumDrawCallsRHI[0]; A->Prims += GNumPrimitivesDrawnRHI[0];
+		if (A->T < Seconds) return true;
+		A->Dts.Sort();
+		const float P95 = A->Dts[FMath::Min(A->Dts.Num() - 1, (int32)(A->Dts.Num() * 0.95f))];
+		const float P99 = A->Dts[FMath::Min(A->Dts.Num() - 1, (int32)(A->Dts.Num() * 0.99f))];
+		UE_LOG(LogCrystal, Log, TEXT("CMPerf %s: %.1f fps avg (%.2f ms; p95 %.2f ms, p99 %.2f ms) game %.2f render %.2f gpu %.2f ms, draws %.0f prims %.0f; %s"),
+			*Tag, A->N / A->T, 1000.0 * A->T / A->N, P95 * 1000.f, P99 * 1000.f, A->Game / A->N, A->Render / A->N, A->Gpu / A->N, A->Draws / A->N, A->Prims / A->N, *Info);
+		return false;
+	}));
+#endif
 }

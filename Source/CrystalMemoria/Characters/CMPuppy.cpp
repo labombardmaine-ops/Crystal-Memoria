@@ -37,6 +37,8 @@
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 
+static TAutoConsoleVariable<float> CVarPupSnuggleAfter(TEXT("cm.Pup.SnuggleAfter"), 10.f, TEXT("Seconds the hero sleeps before the puppy curls up against him."));
+
 namespace
 {
 	const FName PupRoot(TEXT("_root"));
@@ -273,7 +275,16 @@ void ACMPuppy::Tick(float DeltaSeconds)
 	if (GetWorld()->GetTimeSeconds() >= NextScan) { ScanSurroundings(H); NextScan = GetWorld()->GetTimeSeconds() + 0.5f; }
 	UpdateTrail(H, Dt);
 	const FVector Before = GetActorLocation();
-	Follow(H, Dt);
+	TickOrder(H, Dt);
+	if (bAway) { Speed = 0.f; return; } // gone home to town: nothing here until he goes back
+	// He has slept a while: it comes and curls up against him.
+	if (Activity == EAct::None && Order == EOrder::Follow && !bFightNear && H->AsleepFor() >= CVarPupSnuggleAfter.GetValueOnGameThread() && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 900.f
+		&& CMAnim::FLibrary::Get().Find(PupRig, FName(TEXT("SnuggleIn"))) && CMAnim::FLibrary::Get().Find(PupRig, FName(TEXT("SnuggleSleep"))))
+	{
+		StartActivity(EAct::Snuggle, H);
+	}
+	if (Activity != EAct::None || Order != EOrder::Follow) { TickActivity(H, Dt); }
+	else { Follow(H, Dt); }
 	const bool bMoving = Speed > 12.f || bHopping;
 	UpdateIdle(H, Dt, bMoving);
 	TickReactions(H, Dt);
@@ -731,7 +742,8 @@ void ACMPuppy::ScanSurroundings(ACMHero* H)
 		if (It->IsA(ACMCrystalSnapper::StaticClass())) continue; // the clearing has its own rule
 		const float DP = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
 		if (DP < NearestEnemy) { NearestEnemy = DP; NearestEnemyAt = It->GetActorLocation(); }
-		if (FVector::Dist2D(It->GetActorLocation(), F) < 900.f) { bFightNear = true; }
+		// A fight: an enemy close enough to be after him (its aggro range, a little more).
+		if (FVector::Dist2D(It->GetActorLocation(), F) < FMath::Clamp(It->AggroRadius + 150.f, 750.f, 1100.f)) { bFightNear = true; }
 	}
 	// The Giant Crystal Snapper: wait outside its clearing until it's beaten.
 	ACMCrystalSnapper* S = nullptr;
@@ -759,6 +771,9 @@ void ACMPuppy::ScanSurroundings(ACMHero* H)
 		bHoldActive = false;
 		Snapper = nullptr;
 	}
+	// Holding back only while he is at the clearing (the Snapper being alive somewhere in the
+	// meadow mustn't turn off its games, cover and reactions everywhere else).
+	bHolding = bHoldActive && FVector::Dist2D(F, SnapperHome) < HoldRadius + 100.f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -776,7 +791,11 @@ void ACMPuppy::SetMode(EMode M)
 void ACMPuppy::UpdateIdle(ACMHero* H, float Dt, bool bMoving)
 {
 	ModeTime += Dt;
-	const bool bHeroMoving = H->GetVelocity().Size2D() > 25.f || H->IsDead();
+	bool bHeroMoving = H->GetVelocity().Size2D() > 25.f || H->IsDead();
+	// Waiting or at home it keeps its own time: only him walking up close wakes it.
+	const bool bOwnSpot = Order != EOrder::Follow && Activity == EAct::None;
+	if (bOwnSpot) { bHeroMoving = bHeroMoving && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 450.f; }
+	if (Activity != EAct::None && Activity != EAct::Cover) { bHeroMoving = true; } // busy: no naps
 	HeroStill = bHeroMoving ? 0.f : HeroStill + Dt;
 	if (bHeroMoving) { bScratched = false; }
 
@@ -838,7 +857,7 @@ void ACMPuppy::UpdateIdle(ACMHero* H, float Dt, bool bMoving)
 	if (Mode == EMode::Stand && StopTime > 0.8f && !H->IsDead()) { SetMode(EMode::Sit); }
 	if (Mode == EMode::Scratch && (HeroStill <= 0.f || ModeTime > 4.5f)) { SetMode(EMode::Sit); bScratched = true; }
 	const bool bHeroNaps = H->IsAsleep() && HeroStill >= 3.f;
-	if (Mode == EMode::Sit && (HeroStill >= 60.f || bHeroNaps) && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 600.f)
+	if (Mode == EMode::Sit && (HeroStill >= 60.f || bHeroNaps) && (bOwnSpot || FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 600.f))
 	{
 		// A minute of standing about: a good scratch, or a nap (and a nap after a scratch). When he
 		// has fallen asleep, it lies down for a nap too.
@@ -870,12 +889,25 @@ void ACMPuppy::Yip(bool bOverlay)
 
 FText ACMPuppy::GetInteractVerb() const
 {
-	return NSLOCTEXT("CM", "PromptPet", "Pet");
+	if (Activity == EAct::Fetch && Phase == 5) return NSLOCTEXT("CM", "PromptThrow", "Throw");
+	return NSLOCTEXT("CM", "PromptPuppy", "Puppy");
+}
+
+FString ACMPuppy::InteractBlockForTest(const ACMHero* H) const
+{
+	if (!H) return TEXT("no hero");
+	return FString::Printf(TEXT("staged %d placed %d hop %d pop %d away %d hold %d mode %d pet %.2f act %s phase %d dist %.0f dz %.0f facing %.2f"),
+		bStaged, bPlaced, bHopping, bWantPop, bAway, bHoldActive, (int32)Mode, PetTime, *ActivityName().ToString(), Phase,
+		FVector::Dist2D(GetActorLocation(), HeroFeet(H)), GetActorLocation().Z - HeroFeet(H).Z,
+		FVector::DotProduct((GetActorLocation() - HeroFeet(H)).GetSafeNormal2D(), H->GetFacing().GetSafeNormal2D()));
 }
 
 bool ACMPuppy::CanInteract(const ACMHero* H) const
 {
-	if (!H || bStaged || !bPlaced || bHopping || bWantPop || Mode == EMode::GetUp || PetTime >= 0.f) return false;
+	if (!H || bStaged || !bPlaced || bHopping || bWantPop || bAway || bHolding || Mode == EMode::GetUp || PetTime >= 0.f) return false;
+	if (Activity == EAct::Cover || Activity == EAct::GoHome) return false;
+	// The ball at his feet: Interact throws it again.
+	if (Activity == EAct::Fetch && Phase == 5 && ThrowsForTest < 3) { return FVector::Dist2D(BallLocation(), HeroFeet(H)) < 200.f; }
 	// Up close and facing it.
 	const FVector To = (GetActorLocation() - HeroFeet(H)) * FVector(1, 1, 0);
 	const float D = To.Size();
@@ -885,25 +917,8 @@ bool ACMPuppy::CanInteract(const ACMHero* H) const
 
 void ACMPuppy::Interact(ACMHero* H)
 {
-	PetTime = 0.f;
-	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::Scratch) { SetMode(EMode::Sit); }
-	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
-	if (CanMakeSound(H)) { Yip(); } else { AnimOver.Play(ClipBark, true); }
-	// A few little hearts.
-	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
-	{
-		const TArray<FLinearColor>& Pal = CMPal::LinearColors();
-		for (int32 I = 0; I < 4; ++I)
-		{
-			FCMVoxelParticle P;
-			P.Location = GetActorLocation() + FVector(FMath::RandPointInCircle(14.f), 55.f);
-			P.Velocity = FVector(FMath::RandPointInCircle(20.f), FMath::FRandRange(45.f, 80.f));
-			P.Color = Pal.IsValidIndex(CMPal::Heart) ? Pal[CMPal::Heart] : FLinearColor(1.f, 0.2f, 0.3f);
-			P.Size = 4.f; P.Life = 1.1f; P.Gravity = -20.f; P.Glow = 0.5f; P.GlowDecay = 1.5f;
-			FX->Add(P);
-		}
-	}
-	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted"));
+	// v0.8.0: the puppy wheel (Follow, Stay, Go Home, Feed, Give Bone, Pet, Play).
+	OnHeroInteract(H);
 }
 
 void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
@@ -961,7 +976,7 @@ void ACMPuppy::SpawnHeart()
 
 bool ACMPuppy::React(FName Clip, float Cooldown, const TCHAR* Why, bool bOnlyStill)
 {
-	if (bStaged || !bPlaced || bHoldActive || Clip.IsNone()) return false;
+	if (bStaged || !bPlaced || bHolding || Clip.IsNone()) return false;
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (const double* N = ReactNext.Find(Clip); N && Now < *N) return false;
 	if (!CMAnim::FLibrary::Get().Find(PupRig, Clip))
@@ -1001,11 +1016,11 @@ void ACMPuppy::ForceReact(FName Clip)
 
 void ACMPuppy::TickReactions(ACMHero* H, float Dt)
 {
-	if (!H || bHoldActive) { bWasFightNear = bFightNear; return; }
+	if (!H || bHolding) { bWasFightNear = bFightNear; return; }
 	// A fight starts: a bark of alarm; an enemy close by: a growl, facing it.
 	if (bFightNear && !bWasFightNear) { React(TEXT("BarkAlert"), 30.f, TEXT("fight starts")); }
 	bWasFightNear = bFightNear;
-	if (bFightNear && NearestEnemy < 500.f && Mode != EMode::Move)
+	if (bFightNear && NearestEnemy < 500.f && Mode != EMode::Move && Order != EOrder::Follow)
 	{
 		if (React(TEXT("Growl"), 12.f, TEXT("enemy close"), true))
 		{
@@ -1111,6 +1126,8 @@ void ACMPuppy::Animate(float Dt)
 	{
 		const float S = bHopping ? RunFrom + 1.f : Speed;
 		Clip = S < 15.f ? ClipIdle : S < RunFrom ? ClipWalk : ClipRun;
+		// Play's chase: the fast zoomies run (above a trot).
+		if (Activity == EAct::Chase && S >= 120.f && Lib.Find(PupRig, FName(TEXT("ChaseZoom")))) { Clip = FName(TEXT("ChaseZoom")); }
 		if (const CMAnim::FClip* C = Lib.Find(PupRig, Clip); C && C->MoveSpeed > 0.f)
 		{
 			Rate = FMath::Clamp(S / (C->MoveSpeed * BodyScale), 0.5f, 3.f);
@@ -1131,7 +1148,8 @@ void ACMPuppy::Animate(float Dt)
 	AnimBase.Rate = Rate;
 	if (const CMAnim::FClip* OC = AnimOver.CurrentClip(); OC && AnimOver.TargetWeight > 0.f && AnimOver.Time >= OC->Duration) { AnimOver.Stop(0.1f); }
 	AnimBase.Advance(Dt, NoEvent);
-	AnimOver.Advance(Dt, NoEvent);
+	auto OverEvent = [this](FName E) { OnPupEvent(E); };
+	AnimOver.Advance(Dt, OverEvent);
 	AnimBase.Evaluate(Pose);
 	AnimOver.Evaluate(Pose);
 	ApplyPose(Pose);
@@ -1177,8 +1195,11 @@ void ACMPuppy::Animate(float Dt)
 	const float RollT = FMath::Clamp(YawRate * 0.03f, -14.f, 14.f);
 	const float EPL = EarPitchL.Step(PitchT, Dt, 4.5f, 0.22f), EPR = EarPitchR.Step(PitchT, Dt, 4.2f, 0.22f);
 	const float ERL = EarRollL.Step(RollT, Dt, 3.8f, 0.25f), ERR = EarRollR.Step(RollT, Dt, 4.1f, 0.25f);
-	if (UProceduralMeshComponent* E = Parts.FindRef(PEarL)) { E->SetRelativeRotation(E->GetRelativeRotation() + FRotator(EPL, 0, ERL)); }
-	if (UProceduralMeshComponent* E = Parts.FindRef(PEarR)) { E->SetRelativeRotation(E->GetRelativeRotation() + FRotator(EPR, 0, ERL * 0.5f + ERR * 0.5f)); }
+	// A clip that keys the ears (SnuggleSleep) wins over the springs.
+	const float OwnL = 1.f - FMath::Max(ClipOwns(PEarL, CMAnim::Pitch), ClipOwns(PEarL, CMAnim::Roll));
+	const float OwnR = 1.f - FMath::Max(ClipOwns(PEarR, CMAnim::Pitch), ClipOwns(PEarR, CMAnim::Roll));
+	if (UProceduralMeshComponent* E = Parts.FindRef(PEarL)) { E->SetRelativeRotation(E->GetRelativeRotation() + FRotator(EPL, 0, ERL) * OwnL); }
+	if (UProceduralMeshComponent* E = Parts.FindRef(PEarR)) { E->SetRelativeRotation(E->GetRelativeRotation() + FRotator(EPR, 0, ERL * 0.5f + ERR * 0.5f) * OwnR); }
 	// Looks at him while standing or sitting.
 	float WantLook = 0.f;
 	if (H && (Mode == EMode::Stand || Mode == EMode::Sit) && HeroDist > 30.f)
@@ -1200,6 +1221,7 @@ void ACMPuppy::Animate(float Dt)
 	if (JoyHop >= 0.f) { RootOff.Z += FMath::Sin(FMath::Clamp(JoyHop / 0.42f, 0.f, 1.f) * PI) * 16.f; }
 	if (bHopping) { RootRot.Pitch += FMath::Lerp(14.f, -14.f, FMath::Clamp(HopTime / FMath::Max(0.1f, HopDur), 0.f, 1.f)); }
 	BodyRoot->SetRelativeLocationAndRotation(RootOff, RootRot);
+	AnimateActivity(Dt);
 }
 
 float ACMPuppy::ClipOwns(FName Bone, int32 Channel) const
@@ -1213,7 +1235,7 @@ float ACMPuppy::ClipOwns(FName Bone, int32 Channel) const
 void ACMPuppy::UpdateFetchArrow()
 {
 	const FName Fetch(TEXT("Fetch"));
-	const bool bShow = bStaged ? StageLayer.Current == Fetch : (AnimOver.Current == Fetch && AnimOver.TargetWeight > 0.f);
+	const bool bShow = bStaged ? StageLayer.Current == Fetch : (AnimOver.Current == Fetch && AnimOver.TargetWeight > 0.f && Activity != EAct::Fetch);
 	if (!bShow) { if (FetchArrow) { FetchArrow->SetVisibility(false); } return; }
 	UProceduralMeshComponent* Hd = Parts.FindRef(PHead);
 	if (!Hd) return;
