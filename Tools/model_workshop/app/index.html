@@ -107,7 +107,7 @@ input[type=text]{background:var(--bg);border:1px solid var(--line);border-radius
 .arow .k{font:400 11px Silkscreen,monospace;color:var(--dim);flex:none;width:26px;padding-top:2px}
 .arow .tx{flex:1}.arow small{display:block;color:var(--dim);font-size:11px}
 .arow .res{flex:none;font-size:11px;padding:1px 7px;border-radius:99px}
-.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}.arow .res.trial{background:#3b3417;color:#f0d27a}.vbar{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}.vbar button{padding:2px 8px;font-size:12px;border-radius:7px}.vbar button.on{background:var(--accent);color:#0d0b1c;border-color:var(--accent)}.vbar small{color:var(--dim)}
+.arow .res.kept{background:#173b24;color:var(--ok)}.arow .res.undone{background:#3a2a2a;color:#e0a0a0}.arow .res.run{background:#13414a;color:var(--accent)}#editPal{display:flex;flex-wrap:wrap;gap:3px;max-width:420px}#editPal button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid #0006;min-width:0}#editPal button.on{outline:2px solid #fff;outline-offset:1px}#editBar b{color:var(--ink)}.arow .res.trial{background:#3b3417;color:#f0d27a}.vbar{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}.vbar button{padding:2px 8px;font-size:12px;border-radius:7px}.vbar button.on{background:var(--accent);color:#0d0b1c;border-color:var(--accent)}.vbar small{color:var(--dim)}
 #log{overflow:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:780px;padding:9px 12px;border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:#2f2a58}
@@ -235,6 +235,14 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
      <button id="cmpBtn" title="Show a second model beside this one, to compare. It can be turned and highlighted but not changed.">Compare with…</button>
      <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
      <button id="pinBtn2" title="Click a spot on the model to pin a note there">Pin a note</button>
+     <button id="editBtn" title="Edit voxels yourself: delete, add, paint and pick colours">Edit</button>
+    </div>
+    <div class="bar" id="editBar" hidden>
+     <label class="chk" title="The active colour for adding and painting">Colour <input type="color" id="editColor" value="#4fd8e8" aria-label="Active colour"></label>
+     <div id="editPal" aria-label="Colours in this model"></div>
+     <button id="editUndo" title="Undo your last edit (Ctrl+Z)">Undo</button>
+     <span class="hlhint" id="editHint">Drag to highlight, then press <b>D</b> to delete. Hold <b>A</b> and click to add a voxel, <b>C</b> and click to paint, <b>P</b> and click to pick a colour.</span>
+     <span class="hlhint" id="editState"></span>
     </div>
     <div class="bar" id="hlBar" hidden>
      <span class="hlhint">Drag on the model to mark it. Right-drag turns the view.</span>
@@ -369,6 +377,7 @@ function placeCamera(cam, o) {
   el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on');
     if (S.pinMode && e.button === 0) { pinAt(e); return; }
+    if (S.editMode && e.button === 0 && editKey()) { editClick(e); return; }
     if (S.hlMode && e.button === 0) { painting = true; paintAt(e); return; }
     drag = { x: e.clientX, y: e.clientY };
   });
@@ -384,6 +393,120 @@ function placeCamera(cam, o) {
   el.addEventListener('wheel', e => { e.preventDefault(); orbit.dist = Math.max(30, Math.min(6000, orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
   el.addEventListener('dblclick', () => frame());
 }
+
+
+// ---------------------------------------------------------------------------------------
+// Editing by hand: highlight + D deletes, A+click adds, C+click paints, P+click picks a colour.
+// Edits land on the latest version and are saved as one new version a moment after you stop.
+// ---------------------------------------------------------------------------------------
+const held = new Set();
+const editKey = () => ['a', 'c', 'p'].find(k => held.has(k));
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+const unhex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function editPalette() {
+  const box = $('editPal'); box.replaceChildren(); if (!S.model) return;
+  const cur = $('editColor').value.toLowerCase(), seen = new Set();
+  S.model.palette.forEach((c, i) => { if (!i) return; const h = hex(c); if (seen.has(h)) return; seen.add(h);
+    const b = document.createElement('button'); b.style.background = h; b.title = (S.model.colorNames[i] || '') + ' ' + h; b.setAttribute('aria-label', 'Use colour ' + h); if (h === cur) b.classList.add('on');
+    b.onclick = () => { $('editColor').value = h; editPalette(); }; box.append(b); });
+}
+$('editColor').oninput = editPalette;
+function setEditMode(on) {
+  S.editMode = on; $('editBtn').classList.toggle('on', on); $('editBar').hidden = !on;
+  if (on && !S.hlMode) $('hlBtn').click();
+  if (on) { if (S.pinMode) setPinMode(false); editPalette(); }
+}
+$('editBtn').onclick = () => setEditMode(!S.editMode);
+function editReady() {
+  if (!S.model || !rig) return false;
+  if (S.busy) { toast('Wait for Claude to finish before editing by hand.'); return false; }
+  const meta = S.metas.get(S.cur);
+  if (meta && S.viewN !== meta.head && !S.edit) { toast('You are looking at an older version. Revert to it or go back to the latest before editing.'); return false; }
+  return true;
+}
+function hitVoxel(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(rig.mesh, false)[0];
+  if (!hit || hit.faceIndex == null) return null;
+  const e = rig.vox[rig.quadVox[hit.faceIndex >> 1]]; if (!e || e.hidden) return null;
+  const n = hit.face.normal; // three's axes; game = (x, z, y)
+  return { e, d: [Math.round(n.x), Math.round(n.z), Math.round(n.y)] };
+}
+function colorFor(m, rgb) {
+  const i = m.palette.findIndex((c, k) => k && c[0] === rgb[0] && c[1] === rgb[1] && c[2] === rgb[2]);
+  if (i > 0) return i;
+  C.applyEdit(m, { op: 'set_color', rgb, name: hex(rgb) }); return m.palette.length - 1;
+}
+// One edit: snapshot for undo, change a copy, show it, save shortly after.
+function editApply(label, fn) {
+  if (!editReady()) return;
+  const before = C.clone(S.model), m = C.clone(S.model);
+  const n = fn(m); if (!n) return;
+  if (!S.edit) S.edit = { undo: [], log: [], id: S.cur };
+  S.edit.undo.push(before); if (S.edit.undo.length > 30) S.edit.undo.shift();
+  S.edit.log.push(label);
+  const keepHl = new Set(S.hl);
+  S._editing = true; try { setModel(m, S.viewN, true); } finally { S._editing = false; }
+  for (const k of keepHl) { const e = rig.byKey.get(k); if (e) { S.hl.add(k); hlColor(e, true); } }
+  hlChip(); editPalette(); editSaveSoon();
+}
+function editClick(ev) {
+  const h = hitVoxel(ev); if (!h) return;
+  const k = editKey(), { e, d } = h;
+  if (k === 'p') {
+    const g = C.part(S.model, e.part).grid, c = S.model.palette[g.get(e.x, e.y, e.z)];
+    if (c) { $('editColor').value = hex(c); editPalette(); toast('Picked ' + hex(c) + ' as the active colour.'); }
+    return;
+  }
+  const rgb = unhex($('editColor').value);
+  if (k === 'c') editApply('painted a voxel', m => { const p = C.part(m, e.part), ci = colorFor(m, rgb); if (p.grid.get(e.x, e.y, e.z) === ci) return 0; p.grid.set(e.x, e.y, e.z, ci); return 1; });
+  if (k === 'a') editApply('added a voxel', m => { const ci = colorFor(m, rgb); C.applyEdit(m, { op: 'set', part: e.part, at: [e.x + d[0], e.y + d[1], e.z + d[2]], color: ci, mode: 'empty_only' }); return 1; });
+}
+function editDelete() {
+  if (!S.hl.size) { toast('Highlight the voxels to delete first: drag over them, then press D.'); return; }
+  const keys = [...S.hl];
+  editApply('deleted ' + keys.length + ' voxel' + (keys.length > 1 ? 's' : ''), m => {
+    let n = 0;
+    for (const k of keys) { const [pn, x, y, z] = k.split(','); const p = C.part(m, pn); if (p.grid.get(+x, +y, +z)) { p.grid.set(+x, +y, +z, 0); n++; } }
+    return n;
+  });
+  hlClear();
+}
+function editUndo() {
+  if (!S.edit || !S.edit.undo.length) { toast('Nothing to undo.'); return; }
+  if (S.busy) return;
+  const m = S.edit.undo.pop(); S.edit.log.push('undid an edit');
+  S._editing = true; try { setModel(m, S.viewN, true); } finally { S._editing = false; } editPalette(); editSaveSoon();
+}
+$('editUndo').onclick = editUndo;
+let editT = null;
+function editSaveSoon() { clearTimeout(editT); $('editState').textContent = 'Unsaved edits…'; editT = setTimeout(editSave, 1500); }
+async function editSave() {
+  const ed = S.edit; if (!ed || !ed.log.length || !S.model) return;
+  const log = ed.log, id = ed.id, model = S.model; ed.log = [];
+  const counts = {}; for (const l of log) counts[l] = (counts[l] || 0) + 1;
+  const what = Object.entries(counts).map(([l, n]) => n > 1 ? l + ' ×' + n : l).join(', ');
+  const now = new Date().toISOString(), q = qualityOf(model), here = () => S.cur === id && S.edit === ed;
+  const v = { n: here() ? nextN() : (S.metas.get(id) || {}).versions || 0, by: 'manual', prompt: null, change: what, reply: 'Your edits: ' + what + '.', edits: [], model: JSON.stringify(C.encode(model)), createdAt: now, score: q.score };
+  try {
+    await saveVersion(id, v); if (S.cur === id) S.versions.push(v);
+    await saveMeta(id, { head: v.n, versions: v.n + 1, updatedAt: now, score: q.score });
+    if (here()) { S.viewN = v.n; renderTitle(); renderLog(); $('editState').textContent = 'Saved as version ' + v.n + '.'; }
+  } catch (err) { toast('Your hand edits could not be saved: ' + (err.message || err.code) + '.'); if (S.edit === ed) ed.log = log.concat(ed.log); }
+}
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '') || e.target.isContentEditable) return;
+  const k = e.key.toLowerCase();
+  if (!S.editMode) return;
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); editUndo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === 'd') { e.preventDefault(); editDelete(); return; }
+  if (k === 'a' || k === 'c' || k === 'p') { held.add(k); renderer.domElement.style.cursor = k === 'p' ? 'copy' : 'crosshair'; }
+});
+document.addEventListener('keyup', e => { held.delete(e.key.toLowerCase()); if (!editKey()) renderer.domElement.style.cursor = ''; });
+window.addEventListener('blur', () => { held.clear(); renderer.domElement.style.cursor = ''; });
 
 const DIRS = [
   [[1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
@@ -852,6 +975,8 @@ async function openModel(id, n) {
   if (!S.sample) $('prompt').placeholder = 'Claude is not available in this view.';
 }
 function setModel(m, n, keepCamera) {
+  // Leaving hand edits unsaved? Save them first (to their own model), then start fresh.
+  if (!S._editing && S.edit) { if (S.edit.log.length) { clearTimeout(editT); editSave(); } S.edit = null; $('editState').textContent = ''; }
   const sameModel = S.model && S.model.id === m.id;
   if (!sameModel) { S.hl.clear(); hlChip(); }
   S.model = m; S.viewN = n;
@@ -875,7 +1000,7 @@ function renderTitle() {
 // Version picker and the "older version" banner: step back, look, then revert.
 const verList = () => S.versions.filter(v => v.by !== 'chat' && v.model);
 function verLabel(v) {
-  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'vote' ? 'your call: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
+  const what = v.by === 'auto' ? 'auto: ' + (v.change || '') : v.by === 'vote' ? 'your call: ' + (v.change || '') : v.by === 'manual' ? 'your edits: ' + (v.change || '') : v.by === 'import' ? 'pulled in from the game' : v.by === 'restore' ? 'reverted to ' + (((v.reply || '').match(/version \d+/) || ['an earlier version'])[0]) : (v.prompt || '');
   return 'v' + v.n + (v.score != null ? ' [' + v.score + ']' : '') + ' · ' + (what.length > 40 ? what.slice(0, 38) + '…' : what);
 }
 function renderVersions(head) {
@@ -913,7 +1038,7 @@ function renderLog() {
   log.append(intro);
   for (const v of S.versions) {
     if (v.prompt) addMsg('me', v.prompt);
-    const el = addMsg(v.by === 'import' || v.by === 'restore' || v.by === 'vote' ? 'sys' : 'claude', v.reply || '', v.by === 'chat' ? null : v.n);
+    const el = addMsg(v.by === 'import' || v.by === 'restore' || v.by === 'vote' || v.by === 'manual' ? 'sys' : 'claude', v.reply || '', v.by === 'chat' ? null : v.n);
     if (v.by !== 'chat') addVersionButtons(el, v.n);
   }
   log.scrollTop = log.scrollHeight;
@@ -1174,6 +1299,7 @@ $('ask').addEventListener('submit', async e => {
   if (!text || !S.model || S.busy || !S.sample) return;
   const meta = S.metas.get(S.cur);
   if (S.viewN !== meta.head) { toast('You are looking at an older version. Choose “Revert to this version” to build on it, or “Back to latest”.'); return; }
+  if (S.edit && S.edit.log.length) { clearTimeout(editT); await editSave(); }
   $('prompt').value = '';
   const myPics = pics.splice(0); renderPics();
   const hlText = hlSummary(), hlN = S.hl.size + S.hlc.size;
@@ -1824,6 +1950,7 @@ $('autoBtn').onclick = () => { if (S.autoRun) { S.autoRun.stop = true; S.autoRun
 
 async function autoRefine() {
   if (!S.model || !S.sample || S.busy) return;
+  if (S.edit && S.edit.log.length) { clearTimeout(editT); await editSave(); }
   const meta = S.metas.get(S.cur);
   if (S.viewN !== meta.head) { toast('You are looking at an older version. Revert to it or go back to the latest first.'); return; }
   let goal = $('autoGoal').value; if (goal === 'both' && !S.ref) goal = 'quality';
