@@ -254,8 +254,46 @@
         // Joint plugs: each bending part gets a short plug of its parent's voxels around its pivot, shaped
         // like the part's own cross-section, so when it turns the plug fills the crack instead of a hole
         // opening. Its soft-skin joint is widened too, so the skin stretches over the bend.
-        if (m.jointPlugs && !e.parts && !e.force) return 'the joints already have plugs (use force to add more)';
+        // v2 plugs also cover how far each joint slides (a leg lifting into the shell, a head lunging out).
+        if (m.jointPlugs >= 2 && !e.parts && !e.force) return 'the joints already have plugs (use force to add more)';
         const abs = absPivots(m), vs = m.voxelSize || 1;
+        // How each part moves at its joint: a list of poses {turn (3x3 rows: where its x, y, z axes go), off
+        // (slide in voxels)}. From e.poses (the game's joint ranges: {Part: [{q: [x,y,z,w], off}]}), from
+        // else the model's own animations plus e.travel / m.jointTravel (slides: a number along the limb, [x,y,z],
+        // or a list of those, per part name or for every part).
+        const qrows = q => { const [x, y, z, w] = q; return [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]]; };
+        const erows = (pi, ya, ro) => { const D = Math.PI / 180, SP = Math.sin(pi * D), CP = Math.cos(pi * D), SY = Math.sin(ya * D), CY = Math.cos(ya * D), SR = Math.sin(ro * D), CR = Math.cos(ro * D);
+          return [[CP * CY, CP * SY, SP], [SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP], [-(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP]]; };
+        const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        const animPoses = (() => {
+          const by = {};
+          for (const clip of Object.keys(m.animations || {})) {
+            const d = m.animations[clip].duration || 1;
+            for (let i = 0; i < 48; i++) {
+              let ps; try { ps = pose(m, clip, d * i / 48); } catch (err) { break; }
+              for (const [n, r] of Object.entries(ps)) {
+                const f = [r.pitch || 0, r.yaw || 0, r.roll || 0, (r.x || 0) / vs, (r.y || 0) / vs, (r.z || 0) / vs];
+                if (!f.some(v => Math.abs(v) > 0.01)) continue;
+                const b = by[n] || (by[n] = { keep: new Map() });
+                // keep the extremes of each channel, and the largest turn and slide
+                const score = [f[0], -f[0], f[1], -f[1], f[2], -f[2], f[3], -f[3], f[4], -f[4], f[5], -f[5], Math.hypot(f[0], f[1], f[2]), Math.hypot(f[3], f[4], f[5])];
+                score.forEach((v, k) => { const cur = b.keep.get(k); if (v > 0.01 && (!cur || v > cur.v)) b.keep.set(k, { v, f }); });
+              }
+            }
+          }
+          const out = {};
+          for (const [n, b] of Object.entries(by)) out[n] = [...new Set([...b.keep.values()].map(x => x.f))].map(f => ({ rows: erows(f[0], f[1], f[2]), off: [f[3], f[4], f[5]], deg: Math.hypot(f[0], f[1], f[2]) }));
+          return out;
+        })();
+        const posesOf = name => {
+          if (e.poses && e.poses[name]) return e.poses[name].map(q => ({ rows: q.q ? qrows(q.q) : I3, off: (q.off || [0, 0, 0]).map(Number), deg: q.deg != null ? q.deg : (q.q ? 2 * Math.acos(Math.min(1, Math.abs(q.q[3]))) * 180 / Math.PI : 0) }));
+          // travel adds slides on top of the turns in the model's own clips (it can come from the edit, or be
+          // stored on the model as m.jointTravel, e.g. the game's step lift and bite lunge that no clip shows)
+          const tv = e.travel != null ? e.travel : m.jointTravel;
+          const t = tv != null && typeof tv === 'object' && !Array.isArray(tv) ? tv[name] : tv;
+          const extra = t == null ? [] : (Array.isArray(t) && Array.isArray(t[0]) ? t : [t]).map(o => ({ rows: I3, off: Array.isArray(o) ? o.map(Number) : Number(o), deg: 0 }));
+          return (animPoses[name] || []).concat(extra);
+        };
         const want = e.parts ? new Set(e.parts) : null;
         const out = [];
         for (const p of m.parts) {
@@ -274,8 +312,12 @@
           // cross-section radius at the joint: the part's voxels in a thin slice at the pivot, farthest from the axis
           const ds = []; for (const v of near) { const t = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]; if (t < -1 || t > 3) continue; ds.push(Math.hypot(v[0] - t * ax[0], v[1] - t * ax[1], v[2] - t * ax[2])); }
           if (!ds.length) continue;
-          ds.sort((a, b) => a - b); let rc = ds[Math.floor(ds.length * 0.85)]; // ignore stray bits at the edge
-          rc = Math.min(rc + 0.5, 30); const depth = Math.max(2, rc * (e.depth || 0.6));
+          ds.sort((a, b) => a - b); let rc = ds[Math.floor(ds.length * 0.85)]; const rmax = ds[ds.length - 1]; // ignore stray bits at the edge
+          rc = Math.min(rc + 0.5, 30);
+          const P0 = posesOf(p.name).map(o => typeof o.off === 'number' ? [Object.assign({}, o, { off: ax.map(a => a * o.off) }), Object.assign({}, o, { off: ax.map(a => -a * o.off) })] : [o]).flat();
+          let away = 0, into = 0, side = 0;
+          for (const o of P0) { const al = o.off[0] * ax[0] + o.off[1] * ax[1] + o.off[2] * ax[2]; away = Math.max(away, al); into = Math.max(into, -al); side = Math.max(side, Math.hypot(o.off[0] - al * ax[0], o.off[1] - al * ax[1], o.off[2] - al * ax[2])); }
+          const depth = Math.max(2, rc * (e.depth || 0.6)) + away + side * 0.5; // sliding away: a longer plug
           // parent voxels inside the plug: behind the pivot by up to depth, within rc of the axis
           const qg = q.grid, PQ = [A[0] - B[0] + q.pivot[0], A[1] - B[1] + q.pivot[1], A[2] - B[2] + q.pivot[2]];
           const lo = PQ.map(c => Math.floor(c - rc - depth - 1)), hi = PQ.map(c => Math.ceil(c + rc + depth + 1));
@@ -285,19 +327,54 @@
             const v = [x + 0.5 - PQ[0], y + 0.5 - PQ[1], z + 0.5 - PQ[2]];
             const t = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
             if (t < -depth || t > 1.5) continue;
-            if (Math.hypot(v[0] - t * ax[0], v[1] - t * ax[1], v[2] - t * ax[2]) > rc) continue;
+            if (Math.hypot(v[0] - t * ax[0], v[1] - t * ax[1], v[2] - t * ax[2]) > rc + side * 0.5) continue;
             adds.push([Math.round(v[0] - 0.5 + p.pivot[0]), Math.round(v[1] - 0.5 + p.pivot[1]), Math.round(v[2] - 0.5 + p.pivot[2]), c]);
           }
           if (!adds.length) continue;
           const alo = [0, 1, 2].map(i => adds.reduce((a, w) => Math.min(a, w[i]), Infinity)), ahi = [0, 1, 2].map(i => adds.reduce((a, w) => Math.max(a, w[i]), -Infinity));
           const sh = ensure(p, alo, ahi); let k = 0;
           for (const [x, y, z, c] of adds) { const X = x + sh[0], Y = y + sh[1], Z = z + sh[2]; if (!p.grid.get(X, Y, Z)) { p.grid.set(X, Y, Z, c); k++; } }
+          // Sliding (a leg lifting into the shell, a head lunging out): the parent keeps a skirt, a copy of the
+          // part's end next to the joint as deep as the slide, so the room the part leaves is not an open hole.
+          // Skirt: where the part (and what hangs from it) leaves a hole when it slides, the parent keeps a copy
+          // of the part there, as deep as the slide. Turning is covered by the plug above.
+          const slide = Math.max(into, away, side);
+          if (P0.length) {
+            const kids = n => [n].concat(m.parts.filter(r => r.parent === n).flatMap(r => kids(r.name)));
+            const mov = new Set(), K = (x, y, z) => ((x + 2048) * 4096 + (y + 2048)) * 4096 + (z + 2048);
+            for (const nm of kids(p.name)) {
+              const r = part(m, nm), Ar = abs[nm], rg = r.grid;
+              for (let z = 0; z < rg.sz; z++) for (let y = 0; y < rg.sy; y++) for (let x = 0; x < rg.sx; x++)
+                if (rg.d[rg.i(x, y, z)]) mov.add(K(Math.round(x + Ar[0] - r.pivot[0] - A[0]), Math.round(y + Ar[1] - r.pivot[1] - A[1]), Math.round(z + Ar[2] - r.pivot[2] - A[2])));
+            }
+            const sk = [], pg = p.grid, reach = rmax + slide + 2;
+            for (let z = 0; z < pg.sz; z++) for (let y = 0; y < pg.sy; y++) for (let x = 0; x < pg.sx; x++) {
+              const c = pg.d[pg.i(x, y, z)]; if (!c) continue;
+              const v = [x + 0.5 - p.pivot[0], y + 0.5 - p.pivot[1], z + 0.5 - p.pivot[2]];
+              const dist = Math.hypot(v[0], v[1], v[2]); if (dist > reach) continue;
+              const t = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
+              let left = false;
+              for (const o of P0) {
+                const sl = Math.hypot(o.off[0], o.off[1], o.off[2]); if (sl < 0.5 || dist > rmax + sl + 2) continue;
+                for (const f of [1, 0.5]) if (!mov.has(K(Math.floor(v[0] - o.off[0] * f), Math.floor(v[1] - o.off[1] * f), Math.floor(v[2] - o.off[2] * f)))) { left = true; break; }
+                if (left) break;
+              }
+              if (left) sk.push([Math.round(v[0] - 0.5 + PQ[0]), Math.round(v[1] - 0.5 + PQ[1]), Math.round(v[2] - 0.5 + PQ[2]), c]);
+            }
+            if (sk.length) {
+              const slo = [0, 1, 2].map(i => sk.reduce((a, w) => Math.min(a, w[i]), Infinity)), shi = [0, 1, 2].map(i => sk.reduce((a, w) => Math.max(a, w[i]), -Infinity));
+              const s2 = ensure(q, slo, shi); let ks = 0;
+              for (const [x, y, z, c] of sk) { const X = x + s2[0], Y = y + s2[1], Z = z + s2[2]; if (!q.grid.get(X, Y, Z)) { q.grid.set(X, Y, Z, c); ks++; } }
+              if (ks) out.push(q.name + ' skirt for ' + p.name + ' +' + ks);
+            }
+          }
           const j = m.joints.find(j => j.a === q.name && j.b === p.name);
           const r = +(rc * vs * 1.1).toFixed(2);
           if (j) j.r = Math.max(j.r, r); else m.joints.push({ a: q.name, b: p.name, at: A.map(v => +(v * vs).toFixed(2)), r, mode: 'p' });
           if (k) out.push(p.name + ' +' + k);
         }
-        if (out.length && !e.parts) m.jointPlugs = true;
+        if (out.length && !e.parts) m.jointPlugs = 2;
+        if (e.travel != null && typeof e.travel === 'object' && !Array.isArray(e.travel)) m.jointTravel = Object.assign({}, m.jointTravel, e.travel);
         return out.length ? 'joint plugs added: ' + out.join(', ') : 'no joints needed plugs';
       }
       case 'add_part': {

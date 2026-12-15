@@ -2156,9 +2156,10 @@ void ACMHero::CMTest071(int32 Which)
 				for (int32 K = 0; K < 8; ++K) { if (S[K] > R.Score[K]) { R.Score[K] = S[K]; R.Pose[K] = J.Value; } }
 			}
 		};
-		T->Steps.Add([this, T, Boss](float) {
+		TSharedRef<FVector> Home = MakeShared<FVector>(FVector::ZeroVector);
+		T->Steps.Add([this, T, Boss, Home](float) {
 			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
-			T->Check(Boss->IsValid(), TEXT("the Snapper is here"));
+			T->Check(Boss->IsValid(), TEXT("the Snapper is here")); if (Boss->IsValid()) { *Home = (*Boss)->GetActorLocation(); }
 			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); LevelUpHoldUntil = 1e9f;
 			CMGoto(128, 25); return true; });
 		T->Steps.Add(Wait(1.0f));
@@ -2193,11 +2194,19 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Follow(1, 14.f));
 		// The back hip at the top of its step (its leg lifted ~12 voxels into the shell): at the normal
 		// game camera, then close up from the side. Mode 0 game camera, 1 close.
-		auto HipShot = [this, Boss, Cam, Shot, Rec](int32 Mode) { return [this, Boss, Cam, Shot, Rec, Mode](float In) -> bool {
+		// A joint at its extreme in the fight, beside a neutral moment: at the normal game camera (Mode 0),
+		// then close up from the part's outer side (Mode 1). The extreme is a slide (bShift, voxels) or a turn
+		// (degrees) past Hi; neutral is below Lo. The left back hip at the top of its step (its leg lifts
+		// ~12 voxels into the shell), the head in its bite lunge (~10 voxels), the worst knee bent (~30 deg).
+		TSharedRef<FVector> HeadAt = MakeShared<FVector>(FVector::ZeroVector);
+		TSharedRef<TArray<TWeakObjectPtr<UPrimitiveComponent>>> Hidden = MakeShared<TArray<TWeakObjectPtr<UPrimitiveComponent>>>();
+		auto JointShot = [this, Boss, Cam, Shot, Rec, Home, HeadAt, Hidden](FName Joint, bool bShift, float Hi, float Lo, int32 Mode, FString Tag) { return [this, Boss, Cam, Shot, Rec, Home, HeadAt, Hidden, Joint, bShift, Hi, Lo, Mode, Tag](float In) -> bool {
 			Health = MaxHealth; Rec();
 			ACMCrystalSnapper* B = Boss->Get();
 			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (!B || !PC) return true;
+			// Close-ups start with it back in the open middle of the meadow (where it slept), clear of trees.
+			if (Mode == 1 && In < 0.01f) { B->SetActorLocation(*Home, false, nullptr, ETeleportType::TeleportPhysics); }
 			const FVector Fw = FRotator(0, B->GetFacingYawForTest(), 0).Vector();
 			const FVector Side = FVector::CrossProduct(FVector::UpVector, Fw);
 			if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f || FMath::Fmod(In, 3.f) < 0.02f)
@@ -2206,27 +2215,55 @@ void ACMHero::CMTest071(int32 Which)
 				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 			}
 			TArray<TPair<FName, FTransform>> D; B->JointDeltasForTest(D);
-			float Lift = 0.f; FName Which; for (const auto& J : D) { if (J.Key == FName(TEXT("HipBL")) && J.Value.GetTranslation().Size() > Lift) { Lift = J.Value.GetTranslation().Size(); Which = J.Key; } }
+			float V = 0.f;
+			for (const auto& J : D) { if (J.Key == Joint) { V = bShift ? J.Value.GetTranslation().Size() : FMath::RadiansToDegrees(J.Value.GetRotation().GetAngle()); } }
 			if (Mode == 1)
 			{
 				if (!Cam->IsValid()) { FActorSpawnParameters Sp; *Cam = GetWorld()->SpawnActor<ACameraActor>(Sp); if (Cam->IsValid()) { (*Cam)->GetCameraComponent()->SetFieldOfView(40.f); } }
-				TArray<TPair<FName, FTransform>> Dummy;
-				if (ACameraActor* C = Cam->Get())
+				ACameraActor* C = Cam->Get();
+				TArray<USceneComponent*> Kids; B->GetRootComponent()->GetChildrenComponents(true, Kids);
+				USceneComponent* P = nullptr; for (USceneComponent* K : Kids) { if (K && K->GetFName() == Joint) { P = K; } }
+				if (C)
 				{
 					if (PC->GetViewTarget() != C) { PC->SetViewTarget(C); }
-					const FVector At = B->GetActorLocation() - Fw * 120.f - Side * 140.f - FVector(0, 0, 40.f);
-					const FVector Eye = At - Side * 560.f - Fw * 120.f + FVector(0, 0, 60.f);
+					FVector At, Eye;
+					if (P)
+					{
+						const FVector Out = (Joint.ToString().EndsWith(TEXT("R")) ? Side : -Side);
+						// The head and hip: where they were at the start (fixed, so the lunge or lift shows); a knee: its middle.
+						const bool bFixed = Joint == FName(TEXT("Head")) || Joint == FName(TEXT("HipBL"));
+						if (bFixed && In < 0.01f) { *HeadAt = P->Bounds.Origin - B->GetActorLocation(); }
+						At = bFixed ? B->GetActorLocation() + *HeadAt : P->Bounds.Origin;
+						Eye = At + (Joint == FName(TEXT("Head")) ? -Side * 650.f + Fw * 80.f + FVector(0, 0, 90.f) : Out * 480.f + Fw * 60.f + FVector(0, 0, 10.f));
+					}
+					else { At = B->GetActorLocation(); Eye = At - Side * 700.f; }
+					// Trees, rocks and terrain in the way: hide them for the picture (shown again at the end).
+					{
+						FCollisionQueryParams Q(TEXT("T27Eye"), true, B); Q.AddIgnoredActor(this);
+						for (int32 K = 0; K < 8; ++K)
+						{
+							FHitResult H;
+							if (!GetWorld()->LineTraceSingleByChannel(H, Eye, At, ECC_Visibility, Q) || !H.GetComponent()) break;
+							UPrimitiveComponent* HC = H.GetComponent();
+							HC->SetVisibility(false); Hidden->Add(HC); Q.AddIgnoredComponent(HC);
+						}
+					}
 					C->SetActorLocation(Eye); C->SetActorRotation((At - Eye).Rotation());
 				}
 			}
 			else if (PC->GetViewTarget() != this) { PC->SetViewTarget(this); }
 			static int32 Taken = 0; if (In < 0.01f) { Taken = 0; }
-			const TCHAR* Tag = Mode == 0 ? TEXT("hip_game") : TEXT("hip_close");
-			if (In > 1.f && !(Taken & 1) && Lift > 9.5f) { Taken |= 1; Shot(FString::Printf(TEXT("%s_lifted"), Tag)); UE_LOG(LogCrystal, Log, TEXT("T071   %s: %s lifted %.1f voxels"), Tag, *Which.ToString(), Lift); }
-			if (In > 1.f && (Taken & 1) && !(Taken & 2) && Lift < 1.f) { Taken |= 2; Shot(FString::Printf(TEXT("%s_planted"), Tag)); }
-			return Taken == 3 || In > 12.f; }; };
-		T->Steps.Add(HipShot(0));
-		T->Steps.Add(HipShot(1));
+			if (In > 1.f && !(Taken & 1) && V > Hi) { Taken |= 1; Shot(Tag + TEXT("_extreme")); UE_LOG(LogCrystal, Log, TEXT("T071   %s: %s at %.1f %s"), *Tag, *Joint.ToString(), V, bShift ? TEXT("voxels") : TEXT("deg")); }
+			if (In > 1.f && (Taken & 1) && !(Taken & 2) && V < Lo) { Taken |= 2; Shot(Tag + TEXT("_neutral")); }
+			if (In > 20.f) { UE_LOG(LogCrystal, Log, TEXT("T071   %s: gave up (%d)"), *Tag, Taken); }
+			return Taken == 3 || In > 20.f; }; };
+		T->Steps.Add(JointShot(TEXT("HipBL"), true, 9.5f, 1.f, 0, TEXT("hip_game")));
+		T->Steps.Add(JointShot(TEXT("HipBL"), true, 9.5f, 1.f, 1, TEXT("hip_close")));
+		T->Steps.Add(JointShot(TEXT("Head"), true, 8.5f, 1.f, 0, TEXT("head_game")));
+		T->Steps.Add(JointShot(TEXT("Head"), true, 8.5f, 1.f, 1, TEXT("head_close")));
+		T->Steps.Add(JointShot(TEXT("KneeFR"), false, 24.f, 3.f, 0, TEXT("knee_game")));
+		T->Steps.Add(JointShot(TEXT("KneeFR"), false, 24.f, 3.f, 1, TEXT("knee_close")));
+		T->Steps.Add([Hidden](float) { for (const TWeakObjectPtr<UPrimitiveComponent>& HC : *Hidden) { if (HC.IsValid()) { HC->SetVisibility(true); } } Hidden->Reset(); return true; });
 		T->Steps.Add([this, Cam](float) { if (APlayerController* PC = Cast<APlayerController>(GetController())) { PC->SetViewTarget(this); } return true; });
 		T->Steps.Add([this, Boss, Rec](float In) { Health = MaxHealth; Rec(); if (ACMCrystalSnapper* B = Boss->Get()) { if (FVector::Dist2D(GetActorLocation(), B->GetActorLocation()) > 700.f) { const FVector To = B->GetActorLocation() + FRotator(0, B->GetFacingYawForTest(), 0).Vector() * 450.f; SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics); } }
 			if (In < 0.01f) { if (ACMPlayerController* PC = Cast<ACMPlayerController>(GetController())) { PC->CMPerf(4.f, TEXT("snapper_joints")); } }

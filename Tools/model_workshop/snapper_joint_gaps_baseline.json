@@ -1,98 +1,60 @@
 [
  {
-  "joint": "HipBL",
-  "parent": "Body",
-  "worstGap": 10.7,
-  "openCells": 848,
-  "pose": "largest shift",
-  "deg": 0.7,
-  "shift": 11.12,
-  "at": [
-   -1.9,
-   6.2,
-   -6.5
-  ],
-  "sides": [
-   5.8,
-   9.6
-  ],
-  "R": 27
- },
- {
-  "joint": "HipBR",
-  "parent": "Body",
-  "worstGap": 10.7,
-  "openCells": 1624,
-  "pose": "largest shift",
-  "deg": 8.5,
-  "shift": 12.1,
-  "at": [
-   12.5,
-   12.8,
-   -10.5
-  ],
-  "sides": [
-   5.8,
-   5.9
-  ],
-  "R": 30
- },
- {
   "joint": "HipFL",
   "parent": "Body",
-  "worstGap": 9.2,
-  "openCells": 1165,
-  "pose": "-y turn",
-  "deg": 75,
+  "worstGap": 9,
+  "openCells": 531,
+  "pose": "-x turn",
+  "deg": 64.7,
   "shift": 0,
   "at": [
-   8.9,
-   -16.3,
-   -13.5
+   7.9,
+   -10.3,
+   -15.5
   ],
   "sides": [
    5.1,
-   6.7
+   5
   ],
-  "R": 29
+  "R": 31
  },
  {
   "joint": "HipFR",
   "parent": "Body",
-  "worstGap": 9,
-  "openCells": 1628,
-  "pose": "largest shift",
-  "deg": 0.3,
-  "shift": 11.12,
+  "worstGap": 7.5,
+  "openCells": 274,
+  "pose": "+x turn",
+  "deg": 68.9,
+  "shift": 0,
   "at": [
-   -6,
-   -1,
-   -6.5
+   13,
+   5,
+   -13.5
   ],
   "sides": [
-   5,
-   5
+   4.2,
+   5.2
   ],
-  "R": 29
+  "R": 30
  },
  {
-  "joint": "Head",
-  "parent": "Neck4",
-  "worstGap": 7.2,
-  "openCells": 1497,
-  "pose": "largest shift",
-  "deg": 0,
-  "shift": 10,
+  "joint": "HipBL",
+  "parent": "Body",
+  "worstGap": 6.2,
+  "openCells": 261,
+  "pose": "-y turn",
+  "deg": 27.1,
+  "shift": 3.42,
   "at": [
-   3.5,
-   -15,
-   13.9
+   -13.9,
+   -9.8,
+   -10.5
   ],
   "sides": [
-   4.1,
-   7
+   4,
+   3.6
   ],
-  "R": 25
+  "R": 27
  },
  {
   "joint": "KneeBL",
@@ -112,6 +74,25 @@
    3.6
   ],
   "R": 24
+ },
+ {
+  "joint": "HipBR",
+  "parent": "Body",
+  "worstGap": 6.2,
+  "openCells": 299,
+  "pose": "largest shift",
+  "deg": 8.5,
+  "shift": 12.1,
+  "at": [
+   -5.5,
+   3.8,
+   -14.5
+  ],
+  "sides": [
+   3.6,
+   3.7
+  ],
+  "R": 31
  },
  {
   "joint": "KneeBR",
@@ -150,6 +131,25 @@
    3.2
   ],
   "R": 16
+ },
+ {
+  "joint": "Head",
+  "parent": "Neck4",
+  "worstGap": 5,
+  "openCells": 86,
+  "pose": "largest shift",
+  "deg": 0,
+  "shift": 10,
+  "at": [
+   29.5,
+   -8,
+   -4.1
+  ],
+  "sides": [
+   3,
+   3.3
+  ],
+  "R": 34
  },
  {
   "joint": "KneeFL",
@@ -231,7 +231,7 @@
   "joint": "Neck1",
   "parent": "Body",
   "worstGap": 3,
-  "openCells": 296,
+  "openCells": 280,
   "pose": "-y turn",
   "deg": 8.8,
   "shift": 0,
@@ -269,17 +269,17 @@
   "joint": "Tail1",
   "parent": "Body",
   "worstGap": 1,
-  "openCells": 57,
+  "openCells": 98,
   "pose": "+z turn",
   "deg": 4,
   "shift": 0,
   "at": [
-   -3,
-   11.3,
-   -9.2
+   -4,
+   7.3,
+   -5.2
   ],
   "sides": [
-   4.1,
+   1,
    1
   ],
   "R": 28
