@@ -1007,6 +1007,12 @@ void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActi
 		if (SleepClock >= CVarSleepAfter.GetValueOnGameThread() && OnceBase.IsNone())
 		{
 			if (NearEnemy(1200.f)) { SleepClock = 0.f; return; }
+			// Not while the puppy is playing a game with him, doing a trick or eating what he gave it.
+			if (const ACMPuppy* Pup = ACMPuppy::Get(GetWorld()))
+			{
+				const FName Act = Pup->ActivityName();
+				if (Act == TEXT("Fetch") || Act == TEXT("Chase") || Act == TEXT("TailShow") || Act == TEXT("Trick") || Act == TEXT("Eat") || Act == TEXT("Chew")) { SleepClock = 0.f; return; }
+			}
 			// Only where he can lie down clear of things; looked at again every 3 s.
 			FString Why;
 			if (!CanNapHere(&Why))

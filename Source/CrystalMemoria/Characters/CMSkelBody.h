@@ -33,6 +33,8 @@ public:
 	/** Bone (already driven by a part) also takes Frac of the spring bone Spring's sway, about the
 	 *  spring's pivot (the fringe locks ride the soft hair they sit in). Both share a parent bone. */
 	void AddSpringFollower(FName Bone, FName Spring, float Frac);
+	/** Tests: how far a spring bone is tilted off its parent right now, in degrees. */
+	float SpringTiltDegForTest(FName Bone) const;
 	/** An extra turn for a spring bone (from an animation clip); the spring sways on top of it. */
 	void SetSpringOffset(FName Bone, const FRotator& Offset);
 

@@ -66,6 +66,12 @@ void UCMSkelBody::AddSpringFollower(FName Bone, FName Spring, float Frac)
 	Followers.Add({ I, Spring, Frac });
 }
 
+float UCMSkelBody::SpringTiltDegForTest(FName Bone) const
+{
+	for (const FSpring& S : Springs) { if (S.Bone == Bone) { return FMath::RadiansToDegrees(S.Tilt.GetAngle()); } }
+	return 0.f;
+}
+
 void UCMSkelBody::SetSpringOffset(FName Bone, const FRotator& Offset)
 {
 	for (FSpring& S : Springs) { if (S.Bone == Bone) { S.Extra = Offset.Quaternion(); } }
@@ -84,9 +90,16 @@ void UCMSkelBody::StepSprings(float Dt)
 		const FVector Target = Par->GetComponentLocation() + PQ.GetUpVector() * S.Reach * GetComponentScale().Z;
 		if (!S.bInit) { S.P = Target; S.V = FVector::ZeroVector; S.bInit = true; }
 		const float W = 2.f * PI * S.Freq;
-		const FVector Acc = (Target - S.P) * W * W - S.V * 2.f * S.Damp * W;
-		S.V += Acc * Dt;
-		S.P += S.V * Dt;
+		// v0.7.8: in small steps (1/240 s). One step a frame at a low frame rate (W * Dt near 1)
+		// overshot back and forth every frame: the crown hair shook like jelly.
+		const int32 NSub = FMath::Clamp(FMath::CeilToInt(Dt * 240.f), 1, 16);
+		const float H = Dt / NSub;
+		for (int32 K = 0; K < NSub; ++K)
+		{
+			const FVector Acc = (Target - S.P) * W * W - S.V * 2.f * S.Damp * W;
+			S.V += Acc * H;
+			S.P += S.V * H;
+		}
 		// Lag in the parent's frame becomes a tilt that swings the tip toward where it trails.
 		FVector D = PQ.UnrotateVector(S.P - Target);
 		D.Z = 0.f;

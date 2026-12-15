@@ -47,7 +47,8 @@ public:
 
 	// --- ICMInteractable: "Pet", the lowest priority (the hero only offers it when nothing else is in reach) ---
 	virtual FText GetInteractVerb() const override;
-	virtual float GetInteractRange() const override { return 135.f; }
+	/** v0.7.8: it sits about 1.6 m from him when he stops, so the reach covers that (it was 1.35 m, and a player could not reach it without walking into it). */
+	virtual float GetInteractRange() const override { return 210.f; }
 	virtual FVector GetInteractPoint() const override { return GetActorLocation(); }
 	virtual bool CanInteract(const ACMHero* Hero) const override;
 	virtual void Interact(ACMHero* Hero) override;

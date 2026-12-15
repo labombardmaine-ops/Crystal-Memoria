@@ -1137,6 +1137,13 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.5f));
 		T->Steps.Add([Place](float) { Place(); return true; });
 		T->Steps.Add(Wait(0.6f));
+		// A player's own Interact: the target he finds himself (not one the test hands him), in the open,
+		// then in the Hero's House beside the bed.
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { BodyYaw = (P->GetActorLocation() - GetActorLocation()).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); } return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([this, T, Pup](float) { AActor* Tg = FindInteractTarget(); ACMPuppy* P = Pup(); FHitResult H; FCollisionQueryParams Q(NAME_None, false, this); if (P) { Q.AddIgnoredActor(P); }
+			const bool bHit = P && GetWorld()->LineTraceSingleByObjectType(H, GetActorLocation() + FVector(0, 0, 30.f), FVector(P->GetActorLocation().X, P->GetActorLocation().Y, FMath::Max(P->GetActorLocation().Z, GetActorLocation().Z) + 30.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q);
+			T->Check(Tg && Tg == P, FString::Printf(TEXT("a player's Interact finds the puppy in front of him (%s; can %d, sight blocked by %s, %s)"), Tg ? *Tg->GetName() : TEXT("nothing"), P && P->CanInteract(this) ? 1 : 0, bHit && H.GetActor() ? *H.GetActor()->GetName() : TEXT("-"), P ? *P->InteractBlockForTest(this) : TEXT("-"))); return true; });
 		// Opening and closing.
 		T->Steps.Add(Open);
 		T->Steps.Add(Wait(0.3f));
@@ -2384,6 +2391,50 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
+	}
+	else if (Which == 28)
+	{
+		// --- The crown hair (v0.7.8, Matt: "super jiggly like jello"): its spring's tilt every frame
+		// while he runs, stops dead, rolls and slashes. Worst frame-to-frame change, largest tilt, and how
+		// long it takes to settle (under 1 degree for good) after a sudden stop; game camera pictures
+		// mid-run and just after the stop. ---
+		auto Shot = [](const FString& N) { IConsoleVariable* Tg = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Test.Tag")); FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T28") / (N + TEXT("_") + (Tg ? Tg->GetString() : FString()) + TEXT(".png"))), false, false); };
+		IConsoleVariable* SleepAfter = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Sleep.After"));
+		auto Tilt = [this]() { return SkelBody ? SkelBody->SpringTiltDegForTest(TEXT("Hair")) : 0.f; };
+		struct FHairRec { float Prev = -1.f, Worst = 0.f, Most = 0.f, LastOver = 0.f; int32 N = 0; };
+		TSharedRef<FHairRec> R = MakeShared<FHairRec>();
+		auto Sample = [R, Tilt](float In) { const float A = Tilt(); if (R->Prev >= 0.f) { R->Worst = FMath::Max(R->Worst, FMath::Abs(A - R->Prev)); } R->Prev = A; R->Most = FMath::Max(R->Most, A); if (A > 1.f) { R->LastOver = In; } ++R->N; };
+		T->Steps.Add([this, SleepAfter](float) {
+			if (SleepAfter) { SleepAfter->Set(60.f, ECVF_SetByConsole); }
+			Health = MaxHealth = FMath::Max(MaxHealth, 400.f); CMGoto(38, 60); CMZoom(1);
+			BodyYaw = FRotator::NormalizeAxis(Camera->GetComponentRotation().Yaw - 90.f); BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			InputUp = InputRight = 0.f; return true; });
+		T->Steps.Add(Wait(1.5f));
+		for (int32 Rep = 0; Rep < 2; ++Rep)
+		{
+			// Run across the screen, then stop dead.
+			T->Steps.Add([this, R, Sample, Shot, Rep](float In) -> bool {
+				Health = MaxHealth; InputUp = 0.f; InputRight = Rep == 0 ? 1.f : -1.f;
+				if (In < 0.01f) { *R = FHairRec(); }
+				Sample(In);
+				static bool bShot = false; if (In < 0.01f) { bShot = false; }
+				if (Rep == 0 && !bShot && In > 1.6f) { bShot = true; Shot(TEXT("mid_run")); }
+				return In > 2.4f; });
+			T->Steps.Add([this, T, R, Rep](float) { T->Check(R->Most < 12.f, FString::Printf(TEXT("run %d: the crown tilts at most %.1f deg, worst change %.2f deg a frame (%d frames)"), Rep + 1, R->Most, R->Worst, R->N)); *R = FHairRec(); return true; });
+			T->Steps.Add([this, R, Sample, Shot, Rep](float In) -> bool {
+				InputUp = InputRight = 0.f; Sample(In);
+				static bool bShot = false; if (In < 0.01f) { bShot = false; }
+				if (Rep == 0 && !bShot && In > 0.15f) { bShot = true; Shot(TEXT("just_stopped")); }
+				return In > 2.5f; });
+			T->Steps.Add([this, T, R, Rep](float) { T->Check(R->LastOver < 0.7f, FString::Printf(TEXT("stop %d: the crown settles (under 1 deg for good) %.2f s after he stops dead; at most %.1f deg, worst change %.2f deg a frame"), Rep + 1, R->LastOver, R->Most, R->Worst)); *R = FHairRec(); return true; });
+		}
+		// Rolls and slashes.
+		T->Steps.Add([this, R, Sample](float In) -> bool {
+			Health = MaxHealth; Sample(In);
+			if (FMath::Fmod(In, 1.2f) < 0.02f) { InputUp = 1.f; OnDodge(FInputActionValue(true)); }
+			if (FMath::Fmod(In + 0.6f, 1.2f) < 0.02f) { InputUp = 0.f; OnAttackPressed(FInputActionValue(true)); OnAttackReleased(FInputActionValue(false)); }
+			return In > 4.8f; });
+		T->Steps.Add([this, T, R](float) { InputUp = 0.f; T->Check(R->Most < 12.f, FString::Printf(TEXT("rolling and slashing: the crown tilts at most %.1f deg, worst change %.2f deg a frame"), R->Most, R->Worst)); return true; });
 	}
 	else if (Which == 25)
 	{

@@ -2124,6 +2124,9 @@ int32 ACMHero::FindBinding(FName Ability) const
 	return -1;
 }
 
+static TAutoConsoleVariable<float> CVarHairFreq(TEXT("cm.Hair.Freq"), 4.f, TEXT("v0.7.8: the crown hair spring's frequency (Hz; read when the body is built; was 3.2)."));
+static TAutoConsoleVariable<float> CVarHairDamp(TEXT("cm.Hair.Damp"), 0.85f, TEXT("v0.7.8: the crown hair spring's damping (1 = no overshoot; was 0.3, a jelly wobble)."));
+static TAutoConsoleVariable<float> CVarHairMaxDeg(TEXT("cm.Hair.MaxDeg"), 7.f, TEXT("v0.7.8: the most the crown hair tilts (degrees; was 18)."));
 static TAutoConsoleVariable<int32> CVarCameraCollide(TEXT("cm.Camera.Collide"), 1, TEXT("v0.7.8: pull the camera in front of walls, cliffs and buildings that would hide the hero (0 = off)."));
 
 void ACMHero::UpdateCameraCollision(float DeltaSeconds)
@@ -2982,7 +2985,9 @@ void ACMHero::SetupSkelBody()
 	SkelBody->Bind(TEXT("LegR"), LegR); SkelBody->Bind(TEXT("ShinR"), ShinR);
 	SkelBody->Bind(TEXT("HandL"), HandL); SkelBody->Bind(TEXT("HandR"), HandR);
 	SkelBody->Bind(TEXT("FootL"), FootL); SkelBody->Bind(TEXT("FootR"), FootR);
-	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, 3.2f, 0.3f, 18.f);
+	// v0.7.8: the crown hair. It was 3.2 Hz, damping 0.3, up to 18 degrees: it wobbled like jelly
+	// for a second or more after every stop, turn and roll (Matt). Now it lags a little and settles.
+	SkelBody->AddSpring(TEXT("Hair"), Head, 70.f, CVarHairFreq.GetValueOnGameThread(), CVarHairDamp.GetValueOnGameThread(), CVarHairMaxDeg.GetValueOnGameThread());
 	SkelBody->AddSpring(TEXT("Hem"), Torso, -30.f, 3.6f, 0.35f, 16.f);
 	SkelBody->Sync();
 }
