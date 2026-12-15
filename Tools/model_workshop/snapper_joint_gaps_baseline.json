@@ -1,123 +1,85 @@
 [
  {
-  "joint": "HipFL",
+  "joint": "HipFR",
   "parent": "Body",
-  "worstGap": 9,
-  "openCells": 531,
+  "worstGap": 9.8,
+  "openCells": 253,
   "pose": "-x turn",
   "deg": 64.7,
   "shift": 0,
   "at": [
-   7.9,
-   -10.3,
-   -15.5
+   2.7,
+   9.9,
+   -14.5
   ],
   "sides": [
-   5.1,
-   5
-  ],
-  "R": 31
- },
- {
-  "joint": "HipFR",
-  "parent": "Body",
-  "worstGap": 7.5,
-  "openCells": 274,
-  "pose": "+x turn",
-  "deg": 68.9,
-  "shift": 0,
-  "at": [
-   13,
-   5,
-   -13.5
-  ],
-  "sides": [
-   4.2,
-   5.2
-  ],
-  "R": 30
- },
- {
-  "joint": "HipBL",
-  "parent": "Body",
-  "worstGap": 6.2,
-  "openCells": 261,
-  "pose": "-y turn",
-  "deg": 27.1,
-  "shift": 3.42,
-  "at": [
-   -13.9,
-   -9.8,
-   -10.5
-  ],
-  "sides": [
-   4,
-   3.6
-  ],
-  "R": 27
- },
- {
-  "joint": "KneeBL",
-  "parent": "HipBL",
-  "worstGap": 6.2,
-  "openCells": 363,
-  "pose": "-y turn",
-  "deg": 26.1,
-  "shift": 0,
-  "at": [
-   -14.1,
-   -4.6,
-   -2.8
-  ],
-  "sides": [
-   4.2,
-   3.6
+   5.4,
+   5.4
   ],
   "R": 24
  },
  {
-  "joint": "HipBR",
+  "joint": "HipFL",
   "parent": "Body",
-  "worstGap": 6.2,
-  "openCells": 299,
-  "pose": "largest shift",
-  "deg": 8.5,
-  "shift": 12.1,
+  "worstGap": 9.2,
+  "openCells": 326,
+  "pose": "+x turn",
+  "deg": 68.9,
+  "shift": 0,
   "at": [
-   -5.5,
-   3.8,
-   -14.5
+   -5.6,
+   -4.7,
+   -13.5
   ],
   "sides": [
-   3.6,
-   3.7
+   5.1,
+   5.8
   ],
-  "R": 31
+  "R": 23
+ },
+ {
+  "joint": "KneeBL",
+  "parent": "HipBL",
+  "worstGap": 5.6,
+  "openCells": 141,
+  "pose": "-y turn",
+  "deg": 26.1,
+  "shift": 0,
+  "at": [
+   -12.8,
+   -1.1,
+   -1.8
+  ],
+  "sides": [
+   3.3,
+   3.6
+  ],
+  "R": 18
  },
  {
   "joint": "KneeBR",
   "parent": "HipBR",
   "worstGap": 5.6,
-  "openCells": 359,
+  "openCells": 188,
   "pose": "-y turn",
   "deg": 29,
   "shift": 0,
   "at": [
-   -12,
-   5.3,
+   -11.7,
+   5.5,
    -2
   ],
   "sides": [
    3.3,
    3.6
   ],
-  "R": 23
+  "R": 17
  },
  {
   "joint": "FootFR",
   "parent": "KneeFR",
   "worstGap": 5.3,
-  "openCells": 39,
+  "openCells": 40,
   "pose": "largest shift",
   "deg": 16.4,
   "shift": 0,
@@ -131,6 +93,44 @@
    3.2
   ],
   "R": 16
+ },
+ {
+  "joint": "HipBL",
+  "parent": "Body",
+  "worstGap": 5.3,
+  "openCells": 248,
+  "pose": "-x turn",
+  "deg": 18.2,
+  "shift": 6.96,
+  "at": [
+   2.4,
+   -7,
+   -12.5
+  ],
+  "sides": [
+   3.3,
+   3.2
+  ],
+  "R": 21
+ },
+ {
+  "joint": "HipBR",
+  "parent": "Body",
+  "worstGap": 5,
+  "openCells": 250,
+  "pose": "+y turn",
+  "deg": 27.1,
+  "shift": 0.73,
+  "at": [
+   6.6,
+   9.8,
+   -13.5
+  ],
+  "sides": [
+   3.2,
+   3
+  ],
+  "R": 24
  },
  {
   "joint": "Head",
@@ -152,54 +152,16 @@
   "R": 34
  },
  {
-  "joint": "KneeFL",
-  "parent": "HipFL",
-  "worstGap": 4.7,
-  "openCells": 95,
-  "pose": "-x turn",
-  "deg": 29.2,
-  "shift": 0,
-  "at": [
-   10.1,
-   -6.5,
-   -1.7
-  ],
-  "sides": [
-   3,
-   2.8
-  ],
-  "R": 18
- },
- {
-  "joint": "FootBL",
-  "parent": "KneeBL",
-  "worstGap": 3.9,
-  "openCells": 46,
-  "pose": "+y turn",
-  "deg": 17.8,
-  "shift": 0,
-  "at": [
-   13.6,
-   -1.5,
-   -1.9
-  ],
-  "sides": [
-   3.2,
-   2.4
-  ],
-  "R": 18
- },
- {
   "joint": "FootBR",
   "parent": "KneeBR",
   "worstGap": 3.9,
-  "openCells": 163,
+  "openCells": 162,
   "pose": "+y turn",
   "deg": 17.4,
   "shift": 0,
   "at": [
    14,
-   1.1,
+   1,
    -2.5
   ],
   "sides": [
@@ -209,20 +171,20 @@
   "R": 19
  },
  {
-  "joint": "KneeFR",
-  "parent": "HipFR",
+  "joint": "FootBL",
+  "parent": "KneeBL",
   "worstGap": 3.5,
-  "openCells": 55,
-  "pose": "largest shift",
-  "deg": 24.7,
+  "openCells": 38,
+  "pose": "+y turn",
+  "deg": 17.8,
   "shift": 0,
   "at": [
-   -7.1,
-   10.9,
-   -2.7
+   14.4,
+   -1.1,
+   -2.9
   ],
   "sides": [
-   2.2,
+   4.2,
    2.2
   ],
   "R": 18
@@ -231,20 +193,39 @@
   "joint": "Neck1",
   "parent": "Body",
   "worstGap": 3,
-  "openCells": 280,
+  "openCells": 156,
   "pose": "-y turn",
   "deg": 8.8,
   "shift": 0,
   "at": [
    1.5,
-   4.1,
-   -23.3
+   3.6,
+   -18.6
   ],
   "sides": [
    2,
-   2.2
+   2
   ],
-  "R": 34
+  "R": 29
+ },
+ {
+  "joint": "KneeFL",
+  "parent": "HipFL",
+  "worstGap": 1.8,
+  "openCells": 18,
+  "pose": "+x turn",
+  "deg": 17.3,
+  "shift": 0,
+  "at": [
+   -8.7,
+   -7.1,
+   -0.7
+  ],
+  "sides": [
+   2,
+   1.4
+  ],
+  "R": 17
  },
  {
   "joint": "FootFL",
@@ -266,23 +247,42 @@
   "R": 16
  },
  {
+  "joint": "KneeFR",
+  "parent": "HipFR",
+  "worstGap": 1.8,
+  "openCells": 27,
+  "pose": "+y turn",
+  "deg": 30,
+  "shift": 0,
+  "at": [
+   5.4,
+   9.6,
+   -0.7
+  ],
+  "sides": [
+   2.2,
+   1.4
+  ],
+  "R": 17
+ },
+ {
   "joint": "Tail1",
   "parent": "Body",
   "worstGap": 1,
-  "openCells": 98,
+  "openCells": 76,
   "pose": "+z turn",
   "deg": 4,
   "shift": 0,
   "at": [
-   -4,
-   7.3,
-   -5.2
+   -3,
+   10.2,
+   -8.7
   ],
   "sides": [
-   1,
+   4.1,
    1
   ],
-  "R": 28
+  "R": 29
  },
  {
   "joint": "Tail2",
