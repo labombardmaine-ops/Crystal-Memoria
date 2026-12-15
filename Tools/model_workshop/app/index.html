@@ -484,7 +484,10 @@ function editUndo() {
 $('editUndo').onclick = editUndo;
 $('editJoints').onclick = () => {
   let said = '';
-  editApply('closed the joint gaps', m => { said = C.applyEdit(m, { op: 'close_joints' }); return /plugs added/.test(said) ? 1 : 0; });
+  // How far some joints slide in the game but not in any clip here (from the game's joint_gaps ranges, in voxels)
+  const GAME_TRAVEL = { 'behemoth-snapper': { HipFL: [0, 0, 12.1], HipFR: [0, 0, 11.12], HipBL: [0, 0, 11.12], HipBR: [0, 0, 12.1], Head: [10, 0, 0] } };
+  const key = Object.keys(GAME_TRAVEL).find(k => S.model && (S.cur === k || new RegExp(k.split('-').join('.*'), 'i').test(S.model.name || '')));
+  editApply('closed the joint gaps', m => { said = C.applyEdit(m, Object.assign({ op: 'close_joints' }, !m.jointTravel && key ? { travel: GAME_TRAVEL[key] } : {})); return /plugs added/.test(said) ? 1 : 0; });
   toast(/plugs added/.test(said) ? 'Joint plugs added, so the legs, neck and tail stay closed when they bend. Undo if you don\'t like it.' : /already/.test(said) ? 'This model\'s joints already have plugs.' : 'No bending joints with soft skin were found on this model.');
 };
 let editT = null;
@@ -1239,7 +1242,7 @@ Voxels (coordinates are the part's grid coordinates; color is a palette index or
  {op:"recolor", from_color, to_color, part (optional, else every part), box:[[x,y,z],[x,y,z]] (optional)}
  {op:"mirror", part, axis:"y", at (plane position, default the pivot), keep:"high"|"low"}   copy one side onto the other
  {op:"shift_voxels", part, by:[dx,dy,dz]}
- {op:"close_joints", parts (optional list; default every bending part with a soft joint, not jaws, tongues or claws)}   adds a plug of the parent's voxels around each joint so it does not crack open when it bends, and widens the soft skin there
+ {op:"close_joints", parts (optional list; default every bending part with a soft joint, not jaws, tongues or claws), travel (optional {Part: [x,y,z] voxels} of slides the game adds, like a leg lifting into the shell), force}   adds a plug of the parent's voxels around each joint, sized for how far it turns and slides, so it does not crack open, and widens the soft skin there
 Colours: {op:"set_color", index or name, rgb:[r,g,b]} changes an existing colour everywhere it is used, or adds a new one (give a new name).
 Parts: {op:"add_part", name, parent, offset, pivot, size} {op:"copy_part", from, name, mirror_y, offset, parent} {op:"remove_part", part} {op:"set_part", part, offset, pivot, scale, hidden, glow, parent, rename}
 Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel:"formula"}}} replaces a whole clip; {op:"set_track", animation, part, channel, formula, duration} changes one channel ("" removes it); {op:"rename_animation", animation, name}; {op:"delete_animation", animation}.

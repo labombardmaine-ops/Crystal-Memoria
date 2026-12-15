@@ -4,8 +4,8 @@
 
 Steps: dense texture-coloured voxelization -> solid fill -> split into rig parts -> cm-model file.
 After building, the committed file also had the Lab's "Close joint gaps" (model-core op close_joints)
-applied, which plugs each bending joint so rigid parts do not crack open in game:
-    node -e "const C=require('./Tools/model_workshop/app/model-core.js'),fs=require('fs'),f=process.argv[1],m=C.decode(JSON.parse(fs.readFileSync(f)));C.applyEdit(m,{op:'close_joints'});fs.writeFileSync(f,JSON.stringify(C.encode(m)))" <file>
+applied, which plugs each bending joint so rigid parts do not crack open in game (travel is the game's step lift and bite lunge in voxels, so plugs cover slides too):
+    node -e "const C=require('./Tools/model_workshop/app/model-core.js'),fs=require('fs'),f=process.argv[1],m=C.decode(JSON.parse(fs.readFileSync(f)));C.applyEdit(m,{op:'close_joints',travel:{HipFL:[0,0,12.1],HipFR:[0,0,11.12],HipBL:[0,0,11.12],HipBR:[0,0,12.1],Head:[10,0,0]}});fs.writeFileSync(f,JSON.stringify(C.encode(m)))" <file>
 Rig: Body (shell, root) with ShellCrystals; each leg Hip (under the shell) -> Knee -> Foot -> one
 part per claw; Tail1..Tail5; Neck1..Neck4 -> Head -> Jaw -> Tongue.
 """
