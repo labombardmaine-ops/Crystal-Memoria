@@ -72,6 +72,42 @@ def foot_zone(m, z0):
     return m & (z <= z0 + 8)
 
 
+def column(S, axis, a, b, seed, limit=1500, grow=1.5):
+    """A limb's voxels from slice a to slice b along an axis: follow its cross-section while it stands
+    apart from the trunk, then carry that outline (leaning the way the limb leans) on to b."""
+    Sa = np.moveaxis(S, axis, 0); step = 1 if b >= a else -1
+    blobs, cents, prev = {}, [], None
+    for k in range(a, b + step, step):
+        lb, n = ndimage.label(Sa[k])
+        if not n: break
+        ids = np.unique(lb[(prev if prev is not None else seed) & (lb > 0)])
+        if not len(ids): break
+        bl = np.isin(lb, ids)
+        areas = [int(v.sum()) for v in blobs.values()]
+        if bl.sum() > limit or (len(areas) >= 4 and bl.sum() > grow * max(areas)): break
+        blobs[k] = bl; prev = bl
+        cents.append((k, *np.argwhere(bl).mean(0)))
+    out = np.zeros_like(Sa)
+    for k, bl in blobs.items(): out[k] = bl
+    last = list(blobs)[-1]
+    c = np.array(cents); w = np.abs(c[:, 0] - last) <= 6
+    lean = np.polyfit(c[w, 0], c[w, 1:], 1)[0] if w.sum() >= 3 else np.zeros(2)
+    base = ndimage.binary_dilation(blobs[last], iterations=1)
+    for k in range(last + step, b + step, step):
+        sh = np.round(lean * (k - last)).astype(int)
+        out[k] = np.roll(base, tuple(sh), (0, 1)) & Sa[k]
+    out = np.moveaxis(out, 0, axis)
+    # keep only what hangs together with the start
+    lb, n = ndimage.label(out, K)
+    st = np.take(out, [a], axis); keep = np.unique(np.take(lb, [a], axis)[st])
+    return np.isin(lb, keep[keep > 0])
+
+
+def leg_column(S, dark, z0, z1):
+    """The whole leg, not just its dark scales: up from the foot to the hip line under the shell."""
+    return column(S, 2, z0, z1, dark[:, :, z0:z0 + 6].any(2))
+
+
 def segment(S, C, pal):
     """Returns (labels int16 grid, names, joints {name: (parent, [x,y,z] pivot voxel)}, extra tongue voxels)."""
     x, y, z = np.indices(S.shape)
@@ -96,6 +132,7 @@ def segment(S, C, pal):
         z0, z1 = int(z[m].min()), 32
         near = ndimage.binary_dilation(foot_zone(m, z0), K, iterations=7)
         t = tan & (z <= z0 + 4) & near & ~m
+        m = leg_column(S, m, z0, z1) & ~t          # the whole leg, not just its dark scales
         lb, n = ndimage.label(t, K); sz = ndimage.sum(t, lb, range(1, n + 1))
         comps = [lb == i + 1 for i in range(n) if sz[i] >= 30]
         for i in range(n):
@@ -137,10 +174,11 @@ def segment(S, C, pal):
 
     # ---- tail: five segments from the shell to the tip
     cuts = [60, 48, 37, 26, 14, -1]
+    tail_root = column(S & (z < 50), 0, 40, 60, (np.indices(S.shape[1:])[1] < 50) & S[40])  # where the tail runs into the shell
     prev = 'Body'
     for i in range(5):
         a, b = cuts[i + 1], cuts[i]
-        seg = S & (x > a) & (x <= b) & (lab == 0) & ((z < 50) if i == 0 else True)
+        seg = S & (x > a) & (x <= b) & (lab == 0) & (tail_root if i == 0 else True)
         rim = seg & (x >= b - 2)
         p = centre(rim if rim.any() else seg); p[0] = b + 0.5
         put(seg, f'Tail{i + 1}', prev, p); prev = f'Tail{i + 1}'
@@ -148,6 +186,9 @@ def segment(S, C, pal):
     # ---- neck, head, jaw, tongue
     region = S & (lab == 0) & (x >= 148) & (z >= 20) & (y >= 14) & (y <= 62) & ~((x < 156) & (z > 62))
     ncuts = [148, 153, 158, 163, 168]
+    stalk = column(region, 0, 168, 148, region[168], limit=1050)        # the neck stalk, not the chest around it
+    root = (x < 153) & ndimage.binary_dilation(stalk & (x < 153), np.ones((1, 5, 5)))   # a little wider where it meets the shell
+    region = region & ((x >= 168) | stalk | root)
     prev = 'Body'
     for i in range(4):
         a, b = ncuts[i], ncuts[i + 1]
@@ -182,7 +223,10 @@ def segment(S, C, pal):
     put(head, 'Head', 'Neck4', P_head)
 
     # ---- glowing crystals on the shell
-    put(cyan & (z >= 48) & (x >= 56) & (x <= 160), 'ShellCrystals', 'Body', centre(S & (z >= 48) & (x >= 56) & (x <= 160)))
+    cr = cyan & (z >= 48) & (x >= 56) & (x <= 160) & (lab == 0)
+    lb, n = ndimage.label(cr, K); sz = ndimage.sum(cr, lb, range(1, n + 1))
+    cr = np.isin(lb, 1 + np.nonzero(sz >= 60)[0])               # the crystals themselves, not cyan specks in the shell texture
+    put(cr, 'ShellCrystals', 'Body', centre(S & (z >= 48) & (x >= 56) & (x <= 160)))
     # stray crumbs cut off from their part join whichever part they touch most
     for i, n in enumerate(names):
         if n in ('ShellCrystals', 'Tongue'): continue

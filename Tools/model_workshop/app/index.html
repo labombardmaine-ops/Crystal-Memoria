@@ -414,7 +414,9 @@ function editPalette() {
 $('editColor').oninput = editPalette;
 function setEditMode(on) {
   S.editMode = on; $('editBtn').classList.toggle('on', on); $('editBar').hidden = !on;
-  if (on && !S.hlMode) $('hlBtn').click();
+  // Editing holds the model still (Highlight on); leaving Edit lets the animation play again.
+  if (on && !S.hlMode) { $('hlBtn').click(); S.hlByEdit = true; }
+  if (!on && S.hlByEdit) { S.hlByEdit = false; if (S.hlMode) $('hlBtn').click(); }
   if (on) { if (S.pinMode) setPinMode(false); editPalette(); }
 }
 $('editBtn').onclick = () => setEditMode(!S.editMode);
