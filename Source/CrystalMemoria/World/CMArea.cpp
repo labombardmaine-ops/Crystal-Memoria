@@ -1834,24 +1834,57 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					// v0.7.1: salt water gets the swelling sea sheet (ACMSea) instead of a voxel surface.
 					if (bFreshwater) { C.Water.Set(VX, VY, BaseZ - 2, Surface); }
 					// Lily pads drifting in calm fresh water away from the banks.
+					// v0.8.0 (Matt): not spread out evenly. Pads gather in loose clumps of 3 or 4 (with
+					// the odd loner), more in some stretches of water than others, and now and then a
+					// little frog sits on one.
 					if (bFreshwater && T == 'W' && Dist >= 5.f)
 					{
-						const int32 CellX = WX >> 3, CellY = WY >> 3;
-						const uint32 LH = CMHash(CellX, CellY, 7, 71);
-						if (LH % 100 < 22)
-						{
-							const int32 PCX = CellX * 8 + 2 + (int32)(LH >> 8) % 4, PCY = CellY * 8 + 2 + (int32)(LH >> 12) % 4;
-							const int32 RDX = WX - PCX, RDY = WY - PCY;
-							const int32 R2 = RDX * RDX + RDY * RDY;
-							if (R2 <= 4 && !(RDX > 0 && RDY == 0)) // a notch cut into each pad
+						constexpr int32 Cell = 28; // voxels (3.5 m): one clump at most per cell
+						const int32 CX0 = FMath::FloorToInt((float)WX / Cell), CY0 = FMath::FloorToInt((float)WY / Cell);
+						bool bSet = false;
+						for (int32 NY = CY0 - 1; NY <= CY0 + 1 && !bSet; ++NY)
+							for (int32 NX = CX0 - 1; NX <= CX0 + 1 && !bSet; ++NX)
 							{
-								const bool bFlower = (LH >> 16) % 3 == 0;
-								uint8 Col = R2 <= 1 ? CMPal::LilyPad : CMPal::LilyPadDark;
-								if (bFlower && R2 == 0) { C.Decor.Set(VX, VY, BaseZ - 1, Col); C.Decor.Set(VX, VY, BaseZ, CMPal::LilyFlowerCore); }
-								else if (bFlower && R2 == 1) { C.Decor.Set(VX, VY, BaseZ - 1, Col); C.Decor.Set(VX, VY, BaseZ, CMPal::LilyFlower); }
-								else { C.Decor.Set(VX, VY, BaseZ - 1, Col); }
+								const uint32 LH = CMHash(NX, NY, 7, 71);
+								// Patchy: a slow noise decides how lush this stretch is.
+								const float Lush = CMHash01(NX >> 2, NY >> 2, 8, 72) * 0.6f + CMHash01(NX >> 1, NY >> 1, 9, 73) * 0.4f;
+								if ((LH % 100) >= (uint32)(15.f + 55.f * Lush)) continue;
+								const bool bLoner = (LH >> 7) % 4 == 0;
+								const int32 NPads = bLoner ? 1 : 3 + (int32)((LH >> 9) % 2);
+								const int32 KX = NX * Cell + 6 + (int32)((LH >> 11) % (Cell - 12)), KY = NY * Cell + 6 + (int32)((LH >> 16) % (Cell - 12));
+								const bool bFrogClump = (LH >> 21) % 9 == 0;
+								for (int32 PI2 = 0; PI2 < NPads && !bSet; ++PI2)
+								{
+									const uint32 PH = CMHash(NX * 7 + PI2, NY * 13 - PI2, 11, 77);
+									// Pads of a clump sit close, edges almost touching; sizes vary.
+									const float Ang = PI2 * 2.1f + (PH % 628) * 0.01f;
+									const float Rad = PI2 == 0 ? 0.f : 3.2f + (PH >> 10) % 3 * 0.6f;
+									const int32 PCX = KX + FMath::RoundToInt(FMath::Cos(Ang) * Rad), PCY = KY + FMath::RoundToInt(FMath::Sin(Ang) * Rad);
+									const int32 PadR2 = PI2 == 0 ? 5 : ((PH >> 4) % 3 == 0 ? 2 : 4);
+									const int32 RDX = WX - PCX, RDY = WY - PCY;
+									const int32 R2 = RDX * RDX + RDY * RDY;
+									if (R2 > PadR2) continue;
+									// A notch cut into each pad, turned a different way on each.
+									static const int32 Notch[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+									const int32* NO = Notch[(PH >> 2) % 4];
+									if ((NO[0] != 0 && FMath::Sign(RDX) == NO[0] && RDY == 0) || (NO[1] != 0 && FMath::Sign(RDY) == NO[1] && RDX == 0)) continue;
+									bSet = true;
+									const uint8 Col = R2 <= 1 ? CMPal::LilyPad : CMPal::LilyPadDark;
+									C.Decor.Set(VX, VY, BaseZ - 1, Col);
+									const bool bFlower = !bFrogClump && PI2 == 1 && (LH >> 24) % 2 == 0;
+									const bool bFrog = bFrogClump && PI2 == 0;
+									if (bFlower && R2 == 0) { C.Decor.Set(VX, VY, BaseZ, CMPal::LilyFlowerCore); }
+									else if (bFlower && R2 == 1) { C.Decor.Set(VX, VY, BaseZ, CMPal::LilyFlower); }
+									else if (bFrog && R2 <= 1 && RDX <= 0)
+									{
+										// A little frog: a two-by-two body, a head row with two eyes on top.
+										const bool bHead = RDX == 0;
+										C.Decor.Set(VX, VY, BaseZ, bHead ? CMPal::Toad1 : CMPal::Toad0);
+										if (bHead && RDY != 0) { C.Decor.Set(VX, VY, BaseZ + 1, CMPal::EyeWhite); }
+										if (!bHead && RDY == 0) { C.Decor.Set(VX, VY, BaseZ + 1, CMPal::Toad0); }
+									}
+								}
 							}
-						}
 					}
 
 					if (T == 'W' || T == 'w')
@@ -2804,8 +2837,10 @@ namespace
 			const int32 B0 = M.Vertices.Num();
 			for (int32 K = 0; K < 4; ++K) { M.Vertices.Add(Corner(Faces[F][K])); M.Normals.Add(Normals[F]); M.Colors.Add(Col); }
 			M.UVs.Add(FVector2D(0, 0)); M.UVs.Add(FVector2D(1, 0)); M.UVs.Add(FVector2D(1, 1)); M.UVs.Add(FVector2D(0, 1));
-			// Same winding as the greedy mesher (counter-clockwise seen from outside, UE's front face).
-			M.Triangles.Append({ B0, B0 + 2, B0 + 1, B0, B0 + 3, B0 + 2 });
+			// Same winding rule as the greedy mesher (CMVoxelMesher::Build).
+			const FVector Cross = FVector::CrossProduct(M.Vertices[B0 + 1] - M.Vertices[B0], M.Vertices[B0 + 3] - M.Vertices[B0]);
+			if (FVector::DotProduct(Cross, Normals[F]) > 0.f) { M.Triangles.Append({ B0, B0 + 2, B0 + 1, B0, B0 + 3, B0 + 2 }); }
+			else { M.Triangles.Append({ B0, B0 + 1, B0 + 2, B0, B0 + 2, B0 + 3 }); }
 		}
 	}
 
