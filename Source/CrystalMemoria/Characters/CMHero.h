@@ -99,6 +99,9 @@ public:
 	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }
 	void CancelBallThrow() { BallPup.Reset(); BallThrowAt = -1.f; }
 	FVector HandLocation() const;
+	/** Midway between his two hands (v0.8.0: where he holds the puppy in PetaDog). */
+	FVector HandsMidpoint() const;
+	bool IsPettingPup(const class ACMPuppy* P) const { return P && PettingPup.Get() == P; }
 	void TurnToYaw(float InYaw);
 	/** Crystal Shards gathered from the meadow's crystal clusters. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Shards = 0;

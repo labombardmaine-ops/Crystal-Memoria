@@ -39,6 +39,9 @@ Polish for 0.8.0 (Matt's list).
 - **Signpost lanterns** sit on top of the post, above the sign.
 - **Auto lock-on reaches further:** about 18 m instead of 13 (`cm.Lock.Range`), so it picks enemies
   up earlier; how it chooses is unchanged.
+- **Pet the puppy = pick it up and snuggle:** the Pet action now has him kneel, scoop the puppy up
+  to his chest, snuggle it (it rubs its head on him and licks, hearts float up) and set it down,
+  where it gives a little hop. New PetaDog and puppy PickedUp clips; the puppy rides his hands.
 - **Ground Ring Lock:** the lock-on marker is now a gold ring on the ground round the target's feet.
   It lands wide and snaps tight when the lock changes (with a brief chevron over the head), then
   slowly turns and breathes. Replaces the corner brackets.

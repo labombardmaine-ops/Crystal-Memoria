@@ -1217,6 +1217,12 @@ FVector ACMHero::HandLocation() const
 	return HandR ? HandR->GetComponentLocation() : GetActorLocation() + GetFacing().GetSafeNormal2D() * 30.f + FVector(0, 0, 20.f);
 }
 
+FVector ACMHero::HandsMidpoint() const
+{
+	if (HandL && HandR) return (HandL->GetComponentLocation() + HandR->GetComponentLocation()) * 0.5f;
+	return HandLocation();
+}
+
 void ACMHero::TurnToYaw(float InYaw)
 {
 	BodyYaw = FRotator::NormalizeAxis(InYaw);
