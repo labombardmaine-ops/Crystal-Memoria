@@ -159,6 +159,10 @@ private:
 	int32 OptFirstRow = 0;
 	/** v0.7.8: the Controls screen shows the controller picture (true) or the full list. */
 	bool bControlsPad = true;
+	/** v0.8.0: the controller illustrations for the Controls page (0 Xbox style, 1 PlayStation style). */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> PadTex[2];
+	bool bPadTried[2] = { false, false };
+	UTexture2D* GetPadTexture(bool bPS);
 	void DrawConfirm();
 	/** Asks to confirm, then fades out and reloads the start town with the title screen open. */
 	void ReturnToTitle();

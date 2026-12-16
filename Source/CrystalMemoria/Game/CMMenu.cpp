@@ -35,6 +35,9 @@
 #include "TextureResource.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ImageUtils.h"
+#include "ImageCore.h"
 #include "Misc/Parse.h"
 #include "Misc/App.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -2346,6 +2349,28 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 	Buttons();
 }
 
+UTexture2D* UCMMenu::GetPadTexture(bool bPS)
+{
+	const int32 I = bPS ? 1 : 0;
+	if (!PadTex[I] && !bPadTried[I])
+	{
+		bPadTried[I] = true;
+		const FString Path = FPaths::ProjectContentDir() / TEXT("UI/Controllers") / (bPS ? TEXT("PadPS.png") : TEXT("PadXbox.png"));
+		FImage Img;
+		if (FPaths::FileExists(Path) && FImageUtils::LoadImage(*Path, Img))
+		{
+			Img.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+			if (UTexture2D* T = FImageUtils::CreateTexture2DFromImage(Img))
+			{
+				T->Filter = TF_Trilinear; T->SRGB = true; T->LODGroup = TEXTUREGROUP_UI; T->UpdateResource();
+				PadTex[I] = T;
+			}
+		}
+		if (!PadTex[I]) { UE_LOG(LogCrystal, Log, TEXT("Controls: no controller picture at %s, drawing the pad"), *Path); }
+	}
+	return PadTex[I];
+}
+
 void UCMMenu::DrawControllerPicture(float X, float Y, float W, float H)
 {
 	// An original, generic pad drawn from shapes in the menu's glass style, with every button
@@ -2356,49 +2381,90 @@ void UCMMenu::DrawControllerPicture(float X, float Y, float W, float H)
 	const float Px = Kit->FontPx(2.f);
 	Kit->TextCentered(bPS ? TEXT("CONTROLLER  (PlayStation-style buttons)") : TEXT("CONTROLLER  (Xbox-style buttons)"), X + W * 0.5f, Y, Px, Fade(UCMUIKit::Accent));
 	const float CX = X + W * 0.5f, CY = Y + H * 0.55f;
-	const float BW = FMath::Min(W * 0.46f, H * 1.15f), BH = BW * 0.5f;
+	float BW = 0.f;
 	auto Circle = [&](float X0, float Y0, float R, const FLinearColor& C, int32 Seg = 28)
 	{
 		TArray<FVector2D> P;
 		for (int32 I = 0; I < Seg; ++I) { const float A = I * 2.f * PI / Seg; P.Add(FVector2D(X0 + FMath::Cos(A) * R, Y0 + FMath::Sin(A) * R)); }
 		Kit->Poly(P, C);
 	};
-	// Body: two round grips under a rounded top bar.
-	const FLinearColor Shell(0.012f, 0.018f, 0.03f, 0.97f * Appear), ShellHi(0.04f, 0.06f, 0.09f, 0.97f * Appear), Edge(0.62f, 0.9f, 0.98f, 0.8f * Appear);
-	for (const float Sx : { -1.f, 1.f })
-	{
-		const FVector2D G(CX + Sx * BW * 0.31f, CY + BH * 0.5f);
-		Kit->Poly({ FVector2D(CX + Sx * BW * 0.12f, CY), FVector2D(CX + Sx * BW * 0.46f, CY), FVector2D(G.X + Sx * BW * 0.13f, G.Y), FVector2D(G.X - Sx * BW * 0.13f, G.Y) }, Shell);
-		Circle(G.X, G.Y, BW * 0.13f, Shell, 32);
-	}
-	Kit->RoundRect(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, ShellHi, Shell);
-	Kit->RoundOutline(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, Edge, 2.f * S);
-	// Shoulder buttons along the top edge.
-	Kit->RoundRect(CX - BW * 0.46f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
-	Kit->RoundRect(CX + BW * 0.22f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
-	const float Rb = 19.f * S;
-	// Where everything sits.
-	const FVector2D LStick = bPS ? FVector2D(CX - BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX - BW * 0.32f, CY - BH * 0.08f);
-	const FVector2D RStick = bPS ? FVector2D(CX + BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX + BW * 0.15f, CY + BH * 0.22f);
-	const FVector2D DPad = bPS ? FVector2D(CX - BW * 0.33f, CY - BH * 0.06f) : FVector2D(CX - BW * 0.15f, CY + BH * 0.22f);
-	const FVector2D Face(CX + BW * 0.32f, CY - BH * 0.06f);
-	const float FG = BW * 0.068f;
-	for (const FVector2D& St : { LStick, RStick })
-	{
-		Circle(St.X, St.Y, BW * 0.075f, FLinearColor(0.05f, 0.07f, 0.1f, Appear));
-		Circle(St.X, St.Y, BW * 0.055f, FLinearColor(0.09f, 0.12f, 0.17f, Appear));
-	}
-	Kit->PadButton(TEXT("DPad"), DPad.X, DPad.Y, BW * 0.07f, Appear);
-	const FVector2D FacePos[4] = { Face + FVector2D(0, FG), Face + FVector2D(FG, 0), Face + FVector2D(-FG, 0), Face + FVector2D(0, -FG) };
 	static const TCHAR* FaceNames[4] = { TEXT("A"), TEXT("B"), TEXT("X"), TEXT("Y") };
-	for (int32 I = 0; I < 4; ++I) { Kit->PadButton(FaceNames[I], FacePos[I].X, FacePos[I].Y, Rb, Appear); }
-	const FVector2D BackP(CX - BW * 0.11f, CY - BH * 0.24f), StartP(CX + BW * 0.11f, CY - BH * 0.24f);
-	Kit->PadButton(TEXT("Back"), BackP.X, BackP.Y, Rb * 0.6f, Appear);
-	Kit->PadButton(TEXT("Start"), StartP.X, StartP.Y, Rb * 0.6f, Appear);
-	const FVector2D LB(CX - BW * 0.34f, CY - BH * 0.56f), RB(CX + BW * 0.34f, CY - BH * 0.56f);
-	const FVector2D LT(CX - BW * 0.34f, CY - BH * 0.82f), RT(CX + BW * 0.34f, CY - BH * 0.82f);
-	Kit->PadButton(TEXT("LB"), LB.X, LB.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RB"), RB.X, RB.Y, Rb * 0.85f, Appear);
-	Kit->PadButton(TEXT("LT"), LT.X, LT.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RT"), RT.X, RT.Y, Rb * 0.85f, Appear);
+	FVector2D LStick, RStick, DPad, FacePos[4], BackP, StartP, LB, RB, LT, RT;
+	const float Rb = 19.f * S;
+	// v0.8.0: the controller illustration (Content/UI/Controllers, no maker logos) when it loads,
+	// with the labels pinned to its buttons; the drawn pad below is the fallback.
+	if (UTexture2D* Tex = GetPadTexture(bPS))
+	{
+		const float Aspect = Tex->GetSizeY() / FMath::Max(1.f, (float)Tex->GetSizeX());
+		BW = FMath::Min(W * 0.44f, (H - 90.f * S) / Aspect);
+		const float BH = BW * Aspect;
+		const float IX = CX - BW * 0.5f, IY = CY - BH * 0.42f;
+		// A soft pale glow so the dark shell reads on the dark glass.
+		Kit->RoundRect(IX - BW * 0.04f, IY - BH * 0.06f, BW * 1.08f, BH * 1.1f, BH * 0.3f,
+			FLinearColor(0.55f, 0.8f, 0.95f, 0.10f * Appear), FLinearColor(0.55f, 0.8f, 0.95f, 0.03f * Appear));
+		MenuDrawTexture(Kit->GetCanvas(), Tex, IX, IY, BW, BH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
+		// Button centres as fractions of the picture (measured on the 1280 px originals).
+		auto At = [&](float U, float V) { return FVector2D(IX + BW * U, IY + BH * V); };
+		if (bPS)
+		{
+			const float SX = 1.f / 1280.f, SY = 1.f / 799.f;
+			DPad = At(232 * SX, 220 * SY); LStick = At(435 * SX, 395 * SY); RStick = At(845 * SX, 395 * SY);
+			FacePos[0] = At(1047 * SX, 316 * SY); FacePos[1] = At(1139 * SX, 219 * SY); FacePos[2] = At(951 * SX, 219 * SY); FacePos[3] = At(1043 * SX, 127 * SY);
+			BackP = At(383 * SX, 97 * SY); StartP = At(908 * SX, 93 * SY);
+		}
+		else
+		{
+			const float SX = 1.f / 1280.f, SY = 1.f / 888.f;
+			DPad = At(467 * SX, 452 * SY); LStick = At(308 * SX, 243 * SY); RStick = At(809 * SX, 438 * SY);
+			FacePos[0] = At(971 * SX, 331 * SY); FacePos[1] = At(1066 * SX, 242 * SY); FacePos[2] = At(882 * SX, 242 * SY); FacePos[3] = At(971 * SX, 153 * SY);
+			BackP = At(545 * SX, 241 * SY); StartP = At(735 * SX, 241 * SY);
+		}
+		// The shoulders aren't visible from the front: pixel badges float above each corner.
+		LB = At(0.22f, -0.04f); RB = At(0.78f, -0.04f);
+		LT = At(0.12f, -0.16f); RT = At(0.88f, -0.16f);
+		Kit->PadButton(TEXT("LB"), LB.X, LB.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RB"), RB.X, RB.Y, Rb * 0.85f, Appear);
+		Kit->PadButton(TEXT("LT"), LT.X, LT.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RT"), RT.X, RT.Y, Rb * 0.85f, Appear);
+		BW *= 0.92f; // labels sit a little closer to a picture than to the drawn pad
+	}
+	else
+	{
+		BW = FMath::Min(W * 0.46f, H * 1.15f);
+		const float BH = BW * 0.5f;
+		// Body: two round grips under a rounded top bar.
+		const FLinearColor Shell(0.012f, 0.018f, 0.03f, 0.97f * Appear), ShellHi(0.04f, 0.06f, 0.09f, 0.97f * Appear), Edge(0.62f, 0.9f, 0.98f, 0.8f * Appear);
+		for (const float Sx : { -1.f, 1.f })
+		{
+			const FVector2D G(CX + Sx * BW * 0.31f, CY + BH * 0.5f);
+			Kit->Poly({ FVector2D(CX + Sx * BW * 0.12f, CY), FVector2D(CX + Sx * BW * 0.46f, CY), FVector2D(G.X + Sx * BW * 0.13f, G.Y), FVector2D(G.X - Sx * BW * 0.13f, G.Y) }, Shell);
+			Circle(G.X, G.Y, BW * 0.13f, Shell, 32);
+		}
+		Kit->RoundRect(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, ShellHi, Shell);
+		Kit->RoundOutline(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH * 0.95f, BH * 0.38f, Edge, 2.f * S);
+		// Shoulder buttons along the top edge.
+		Kit->RoundRect(CX - BW * 0.46f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
+		Kit->RoundRect(CX + BW * 0.22f, CY - BH * 0.62f, BW * 0.24f, BH * 0.12f, BH * 0.05f, Shell, Shell);
+			// Where everything sits.
+		LStick = bPS ? FVector2D(CX - BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX - BW * 0.32f, CY - BH * 0.08f);
+		RStick = bPS ? FVector2D(CX + BW * 0.17f, CY + BH * 0.22f) : FVector2D(CX + BW * 0.15f, CY + BH * 0.22f);
+		DPad = bPS ? FVector2D(CX - BW * 0.33f, CY - BH * 0.06f) : FVector2D(CX - BW * 0.15f, CY + BH * 0.22f);
+		const FVector2D Face(CX + BW * 0.32f, CY - BH * 0.06f);
+		const float FG = BW * 0.068f;
+		for (const FVector2D& St : { LStick, RStick })
+		{
+			Circle(St.X, St.Y, BW * 0.075f, FLinearColor(0.05f, 0.07f, 0.1f, Appear));
+			Circle(St.X, St.Y, BW * 0.055f, FLinearColor(0.09f, 0.12f, 0.17f, Appear));
+		}
+		Kit->PadButton(TEXT("DPad"), DPad.X, DPad.Y, BW * 0.07f, Appear);
+		FacePos[0] = Face + FVector2D(0, FG); FacePos[1] = Face + FVector2D(FG, 0); FacePos[2] = Face + FVector2D(-FG, 0); FacePos[3] = Face + FVector2D(0, -FG);
+		for (int32 I = 0; I < 4; ++I) { Kit->PadButton(FaceNames[I], FacePos[I].X, FacePos[I].Y, Rb, Appear); }
+		BackP = FVector2D(CX - BW * 0.11f, CY - BH * 0.24f); StartP = FVector2D(CX + BW * 0.11f, CY - BH * 0.24f);
+		Kit->PadButton(TEXT("Back"), BackP.X, BackP.Y, Rb * 0.6f, Appear);
+		Kit->PadButton(TEXT("Start"), StartP.X, StartP.Y, Rb * 0.6f, Appear);
+		LB = FVector2D(CX - BW * 0.34f, CY - BH * 0.56f); RB = FVector2D(CX + BW * 0.34f, CY - BH * 0.56f);
+		LT = FVector2D(CX - BW * 0.34f, CY - BH * 0.82f); RT = FVector2D(CX + BW * 0.34f, CY - BH * 0.82f);
+		Kit->PadButton(TEXT("LB"), LB.X, LB.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RB"), RB.X, RB.Y, Rb * 0.85f, Appear);
+		Kit->PadButton(TEXT("LT"), LT.X, LT.Y, Rb * 0.85f, Appear); Kit->PadButton(TEXT("RT"), RT.X, RT.Y, Rb * 0.85f, Appear);
+	}
 	// Labels: a line from each button out to its text at the side.
 	struct FLabel { FVector2D At; const TCHAR* Text; bool bRight; };
 	const TArray<FLabel> Labels = {

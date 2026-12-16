@@ -1,0 +1,4 @@
+Controller illustrations used on the Options > Controls page (loaded at runtime, not imported):
+- PadXbox.png: "xbox" by everesd_design, Pixabay (pixabay.com, image 5162428), Pixabay Content License.
+- PadPS.png: "kontroller" by ricinator, Pixabay (pixabay.com, image 2022084), Pixabay Content License.
+Both are generic drawings with no console maker logos. Resized to 1024 px wide.

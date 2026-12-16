@@ -42,6 +42,10 @@ Polish for 0.8.0 (Matt's list).
 - **Pet the puppy = pick it up and snuggle:** the Pet action now has him kneel, scoop the puppy up
   to his chest, snuggle it (it rubs its head on him and licks, hearts float up) and set it down,
   where it gives a little hop. New PetaDog and puppy PickedUp clips; the puppy rides his hands.
+- **Controls page pictures:** Options > Controls now shows a proper controller illustration (Xbox- or
+  PlayStation-style, following the Button prompts option) with every button labelled, from
+  Content/UI/Controllers (Pixabay drawings, no maker logos; credits in that folder). On keyboard and
+  mouse it opens on the full key list instead. The old drawn pad stays as a fallback.
 - **Ground Ring Lock:** the lock-on marker is now a gold ring on the ground round the target's feet.
   It lands wide and snaps tight when the lock changes (with a brief chevron over the head), then
   slowly turns and breathes. Replaces the corner brackets.
