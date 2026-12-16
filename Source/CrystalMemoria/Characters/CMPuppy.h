@@ -261,7 +261,7 @@ private:
 	// --- v0.8.0: orders, games, treats, home and taking cover (CMPuppyPlay.cpp) ---
 	EOrder Order = EOrder::Follow;
 	bool bOrderSynced = false;
-	enum class EAct : uint8 { None, Rejoin, GoHome, Eat, Trick, Chew, Fetch, Chase, TailShow, Cover, Snuggle };
+	enum class EAct : uint8 { None, Rejoin, GoHome, Eat, Trick, Chew, Fetch, Chase, TailShow, Cover, Snuggle, Swim };
 	EAct Activity = EAct::None;
 	int32 Phase = 0;
 	float ActTime = 0.f, PhaseTime = 0.f, StuckTime = 0.f;
@@ -323,4 +323,18 @@ private:
 	FVector NearestEnemyAt = FVector::ZeroVector;
 	float FidgetClock = 0.f, NextFidget = 18.f;
 	void TickReactions(ACMHero* H, float Dt);
+
+	// --- v0.8.0: a swim (Matt): back by a dock or a pond after a while away, it runs and jumps in,
+	// paddles about, climbs out and shakes off. ---
+	float AwayFromWater = 0.f, SwimCheck = 0.f, NearWaterFor = 0.f;
+	FVector SwimBank = FVector::ZeroVector, SwimEntry = FVector::ZeroVector, SwimCenter = FVector::ZeroVector;
+	float SwimSurfaceZ = 0.f, SwimBankZ = 0.f;
+	bool IsSwimming() const { return Activity == EAct::Swim && Phase >= 2 && Phase <= 3; }
+	void TickSwimUrge(ACMHero* H, float Dt);
+	bool PlanSwim(const ACMHero* H);
+	void TickSwim(ACMHero* H, float Dt);
+	void Droplets(int32 Count, float Spread);
+public:
+	/** Test helper: start a swim now if there is water close by. */
+	bool StartSwimForTest();
 };

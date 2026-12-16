@@ -285,6 +285,7 @@ void ACMPuppy::Tick(float DeltaSeconds)
 	{
 		StartActivity(EAct::Snuggle, H);
 	}
+	TickSwimUrge(H, Dt);
 	if (Activity != EAct::None || Order != EOrder::Follow) { TickActivity(H, Dt); }
 	else { Follow(H, Dt); }
 	const bool bMoving = Speed > 12.f || bHopping;
@@ -1158,6 +1159,8 @@ void ACMPuppy::Animate(float Dt)
 		Clip = S < 15.f ? ClipIdle : S < RunFrom ? ClipWalk : ClipRun;
 		// Play's chase: the fast zoomies run (above a trot).
 		if (Activity == EAct::Chase && S >= 120.f && Lib.Find(PupRig, FName(TEXT("ChaseZoom")))) { Clip = FName(TEXT("ChaseZoom")); }
+		// v0.8.0: paddling in the water.
+		if (IsSwimming() && Lib.Find(PupRig, FName(TEXT("Swim")))) { Clip = FName(TEXT("Swim")); }
 		if (const CMAnim::FClip* C = Lib.Find(PupRig, Clip); C && C->MoveSpeed > 0.f)
 		{
 			Rate = FMath::Clamp(S / (C->MoveSpeed * BodyScale), 0.5f, 3.f);

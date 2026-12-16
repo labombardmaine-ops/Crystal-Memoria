@@ -134,7 +134,7 @@ bool ACMPuppy::StepToward(const FVector& Target, float WantSpeed, float Dt, floa
 
 FName ACMPuppy::ActivityName() const
 {
-	static const TCHAR* Names[] = { TEXT("None"), TEXT("Rejoin"), TEXT("GoHome"), TEXT("Eat"), TEXT("Trick"), TEXT("Chew"), TEXT("Fetch"), TEXT("Chase"), TEXT("TailShow"), TEXT("Cover"), TEXT("Snuggle") };
+	static const TCHAR* Names[] = { TEXT("None"), TEXT("Rejoin"), TEXT("GoHome"), TEXT("Eat"), TEXT("Trick"), TEXT("Chew"), TEXT("Fetch"), TEXT("Chase"), TEXT("TailShow"), TEXT("Cover"), TEXT("Snuggle"), TEXT("Swim") };
 	return FName(Names[(int32)Activity]);
 }
 
@@ -330,7 +330,7 @@ void ACMPuppy::EndActivity(ACMHero* H, bool bRejoin)
 	TreatPending = NAME_None;
 	if (H && H->IsThrowingBallFor(this)) { H->CancelBallThrow(); }
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: %s ends"), *FName(Was == EAct::None ? TEXT("None") : Was == EAct::Fetch ? TEXT("fetch") : Was == EAct::Chase ? TEXT("chase") : Was == EAct::TailShow ? TEXT("tail-chase show")
-		: Was == EAct::Cover ? TEXT("cover") : Was == EAct::Eat ? TEXT("eating") : Was == EAct::Chew || Was == EAct::Trick ? TEXT("bone") : Was == EAct::GoHome ? TEXT("going home") : TEXT("rejoin")).ToString());
+		: Was == EAct::Swim ? TEXT("swim") : Was == EAct::Cover ? TEXT("cover") : Was == EAct::Eat ? TEXT("eating") : Was == EAct::Chew || Was == EAct::Trick ? TEXT("bone") : Was == EAct::GoHome ? TEXT("going home") : TEXT("rejoin")).ToString());
 	if (bRejoin && H && Order == EOrder::Follow)
 	{
 		Activity = EAct::Rejoin;
@@ -980,6 +980,10 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 		break;
 	}
 
+	case EAct::Swim:
+		TickSwim(H, Dt);
+		break;
+
 	case EAct::Snuggle:
 	{
 		// The Studio's clips: walk over, SnuggleIn (2.5 s), SnuggleSleep looping along his right
@@ -1282,4 +1286,231 @@ void ACMPuppy::OnTreatGiven()
 		if (HasPupClip(TEXT("ChewBone"))) { AnimOver.Play(FName(TEXT("ChewBone")), true); }
 	}
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: Give, %s"), Kind == TEXT("Food") ? TEXT("eats") : TEXT("chews its bone"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.8.0: a swim
+// ---------------------------------------------------------------------------------------------
+
+static TAutoConsoleVariable<float> CVarPupSwimAfter(TEXT("cm.Pup.SwimAfter"), 150.f,
+	TEXT("v0.8.0: seconds away from docks and ponds before the puppy goes for a swim the next time he stops by the water (0 = never)."));
+
+namespace
+{
+	bool IsOpenWater(TCHAR T) { return T == TEXT('W'); }
+}
+
+void ACMPuppy::TickSwimUrge(ACMHero* H, float Dt)
+{
+	const ACMArea* Area = GetArea();
+	const float After = CVarPupSwimAfter.GetValueOnGameThread();
+	if (!Area || !H || After <= 0.f) return;
+	SwimCheck -= Dt;
+	if (SwimCheck > 0.f) return;
+	const float Step = 0.5f;
+	SwimCheck = Step;
+	// Is he on a dock or by open water (within about 3 m)?
+	const FIntPoint T = Area->WorldToTile(HeroFeet(H));
+	const FCMTileMap& M = Area->GetMap();
+	bool bNear = M.TerrainAt(T.X, T.Y) == TEXT('K');
+	for (int32 DY = -3; DY <= 3 && !bNear; ++DY)
+		for (int32 DX = -3; DX <= 3 && !bNear; ++DX) { bNear = IsOpenWater(M.TerrainAt(T.X + DX, T.Y + DY)); }
+	if (!bNear) { AwayFromWater += Step; NearWaterFor = 0.f; return; }
+	NearWaterFor += Step;
+	// The first visit counts as after a long while too.
+	if (AwayFromWater < After && GetWorld()->GetTimeSeconds() > 20.f) { AwayFromWater = 0.f; return; }
+	if (NearWaterFor < 1.5f) return; // let him arrive
+	if (Activity != EAct::None || Order != EOrder::Follow || bFightNear || H->AsleepFor() > 0.f || H->IsInDialogue() || !HasPupClip(TEXT("Swim"))) return;
+	if (!PlanSwim(H)) { AwayFromWater = 0.f; return; }
+	AwayFromWater = 0.f;
+	StartActivity(EAct::Swim, H);
+	UE_LOG(LogCrystal, Log, TEXT("Puppy: off for a swim"));
+}
+
+bool ACMPuppy::PlanSwim(const ACMHero* H)
+{
+	const ACMArea* Area = GetArea();
+	if (!Area) return false;
+	const FCMTileMap& M = Area->GetMap();
+	const FVector Me = GetActorLocation();
+	const FIntPoint C = Area->WorldToTile(H ? HeroFeet(H) : Me);
+	// The nearest open-water tile with land (or a dock) beside it that the puppy can stand on, and
+	// a spot a little way out from it with water all round to paddle about in.
+	float Best = 1e12f;
+	bool bFound = false;
+	for (int32 DY = -7; DY <= 7; ++DY)
+		for (int32 DX = -7; DX <= 7; ++DX)
+		{
+			const FIntPoint W(C.X + DX, C.Y + DY);
+			if (!IsOpenWater(M.TerrainAt(W.X, W.Y))) continue;
+			static const int32 N4[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (int32 K = 0; K < 4; ++K)
+			{
+				const FIntPoint L(W.X + N4[K][0], W.Y + N4[K][1]);
+				const TCHAR LT = M.TerrainAt(L.X, L.Y);
+				if (IsOpenWater(LT) || LT == TEXT('w') || LT == TEXT('R') || LT == TEXT('H') || LT == TEXT('Q')) continue;
+				// Out from the bank, the way the water goes: two tiles further must still be open water.
+				const FIntPoint Out(W.X - N4[K][0] * 2, W.Y - N4[K][1] * 2);
+				if (!IsOpenWater(M.TerrainAt(Out.X, Out.Y))) continue;
+				FVector Bank = Area->TileToWorld(L);
+				float Z;
+				if (!GroundAt(Bank + FVector(0, 0, 200.f), Z)) continue;
+				Bank.Z = Z;
+				if (IsWaterAt(Bank) || IsDeepAt(Bank)) continue;
+				const float D = FVector::DistSquared2D(Bank, Me);
+				if (D >= Best) continue;
+				Best = D;
+				const FVector Edge = (Area->TileToWorld(L) + Area->TileToWorld(W)) * 0.5f;
+				SwimBank = FVector(FMath::Lerp(Bank.X, Edge.X, 0.6f), FMath::Lerp(Bank.Y, Edge.Y, 0.6f), Z); // right at the edge
+				SwimBankZ = Z;
+				SwimSurfaceZ = Area->TileToWorld(W).Z - 12.5f;
+				SwimEntry = Area->TileToWorld(W); SwimEntry.Z = SwimSurfaceZ;
+				SwimCenter = Area->TileToWorld(FIntPoint(W.X - N4[K][0], W.Y - N4[K][1])); SwimCenter.Z = SwimSurfaceZ;
+				bFound = true;
+			}
+		}
+	return bFound && Best < FMath::Square(1800.f);
+}
+
+bool ACMPuppy::StartSwimForTest()
+{
+	ACMHero* H = Hero.Get();
+	if (!H || !PlanSwim(H)) return false;
+	StartActivity(EAct::Swim, H);
+	return true;
+}
+
+void ACMPuppy::Droplets(int32 Count, float Spread)
+{
+	UCMVoxelFX* FX = UCMVoxelFX::Get(this);
+	if (!FX) return;
+	const FVector C = GetActorLocation() + FVector(0, 0, 22.f);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FCMVoxelParticle P;
+		P.Color = FMath::RandBool() ? FLinearColor(0.85f, 0.94f, 1.f) : FLinearColor(0.6f, 0.82f, 0.95f);
+		P.Size = FMath::FRandRange(2.5f, 4.5f);
+		P.Life = FMath::FRandRange(0.35f, 0.6f);
+		P.FadeStart = 0.4f;
+		P.Gravity = 900.f;
+		P.Glow = 0.25f; P.GlowDecay = 0.6f; P.MinGlow = 0.1f;
+		const float A = FMath::FRandRange(0.f, 2.f * PI);
+		const float S = FMath::FRandRange(0.5f, 1.f) * Spread;
+		P.Location = C + FVector(FMath::Cos(A) * 8.f, FMath::Sin(A) * 8.f, FMath::FRandRange(-6.f, 6.f));
+		P.Velocity = FVector(FMath::Cos(A) * S, FMath::Sin(A) * S, FMath::FRandRange(60.f, 200.f));
+		FX->Add(P);
+	}
+}
+
+void ACMPuppy::TickSwim(ACMHero* H, float Dt)
+{
+	const FVector Me = GetActorLocation();
+	auto FaceDir = [&](const FVector& D, float Rate) { if (!D.IsNearlyZero()) { Yaw = FMath::FixedTurn(Yaw, D.Rotation().Yaw, Rate * Dt); SetActorRotation(FRotator(0, Yaw, 0)); } };
+	// A fight breaks out: straight back to land.
+	if (bFightNear && Phase < 3) { Phase = Phase >= 2 ? 3 : 5; PhaseTime = 0.f; }
+	switch (Phase)
+	{
+	case 0: // run to the edge
+		if (StuckTime > 2.5f || PhaseTime > 8.f) { UE_LOG(LogCrystal, Log, TEXT("Puppy: can't reach the water, no swim")); EndActivity(H, true); return; }
+		if (StepToward(SwimBank, RunSpeed, Dt, 18.f))
+		{
+			Phase = 1; PhaseTime = 0.f;
+			if (CanMakeSound(H)) { Yip(false); }
+			if (HasPupClip(TEXT("RunandJump"))) { AnimOver.Play(FName(TEXT("RunandJump")), true); }
+		}
+		break;
+	case 1: // the leap: an arc from the edge out into the water
+	{
+		constexpr float Dur = 0.55f;
+		const float A = FMath::Clamp(PhaseTime / Dur, 0.f, 1.f);
+		FVector P = FMath::Lerp(SwimBank, SwimEntry, A);
+		P.Z = FMath::Lerp(SwimBankZ, SwimSurfaceZ - 10.f, A) + 4.f * 45.f * A * (1.f - A);
+		SetActorLocation(P);
+		FaceDir(SwimEntry - SwimBank, 900.f);
+		Speed = 300.f;
+		if (A >= 1.f)
+		{
+			Droplets(26, 140.f);
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FVector(P.X, P.Y, SwimSurfaceZ + 2.f), 14, 90.f, 4.f, 0.8f); }
+			CMSfx::PlayAt(this, TEXT("Splash"), P, 0.5f, 1.2f, 0.1f);
+			AnimOver.Stop(0.1f);
+			Phase = 2; PhaseTime = 0.f; ActTarget = FVector(FMath::FRandRange(0.f, 6.f), 0.f, 0.f);
+		}
+		break;
+	}
+	case 2: // paddle about in a lazy loop
+	case 3: // and back to the edge
+	{
+		FVector Want;
+		if (Phase == 2)
+		{
+			ActTarget.X += Dt * 0.7f;
+			const float R = 110.f;
+			Want = SwimCenter + FVector(FMath::Cos(ActTarget.X) * R, FMath::Sin(ActTarget.X * 1.3f) * R * 0.7f, 0.f);
+			if (PhaseTime > 9.f) { Phase = 3; PhaseTime = 0.f; }
+		}
+		else { Want = SwimEntry; }
+		// Keep to open water.
+		const ACMArea* Area = GetArea();
+		if (Area && !IsOpenWater(Area->GetMap().TerrainAt(Area->WorldToTile(Want).X, Area->WorldToTile(Want).Y))) { Want = SwimCenter; ActTarget.X += Dt * 2.f; }
+		const FVector To = (Want - Me) * FVector(1, 1, 0);
+		const float Dist = To.Size();
+		const float SwimSpeed = 120.f;
+		const FVector Step = Dist > 1.f ? To / Dist * FMath::Min(Dist, SwimSpeed * Dt) : FVector::ZeroVector;
+		SetActorLocation(FVector(Me.X + Step.X, Me.Y + Step.Y, SwimSurfaceZ - 10.f + FMath::Sin(ActTime * 5.f) * 1.5f));
+		FaceDir(To, 240.f);
+		Speed = SwimSpeed;
+		// A wake behind it.
+		if (FMath::Fmod(PhaseTime, 0.25f) < Dt)
+		{
+			if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->DustRing(FVector(Me.X, Me.Y, SwimSurfaceZ + 2.f), 4, 30.f, 3.f, 0.7f); }
+		}
+		if (Phase == 3 && Dist < 25.f)
+		{
+			Phase = 4; PhaseTime = 0.f;
+			Droplets(12, 80.f);
+		}
+		if (Phase == 3 && PhaseTime > 12.f) { Phase = 4; PhaseTime = 0.f; } // whatever happens, out it comes
+		break;
+	}
+	case 4: // hop out onto the bank
+	{
+		constexpr float Dur = 0.45f;
+		const float A = FMath::Clamp(PhaseTime / Dur, 0.f, 1.f);
+		FVector P = FMath::Lerp(SwimEntry, SwimBank, A);
+		P.Z = FMath::Lerp(SwimSurfaceZ - 10.f, SwimBankZ, A) + 4.f * 30.f * A * (1.f - A);
+		SetActorLocation(P);
+		FaceDir(SwimBank - SwimEntry, 900.f);
+		Speed = 200.f;
+		if (A >= 1.f)
+		{
+			// A step clear of the water, then the shake.
+			Phase = 5; PhaseTime = 0.f; Speed = 0.f;
+			const FVector Away = (SwimBank - SwimEntry).GetSafeNormal2D();
+			ActTarget = SwimBank + Away * 60.f;
+		}
+		break;
+	}
+	case 5: // a step up the bank
+		if (StepToward(ActTarget, TrotSpeed, Dt, 15.f) || PhaseTime > 1.5f || StuckTime > 0.6f)
+		{
+			Phase = 6; PhaseTime = 0.f; Speed = 0.f;
+			if (HasPupClip(TEXT("ShakeOff"))) { AnimOver.Play(FName(TEXT("ShakeOff")), true); }
+		}
+		break;
+	case 6: // shake off
+	{
+		Speed = 0.f;
+		const float Len = HasPupClip(TEXT("ShakeOff")) ? PupClipLen(TEXT("ShakeOff"), 1.6f) : 1.6f;
+		if (PhaseTime < Len * 0.85f && FMath::Fmod(PhaseTime, 0.08f) < Dt) { Droplets(6, 220.f); }
+		if (!HasPupClip(TEXT("ShakeOff"))) { BodyRoot->AddRelativeRotation(FRotator(0, 0, FMath::Sin(PhaseTime * 40.f) * 18.f)); }
+		if (PhaseTime >= Len)
+		{
+			ResetReactions();
+			React(TEXT("HappyHop"), 0.f, TEXT("swim"));
+			EndActivity(H, true);
+		}
+		break;
+	}
+	}
 }
