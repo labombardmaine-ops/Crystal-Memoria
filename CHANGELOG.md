@@ -37,6 +37,8 @@ Polish for 0.8.0 (Matt's list).
   stones in clusters. **Dirt slopes** ease in and out, and the grass beside a slope or a dirt stair
   rises to meet it in a soft bank.
 - **Signpost lanterns** sit on top of the post, above the sign.
+- **Auto lock-on reaches further:** about 18 m instead of 13 (`cm.Lock.Range`), so it picks enemies
+  up earlier; how it chooses is unchanged.
 - **HUD drop shadow** much stronger (`cm.HUD.ShadowOpacity` 0.8, offset 3.5 px, three passes).
 - **The hero's stance** is narrower again: legs turned about 5 degrees further in at the hip in Idle,
   Walk, Run and the 43 other moves that share the standing stance (feet kept flat, no sliding).
