@@ -375,7 +375,7 @@ TArray<FText> ACMNPC::GetLines() const
 	{
 		return {
 			NSLOCTEXT("CM", "Guard1", "The meadow's past this gate. It used to be safe enough for picnics."),
-			NSLOCTEXT("CM", "Guard2", "Now it's crawling. Keep your blade up, and don't let the little ones surround you."),
+			NSLOCTEXT("CM", "Guard2", "Now it's crawling. Keep your blade up, {Hero}, and don't let the little ones surround you."),
 		};
 	}
 	if (NPCRole == TEXT("Shopkeeper"))

@@ -69,6 +69,10 @@ public:
 	UPROPERTY(SaveGame) TArray<FName> WorldFlags;
 	UPROPERTY(SaveGame) float TimeOfDay = -1.f;
 	UPROPERTY(SaveGame) FDateTime SavedAt;
+	/** v0.8.0: the hero's name, typed on New Game (empty in older saves: they load as "Hiro"). */
+	UPROPERTY(SaveGame) FString HeroName;
+	/** v0.8.0: the month of birth picked on New Game, 1..12 (0 in older saves: not asked). Not used yet. */
+	UPROPERTY(SaveGame) int32 BirthMonth = 0;
 };
 
 /** Options that are not display settings (those live in GameUserSettings). */
@@ -104,6 +108,7 @@ public:
 struct FCMSlotInfo
 {
 	bool bUsed = false;
+	FString HeroName;
 	FString AreaName;
 	int32 Level = 1;
 	int32 Gold = 0;
@@ -151,6 +156,15 @@ public:
 	UPROPERTY() TSet<FName> WorldFlags;
 	/** Hour of the day, 0..24 (carried across areas and saved). */
 	UPROPERTY() float TimeOfDay = 9.f;
+	/** v0.8.0: the hero's name (New Game's name entry; saved) and month of birth (1..12, 0 unknown; saved, not used yet). */
+	UPROPERTY() FString HeroName;
+	UPROPERTY() int32 BirthMonth = 0;
+	/** The name the hero has until the player gives another. */
+	static FString DefaultHeroName() { return TEXT("Hiro"); }
+	/** The hero's name for display, from any object in a world (the default when there is no game instance). */
+	static FString HeroNameOf(const UObject* WorldContext);
+	/** "January" .. "December" for 1..12, empty otherwise. */
+	static FString MonthName(int32 Month);
 	/** File this journey was loaded from or last saved to (-1 = none). */
 	int32 CurrentSlot = -1;
 	/** Set by LoadFromSlot: the next hero appears at the saved crystal. */

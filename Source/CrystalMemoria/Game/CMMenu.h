@@ -18,7 +18,7 @@ class UTexture2D;
 class UTexture;
 class UMediaPlayer;
 
-enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp, PupWheel };
+enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp, PupWheel, NewGame };
 
 /**
  * All menus and text boxes, drawn with the glass UI kit in immediate mode: each frame a screen
@@ -43,11 +43,17 @@ public:
 
 	bool HasCheckedTitle() const { return bTitleChecked; }
 	bool IsOpen() const { return Screen != ECMScreen::None; }
-	bool IsTitle() const { return Screen == ECMScreen::Title || Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions; }
+	bool IsTitle() const { return Screen == ECMScreen::Title || Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions || Screen == ECMScreen::NewGame; }
 	UCMUIKit* GetKit() const { return Kit; }
 	FName GetFocusForTest() const { return Focus; }
 
 	void OpenTitle();
+	/** v0.8.0: Title > New Game. Asks the hero's name (on-screen letters for the gamepad, or typed),
+	 *  then the month of birth, then starts the journey (CMMenuNewGame.cpp). */
+	void BeginNewGame();
+	/** Tests: the name as typed so far, and the step (0 the name, 1 the month of birth). */
+	FString DevGetNameEntry() const { return NameEntry; }
+	int32 DevGetNameStep() const { return NameStep; }
 	void OpenPause(int32 Tab = 0);
 	void OpenSavePicker();
 	/** A shop's wares ("Item" or "Weapon"), bought with gold; ShopName titles the panel. */
@@ -146,6 +152,29 @@ private:
 	FString ShopNote;
 	float ShopNoteTime = -10.f;
 	void DrawTitleOptions();
+	// --- New Game: name and month of birth (CMMenuNewGame.cpp) ---
+	void DrawNewGame();
+	void DrawNameStep(float PX, float PY, float PW, float PH);
+	void DrawMonthStep(float PX, float PY, float PW, float PH);
+	/** Keys on the New Game screen before the usual menu handling: typing, Backspace, Enter, Esc and the pad's shortcuts. */
+	bool HandleNewGameKey(const FKey& Key, EInputEvent Event);
+	/** One on-screen key; returns true when pressed. */
+	bool NameKey(FName Id, float X, float Y, float W, float H, const FString& Label);
+	void NameType(TCHAR Ch, bool bFromGrid);
+	void NameDelete();
+	void NameSubmit();
+	void NameBackToTitle();
+	void StartJourney();
+	static constexpr int32 MaxNameLen = 10;
+	FString NameEntry;
+	int32 NameStep = 0;
+	int32 NameMonth = 0;
+	/** On-screen letters in capitals. */
+	bool bNameCaps = true;
+	/** The default name is still showing as is: the first letter typed replaces it. */
+	bool bNameFresh = true;
+	FString NameNote;
+	float NameNoteTime = -10.f;
 	void DrawPause();
 	void DrawSavePicker();
 	void DrawEquipment(float X, float Y, float W, float H);

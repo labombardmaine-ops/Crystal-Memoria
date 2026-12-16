@@ -358,6 +358,7 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		if (A == EAction::MapKey) { OpenPause(TabMap); return IsOpen(); }
 		return false;
 	}
+	if (Screen == ECMScreen::NewGame && !Confirm.bOpen && HandleNewGameKey(Key, Event)) return true;
 	if (Screen == ECMScreen::Pause && (Tab == TabEquipment || Tab == TabItems) && !Confirm.bOpen && Event == IE_Pressed)
 	{
 		// Putting a skill or item on a button: focus it and press the button (or Confirm, then the button).
@@ -744,6 +745,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	case ECMScreen::Shop: DrawShop(); break;
 	case ECMScreen::LevelUp: DrawLevelUp(); break;
 	case ECMScreen::PupWheel: DrawPupWheel(); break;
+	case ECMScreen::NewGame: DrawNewGame(); break;
 	default: break;
 	}
 	bBlockWidgets = false;
@@ -861,8 +863,7 @@ void UCMMenu::DrawTitle()
 	float BY = PY + 35.f * S;
 	if (Button(MenuTitleItems[0], BX, BY, BW, BH, TEXT("New Game")))
 	{
-		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->PlayTime = 0.f; }
-		Close();
+		BeginNewGame(); // the name and month of birth first; the journey starts after
 		return;
 	}
 	BY += BH + Gap;
@@ -1206,6 +1207,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
 		Kit->RoundOutline(X + 12.f * S, Y + 12.f * S, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
 	}
+	// v0.8.0: the hero's name over the portrait's top-left corner.
+	Kit->Text(UCMGameInstance::HeroNameOf(HUD.Get()), X + 30.f * S, Y + 28.f * S, Px3, Fade(UCMUIKit::GoldText));
 	const float LY = Y + 26.f * S + IH;
 	Kit->Text(FString::Printf(TEXT("LV %d"), Hero->Level), X + 24.f * S, LY, Kit->FontPx(4.f), Fade(UCMUIKit::GoldText));
 	const float XPFrac = Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel());
@@ -1755,7 +1758,16 @@ bool UCMMenu::SlotCard(int32 Slot, float X, float Y, float W, float H)
 	const FCMSlotInfo& Info = Slots[Slot];
 	const float Px4 = Kit->FontPx(4.f), Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
 	Kit->Icon(TEXT("Crystal"), X + 26.f * S, Y + (H - 60.f * S) * 0.5f, 5.f * S, Appear * (Info.bUsed ? 1.f : 0.4f));
-	Kit->Text(FString::Printf(TEXT("FILE %d"), Slot + 1), X + 104.f * S, Y + (H - 8.f * Px4) * 0.5f, Px4, Fade(Info.bUsed ? UCMUIKit::GoldText : UCMUIKit::TextDim));
+	if (Info.bUsed)
+	{
+		// v0.8.0: the hero's name under the file number.
+		Kit->Text(FString::Printf(TEXT("FILE %d"), Slot + 1), X + 104.f * S, Y + H * 0.5f - 8.f * Px4 - 4.f * S, Px4, Fade(UCMUIKit::GoldText));
+		Kit->Text(Info.HeroName, X + 104.f * S, Y + H * 0.5f + 8.f * S, Px3, Fade(UCMUIKit::TextColor));
+	}
+	else
+	{
+		Kit->Text(FString::Printf(TEXT("FILE %d"), Slot + 1), X + 104.f * S, Y + (H - 8.f * Px4) * 0.5f, Px4, Fade(UCMUIKit::TextDim));
+	}
 	const float TX = X + 330.f * S;
 	if (Info.bUsed)
 	{
