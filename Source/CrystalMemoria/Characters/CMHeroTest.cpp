@@ -2485,6 +2485,19 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->IsBeamOnForTest(), TEXT("then fires the crystal beam")); return true; });
 		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->BeamHitsForTest() > 0 || In > 3.5f; });
 		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->BeamHitsForTest() > 0, FString::Printf(TEXT("the beam hits him standing in it (%d)"), S ? S->BeamHitsForTest() : 0)); return true; });
+		// It does not follow: stepping well to the side of its line, the hits stop.
+		TSharedRef<int32> HitsAtDodge = MakeShared<int32>(0);
+		T->Steps.Add([this, B, FrontDir, HitsAtDodge](float In) {
+			Health = MaxHealth;
+			if (ACMCrystalSnapper* S = B())
+			{
+				const FVector Side = FrontDir->RotateAngleAxis(40.f, FVector::UpVector);
+				const FVector To = S->GetActorLocation() + Side * 1500.f;
+				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+				if (In < 0.3f) { *HitsAtDodge = S->BeamHitsForTest(); }
+			}
+			return In > 0.9f; });
+		T->Steps.Add([T, B, HitsAtDodge](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->IsBeamOnForTest() && S->BeamHitsForTest() == *HitsAtDodge, FString::Printf(TEXT("the beam holds its line: out of it he is not hit (%d -> %d)"), *HitsAtDodge, S ? S->BeamHitsForTest() : 0)); return true; });
 		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->StateNameForTest() == FName(TEXT("Walk")) || In > 6.f; });
 		// Lit crystals: hits during the charge stagger it and break the beam.
 		T->Steps.Add([this, B](float In) { Health = MaxHealth; ACMCrystalSnapper* S = B(); if (S) { S->ForceBeamForTest(); } return !S || S->StateNameForTest() == FName(TEXT("BeamCharge")) || In > 6.f; });

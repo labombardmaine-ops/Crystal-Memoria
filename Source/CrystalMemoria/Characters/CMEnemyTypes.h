@@ -238,6 +238,10 @@ protected:
 	float BeamTime() const { return bPhase3Started ? 3.0f : 2.6f; }
 	/** The beam: where it points (yaw), how far it reaches this frame, on/off fade. */
 	float BeamYaw = 0.f;
+	/** The aim locks this long before the beam fires (red: a little later); the beam then holds that line. */
+	float BeamLockLead() const { return bPhase3Started ? 0.45f : 0.6f; }
+	bool bBeamAimLocked = false;
+	float BeamAimDist = 1500.f;
 	float BeamOn = 0.f;
 	float BeamLen = 0.f;
 	FVector BeamFrom = FVector::ZeroVector, BeamTo = FVector::ZeroVector;

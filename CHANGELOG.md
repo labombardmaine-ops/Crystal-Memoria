@@ -32,8 +32,9 @@ Polish for 0.8.0 (Matt's list).
     stomps: a shockwave ring to jump.
   - **The crystal beam** replaces its charge. It plants itself, its crystals glow brighter and
     brighter and pull blue motes in out of the air, light gathers in its mouth, then it blasts a
-    huge beam of crystal energy that sweeps after you, slower than you can run. Boulders block it
-    for about a second, then shatter.
+    huge beam of crystal energy. It turns to face you while it charges, then locks its aim just
+    before it fires (a glint and a click): the beam holds that line and doesn't follow you, so
+    step out of it to dodge. Boulders block it for about a second, then shatter.
   - **Its crystals are weak points.** Lock-on picks the crystal cluster most in front of you (turn
     to pick another), marked by a turning crystal-coloured reticle. Arrows and fire aim up at it.
     Hits there fill the stagger gauge fast, and twice as fast while the crystals glow during a charge.

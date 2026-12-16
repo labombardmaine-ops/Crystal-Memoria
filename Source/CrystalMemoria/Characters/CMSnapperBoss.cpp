@@ -293,8 +293,19 @@ void ACMCrystalSnapper::TickBeamCharge(float DeltaSeconds)
 	// Planted, turning slowly to the hero; crystals brighten; motes stream in out of the air,
 	// faster and faster, then run from the crystals to a ball of light growing in its mouth.
 	GetCharacterMovement()->Velocity = FVector(0, 0, GetCharacterMovement()->Velocity.Z);
-	FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 45.f, false);
 	const float Dur = ChargeTime();
+	// It turns to the hero while it charges, then locks its aim for the last moments (a glint
+	// and a click give it away): the beam fires straight along that line and does not follow,
+	// so stepping out of it is the dodge.
+	const float LockAt = Dur - BeamLockLead();
+	if (StateTime < LockAt) { FaceYaw(DirToHero().Rotation().Yaw, DeltaSeconds, 45.f, false); }
+	else if (!bBeamAimLocked)
+	{
+		bBeamAimLocked = true;
+		BeamAimDist = Hero ? FMath::Clamp(FVector::Dist2D(Hero->GetActorLocation(), GetActorLocation()), 500.f, 3200.f) : 1500.f;
+		LightFlash = FMath::Max(LightFlash, 0.6f);
+		CMSfx::PlayAt(this, TEXT("SnapperClack"), MouthPoint(), 0.7f, 1.3f, 0.f);
+	}
 	const float P = FMath::Clamp(StateTime / Dur, 0.f, 1.f);
 	const FLinearColor Col = BeamColor();
 	const FVector Mouth = MouthPoint();
@@ -351,18 +362,12 @@ void ACMCrystalSnapper::TickBeamFire(float DeltaSeconds)
 	// On fast, off at the end.
 	const float Want = StateTime < Dur - 0.35f ? 1.f : 0.f;
 	BeamOn = FMath::FInterpConstantTo(BeamOn, Want, DeltaSeconds, Want > BeamOn ? 5.f : 3.f);
-	// It sweeps after the hero, slower than he can run (red: a little faster).
-	if (Hero && StateTime > 0.15f)
-	{
-		const float To = (Hero->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw;
-		BeamYaw = FMath::FixedTurn(BeamYaw, To, DeltaSeconds * (bPhase3Started ? 40.f : 28.f));
-	}
+	// The beam does not track: it holds the line it locked at the end of the charge.
 	FaceYaw(BeamYaw, DeltaSeconds, 400.f, false);
-	// Aim: along BeamYaw, down to the hero's chest at his distance, on into the ground beyond.
+	// Aim: along BeamYaw, down to chest height where the hero stood at the lock, on into the ground beyond.
 	const FVector Mouth = MouthPoint();
 	const FVector Dir2 = FRotator(0, BeamYaw, 0).Vector();
-	const float HeroD = Hero ? FMath::Clamp(FVector::Dist2D(Hero->GetActorLocation(), GetActorLocation()), 500.f, 3200.f) : 1500.f;
-	FVector AimAt = GetActorLocation() + Dir2 * HeroD;
+	FVector AimAt = GetActorLocation() + Dir2 * BeamAimDist;
 	AimAt.Z = FeetLocation().Z + 80.f;
 	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { AimAt.Z = FX->GroundZ(AimAt) + 80.f; }
 	const FVector Dir = (AimAt - Mouth).GetSafeNormal();

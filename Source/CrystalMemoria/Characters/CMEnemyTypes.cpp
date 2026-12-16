@@ -1250,6 +1250,7 @@ void ACMCrystalSnapper::SetState(EState S)
 	case EState::BeamCharge:
 		M->StopMovementImmediately();
 		ChargeMoteAcc = 0.f;
+		bBeamAimLocked = false;
 		UE_LOG(LogCrystal, Log, TEXT("Snapper beam charge (%s)"), bPhase3Started ? TEXT("red") : TEXT("blue"));
 		CMSfx::PlayAt(this, TEXT("SnapperRoarHalf"), GetActorLocation(), 0.55f, bPhase3Started ? 0.7f : 0.8f, 0.f);
 		ChargeSound = CMSfx::Loop(RootComponent, TEXT("MagicRing"), 0.8f, 6000.f);
@@ -1257,6 +1258,7 @@ void ACMCrystalSnapper::SetState(EState S)
 	case EState::BeamFire:
 		M->StopMovementImmediately();
 		BeamYaw = BodyYaw;
+		if (!bBeamAimLocked) { BeamAimDist = Hero ? FMath::Clamp(FVector::Dist2D(Hero->GetActorLocation(), GetActorLocation()), 500.f, 3200.f) : 1500.f; }
 		BeamOn = 0.f;
 		BeamRockTime = 0.f;
 		NextBeamHurt = 0.f;
