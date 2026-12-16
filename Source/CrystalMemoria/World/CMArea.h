@@ -94,6 +94,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Area")
 	TObjectPtr<UMaterialInterface> WaterMaterial;
 
+	/** v0.8.0: voxel material whose plants lean away from nearby characters (blade tufts, ferns, reeds, flowers). */
+	UPROPERTY(EditAnywhere, Category = "Area")
+	TObjectPtr<UMaterialInterface> SwayMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> SwayMID;
+	/** Feeds the hero's, the puppy's and the nearest creature's places to SwayMID (30 times a second). */
+	void UpdateSway();
+
 	/** Masked voxel material with a dithered "Fade" (house roofs and walls fade with it). */
 	UPROPERTY(EditAnywhere, Category = "Area")
 	TObjectPtr<UMaterialInterface> FadeMaterial;

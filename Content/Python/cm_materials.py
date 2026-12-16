@@ -14,6 +14,7 @@ import unreal
 FADE_PATH = "/Game/Voxel/M_VoxelFade"
 SLIME_PATH = "/Game/Voxel/M_VoxelSlime"
 RESIDUE_PATH = "/Game/Voxel/M_SlimeResidue"
+SWAY_PATH = "/Game/Voxel/M_VoxelSway"
 assets = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
 mel = unreal.MaterialEditingLibrary
 
@@ -217,7 +218,56 @@ def make_outline_material():
     log("created " + OUTLINE_PATH)
 
 
+SWAY_CODE = r"""
+// v0.8.0: plants lean away from up to three pushers (xyz = feet, w = reach in cm) and stir in a light breeze.
+// W (vertex alpha) is 0 at the plant's foot and 1 from about half a metre up.
+float3 Off = 0;
+float4 Ps[3] = { P0, P1, P2 };
+for (int i = 0; i < 3; ++i)
+{
+    float4 P = Ps[i];
+    float2 D = WP.xy - P.xy;
+    float L = length(D);
+    float Near = saturate(1 - L / max(P.w, 1)) * saturate(1 - abs(WP.z - P.z - 30) / 160);
+    float2 Dir = L > 1 ? D / L : float2(1, 0);
+    Off.xy += Dir * Near * Push;
+    Off.z -= Near * Push * 0.35;
+}
+float Ph = Time * 1.7 + WP.x * 0.011 + WP.y * 0.013;
+Off.xy += float2(sin(Ph), cos(Ph * 0.8)) * Breeze;
+return Off * W * W;
+"""
+
+
+def make_sway_material():
+    """M_VoxelSway: vertex-colored like M_Voxel, with a World Position Offset bend for brush-by plants."""
+    mat = fresh(SWAY_PATH)
+    mat.set_editor_property("used_with_static_lighting", False)
+    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -200)
+    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(const(mat, 0.85, -500, 0), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    c = custom(mat, SWAY_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+               ["WP", "W", "P0", "P1", "P2", "Time", "Push", "Breeze"], -400, 300)
+    wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -900, 200)
+    mel.connect_material_expressions(wp, "", c, "WP")
+    mel.connect_material_expressions(vc, "A", c, "W")
+    for i, y in ((0, 300), (1, 400), (2, 500)):
+        v = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -900, y)
+        v.set_editor_property("parameter_name", "Pusher%d" % i)
+        v.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, -10000000.0, 0.0))
+        mel.connect_material_expressions(v, "", c, "P%d" % i)
+    t = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -900, 600)
+    mel.connect_material_expressions(t, "", c, "Time")
+    mel.connect_material_expressions(scalar(mat, "Push", 16.0, -900, 700), "", c, "Push")
+    mel.connect_material_expressions(scalar(mat, "Breeze", 1.2, -900, 800), "", c, "Breeze")
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    mel.recompile_material(mat)
+    assets.save_asset(SWAY_PATH, only_if_is_dirty=False)
+    log("created " + SWAY_PATH)
+
+
 def make_all():
+    make_sway_material()
     make_fade_material()
     make_slime_material()
     make_residue_material()

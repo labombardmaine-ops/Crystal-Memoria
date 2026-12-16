@@ -65,6 +65,7 @@ namespace
 		SecDecor = 1,   // water, tall grass, flowers (no collision)
 		SecBlock = 2,   // (unused: blockers are part of the collision boxes)
 		SecWater = 3,   // translucent water surface and waterfalls (M_VoxelWater)
+		SecSway = 4,    // v0.8.0: blade tufts, ferns, reeds, cattails and tiny flowers that lean as you brush by (M_VoxelSway)
 	};
 
 
@@ -1319,8 +1320,11 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 	struct FChunkBuild
 	{
 		FIntPoint ChunkTile;            // first tile of the chunk
-		FCMVoxelGrid Solid, Decor, Block, Water;
-		FCMMeshData SolidMesh, DecorMesh, BlockMesh, WaterMesh;
+		FCMVoxelGrid Solid, Decor, Block, Water, Sway;
+		FCMMeshData SolidMesh, DecorMesh, BlockMesh, WaterMesh, SwayMesh;
+		/** v0.8.0: tiny flowers (finer than a voxel): chunk voxel position of the stem's foot, and the petal colour. */
+		struct FFlower { FIntVector V; uint8 Petal; uint8 Kind; };
+		TArray<FFlower> Flowers;
 		TArray<TArray<FVector>> CollisionBoxes; // convex boxes covering Solid + Block
 	};
 
@@ -1781,6 +1785,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 		C.Decor.Init(N, N, SZ);
 		C.Block.Init(N, N, SZ);
 		C.Water.Init(N, N, SZ);
+		C.Sway.Init(N, N, SZ);
 
 		const int32 OX = C.ChunkTile.X * TileVoxels; // world voxel offset of this chunk
 		const int32 OY = C.ChunkTile.Y * TileVoxels;
@@ -2320,7 +2325,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 							else if (R < 0.5f)
 							{
 								const int32 RH = 2 + (int32)(CMHash01(WX, WY, 7, 657) * 3.f);
-								for (int32 Z = 0; Z < RH; ++Z) { C.Decor.Set(VX, VY, Top + Z, Z == RH - 1 && R < 0.25f ? CMPal::Cattail : (R < 0.35f ? CMPal::Reed : CMPal::ReedDark)); }
+								for (int32 Z = 0; Z < RH; ++Z) { C.Sway.Set(VX, VY, Top + Z, Z == RH - 1 && R < 0.25f ? CMPal::Cattail : (R < 0.35f ? CMPal::Reed : CMPal::ReedDark)); }
 							}
 						}
 					}
@@ -2340,8 +2345,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						else if (T != 'S' && R < 0.22f)
 						{
 							const int32 H = 4 + (int32)(CMHash01(WX, WY, 11, 89) * 4.f);
-							for (int32 Z = 0; Z < H; ++Z) { C.Decor.Set(VX, VY, Top + Z, Z < H / 2 ? CMPal::ReedDark : CMPal::Reed); }
-							if (R < 0.05f) { C.Decor.Set(VX, VY, Top + H, CMPal::Cattail); C.Decor.Set(VX, VY, Top + H + 1, CMPal::Cattail); }
+							for (int32 Z = 0; Z < H; ++Z) { C.Sway.Set(VX, VY, Top + Z, Z < H / 2 ? CMPal::ReedDark : CMPal::Reed); }
+							if (R < 0.05f) { C.Sway.Set(VX, VY, Top + H, CMPal::Cattail); C.Sway.Set(VX, VY, Top + H + 1, CMPal::Cattail); }
 						}
 					}
 				}
@@ -2432,9 +2437,9 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					const float FlowerChance = T == 'g' ? 0.035f : 0.004f;
 					if (R < FlowerChance)
 					{
+						// v0.8.0 (Matt): tiny flowers, a thin stem and a little head finer than a voxel (SecSway).
 						static const uint8 Flowers[4] = { CMPal::FlowerPink, CMPal::FlowerWhite, CMPal::FlowerYellow, CMPal::FlowerBlue };
-						C.Decor.Set(VX, VY, Top, CMPal::GrassDark1);
-						C.Decor.Set(VX, VY, Top + 1, Flowers[CMHash(WX, WY, 4, 41) % 4]);
+						C.Flowers.Add({ FIntVector(VX, VY, Top), Flowers[CMHash(WX, WY, 4, 41) % 4], (uint8)(CMHash(WX, WY, 5, 43) % 4) });
 					}
 					else if (R < 0.06f)
 					{
@@ -2467,7 +2472,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
 					if ((bNearCliff && R < 0.06f) || (bFreshwater && !bNearWater && R < 0.014f)) { /* a gatherable crystal cluster (ACMShardCluster) */ }
 					else if (!bNearWater && R > 0.06f && R < 0.095f) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
-					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
+					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Sway, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
 					else
 					{
 						// v0.7.8: blade tufts where grass meets something: tall ones by the tall grass, short
@@ -2486,7 +2491,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						if ((!Tufts || Tufts->GetInt() != 0) && (bTall || (bByTall && RT < 0.7f) || (bByEdge && RT < 0.22f) || RT < 0.025f))
 						{
 							const uint32 TS = CMHash(TX, TY, 12, 157);
-							BuildBladeTuft(C.Decor, TX * TileVoxels + 1 + (int32)(TS % 6) - OX, TY * TileVoxels + 1 + (int32)((TS >> 4) % 6) - OY, SZ0, TS, bTall);
+							BuildBladeTuft(C.Sway, TX * TileVoxels + 1 + (int32)(TS % 6) - OX, TY * TileVoxels + 1 + (int32)((TS >> 4) % 6) - OY, SZ0, TS, bTall);
 						}
 					}
 					continue;
@@ -2586,6 +2591,8 @@ ACMArea::ACMArea()
 	if (Mat.Succeeded()) { VoxelMaterial = Mat.Object; }
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaterMat(TEXT("/Game/Voxel/M_VoxelWater.M_VoxelWater"));
 	if (WaterMat.Succeeded()) { WaterMaterial = WaterMat.Object; }
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SwayMat(TEXT("/Game/Voxel/M_VoxelSway.M_VoxelSway"));
+	if (SwayMat.Succeeded()) { SwayMaterial = SwayMat.Object; }
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FadeMat(TEXT("/Game/Voxel/M_VoxelFade.M_VoxelFade"));
 	if (FadeMat.Succeeded()) { FadeMaterial = FadeMat.Object; }
 
@@ -2785,17 +2792,94 @@ struct ACMArea::FStreamState
 namespace
 {
 	/** Everything about one chunk that needs no game thread. Mask: 16 x 16, false where another region owns the tile. */
+	/** An axis-aligned box into a mesh (for the tiny flowers, finer than the voxel grid). */
+	void AddBox(FCMMeshData& M, const FVector& Min, const FVector& Max, const FLinearColor& Col)
+	{
+		static const int32 Faces[6][4] = { { 0, 2, 6, 4 }, { 1, 5, 7, 3 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 1, 3, 2 }, { 4, 6, 7, 5 } };
+		static const FVector Normals[6] = { FVector(-1, 0, 0), FVector(1, 0, 0), FVector(0, -1, 0), FVector(0, 1, 0), FVector(0, 0, -1), FVector(0, 0, 1) };
+		auto Corner = [&](int32 I) { return FVector(I & 1 ? Max.X : Min.X, I & 2 ? Max.Y : Min.Y, I & 4 ? Max.Z : Min.Z); };
+		for (int32 F = 0; F < 6; ++F)
+		{
+			if (F == 4) continue; // nobody sees the underside
+			const int32 B0 = M.Vertices.Num();
+			for (int32 K = 0; K < 4; ++K) { M.Vertices.Add(Corner(Faces[F][K])); M.Normals.Add(Normals[F]); M.Colors.Add(Col); }
+			M.UVs.Add(FVector2D(0, 0)); M.UVs.Add(FVector2D(1, 0)); M.UVs.Add(FVector2D(1, 1)); M.UVs.Add(FVector2D(0, 1));
+			// Same winding as the greedy mesher (counter-clockwise seen from outside, UE's front face).
+			M.Triangles.Append({ B0, B0 + 2, B0 + 1, B0, B0 + 3, B0 + 2 });
+		}
+	}
+
+	/**
+	 * v0.8.0 (Matt): tiny flowers. A thin stem about a voxel tall and a head a third of a voxel across:
+	 * a centre with four petals (a daisy), a little cup, or a tiny cluster, so a meadow reads as
+	 * many small flowers instead of single coloured blocks.
+	 */
+	void AddTinyFlowers(FChunkBuild& B, const FVector& Origin)
+	{
+		const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+		const FLinearColor Stem = Pal[CMPal::GrassDark1], Core = Pal[CMPal::FlowerYellow], White = Pal[CMPal::FlowerWhite];
+		for (const FChunkBuild::FFlower& F : B.Flowers)
+		{
+			const uint32 H = CMHash(F.V.X, F.V.Y, F.V.Z, 977);
+			const FVector Foot = Origin + FVector((F.V.X + 0.2f + (H % 7) * 0.09f) * VoxelSize, (F.V.Y + 0.2f + ((H >> 3) % 7) * 0.09f) * VoxelSize, F.V.Z * VoxelSize);
+			const float SH = VoxelSize * (0.7f + ((H >> 6) % 5) * 0.12f); // stem height
+			const float T = 0.9f, P = 2.2f;
+			AddBox(B.SwayMesh, Foot - FVector(T * 0.5f, T * 0.5f, 0.f), Foot + FVector(T * 0.5f, T * 0.5f, SH), Stem);
+			if ((H >> 9) & 1) { AddBox(B.SwayMesh, Foot + FVector(0.f, T * 0.5f, SH * 0.35f), Foot + FVector(2.4f, T * 0.5f + 1.2f, SH * 0.35f + 0.8f), Stem); } // a leaf
+			const FVector Head = Foot + FVector(0, 0, SH);
+			const FLinearColor Pet = Pal[F.Petal];
+			const FLinearColor Mid = F.Petal == CMPal::FlowerYellow ? White : Core;
+			switch (F.Kind)
+			{
+			case 0: case 1: // a daisy: centre and four petals
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.5f, -P * 0.5f, 0.f), Head + FVector(P * 0.5f, P * 0.5f, P * 0.6f), Mid);
+				AddBox(B.SwayMesh, Head + FVector(P * 0.5f, -P * 0.5f, 0.f), Head + FVector(P * 1.4f, P * 0.5f, P * 0.45f), Pet);
+				AddBox(B.SwayMesh, Head + FVector(-P * 1.4f, -P * 0.5f, 0.f), Head + FVector(-P * 0.5f, P * 0.5f, P * 0.45f), Pet);
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.5f, P * 0.5f, 0.f), Head + FVector(P * 0.5f, P * 1.4f, P * 0.45f), Pet);
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.5f, -P * 1.4f, 0.f), Head + FVector(P * 0.5f, -P * 0.5f, P * 0.45f), Pet);
+				break;
+			case 2: // a little cup (tulip-like)
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.7f, -P * 0.7f, 0.f), Head + FVector(P * 0.7f, P * 0.7f, P * 1.3f), Pet);
+				break;
+			default: // a tiny cluster of three buds
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.9f, -P * 0.5f, 0.f), Head + FVector(0.f, P * 0.4f, P * 0.8f), Pet);
+				AddBox(B.SwayMesh, Head + FVector(0.1f, -P * 0.2f, P * 0.3f), Head + FVector(P * 0.9f, P * 0.7f, P * 1.1f), Pet);
+				AddBox(B.SwayMesh, Head + FVector(-P * 0.3f, -P * 1.1f, P * 0.2f), Head + FVector(P * 0.5f, -P * 0.3f, P * 0.9f), Pet * 0.85f);
+				break;
+			}
+		}
+	}
+
+	/**
+	 * v0.8.0: the swaying plants bend by height above the ground: the vertex colour's alpha carries
+	 * that weight (0 at the foot, 1 from about half a metre up) for M_VoxelSway's bend.
+	 */
+	void SetSwayWeights(const FCMTileMap& Map, FChunkBuild& B)
+	{
+		const float Full = VoxelSize * 4.f;
+		for (int32 I = 0; I < B.SwayMesh.Vertices.Num(); ++I)
+		{
+			const FVector& V = B.SwayMesh.Vertices[I];
+			// Nudge inward along the face so a vertex on a tile edge reads the tile its plant stands on.
+			const FVector Q = V - B.SwayMesh.Normals[I] * 0.5f;
+			const int32 TX = B.ChunkTile.X + FMath::FloorToInt(Q.X / TileSize), TY = B.ChunkTile.Y + FMath::FloorToInt(Q.Y / TileSize);
+			const float Ground = Map.HeightAt(TX, TY) * LevelVoxels * VoxelSize;
+			B.SwayMesh.Colors[I].A = FMath::Clamp((V.Z - Ground) / Full, 0.f, 1.f);
+		}
+	}
+
 	void BuildChunkData(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& B, bool bFreshwater, const TArray<bool>* Mask)
 	{
 		BuildChunkGrids(Map, Houses, B, bFreshwater);
 		if (Mask)
 		{
 			// The neighbor region builds these tiles (in its own frame); leave them empty here.
-			FCMVoxelGrid* Grids[4] = { &B.Solid, &B.Decor, &B.Block, &B.Water };
+			FCMVoxelGrid* Grids[5] = { &B.Solid, &B.Decor, &B.Block, &B.Water, &B.Sway };
 			for (int32 TY = 0; TY < ChunkTiles; ++TY)
 				for (int32 TX = 0; TX < ChunkTiles; ++TX)
 				{
 					if ((*Mask)[TY * ChunkTiles + TX]) continue;
+					B.Flowers.RemoveAll([TX, TY](const FChunkBuild::FFlower& F) { return F.V.X / TileVoxels == TX && F.V.Y / TileVoxels == TY; });
 					for (FCMVoxelGrid* G : Grids)
 					{
 						for (int32 Z = 0; Z < G->SZ; ++Z)
@@ -2811,9 +2895,12 @@ namespace
 		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh);
 		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh);
 		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh);
+		CMVoxelMesher::Build(B.Sway, VoxelSize, Origin, B.SwayMesh);
+		AddTinyFlowers(B, Origin);
+		SetSwayWeights(Map, B);
 		CollisionBoxesFor(B.Solid, B.Block, VoxelSize, Origin, B.CollisionBoxes);
 		AddRampHulls(Map, B, Origin);
-		B.Solid.Data.Empty(); B.Decor.Data.Empty(); B.Block.Data.Empty(); B.Water.Data.Empty();
+		B.Solid.Data.Empty(); B.Decor.Data.Empty(); B.Block.Data.Empty(); B.Water.Data.Empty(); B.Sway.Data.Empty(); B.Flowers.Empty();
 	}
 
 	int32 Cheb(FIntPoint A, FIntPoint B) { return FMath::Max(FMath::Abs(A.X - B.X), FMath::Abs(A.Y - B.Y)); }
@@ -2981,6 +3068,7 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 		ChunkMeshes.Add(Mesh);
 		return Mesh;
 	};
+	if (!SwayMID && SwayMaterial) { SwayMID = UMaterialInstanceDynamic::Create(SwayMaterial, this); }
 	if (S.Step == FStreamState::Sections)
 	{
 		S.Mesh = NewMesh(true);
@@ -2995,12 +3083,23 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 	}
 	else if (S.Step == FStreamState::SectionsDecor)
 	{
-		if (!B.DecorMesh.IsEmpty())
+		if (!B.DecorMesh.IsEmpty() || !B.SwayMesh.IsEmpty())
 		{
 			S.Extra[0] = NewMesh(false);
-			S.Extra[0]->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
-				B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
-			if (VoxelMaterial) { S.Extra[0]->SetMaterial(SecDecor, VoxelMaterial); }
+			if (!B.DecorMesh.IsEmpty())
+			{
+				S.Extra[0]->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
+					B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
+				if (VoxelMaterial) { S.Extra[0]->SetMaterial(SecDecor, VoxelMaterial); }
+			}
+			if (!B.SwayMesh.IsEmpty())
+			{
+				// v0.8.0: plants that lean away from the hero and the puppy as they brush by (M_VoxelSway).
+				S.Extra[0]->CreateMeshSection_LinearColor(SecSway, B.SwayMesh.Vertices, B.SwayMesh.Triangles, B.SwayMesh.Normals,
+					B.SwayMesh.UVs, B.SwayMesh.Colors, NoTangents, false);
+				UMaterialInterface* SM = SwayMID ? (UMaterialInterface*)SwayMID.Get() : VoxelMaterial.Get();
+				if (SM) { S.Extra[0]->SetMaterial(SecSway, SM); }
+			}
 		}
 		S.Step = FStreamState::SectionsWater;
 	}
@@ -3269,14 +3368,36 @@ void ACMArea::BuildGrass()
 			GrassMeshes.Add(M);
 			Grass.Add(T);
 		}
-	if (Grass.Num() && GetWorld() && GetWorld()->IsGameWorld())
+	if ((Grass.Num() || SwayMaterial) && GetWorld() && GetWorld()->IsGameWorld())
 	{
 		GetWorldTimerManager().SetTimer(GrassTimer, this, &ACMArea::UpdateGrass, 1.f / 30.f, true);
 	}
 }
 
+void ACMArea::UpdateSway()
+{
+	if (!SwayMID) return;
+	// Up to three pushers: the hero, the puppy, and the creature nearest the hero. W = reach (cm).
+	FVector4 P[3] = { FVector4(0, 0, -1e7, 0), FVector4(0, 0, -1e7, 0), FVector4(0, 0, -1e7, 0) };
+	APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (Hero) { P[0] = FVector4(Hero->GetActorLocation() - FVector(0, 0, Hero->GetSimpleCollisionHalfHeight()), 85.f); }
+	float Best = 1e12f;
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	{
+		APawn* A = *It;
+		if (A == Hero || A->IsA<ACMNPC>()) continue;
+		const FVector L = A->GetActorLocation() - FVector(0, 0, A->GetSimpleCollisionHalfHeight());
+		if (A->GetClass()->GetName().Contains(TEXT("Puppy"))) { P[1] = FVector4(L, 60.f); continue; }
+		const float D = Hero ? FVector::DistSquared(L, Hero->GetActorLocation()) : 0.f;
+		if (D < Best && (!A->IsA<ACMCombatCharacter>() || !Cast<ACMCombatCharacter>(A)->IsDead())) { Best = D; P[2] = FVector4(L, 75.f); }
+	}
+	static const FName Names[3] = { TEXT("Pusher0"), TEXT("Pusher1"), TEXT("Pusher2") };
+	for (int32 I = 0; I < 3; ++I) { SwayMID->SetVectorParameterValue(Names[I], FLinearColor(P[I].X, P[I].Y, P[I].Z, P[I].W)); }
+}
+
 void ACMArea::UpdateGrass()
 {
+	UpdateSway();
 	// Everything walking through tall grass pushes it over; it springs back afterwards.
 	const float Dt = 1.f / 30.f;
 	TArray<FVector, TInlineAllocator<32>> Pushers;
