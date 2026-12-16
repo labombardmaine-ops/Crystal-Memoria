@@ -1682,7 +1682,7 @@ void ACMCrystalSnapper::RoarEffects(float DeltaSeconds, float K, float Strength)
 	if (!FX || K <= 0.01f) return;
 	const FVector Fwd = Forward();
 	FVector Mouth = GetActorLocation() + Fwd * 300.f * BossScale + FVector(0, 0, 150.f * BossScale);
-	const float K = 0.4f + 0.6f * BossScale;
+	const float SK = 0.4f + 0.6f * BossScale;
 	if (HeadPart && JawPart) { Mouth = (HeadPart->Bounds.Origin + JawPart->Bounds.Origin) * 0.5f + Fwd * 50.f; }
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, Fwd);
 	// Lines and arcs radiate across the screen (in the plane facing the camera), like the
@@ -1701,8 +1701,8 @@ void ACMCrystalSnapper::RoarEffects(float DeltaSeconds, float K, float Strength)
 		const float A = Line / 14.f * 2.f * PI + 0.2f;
 		const FVector Dir = (SR * FMath::Cos(A) + SU * FMath::Sin(A) - View * 0.15f).GetSafeNormal();
 		FCMVoxelParticle P;
-		P.Location = Mouth + Dir * FMath::FRandRange(120.f, 200.f) * K;
-		P.Velocity = Dir * FMath::FRandRange(1700.f, 2100.f) * K;
+		P.Location = Mouth + Dir * FMath::FRandRange(120.f, 200.f) * SK;
+		P.Velocity = Dir * FMath::FRandRange(1700.f, 2100.f) * SK;
 		P.Color = FLinearColor(0.95f, 0.98f, 1.f);
 		P.Size = FMath::FRandRange(4.f, 6.f);
 		P.Life = 0.45f; P.FadeStart = 0.4f; P.Gravity = 0.f; P.Drag = 1.5f; P.Glow = 3.f; P.GlowDecay = 3.f;
@@ -1720,8 +1720,8 @@ void ACMCrystalSnapper::RoarEffects(float DeltaSeconds, float K, float Strength)
 			const FVector Dir = (SR * FMath::Cos(A) + SU * FMath::Sin(A) - View * 0.1f).GetSafeNormal();
 			{
 				FCMVoxelParticle P;
-				P.Location = Mouth + Dir * 120.f * K;
-				P.Velocity = Dir * 1300.f * K;
+				P.Location = Mouth + Dir * 120.f * SK;
+				P.Velocity = Dir * 1300.f * SK;
 				P.Color = FLinearColor(0.8f, 0.95f, 1.f);
 				P.Size = 6.f;
 				P.Life = 0.6f; P.FadeStart = 0.3f; P.Gravity = 0.f; P.Drag = 2.f; P.Glow = 2.f; P.GlowDecay = 3.f;
