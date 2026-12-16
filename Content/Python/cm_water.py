@@ -124,16 +124,24 @@ def make_water_material():
     fres.set_editor_property("exponent", 4.0)
     fres.set_editor_property("base_reflect_fraction", 0.04)
     opac_mix = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -400, 400)
-    opac_mix.set_editor_property("code", "return saturate(O + F * 0.35);")
+    # v0.8.0 voxel look: how much water lies behind this pixel (scene depth minus the surface's
+    # depth). Thin water at the banks fades out softly instead of ending in a hard line, the
+    # stepped bed shows through the shallows, and deep water reads deep.
+    opac_mix.set_editor_property("code", "float Th = max(SD - PD, 0.0); float Deep = saturate(Th / 110.0); "
+                                         "return saturate(O * (0.3 + 0.7 * Deep) + F * 0.35 * saturate(Th / 25.0));")
     opac_mix.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     ins = []
-    for name in ("O", "F"):
+    for name in ("O", "F", "SD", "PD"):
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", name)
         ins.append(ci)
     opac_mix.set_editor_property("inputs", ins)
     mel.connect_material_expressions(opac, "", opac_mix, "O")
     mel.connect_material_expressions(fres, "", opac_mix, "F")
+    sd = mel.create_material_expression(mat, unreal.MaterialExpressionSceneDepth, -700, 700)
+    pd = mel.create_material_expression(mat, unreal.MaterialExpressionPixelDepth, -700, 800)
+    mel.connect_material_expressions(sd, "", opac_mix, "SD")
+    mel.connect_material_expressions(pd, "", opac_mix, "PD")
     for node in (base, emis, opac):
         mel.connect_material_expressions(vc, "", node, "VC")
         mel.connect_material_expressions(wp, "", node, "WP")

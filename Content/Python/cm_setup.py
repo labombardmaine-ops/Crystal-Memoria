@@ -9,6 +9,8 @@ import os, sys
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from cm_water import make_water_material
 import cm_materials
+import cm_voxel_look
+import cm_crystal
 
 MAT_DIR = "/Game/Voxel"
 MAT_PATH = MAT_DIR + "/M_Voxel"
@@ -25,20 +27,6 @@ def log(msg):
     unreal.log("[CrystalMemoria setup] " + msg)
 
 
-def add_body_brightness(mat, vc, emissive_src):
-    """Emissive = emissive_src + VertexColor * BodyBrightness (subtle self-lit brighten, used by the hero)."""
-    bright = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -900, 550)
-    bright.set_editor_property("parameter_name", "BodyBrightness")
-    bright.set_editor_property("default_value", 0.0)
-    vc_bright = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -600, 500)
-    mel.connect_material_expressions(vc, "", vc_bright, "A")
-    mel.connect_material_expressions(bright, "", vc_bright, "B")
-    emissive = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -250, 350)
-    mel.connect_material_expressions(emissive_src, "", emissive, "A")
-    mel.connect_material_expressions(vc_bright, "", emissive, "B")
-    mel.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-
-
 def finish_material(mat):
     mat.set_editor_property("used_with_static_lighting", False)
     mel.recompile_material(mat)
@@ -46,49 +34,24 @@ def finish_material(mat):
 
 
 def make_voxel_material():
+    """M_Voxel, the master voxel material (v0.8.0 voxel look, see cm_voxel_look.py): vertex colour,
+    per-voxel shine / metal / glow from the mesher, cube edge highlights, detail noise, and the
+    Flash / FlashColor / BodyBrightness / GlowShape parameters the actors drive."""
     if assets.does_asset_exist(MAT_PATH):
-        # Migrate the existing graph in place. (Deleting all expressions of a material that is
-        # already loaded asserts in UE 5.9: "!IsRooted()" in DeleteAllMaterialExpressions.)
-        mat = assets.load_asset(MAT_PATH)
-        if "BodyBrightness" in [str(n) for n in mel.get_scalar_parameter_names(mat)]:
+        old = assets.load_asset(MAT_PATH)
+        if cm_voxel_look.is_current(old):
             log(MAT_PATH + " is up to date")
             return
-        vc = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR)
-        em = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-        add_body_brightness(mat, vc, em)
-        finish_material(mat)
-        log("updated " + MAT_PATH + " (added BodyBrightness)")
-        return
-
+        # Rebuilt from scratch the same way cm_materials rebuilds M_VoxelFade and M_VoxelSway.
+        # (Deleting the expressions of the loaded material asserts in UE 5.9, deleting the asset does not.)
+        if not assets.delete_asset(MAT_PATH):
+            log("could not delete the old " + MAT_PATH + "; close anything using it and run again")
+            return
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     mat = tools.create_asset("M_Voxel", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
-    log("created " + MAT_PATH)
-
-    # Base color from vertex colors.
-    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -700, -100)
-    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-
-    # Hit flash / glow: FlashColor * Flash * 4
-    flash = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -900, 250)
-    flash.set_editor_property("parameter_name", "Flash")
-    flash.set_editor_property("default_value", 0.0)
-    color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -900, 400)
-    color.set_editor_property("parameter_name", "FlashColor")
-    color.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
-    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -600, 300)
-    mel.connect_material_expressions(color, "", mul, "A")
-    mel.connect_material_expressions(flash, "", mul, "B")
-    boost = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, 300)
-    boost.set_editor_property("const_b", 4.0)
-    mel.connect_material_expressions(mul, "", boost, "A")
-
-    add_body_brightness(mat, vc, boost)
-
-    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 100)
-    rough.set_editor_property("r", 0.85)
-    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-
+    cm_voxel_look.add_voxel_surface(mat)
     finish_material(mat)
+    log("built " + MAT_PATH + " (voxel look v%g)" % cm_voxel_look.LOOK_VERSION)
 
 
 DEBRIS_PATH = MAT_DIR + "/M_VoxelDebris"
@@ -346,6 +309,7 @@ def make_title_video():
 make_voxel_material()
 make_debris_material()
 make_water_material()
+cm_crystal.make()
 cm_materials.make_all()
 make_menu_blur()
 make_audio()

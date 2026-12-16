@@ -79,6 +79,16 @@ namespace CMPal
 	 * identical entry; appends otherwise, up to 255 entries, then falls back to the nearest one.
 	 */
 	CRYSTALMEMORIA_API uint8 AddColor(const FColor& C);
+
+	/**
+	 * v0.8.0 voxel look: how a palette color's surface behaves in M_Voxel. All zero is the old
+	 * matte look, so colors not listed here (and voxel model colors) render as before.
+	 *   Shine: 0 matte (roughness 0.85) .. 1 glossy (roughness 0.1)
+	 *   Metal: 0 .. 1 metallic
+	 *   Glow:  > 0 glows in its own color, always; < 0 glows warm lamp light at night only
+	 */
+	struct FSurface { float Shine = 0.f, Metal = 0.f, Glow = 0.f; };
+	CRYSTALMEMORIA_API const FSurface& Surface(uint8 Index);
 }
 
 /** Dense 3D voxel volume of palette indices. */
@@ -127,10 +137,26 @@ struct CRYSTALMEMORIA_API FCMMeshData
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
+	/**
+	 * v0.8.0 voxel look, one entry per vertex (all four corners of a quad alike):
+	 *   UV1 = the quad's size in voxels (W, H); UVs runs 0..W, 0..H across it
+	 *   UV2 = (edge bits, glow): bit 0 the quad's -U side is an outer cube edge, 1 +U, 2 -V, 3 +V
+	 *   UV3 = (shine, metal), see CMPal::FSurface
+	 * Meshes built by hand may leave these short: PadExtras() fills them with zeros (the old look).
+	 */
+	TArray<FVector2D> UV1, UV2, UV3;
 
 	void Reset()
 	{
 		Vertices.Reset(); Triangles.Reset(); Normals.Reset(); UVs.Reset(); Colors.Reset();
+		UV1.Reset(); UV2.Reset(); UV3.Reset();
+	}
+	void PadExtras()
+	{
+		const int32 N = Vertices.Num();
+		if (UV1.Num() < N) { UV1.AddZeroed(N - UV1.Num()); }
+		if (UV2.Num() < N) { UV2.AddZeroed(N - UV2.Num()); }
+		if (UV3.Num() < N) { UV3.AddZeroed(N - UV3.Num()); }
 	}
 	bool IsEmpty() const { return Triangles.Num() == 0; }
 };

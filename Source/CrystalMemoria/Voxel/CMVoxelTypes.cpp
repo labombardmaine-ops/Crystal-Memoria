@@ -106,6 +106,60 @@ namespace CMPal
 		Lin.Add(FLinearColor::FromSRGBColor(Table.Last()));
 		return (uint8)(Table.Num() - 1);
 	}
+
+	const FSurface& Surface(uint8 Index)
+	{
+		static const TArray<FSurface> Table = []()
+		{
+			TArray<FSurface> T;
+			T.SetNum(256);
+			auto S = [&T](std::initializer_list<uint8> Ids, float Shine, float Metal, float Glow)
+			{
+				for (uint8 I : Ids) { T[I].Shine = Shine; T[I].Metal = Metal; T[I].Glow = Glow; }
+			};
+			// Glowing: crystals, fire, the sword's slash, potions, mushroom spots, dizzy stars.
+			S({ Crystal, SnapCrystal }, 0.85f, 0.f, 1.1f);
+			S({ CrystalGlow, SnapCrystalLight }, 0.85f, 0.f, 1.8f);
+			S({ FireRed }, 0.f, 0.f, 1.4f);
+			S({ FireOrange }, 0.f, 0.f, 1.9f);
+			S({ FireYellow }, 0.f, 0.f, 2.3f);
+			S({ FireCore }, 0.f, 0.f, 2.8f);
+			S({ Slash }, 0.f, 0.f, 1.5f);
+			S({ SlashCore }, 0.f, 0.f, 2.4f);
+			S({ StarYellow }, 0.f, 0.f, 1.4f);
+			S({ PotionRed, PotionBlue, PotionGreen }, 0.7f, 0.f, 0.35f);
+			S({ CapSpot }, 0.2f, 0.f, 0.3f);
+			S({ SlimeShine }, 0.9f, 0.f, 0.4f);
+			S({ Heart }, 0.5f, 0.f, 0.3f);
+			// Windows glow with warm lamp light after dark.
+			S({ WindowGlass }, 0.8f, 0.f, -1.4f);
+			// Metals.
+			S({ Steel, SteelShade }, 0.6f, 0.85f, 0.f);
+			S({ Iron }, 0.4f, 0.6f, 0.f);
+			S({ Gold, GoldDark, ChestBand }, 0.55f, 1.f, 0.f);
+			S({ Bronze }, 0.5f, 0.9f, 0.f);
+			S({ Mithril, MithrilShade }, 0.7f, 0.9f, 0.f);
+			// Glossy and wet.
+			S({ PotionGlass }, 0.85f, 0.f, 0.f);
+			S({ PotionRedDark }, 0.7f, 0.f, 0.f);
+			S({ Water0, Water1, WaterDeep, WaterShallow, WaterMid, WaterAbyss, Fall0, Fall1 }, 0.75f, 0.f, 0.f);
+			S({ Foam }, 0.3f, 0.f, 0.f);
+			S({ Slime0, Slime1, SlimeCore, SlimeCoreDark }, 0.7f, 0.f, 0.f);
+			S({ Eye, HeroEye, SlimeEye }, 0.65f, 0.f, 0.f);
+			S({ EyeWhite }, 0.4f, 0.f, 0.f);
+			S({ Marble, MarbleShade, InlayBlue }, 0.45f, 0.f, 0.f);
+			S({ BeetleShell, BeetleShellDark }, 0.5f, 0.f, 0.f);
+			S({ Ivory, Horn, Shell }, 0.3f, 0.f, 0.f);
+			S({ LilyPad, LilyPadDark, Toad0, Toad1 }, 0.35f, 0.f, 0.f);
+			S({ ToadTongue, Apple, Berry, Fish0 }, 0.45f, 0.f, 0.f);
+			S({ Soup }, 0.6f, 0.f, 0.f);
+			S({ RoofSlate0, RoofSlate1, HeroShieldFace, Black }, 0.25f, 0.f, 0.f);
+			S({ Leather, LeatherDark, HeroBoot, HeroBootLight }, 0.2f, 0.f, 0.f);
+			S({ Pebble, Cheese }, 0.15f, 0.f, 0.f);
+			return T;
+		}();
+		return Table[Index];
+	}
 }
 
 void FCMVoxelGrid::Box(int32 X0, int32 Y0, int32 Z0, int32 X1, int32 Y1, int32 Z1, uint8 V)
