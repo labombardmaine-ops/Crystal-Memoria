@@ -1379,7 +1379,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.f));
 		for (int32 R = 0; R < 3; ++R)
 		{
-			T->Steps.Add([this, T, Foe, R](float) -> bool {
+			T->Steps.Add([this, T, Foe, R, Water](float) -> bool {
 				// The R-th enemy (by distance from the arrival); stand 5 m from it.
 				TArray<ACMEnemy*> All;
 				for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead()) { All.Add(*It); } }
@@ -1398,7 +1398,8 @@ void ACMHero::CMTest071(int32 Which)
 					{
 						CMGoto(ET.X + O.X, ET.Y + O.Y);
 						const float D = FVector::Dist2D(GetActorLocation(), To);
-						if (D > 350.f && D < 720.f && FMath::Abs(GetActorLocation().Z - To.Z) < 160.f) { bPlacedOk = true; break; }
+						// Never a water tile: he would drown and be put back far from the fight.
+						if (D > 350.f && D < 720.f && FMath::Abs(GetActorLocation().Z - To.Z) < 160.f && !Water(GetActorLocation())) { bPlacedOk = true; break; }
 					}
 				}
 				*Foe = E;
