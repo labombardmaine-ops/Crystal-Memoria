@@ -15,6 +15,7 @@
 #include "Game/CMMenu.h"
 #include "Game/CMItems.h"
 #include "Combat/CMProjectile.h"
+#include "Combat/CMPickup.h"
 #include "Game/CMGameMode.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/Engine.h"
@@ -1143,6 +1144,7 @@ void ACMHero::CMTest071(int32 Which)
 			Health = MaxHealth = FMath::Max(MaxHealth, 400.f);
 			CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
 			Bones = 3; PuppyFood = 3; PuppyOrder = 0; if (GI) { GI->PupFedUntil = -1.f; }
+			PupStats = FCMPupState(); PupStats.SetNeed(ECMPupNeed::Energy, 100.f); // v0.8.0: never worn out mid-test
 			CMZoom(2); return true; });
 		T->Steps.Add(Wait(1.5f));
 		T->Steps.Add([Place](float) { Place(); return true; });
@@ -1206,7 +1208,7 @@ void ACMHero::CMTest071(int32 Which)
 		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
 			const FString Tag = Pass == 0 ? TEXT("clips") : TEXT("no clips");
-			T->Steps.Add([this, Pass, GI, Place](float) { CMClips(Pass == 0 ? 1 : 0); Bones = 3; PuppyFood = 3; if (GI) { GI->PupFedUntil = -1.f; } Place(); return true; });
+			T->Steps.Add([this, Pass, GI, Place](float) { CMClips(Pass == 0 ? 1 : 0); Bones = 3; PuppyFood = 3; if (GI) { GI->PupFedUntil = -1.f; } PupStats.SetNeed(ECMPupNeed::Energy, 100.f); Place(); return true; });
 			T->Steps.Add(Wait(0.6f));
 			// Feed.
 			T->Steps.Add(Open);
@@ -1377,7 +1379,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.f));
 		for (int32 R = 0; R < 3; ++R)
 		{
-			T->Steps.Add([this, T, Foe, R](float) -> bool {
+			T->Steps.Add([this, T, Foe, R, Water](float) -> bool {
 				// The R-th enemy (by distance from the arrival); stand 5 m from it.
 				TArray<ACMEnemy*> All;
 				for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { if (!It->IsDead()) { All.Add(*It); } }
@@ -1396,7 +1398,8 @@ void ACMHero::CMTest071(int32 Which)
 					{
 						CMGoto(ET.X + O.X, ET.Y + O.Y);
 						const float D = FVector::Dist2D(GetActorLocation(), To);
-						if (D > 350.f && D < 720.f && FMath::Abs(GetActorLocation().Z - To.Z) < 160.f) { bPlacedOk = true; break; }
+						// Never a water tile: he would drown and be put back far from the fight.
+						if (D > 350.f && D < 720.f && FMath::Abs(GetActorLocation().Z - To.Z) < 160.f && !Water(GetActorLocation())) { bPlacedOk = true; break; }
 					}
 				}
 				*Foe = E;
@@ -1439,8 +1442,10 @@ void ACMHero::CMTest071(int32 Which)
 				if (bDone && P && P->IsFightNear()) { for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It) { const float D = FVector::Dist2D(It->GetActorLocation(), GetActorLocation()); if (!It->IsDead() && D < 1500.f) { UE_LOG(LogCrystal, Log, TEXT("T071   still alive: %s at %.0f cm (hidden %d)"), *It->GetName(), D, It->IsHidden() ? 1 : 0); } } }
 				return bDone; });
 			// It waits 2 s of calm, then comes back to him.
+			// v0.8.0 (Matt): it may first bring him the coins the fight left (up to 16 s).
 			T->Steps.Add([this, Pup, Menu](float In) { if (Menu && Menu->IsOpen()) { Menu->Close(); } const ACMPuppy* P = Pup();
-				return !P || (In > 1.f && P->ActivityName() != TEXT("Cover") && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 450.f) || In > 8.f; });
+				if (P && P->IsGathering() && FMath::Fmod(In, 2.f) < 0.05f) { UE_LOG(LogCrystal, Log, TEXT("T071   gathering, %d brought so far"), P->GatheredForTest); }
+				return !P || (In > 1.f && P->ActivityName() != TEXT("Cover") && !P->IsGathering() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 450.f) || In > 24.f; });
 			T->Steps.Add([this, T, Pup, R](float) { const ACMPuppy* P = Pup(); const float D = P ? FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) : -1.f;
 				T->Check(P && P->ActivityName() != TEXT("Cover") && D < 450.f, FString::Printf(TEXT("round %d: after the fight it comes back (%.0f cm, %s) [%s]"), R, D, P ? *P->ActivityName().ToString() : TEXT("-"), P ? *P->Describe() : TEXT("-"))); return true; });
 		}
@@ -2401,6 +2406,114 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
+	}
+	else if (Which == 33)
+	{
+		// --- v0.8.0 (Matt): the puppy's needs and the character card's Puppy page. Needs wear down and
+		// come back (petting, food); worn out it goes home and Call waits for rest; the white arrows (Z / C)
+		// flip the card; Call brings it back; after a fight it gathers coins and hearts. Pictures in T33. ---
+		UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		ACMPlayerController* OPC = Cast<ACMPlayerController>(GetController());
+		auto Pup = [this]() { return ACMPuppy::Get(GetWorld()); };
+		auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T33") / FString::Printf(TEXT("%s.png"), Name)), false, false); };
+		auto Need = [this](ECMPupNeed N) { return PupStats.Need(N); };
+		TSharedRef<float> Before = MakeShared<float>(0.f);
+		TSharedRef<int32> GoldBefore = MakeShared<int32>(0), GatheredBefore = MakeShared<int32>(0);
+		auto Place = [this, Pup]() { if (ACMPuppy* P = Pup()) { P->SetActorLocation(GetActorLocation() + GetFacing().GetSafeNormal2D() * 110.f - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight())); } };
+		T->Steps.Add([this, GI, Place](float) {
+			Health = MaxHealth;
+			CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+			PuppyOrder = 0; PuppyFood = 3; if (GI) { GI->PupFedUntil = -1.f; }
+			PupStats = FCMPupState();
+			return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([Place](float) { Place(); return true; });
+		T->Steps.Add(Wait(0.8f));
+		// Ten minutes of play: each need loses its rate (it is awake and following, not resting).
+		T->Steps.Add([this, T, Pup, Need](float) {
+			ACMPuppy* P = Pup();
+			if (!P) { T->Check(false, TEXT("a puppy")); return true; }
+			const float H0 = Need(ECMPupNeed::Hunger), L0 = Need(ECMPupNeed::Love), Pl0 = Need(ECMPupNeed::Play);
+			P->SkipNeeds(this, 10.f);
+			const float DH = H0 - Need(ECMPupNeed::Hunger), DL = L0 - Need(ECMPupNeed::Love), DP = Pl0 - Need(ECMPupNeed::Play);
+			T->Check(FMath::IsNearlyEqual(DH, 12.f, 1.5f) && FMath::IsNearlyEqual(DL, 8.f, 1.5f) && FMath::IsNearlyEqual(DP, 15.f, 1.5f),
+				FString::Printf(TEXT("ten minutes: hunger -%.1f (12), love -%.1f (8), playfulness -%.1f (15)"), DH, DL, DP));
+			return true; });
+		// Petting fills Love, food fills Hunger.
+		T->Steps.Add([this, Pup, Before](float) { PupStats.SetNeed(ECMPupNeed::Love, 30.f); *Before = 30.f; if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Pet); } return true; });
+		T->Steps.Add([Need](float In) { return Need(ECMPupNeed::Love) >= 30.f + CMPup::PetLove - 1.f || In > 6.f; }); // he may walk over first
+		T->Steps.Add([T, Need](float) { T->Check(Need(ECMPupNeed::Love) >= 30.f + CMPup::PetLove - 1.f, FString::Printf(TEXT("a pet: Love 30 -> %.0f"), Need(ECMPupNeed::Love))); return true; });
+		T->Steps.Add([this](float In) { return (!IsPettingPup(ACMPuppy::Get(GetWorld())) && In > 1.f) || In > 8.f; });
+		T->Steps.Add([this, Pup](float) { PupStats.SetNeed(ECMPupNeed::Hunger, 20.f); if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Feed); } return true; });
+		T->Steps.Add([Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() != TEXT("Eat")) || In > 14.f; });
+		T->Steps.Add([T, Need](float) { T->Check(Need(ECMPupNeed::Hunger) >= 20.f + CMPup::FeedHunger - 2.f, FString::Printf(TEXT("a meal: Hunger 20 -> %.0f"), Need(ECMPupNeed::Hunger))); return true; });
+		// The card: Hero page first; C (or the right arrow) to the puppy, Z back.
+		T->Steps.Add([OPC, Menu](float) { Menu->DevSetCharPage(0); OPC->CMMenu(UCMMenu::TabEquipment); return true; });
+		T->Steps.Add(Wait(0.8f));
+		T->Steps.Add([T, Menu, Key, Shot](float) { Shot(TEXT("hero_page")); T->Check(Menu->DevGetCharPage() == 0, TEXT("the card opens on the hero")); Key(EKeys::C); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Menu, Key, Shot](float) { Shot(TEXT("puppy_page")); T->Check(Menu->DevGetCharPage() == 1, TEXT("C flips to the puppy page")); Key(EKeys::Z); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetCharPage() == 0, TEXT("Z flips back to the hero")); Menu->DevFocus = TEXT("CharNext"); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([Key](float) { Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, OPC](float) { T->Check(Menu->DevGetCharPage() == 1, TEXT("the right arrow flips to the puppy too")); OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add(Wait(0.4f));
+		// Worn out: home it goes, and Call waits until it has rested.
+		T->Steps.Add([this, Place](float) { Place(); PupStats.SetNeed(ECMPupNeed::Energy, CMPup::TiredBelow - 1.f); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup();
+			T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Home && PupStats.bTiredHome && !P->CallBlocked(this).IsEmpty(),
+				FString::Printf(TEXT("worn out it heads home, Call greyed (%s; %s)"), P ? *P->StatusLine() : TEXT("-"), P ? *P->CallBlocked(this) : TEXT("-"))); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenu(UCMMenu::TabEquipment); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("PupCall"); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, Key, Shot](float) { Shot(TEXT("call_greyed")); T->Check(Menu->DevGetFocus() == TEXT("PupCall"), TEXT("Call shows on the puppy page while it is home")); Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Home, TEXT("greyed Call leaves it resting")); PupStats.SetNeed(ECMPupNeed::Energy, CMPup::CallFromEnergy + 5.f); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Menu, Key, Shot](float) { Shot(TEXT("call_ready")); Menu->DevFocus = TEXT("PupCall"); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([Key](float) { Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup, OPC](float) { const ACMPuppy* P = Pup();
+			T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow && !PupStats.bTiredHome, TEXT("rested, Call brings it back")); OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None") && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < 450.f) || In > 10.f; });
+		// After a fight: coins (and a heart, as he is hurt) left lying about; it brings them to him.
+		T->Steps.Add([this, T, Pup, GoldBefore, GatheredBefore](float) {
+			ACMPuppy* P = Pup();
+			if (P) { *GatheredBefore = P->GatheredForTest; }
+			FVector Spot;
+			if (!P || !P->FindThrowSpot(this, Spot)) { T->Check(false, TEXT("open ground for the coins")); return true; }
+			Health = FMath::Max(1.f, MaxHealth - 10.f);
+			*GoldBefore = Gold;
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, (Spot - GetActorLocation()).GetSafeNormal2D());
+			for (int32 I = 0; I < 3; ++I) { ACMPickup::SpawnPickup(GetWorld(), Spot + Side * (I - 1) * 90.f + FVector(0, 0, 30.f), ECMPickupType::Gold, 5); }
+			ACMPickup::SpawnPickup(GetWorld(), Spot + FVector(0, 0, 30.f) - (Spot - GetActorLocation()).GetSafeNormal2D() * 80.f, ECMPickupType::Heart, 4);
+			return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([this, T, Pup](float) { ACMPuppy* P = Pup(); T->Check(P && P->StartGatherForTest(this), TEXT("it sets off for the coins")); return true; });
+		T->Steps.Add([Pup, Shot](float In) { const ACMPuppy* P = Pup(); if (FMath::IsNearlyEqual(In, 1.f, 0.03f)) { Shot(TEXT("gathering")); } return !P || (!P->IsGathering() && In > 0.5f) || In > 18.f; });
+		T->Steps.Add([this, T, Pup, GoldBefore, GatheredBefore](float) { const ACMPuppy* P = Pup(); const int32 N = P ? P->GatheredForTest - *GatheredBefore : -1;
+			T->Check(N >= 4 && Gold >= *GoldBefore + 15, FString::Printf(TEXT("it brought %d of 4 (gold +%d, health %.0f / %.0f)"), N, Gold - *GoldBefore, Health, MaxHealth)); return true; });
+		// The puppy-head button (D-pad down / 3): a whistle from a Stay, and from home.
+		T->Steps.Add([this, T, Pup](float) { Health = MaxHealth; T->Check(GetBinding(BindDDown) == TEXT("CallPup"), FString::Printf(TEXT("D-pad down holds the puppy call (%s)"), *GetBinding(BindDDown).ToString()));
+			if (FindBinding(TEXT("CallPup")) < 0) { BindAbility(TEXT("CallPup"), BindDDown); }
+			if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Stay); } return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this](float) { OnSlot(FindBinding(TEXT("CallPup")), true); OnSlot(FindBinding(TEXT("CallPup")), false); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow, TEXT("the puppy button calls it out of a Stay")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 6.f; });
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Home); } return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([this](float) { OnSlot(FindBinding(TEXT("CallPup")), true); OnSlot(FindBinding(TEXT("CallPup")), false); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow && !P->IsAway(), TEXT("the puppy button calls it back from home")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 10.f; });
+		T->Steps.Add([this](float) { Health = MaxHealth; PupStats = FCMPupState(); return true; });
 	}
 	else if (Which == 31)
 	{

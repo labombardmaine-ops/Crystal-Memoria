@@ -82,6 +82,24 @@ void ACMPickup::BeginPlay()
 		? Hit.ImpactPoint.Z : GetActorLocation().Z - 60.f;
 }
 
+bool ACMPickup::IsWantedBy(const ACMHero* Hero) const
+{
+	if (!Hero) return false;
+	return Type == ECMPickupType::Potion ? Hero->Potions < ACMHero::MaxPotions
+		: Type == ECMPickupType::Bone ? Hero->Bones < ACMHero::MaxBones : true;
+}
+
+void ACMPickup::CollectFor(ACMHero* Hero)
+{
+	if (!Hero || IsActorBeingDestroyed()) return;
+	if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); CMSfx::Play(this, TEXT("Coin"), 0.45f, 1.f, 0.04f); }
+	else if (Type == ECMPickupType::Bone) { Hero->Bones = FMath::Min(ACMHero::MaxBones, Hero->Bones + Amount); CMSfx::Play(this, TEXT("Coin"), 0.4f, 0.8f, 0.03f); }
+	else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 0.85f, 0.f); }
+	else { Hero->Heal(Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 1.f, 0.02f); }
+	Hero->OnPickedUp();
+	Destroy();
+}
+
 void ACMPickup::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -89,19 +107,12 @@ void ACMPickup::Tick(float DeltaSeconds)
 	FVector Loc = GetActorLocation();
 
 	ACMHero* Hero = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0));
-	const bool bWanted = Type == ECMPickupType::Potion ? (Hero && Hero->Potions < ACMHero::MaxPotions)
-		: Type == ECMPickupType::Bone ? (Hero && Hero->Bones < ACMHero::MaxBones) : true;
-	if (Hero && !Hero->IsDead() && Age > 0.4f && bWanted)
+	if (Hero && !Hero->IsDead() && Age > 0.4f && IsWantedBy(Hero))
 	{
 		const FVector To = Hero->GetActorLocation() - Loc;
 		if (To.Size2D() < 60.f && FMath::Abs(To.Z) < 150.f)
 		{
-			if (Type == ECMPickupType::Gold) { Hero->AddGold(Amount); CMSfx::Play(this, TEXT("Coin"), 0.45f, 1.f, 0.04f); }
-			else if (Type == ECMPickupType::Bone) { Hero->Bones = FMath::Min(ACMHero::MaxBones, Hero->Bones + Amount); CMSfx::Play(this, TEXT("Coin"), 0.4f, 0.8f, 0.03f); }
-			else if (Type == ECMPickupType::Potion) { Hero->Potions = FMath::Min(ACMHero::MaxPotions, Hero->Potions + Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 0.85f, 0.f); }
-			else { Hero->Heal(Amount); CMSfx::Play(this, TEXT("Heart"), 0.5f, 1.f, 0.02f); }
-			Hero->OnPickedUp();
-			Destroy();
+			CollectFor(Hero);
 			return;
 		}
 		if (To.Size() < 180.f)

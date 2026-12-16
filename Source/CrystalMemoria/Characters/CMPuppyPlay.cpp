@@ -134,7 +134,7 @@ bool ACMPuppy::StepToward(const FVector& Target, float WantSpeed, float Dt, floa
 
 FName ACMPuppy::ActivityName() const
 {
-	static const TCHAR* Names[] = { TEXT("None"), TEXT("Rejoin"), TEXT("GoHome"), TEXT("Eat"), TEXT("Trick"), TEXT("Chew"), TEXT("Fetch"), TEXT("Chase"), TEXT("TailShow"), TEXT("Cover"), TEXT("Snuggle"), TEXT("Swim") };
+	static const TCHAR* Names[] = { TEXT("None"), TEXT("Rejoin"), TEXT("GoHome"), TEXT("Eat"), TEXT("Trick"), TEXT("Chew"), TEXT("Fetch"), TEXT("Chase"), TEXT("TailShow"), TEXT("Cover"), TEXT("Snuggle"), TEXT("Swim"), TEXT("Gather") };
 	return FName(Names[(int32)Activity]);
 }
 
@@ -158,6 +158,13 @@ FString ACMPuppy::CmdBlocked(const ACMHero* H, ECmd C) const
 		return FString();
 	case ECmd::Home:
 		if (Order == EOrder::Home) return TEXT("Already home");
+		return FString();
+	case ECmd::Follow:
+		// v0.8.0 (Matt): home worn out, it rests a while first.
+		if (Order == EOrder::Home && H->PupStats.bTiredHome && H->PupStats.Need(ECMPupNeed::Energy) < CMPup::CallFromEnergy) return TEXT("Too tired");
+		return FString();
+	case ECmd::Play:
+		if (H->PupStats.Need(ECMPupNeed::Energy) < CMPup::TiredBelow + 5.f) return TEXT("Too tired");
 		return FString();
 	default:
 		return FString();
@@ -207,6 +214,7 @@ void ACMPuppy::Command(ACMHero* H, ECmd C)
 	{
 	case ECmd::Follow:
 		H->PupGesture(TEXT("Whistle"));
+		H->PupStats.bTiredHome = false;
 		SetOrder(EOrder::Follow, H);
 		bAway = false;
 		SetActorHiddenInGame(false);
@@ -260,6 +268,7 @@ void ACMPuppy::PetPlain(ACMHero* H)
 	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
 	if (CanMakeSound(H)) { Yip(); } else { AnimOver.Play(FName(TEXT("Bark")), true); }
 	for (int32 I = 0; I < 3; ++I) { SpawnHeart(); }
+	AddNeed(ECMPupNeed::Love, CMPup::PetLove);
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted"));
 }
 
@@ -623,6 +632,14 @@ void ACMPuppy::TickOrder(ACMHero* H, float Dt)
 			UE_LOG(LogCrystal, Log, TEXT("Puppy: the fight is over (%.0f s), back to the hero"), FightLength);
 			Activity = EAct::Rejoin;
 			Phase = 0; ActTime = PhaseTime = 0.f;
+			// v0.8.0 (Matt): done hiding, it does its best to bring him the coins and hearts left lying about.
+			GatherSkip.Reset();
+			if (ACMPickup* First = FindGatherTarget(H))
+			{
+				Activity = EAct::Gather;
+				GatherTarget = First;
+				UE_LOG(LogCrystal, Log, TEXT("Puppy: gathering what the fight left"));
+			}
 			ResetReactions();
 			React(bBig && HasPupClip(TEXT("Celebrate")) ? FName(TEXT("Celebrate")) : FName(TEXT("HappyHop")), 0.f, TEXT("fight over"));
 		}
@@ -796,6 +813,7 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 			React(TEXT("HappyHop"), 0.f, TEXT("fed"));
 			for (int32 I = 0; I < 3; ++I) { SpawnHeart(); }
 			Activity = EAct::None;
+			AddNeed(ECMPupNeed::Hunger, CMPup::FeedHunger);
 			UE_LOG(LogCrystal, Log, TEXT("Puppy: ate, well fed"));
 			if (Order == EOrder::Follow) { Activity = EAct::Rejoin; ActTime = PhaseTime = 0.f; }
 		}
@@ -813,6 +831,9 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 			AnimOver.Stop(0.25f);
 			const bool bEndsSitting = LastTrick == TEXT("TrickSit") || LastTrick == TEXT("TrickShake") || LastTrick == TEXT("TrickWave") || LastTrick == TEXT("Sit");
 			SetMode(bEndsSitting ? EMode::Sit : EMode::Stand);
+			AddNeed(ECMPupNeed::Play, CMPup::TrickPlay);
+			AddNeed(ECMPupNeed::Energy, -CMPup::TrickEnergy);
+			GainXP(H, 3, TEXT("a trick"));
 			Activity = EAct::Chew;
 			Phase = 0; PhaseTime = 0.f;
 			BeginTreat(H, TEXT("Bone"));
@@ -830,6 +851,9 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 			AnimOver.Stop(0.2f);
 			ResetReactions();
 			React(TEXT("HappyHop"), 0.f, TEXT("bone finished"));
+			AddNeed(ECMPupNeed::Hunger, CMPup::BoneHunger);
+			AddNeed(ECMPupNeed::Play, CMPup::BonePlay);
+			AddNeed(ECMPupNeed::Love, CMPup::BoneLove);
 			Activity = EAct::None;
 			if (Order == EOrder::Follow) { Activity = EAct::Rejoin; ActTime = PhaseTime = 0.f; }
 		}
@@ -893,6 +917,9 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 				BallMesh->SetWorldLocation(FVector(At.X, At.Y, Z + 5.f));
 				ResetReactions();
 				React(TEXT("HappyHop"), 0.f, TEXT("brought the ball back"));
+				AddNeed(ECMPupNeed::Play, CMPup::FetchPlay);
+				AddNeed(ECMPupNeed::Energy, -CMPup::FetchEnergy);
+				GainXP(H, 2, TEXT("fetch"));
 				Phase = 5; PhaseTime = 0.f;
 				UE_LOG(LogCrystal, Log, TEXT("Puppy fetch: ball dropped at his feet (%d of 3)"), ThrowsForTest);
 			}
@@ -941,6 +968,9 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 			if (CanMakeSound(H)) { Yip(false); }
 			ResetReactions();
 			React(TEXT("HappyHop"), 0.f, TEXT("chase over"));
+			AddNeed(ECMPupNeed::Play, CMPup::ChasePlay);
+			AddNeed(ECMPupNeed::Energy, -CMPup::ChaseEnergy);
+			GainXP(H, 4, TEXT("chase"));
 			EndActivity(H, true);
 		}
 		break;
@@ -968,6 +998,9 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 			else
 			{
 				UE_LOG(LogCrystal, Log, TEXT("Puppy game: tail-chase show done"));
+				AddNeed(ECMPupNeed::Play, CMPup::ShowPlay);
+				AddNeed(ECMPupNeed::Energy, -CMPup::ShowEnergy);
+				GainXP(H, 2, TEXT("tail-chase show"));
 				EndActivity(H, true);
 				break;
 			}
@@ -982,6 +1015,10 @@ void ACMPuppy::TickActivity(ACMHero* H, float Dt)
 
 	case EAct::Swim:
 		TickSwim(H, Dt);
+		break;
+
+	case EAct::Gather:
+		TickGather(H, Dt);
 		break;
 
 	case EAct::Snuggle:
@@ -1508,6 +1545,8 @@ void ACMPuppy::TickSwim(ACMHero* H, float Dt)
 		{
 			ResetReactions();
 			React(TEXT("HappyHop"), 0.f, TEXT("swim"));
+			AddNeed(ECMPupNeed::Play, CMPup::SwimPlay);
+			AddNeed(ECMPupNeed::Energy, -CMPup::SwimEnergy);
 			EndActivity(H, true);
 		}
 		break;

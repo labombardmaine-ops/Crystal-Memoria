@@ -1,6 +1,7 @@
 #include "Characters/CMEnemy.h"
 #include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
+#include "Characters/CMPuppy.h"
 #include "Combat/CMPickup.h"
 #include "Game/CMGameMode.h"
 #include "World/CMArea.h"
@@ -222,7 +223,12 @@ void ACMEnemy::Die(const FCMHit& Hit)
 	Super::Die(Hit);
 	DeathBurst(Hit);
 	CMSfx::PlayAt(this, TEXT("EnemyDeath"), GetActorLocation(), 0.8f);
-	if (Hero) { Hero->AddXP(XPReward); }
+	if (Hero)
+	{
+		Hero->AddXP(XPReward);
+		// v0.8.0 (Matt): the puppy learns from his fights too, half as much (it was there, hiding).
+		if (ACMPuppy* Pup = ACMPuppy::Get(GetWorld()); Pup && !Pup->IsAway()) { Pup->GainXP(Hero, (XPReward + 1) / 2, TEXT("a fight he won")); }
+	}
 
 	const FVector Loc = GetActorLocation();
 	const int32 Gold = FMath::RandRange(GoldMin, GoldMax);

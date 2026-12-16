@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/SaveGame.h"
+#include "Game/CMPup.h"
 #include "CMGameInstance.generated.h"
 
 class ACMHero;
@@ -46,6 +47,8 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) int32 PuppyFood = 0;
 	UPROPERTY(SaveGame) bool bPupTreatsGiven = false;
 	UPROPERTY(SaveGame) int32 PuppyOrder = 0;
+	/** v0.8.0 (Matt): the puppy's level, experience and needs (the character window's Puppy page). */
+	UPROPERTY(SaveGame) FCMPupState Pup;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */

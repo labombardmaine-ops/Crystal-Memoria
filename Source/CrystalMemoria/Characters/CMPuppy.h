@@ -4,12 +4,14 @@
 #include "GameFramework/Actor.h"
 #include "World/CMInteractable.h"
 #include "Characters/CMAnimClip.h"
+#include "Game/CMPup.h"
 #include "CMPuppy.generated.h"
 
 class ACMHero;
 class UProceduralMeshComponent;
 class UBoxComponent;
 class UMaterialInstanceDynamic;
+class ACMPickup;
 
 /**
  * v0.8.0: the hero's puppy, a small corgi-like pup (no name yet). It trails him by a couple of
@@ -41,6 +43,10 @@ public:
 	static ACMPuppy* Get(const UWorld* World);
 	/** Bone names a Puppy clip may key (for clip validation). */
 	static const TArray<FName>& RigBones();
+
+	/** v0.8.0 (Matt): the character window's copy on the preview stage (staged for good, never the hero's
+	 *  puppy: Get skips it). Set before FinishSpawning. */
+	bool bPreviewModel = false;
 
 	/** The body scale (like the hero's 85 %). */
 	static constexpr float BodyScale = 0.85f;
@@ -86,6 +92,22 @@ public:
 	bool IsAtCover() const { return Activity == EAct::Cover && bAtCover; }
 	bool IsAtHomeSpot() const;
 	/** Curled up asleep against him (he has slept 10 s or more). */
+	// --- v0.8.0 (Matt): its needs and level (kept on the hero, ACMHero::PupStats; CMPuppyCare.cpp) ---
+	/** Why Call is refused (the character window's button, the D-pad call): a fight, or resting after wearing itself out. */
+	FString CallBlocked(const ACMHero* H) const;
+	/** Call: from home, a Stay, or wherever it has got to, it comes back to him (a whistle and Follow). */
+	void Call(ACMHero* H);
+	/** Experience for the puppy (a fight he won, a game, a trick, a coin brought back). */
+	void GainXP(ACMHero* H, int32 Amount, const TCHAR* Why);
+	/** One line for the character window: Following, Staying, Resting at home, ... */
+	FString StatusLine() const;
+	/** Gathering coins and hearts after a fight (after it stops hiding). */
+	bool IsGathering() const { return Activity == EAct::Gather; }
+	int32 GatheredForTest = 0;
+	/** Tests: the needs clock runs this many minutes now (what decays, decays; what rests, rests). */
+	void SkipNeeds(ACMHero* H, float Minutes) { TickNeeds(H, Minutes * 60.f); }
+	/** Tests: start gathering now, as if a fight had just ended here. */
+	bool StartGatherForTest(ACMHero* H);
 	/** Tests: why Interact can't reach it now (empty when it can). */
 	FString InteractBlockForTest(const ACMHero* H) const;
 	bool IsSnuggling() const { return Activity == EAct::Snuggle && Phase >= 1; }
@@ -266,7 +288,7 @@ private:
 	// --- v0.8.0: orders, games, treats, home and taking cover (CMPuppyPlay.cpp) ---
 	EOrder Order = EOrder::Follow;
 	bool bOrderSynced = false;
-	enum class EAct : uint8 { None, Rejoin, GoHome, Eat, Trick, Chew, Fetch, Chase, TailShow, Cover, Snuggle, Swim };
+	enum class EAct : uint8 { None, Rejoin, GoHome, Eat, Trick, Chew, Fetch, Chase, TailShow, Cover, Snuggle, Swim, Gather };
 	EAct Activity = EAct::None;
 	int32 Phase = 0;
 	float ActTime = 0.f, PhaseTime = 0.f, StuckTime = 0.f;
@@ -319,6 +341,18 @@ private:
 	FVector FightCenter = FVector::ZeroVector;
 	bool PickCover(ACMHero* H);
 	bool bWheelFightClosed = false;
+
+	// --- v0.8.0 (Matt): needs, going home worn out, and gathering after a fight (CMPuppyCare.cpp) ---
+	void TickNeeds(ACMHero* H, float Dt);
+	/** Adds to a need on the hero's PupStats (no hero: nothing). */
+	void AddNeed(ECMPupNeed N, float Delta);
+	void GoHomeTired(ACMHero* H);
+	float NeedNagClock = 0.f, NextNeedNag = 60.f;
+	/** The nearest coin (or heart, while he is hurt) it can fetch, within reach of the fight. */
+	ACMPickup* FindGatherTarget(const ACMHero* H) const;
+	TWeakObjectPtr<ACMPickup> GatherTarget;
+	TArray<TWeakObjectPtr<ACMPickup>> GatherSkip;
+	void TickGather(ACMHero* H, float Dt);
 
 	// --- v0.8.0 reactions ---
 	TMap<FName, double> ReactNext;

@@ -221,8 +221,16 @@ namespace
 		TEXT("............"),
 	};
 
+	// v0.8.0 (Matt): the puppy's head, for the call-the-puppy button (D-pad down by default).
+	const TCHAR* const HUDPupHeadIcon[12] = {
+		TEXT(".K........K."), TEXT("KOK......KOK"), TEXT("KOOK....KOOK"), TEXT("KOOOKKKKOOOK"),
+		TEXT("KOOOOOOOOOOK"), TEXT("KOKOOWWOOKOK"), TEXT("KOOOWWWWOOOK"), TEXT(".KOWWKKWWOK."),
+		TEXT(".KOWWWWWWOK."), TEXT("..KWWPPWWK.."), TEXT("...KKWWKK..."), TEXT(".....KK....."),
+	};
+
 	const TCHAR* const* IconRows(FName Icon)
 	{
+		if (Icon == TEXT("CallPup")) return HUDPupHeadIcon;
 		if (Icon == TEXT("Herb")) return HUDHerbIcon;
 		if (Icon == TEXT("Shard")) return HUDShardIcon;
 		if (Icon == TEXT("Lantern")) return HUDLanternIcon;

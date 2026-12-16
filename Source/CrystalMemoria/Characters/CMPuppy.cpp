@@ -150,7 +150,7 @@ ACMPuppy::ACMPuppy()
 ACMPuppy* ACMPuppy::Get(const UWorld* World)
 {
 	if (!World) return nullptr;
-	for (TActorIterator<ACMPuppy> It(const_cast<UWorld*>(World)); It; ++It) { if (!It->IsActorBeingDestroyed()) { return *It; } }
+	for (TActorIterator<ACMPuppy> It(const_cast<UWorld*>(World)); It; ++It) { if (!It->IsActorBeingDestroyed() && !It->bPreviewModel) { return *It; } }
 	return nullptr;
 }
 
@@ -278,6 +278,7 @@ void ACMPuppy::Tick(float DeltaSeconds)
 	UpdateTrail(H, Dt);
 	const FVector Before = GetActorLocation();
 	TickOrder(H, Dt);
+	TickNeeds(H, Dt); // v0.8.0 (Matt): hunger, play, energy and love, at home too
 	if (bAway) { Speed = 0.f; return; } // gone home to town: nothing here until he goes back
 	// He has slept a while: it comes and curls up against him.
 	if (Activity == EAct::None && Order == EOrder::Follow && !bFightNear && H->AsleepFor() >= CVarPupSnuggleAfter.GetValueOnGameThread() && FVector::Dist2D(HeroFeet(H), GetActorLocation()) < 900.f
@@ -954,6 +955,7 @@ void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
 	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::Scratch || Mode == EMode::Move || Mode == EMode::Stand) { SetMode(EMode::Sit); }
 	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
 	if (CanMakeSound(H)) { Yip(); }
+	AddNeed(ECMPupNeed::Love, CMPup::PetLove);
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted (PetaDog, %.1f s)"), PetLength);
 }
 

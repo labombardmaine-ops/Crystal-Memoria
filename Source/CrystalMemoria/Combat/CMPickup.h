@@ -20,6 +20,12 @@ public:
 
 	static ACMPickup* SpawnPickup(UWorld* World, const FVector& Location, ECMPickupType Type, int32 Amount);
 
+	/** Whether the hero has room for it (potions and bones only fit while his bag has space). */
+	bool IsWantedBy(const class ACMHero* Hero) const;
+	/** Gives it to the hero (gold, a heal, a potion or a bone) with its sound, and removes it. Also how
+	 *  the puppy brings him one (v0.8.0). */
+	void CollectFor(class ACMHero* Hero);
+
 	ECMPickupType Type = ECMPickupType::Gold;
 	int32 Amount = 1;
 

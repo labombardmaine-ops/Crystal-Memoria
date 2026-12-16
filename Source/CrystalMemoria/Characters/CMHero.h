@@ -4,6 +4,7 @@
 #include "Characters/CMCombatCharacter.h"
 #include "InputActionValue.h"
 #include "Characters/CMAnimClip.h"
+#include "Game/CMPup.h"
 #include "CMHero.generated.h"
 
 class USpringArmComponent;
@@ -90,10 +91,14 @@ public:
 	static constexpr int32 MaxBones = 9;
 	static constexpr int32 MaxPuppyFood = 9;
 	int32 PuppyOrder = 0;
+	/** v0.8.0 (Matt): the puppy's level, experience and needs; it lives here so it travels and saves with him. */
+	FCMPupState PupStats;
 	/** The puppy wheel's gesture: the clip if it exists, else the quick reach (Feed, Give Bone) or nothing. */
 	void PupGesture(FName Clip);
 	/** Pet from the wheel: the PetaDog kneel if the clip exists, else the quick reach. */
 	void PetPuppy(class ACMPuppy* Pup);
+	/** v0.8.0 (Matt): the call-the-puppy button (D-pad down by default): back from home, a Stay, or wherever it is. */
+	void CallPuppy();
 	/** Fetch: turns to the spot and throws (ThrowBall's Release event, or a timer). */
 	void ThrowBallFor(class ACMPuppy* Pup, const FVector& Spot);
 	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }
