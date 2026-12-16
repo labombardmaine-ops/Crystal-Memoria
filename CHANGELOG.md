@@ -18,6 +18,13 @@ Polish for 0.8.0 (Matt's list).
   Crystals and labels follow it. The zoom levels fit the painting: Area frames the town, Region the
   whole spot, and zooming in stops before the painting goes blurry. Without the jpg the map is drawn
   from tiles as before.
+- **Map controls, legend and pins:** on the Map tab the left stick (or the mouse) moves a cursor and
+  the right stick (or right-drag, or the arrow keys) moves the map, at every zoom level; R3 / H brings
+  it back to you. A **legend** lists Towns, Caves, Dungeons, Save Points and Points of Interest with
+  how many you've found, and each kind can be shown or hidden (click a row, or Y then up / down and
+  A). **Pins:** put down up to five coloured pins with A or a click (A on a pin picks it up), choose
+  the colour with X / C or the D-pad; they are kept in your save file. Hand-placed markers go in
+  `World.txt` `[markers]`; crystals, ruins and the guardian statue are found by themselves.
 - **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and
   off to one side, then pans slowly over the area while its name writes itself in large letters, one
   by one; as they fade the camera zips back and play carries on. Any button hurries it

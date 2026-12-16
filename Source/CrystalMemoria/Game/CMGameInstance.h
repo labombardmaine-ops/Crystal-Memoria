@@ -69,6 +69,9 @@ public:
 	UPROPERTY(SaveGame) TArray<FName> WorldFlags;
 	UPROPERTY(SaveGame) float TimeOfDay = -1.f;
 	UPROPERTY(SaveGame) FDateTime SavedAt;
+	/** v0.8.0: the Map tab's 5 coloured pins (map units, X < 0 = not placed) and the legend categories hidden (bits). */
+	UPROPERTY(SaveGame) TArray<FVector2D> MapPins;
+	UPROPERTY(SaveGame) int32 MapHiddenCats = 0;
 };
 
 /** Options that are not display settings (those live in GameUserSettings). */
@@ -149,6 +152,9 @@ public:
 	float PupFedUntil = -1.f;
 	/** One-off world events (an ancient statue used, ...). */
 	UPROPERTY() TSet<FName> WorldFlags;
+	/** v0.8.0 (Matt): the Map tab's pins, one per colour (map units, X < 0 = not placed), and the legend categories hidden (bits). */
+	UPROPERTY() TArray<FVector2D> MapPins;
+	UPROPERTY() int32 MapHiddenCats = 0;
 	/** Hour of the day, 0..24 (carried across areas and saved). */
 	UPROPERTY() float TimeOfDay = 9.f;
 	/** File this journey was loaded from or last saved to (-1 = none). */

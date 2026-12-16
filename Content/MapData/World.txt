@@ -24,3 +24,8 @@ WorldMap.jpg       5376 3024
 # map      x      y      w     h      (the box on the painting)
 Tidewell   319    1831   941   907    # the walled port, bottom left
 Meadow     1230   2060   940   540    # the green land east of it, river and bridge
+[markers]
+# v0.8.0 (Matt): legend markers placed by hand. <kind> <region> <tile x> <tile y> <label>
+# kind: Town, Cave, Dungeon, Save, Place. Memory Crystals (save points), ruins and the guardian statue
+# are found in the region maps on their own. A marker shows once its region is off the clouds.
+Town       Tidewell   43   58   Tidewell
