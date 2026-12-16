@@ -90,6 +90,8 @@ public:
 	static int32 NumOptSections();
 	int32 DevGetOptSection() const { return OptSection; }
 	bool DevPopupOpen() const { return Popup.bOpen; }
+	/** True for the moment a Dev screenshot is taken: the HUD draws nothing. */
+	bool bShotHide = false;
 	void DevDiscardGfx() { DiscardGfx(); }
 	/** Options is showing (on the title screen, or the pause menu's Options tab). */
 	bool IsOptionsOpen() const { return Screen == ECMScreen::TitleOptions || (Screen == ECMScreen::Pause && Tab == TabOptions); }
@@ -177,8 +179,6 @@ private:
 	int32 DevStats = 0;
 	/** Closes the menu and takes a screenshot a moment later (no menu, no blur). */
 	void DevScreenshot();
-	/** True for the moment a Dev screenshot is taken: the HUD draws nothing. */
-	bool bShotHide = false;
 	/** The FPS counter (Options > Display), drawn over everything. */
 	void DrawFps();
 	float FpsSmooth = 0.f;
