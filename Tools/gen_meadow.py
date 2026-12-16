@@ -114,6 +114,16 @@ for x, y in blob(ARENA[0], ARENA[1], 10.5, 8.2, wobble=0.12, seed=17):
 for x, y in blob(ARENA[0], ARENA[1], 12.5, 10.2, wobble=0.15, seed=18):
     if terrain[y][x] == "R":
         setc(x, y, "E", 2)
+# v0.8.0: the Snapper three times its size needs room: the clearing grows south and west to about
+# four times its area (an oval about 35 x 40 m round SnapperArena), still ringed by trees. (Applied
+# to Meadow.txt by hand-edit script; kept here so a regenerated map matches.)
+BIG_ARENA = (121, 32)
+for x, y in blob(BIG_ARENA[0], BIG_ARENA[1], 17.5, 20.0, wobble=0.08, seed=41):
+    if not (y <= 12 and 119 <= x <= 137) and terrain[y][x] in "RE":
+        setc(x, y, "G", 2)
+for x, y in blob(BIG_ARENA[0], BIG_ARENA[1], 19.9, 22.4, wobble=0.12, seed=42):
+    if not (y <= 12 and 119 <= x <= 137) and terrain[y][x] == "R":
+        setc(x, y, "E", 2)
 # The cave: a wide dark mouth in a tall rock face on the north side of the clearing.
 for x in range(125, 132):
     setc(x, 13, "C", 2)
@@ -284,11 +294,13 @@ spawns = [
     # Zone 3
     ("Tuskboar", 70, 18), ("Tuskboar", 80, 26), ("Tuskboar", 74, 12), ("Capling", 66, 24),
     # Mini-boss
-    ("CrystalSnapper", 128, 16),
+    ("CrystalSnapper", 128, 18),
+    ("SnapperArena", 121, 32),  # v0.8.0: the middle of the (bigger) clearing the Snapper keeps to
     ("BossChest", 128, 21),   # appears once the Snapper is beaten
     # v0.7: three boulders to hide behind (the Snapper smashes them), and a dead pine at the
     # mouth of the clearing that comes down across the path when it roars.
     ("ArenaRock", 122, 19), ("ArenaRock", 134, 23), ("ArenaRock", 127, 26),
+    ("ArenaRock", 112, 31), ("ArenaRock", 131, 38), ("ArenaRock", 119, 44),  # v0.8.0: cover from the beam
     ("ArenaTree", 111, 12),
     # Secrets (see above): a 50-coin chest and the guardian statue; "Secret" marks a hidden shelf.
     ("Chest50", 31, 8), ("Secret", 31, 8),
@@ -309,7 +321,7 @@ spawns = [
 ]
 def nearest_ok(name, x, y):
     want = "S" if name == "Slime" else "GgTSD"
-    if name in ("CrystalSnapper", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell", "Crystal", "HideTree", "HideBush"):
+    if name in ("CrystalSnapper", "SnapperArena", "BossChest", "Chest50", "Secret", "GuardianStatue", "Fish", "ArenaRock", "ArenaTree", "Tunnel", "Entry_Tidewell", "Crystal", "HideTree", "HideBush"):
         return x, y
     for r in range(0, 12):
         for dy in range(-r, r + 1):

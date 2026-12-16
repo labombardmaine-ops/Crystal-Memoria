@@ -1,6 +1,7 @@
 // v0.8.0: the hero's bow (drawn, strung and released), the quiver, and projectile lock-on.
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
+#include "Characters/CMWeakPoint.h"
 #include "Characters/CMPuppy.h"
 #include "Combat/CMProjectile.h"
 #include "CrystalMemoria.h"
@@ -213,6 +214,12 @@ AActor* ACMHero::FindLockTarget() const
 		const float Score = Dist * (1.f + 0.6f * (1.f - Cos));
 		if (Score < BestScore) { BestScore = Score; Best = E; }
 	}
+	// v0.8.0: an enemy with weak points (the Snapper's crystals) hands the lock to the weak point
+	// most in front of him; he picks another by turning.
+	if (ACMEnemy* E = Cast<ACMEnemy>(Best))
+	{
+		if (ACMWeakPoint* WP = ACMWeakPoint::BestFor(E, Me, Fwd)) { return WP; }
+	}
 	return Best;
 }
 
@@ -223,7 +230,8 @@ FVector ACMHero::AimDirection(const FVector& From, AActor*& OutTarget) const
 	// Aim at the target's middle, level-ish so shots don't dive into the ground.
 	FVector To = OutTarget->GetActorLocation();
 	FVector D = To - From;
-	D.Z = FMath::Clamp(D.Z, -0.25f * D.Size2D(), 0.25f * D.Size2D());
+	// A weak point high on a big body: aim straight at it (up the shell); anything else level-ish.
+	if (!OutTarget->IsA<ACMWeakPoint>()) { D.Z = FMath::Clamp(D.Z, -0.25f * D.Size2D(), 0.25f * D.Size2D()); }
 	return D.GetSafeNormal();
 }
 
@@ -247,6 +255,7 @@ void ACMHero::ReleaseArrow()
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
 		P->Setup(ECMProjectileKind::Arrow, GetAttackPower());
+		P->SetHoming(Target); // arrows curve only toward a weak point (see ACMProjectile::Tick)
 		UGameplayStatics::FinishSpawningActor(P, T);
 	}
 }

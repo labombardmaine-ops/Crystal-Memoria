@@ -94,6 +94,8 @@ private:
 	/** v0.8.0 targeting: a ground ring under the locked enemy, and stagger arcs over big ones. */
 	void DrawLockRing(const class ACMHero* Hero);
 	void DrawStaggerArcs(const class ACMHero* Hero);
+	/** v0.8.0: the lock marker on a weak point (a Snapper crystal): a turning crystal-coloured core. */
+	void DrawWeakPointCore(const class ACMWeakPoint* WP, float LockedAt);
 	TWeakObjectPtr<const AActor> RingTarget;
 	float RingLockedAt = -10.f;
 	void DrawTitleCard(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);

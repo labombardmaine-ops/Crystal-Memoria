@@ -33,6 +33,8 @@ public:
 	void SpringKick(float Stretch, FVector2D Lean = FVector2D::ZeroVector);
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
+	/** v0.8.0: a hit on one of this enemy's weak points (ACMWeakPoint, e.g. a Snapper crystal). */
+	virtual ECMHitResult ReceiveWeakPointHit(int32 Index, const FCMHit& Hit) { return ReceiveHit(Hit); }
 
 	/** v0.8.0 stagger: hits fill a gauge (charged waves and heavy blows more); when it fills the
 	 *  enemy reels for StaggerTime and the gauge resets. StaggerMax 0 = this enemy can't be staggered. */
@@ -77,6 +79,10 @@ protected:
 	float NextWanderTime = 0.f;
 	float StateTime = 0.f;
 	float AnimTime = 0.f;
+	/** How fast the body turns to face where it walks (degrees a second); big bosses turn slowly. */
+	float TurnRate = 540.f;
+	/** Bosses keep thinking when hit (no 0.25 s stun) and are not knocked back. */
+	bool bNoHitStun = false;
 
 private:
 	void TickSpring(float DeltaSeconds);

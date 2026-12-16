@@ -2360,7 +2360,7 @@ void ACMHero::Tick(float DeltaSeconds)
 		CameraPitch = CurPitch;
 		Camera->SetFieldOfView(CurFOV);
 		if (ZoomArmLen < 0.f) { ZoomArmLen = CameraArm->TargetArmLength; }
-		ZoomArmLen = FMath::FInterpTo(ZoomArmLen, CameraDistance * Z.DistMul * CineDistMul, DeltaSeconds, 3.f);
+		ZoomArmLen = FMath::FInterpTo(ZoomArmLen, CameraDistance * Z.DistMul * CineDistMul * BossDistMul, DeltaSeconds, 3.f);
 		CameraArm->TargetArmLength = ZoomArmLen;
 		Camera->PostProcessSettings.DepthOfFieldFstop = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldFstop, Z.Fstop, DeltaSeconds, 5.f);
 		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
