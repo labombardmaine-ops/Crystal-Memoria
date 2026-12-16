@@ -185,12 +185,16 @@ void ACMHero::TickBow(float DeltaSeconds)
 	}
 }
 
+static TAutoConsoleVariable<float> CVarLockRange(TEXT("cm.Lock.Range"), 1850.f,
+	TEXT("v0.8.0: how far auto lock-on reaches for an enemy, in cm (was 1300: Matt wanted it to pick enemies up earlier)."));
+
 AActor* ACMHero::FindLockTarget() const
 {
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
 	// v0.7.8: off, auto, or only while L1 / Left Alt is held.
 	if (GI && (GI->LockOnMode == 0 || (GI->LockOnMode == 2 && !bLockHeld))) return nullptr;
-	// The nearest living enemy within 13 m and 70 degrees either side of where he faces.
+	// The nearest living enemy within about 18 m (cm.Lock.Range) and 70 degrees either side of where he faces.
+	const float Range = CVarLockRange.GetValueOnGameThread();
 	const FVector Me = GetActorLocation();
 	const FVector Fwd = FacingVector();
 	const float CosCone = FMath::Cos(FMath::DegreesToRadians(70.f));
@@ -202,7 +206,7 @@ AActor* ACMHero::FindLockTarget() const
 		if (!E || E->IsDead() || E->IsHidden()) continue;
 		const FVector D = E->GetActorLocation() - Me;
 		const float Dist = D.Size2D();
-		if (Dist > 1300.f || Dist < 1.f || FMath::Abs(D.Z) > 500.f) continue;
+		if (Dist > Range || Dist < 1.f || FMath::Abs(D.Z) > 500.f) continue;
 		const float Cos = FVector::DotProduct(D.GetSafeNormal2D(), Fwd);
 		if (Cos < CosCone) continue;
 		// Nearest first, with a nudge toward what is straight ahead.
