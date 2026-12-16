@@ -459,6 +459,46 @@
         if (Number(e.r) > 0) m.joints.push({ a: e.a, b: e.b, at: e.at.map(Number), r: Number(e.r), mode: e.mode === 'z' ? 'z' : 'p' });
         return 'joint updated';
       }
+      case 'move_pivot': {
+        // Moves a part's joint (its pivot) to model-space voxel point e.to (or by e.by) without moving any voxel:
+        // the part's own voxels, its children and its soft-skin joint stay where they are in the model.
+        const p = part(m, e.part), abs = absPivots(m), A = abs[p.name];
+        const d = e.by ? e.by.map(Number) : e.to.map((v, i) => +v - A[i]);
+        if (!d.every(Number.isFinite)) throw new Error('move_pivot needs to: [x,y,z] or by: [x,y,z]');
+        if (!p.parent) throw new Error(p.name + ' is the root part; it has no joint to move');
+        p.pivot = p.pivot.map((v, i) => v + d[i]);
+        p.offset = p.offset.map((v, i) => v + d[i]);
+        for (const c of m.parts) if (c.parent === p.name) c.offset = c.offset.map((v, i) => v - d[i]);
+        const vs = m.voxelSize || 1;
+        for (const j of m.joints) if (j.b === p.name && j.a === p.parent) j.at = A.map((v, i) => +((v + d[i]) * vs).toFixed(2));
+        return `moved the ${p.name} joint by [${d.map(v => +v.toFixed(2)).join(', ')}] voxels`;
+      }
+      case 'assign_voxels': {
+        // Moves voxels into another part without moving them in the model. e.voxels: [[part, x, y, z], ...]
+        // in each part's own grid; e.dir (optional [x,y,z] model direction) also takes the voxels of the same
+        // part behind each one, all the way through it, like a cookie cutter.
+        const to = part(m, e.to), abs = absPivots(m), At = abs[to.name];
+        const take = new Map(); // part -> Set of 'x,y,z'
+        const add = (pn, x, y, z) => { const g = part(m, pn).grid; if (!g.get(x, y, z)) return; (take.get(pn) || take.set(pn, new Set()).get(pn)).add(x + ',' + y + ',' + z); };
+        const dir = e.dir ? (() => { const L = Math.hypot(...e.dir) || 1; return e.dir.map(v => v / L); })() : null;
+        for (const [pn, x, y, z] of e.voxels || []) {
+          if (pn === to.name) continue;
+          add(pn, x, y, z);
+          if (dir) { const g = part(m, pn).grid; for (let k = 0.5; k < g.sx + g.sy + g.sz; k += 0.5) { const q = [x + dir[0] * k, y + dir[1] * k, z + dir[2] * k].map(Math.round); if (q[0] < 0 || q[1] < 0 || q[2] < 0 || q[0] >= g.sx || q[1] >= g.sy || q[2] >= g.sz) break; add(pn, ...q); } }
+        }
+        const moves = [];
+        for (const [pn, set] of take) {
+          const p = part(m, pn), As = abs[pn];
+          for (const k of set) { const [x, y, z] = k.split(',').map(Number); moves.push([p, x, y, z, [As[0] + x - p.pivot[0] - At[0] + to.pivot[0], As[1] + y - p.pivot[1] - At[1] + to.pivot[1], As[2] + z - p.pivot[2] - At[2] + to.pivot[2]].map(Math.round)]); }
+        }
+        if (!moves.length) return 'no voxels to move';
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (const mv of moves) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], mv[4][i]); hi[i] = Math.max(hi[i], mv[4][i]); }
+        const sh = ensure(to, lo, hi);
+        const by = {};
+        for (const [p, x, y, z, q] of moves) { const c = p.grid.get(x, y, z); p.grid.set(x, y, z, 0); to.grid.set(q[0] + sh[0], q[1] + sh[1], q[2] + sh[2], c); by[p.name] = (by[p.name] || 0) + 1; }
+        return `moved ${moves.length} voxels into ${to.name} (from ${Object.entries(by).map(([k, v]) => k + ' ' + v).join(', ')})`;
+      }
       case 'set_voxel_size': m.voxelSize = Number(e.cm); return `voxel size is now ${m.voxelSize} cm`;
       default: throw new Error('Unknown edit op "' + e.op + '"');
     }

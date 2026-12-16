@@ -60,8 +60,8 @@ main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
 .bar button{min-height:36px;padding:6px 10px;font-size:13px}
 .bar button.on{border-color:var(--accent);color:var(--accent)}
 #anims button.on{background:var(--accent);color:#08202a}
-#legend{position:absolute;right:12px;top:70px;display:none;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
-#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+#legend{position:absolute;left:12px;top:70px;display:none;z-index:3;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
+#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .only:hover{opacity:1}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
 #right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
@@ -236,11 +236,24 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
      <button id="hlBtn" title="Mark an area of the model to show Claude exactly where to change it">Highlight</button>
      <button id="pinBtn2" title="Click a spot on the model to pin a note there">Pin a note</button>
      <button id="editBtn" title="Edit voxels yourself: delete, add, paint and pick colours">Edit</button>
+     <button id="jointBtn" title="Show every joint as a dot. Drag a dot, or type its position, to move where that part bends">Joints</button>
+    </div>
+    <div class="bar" id="jointBar" hidden>
+     <label class="chk">Joint <select id="jPart" aria-label="Joint to move"></select></label>
+     <label class="chk" title="Forward (+) / back (−), in voxels">x <input type="number" id="jX" step="0.5"></label>
+     <label class="chk" title="Right (+) / left (−), in voxels">y <input type="number" id="jY" step="0.5"></label>
+     <label class="chk" title="Up (+) / down (−), in voxels">z <input type="number" id="jZ" step="0.5"></label>
+     <label class="chk" title="How far the soft skin stretches around this joint, in cm (0 = a hard joint)">Soft skin <input type="number" id="jR" step="1" min="0"></label>
+     <span class="hlhint" id="jState"></span>
+     <span class="hlhint">Drag a dot to move the joint (the voxels stay put, only the bending point moves). Green dots are buried inside the model, orange ones sit at the surface.</span>
     </div>
     <div class="bar" id="editBar" hidden>
      <label class="chk" title="The active colour for adding and painting">Colour <input type="color" id="editColor" value="#4fd8e8" aria-label="Active colour"></label>
      <div id="editPal" aria-label="Colours in this model"></div>
      <button id="editUndo" title="Undo your last edit (Ctrl+Z)">Undo</button>
+     <select id="editMoveTo" aria-label="Part to move the highlighted voxels into" title="Part to move the highlighted voxels into"></select>
+     <button id="editMove" title="Move the highlighted voxels into the chosen part. They stay where they are; they just move with that part now">Move to part</button>
+     <label class="chk" title="Also move the voxels of the same part behind the highlighted ones, all the way through, as seen from where you are looking"><input type="checkbox" id="editThrough" checked> All the way through</label>
      <button id="editJoints" title="Give every bending joint (legs, neck, tail) a plug so it stays closed when it bends, and make the skin there stretch further">Close joint gaps</button>
      <span class="hlhint" id="editHint">Drag to highlight, then press <b>D</b> to delete. Hold <b>A</b> and click to add a voxel, <b>C</b> and click to paint, <b>P</b> and click to pick a colour.</span>
      <span class="hlhint" id="editState"></span>
@@ -331,7 +344,7 @@ const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
 const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses', pet: 'Pets' };
 const kindOrder = metas => { const base = ['hero', 'boss', 'enemy', 'npc', 'pet']; return base.concat([...new Set(metas.map(m => m.kind || 'other'))].filter(k => !base.includes(k))); };
-const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false, partHide: new Set(), jointMode: false, jSel: null };
 
 // ---------------------------------------------------------------------------------------
 // 3D view
@@ -371,7 +384,7 @@ function placeCamera(cam, o) {
   cam.lookAt(o.target);
 }
 {
-  let drag = null;
+  let drag = null, jdrag = null;
   const el = renderer.domElement;
   let painting = false;
   el.addEventListener('contextmenu', e => e.preventDefault());
@@ -379,18 +392,20 @@ function placeCamera(cam, o) {
     el.setPointerCapture(e.pointerId); S.spin = false; $('spinBtn').classList.remove('on');
     if (S.pinMode && e.button === 0) { pinAt(e); return; }
     if (S.editMode && e.button === 0 && editKey()) { editClick(e); return; }
+    if (S.jointMode && e.button === 0) { const o = jointHit(e); if (o) { S.jSel = o.userData.part; jointRefresh(); const dot = jointGroup.children.find(c => c.userData.part === S.jSel); jdrag = { obj: dot, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), dot.position.clone()) }; if (S.partsMode) partsPanel(); return; } }
     if (S.hlMode && e.button === 0) { painting = true; paintAt(e); return; }
     drag = { x: e.clientX, y: e.clientY };
   });
   el.addEventListener('pointermove', e => {
+    if (jdrag) { jointDragTo(e, jdrag); return; }
     if (painting) { paintAt(e); return; }
     if (!drag) return;
     orbit.yaw += (e.clientX - drag.x) * 0.01;
     orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch + (e.clientY - drag.y) * 0.01));
     drag = { x: e.clientX, y: e.clientY };
   });
-  el.addEventListener('pointerup', () => { drag = null; painting = false; });
-  el.addEventListener('pointercancel', () => { drag = null; painting = false; });
+  el.addEventListener('pointerup', () => { drag = null; painting = false; if (jdrag) { const d = jdrag; jdrag = null; if (d.moved && d.to) jointMove(S.jSel, d.to); else jointRefresh(); } });
+  el.addEventListener('pointercancel', () => { drag = null; painting = false; if (jdrag) { jdrag = null; jointRefresh(); } });
   el.addEventListener('wheel', e => { e.preventDefault(); orbit.dist = Math.max(30, Math.min(6000, orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
   el.addEventListener('dblclick', () => frame());
 }
@@ -447,6 +462,9 @@ function editApply(label, fn) {
   if (!editReady()) return;
   const before = C.clone(S.model), m = C.clone(S.model);
   const n = fn(m); if (!n) return;
+  const cov0 = S.jCover || jointCover(before), cov1 = jointCover(m), opened = [...cov1].filter(([k, v]) => v > 0 && !cov0.get(k)).map(([k]) => k);
+  S.jCover = cov1;
+  if (opened.length) setTimeout(() => toast('Careful: this edit left the ' + opened.join(', ') + ' joint' + (opened.length > 1 ? 's' : '') + ' open to the air. Turn on Joints to see it (orange dot), or Undo.'), 50);
   if (!S.edit) S.edit = { undo: [], log: [], id: S.cur };
   S.edit.undo.push(before); if (S.edit.undo.length > 30) S.edit.undo.shift();
   S.edit.log.push(label);
@@ -480,7 +498,7 @@ function editDelete() {
 function editUndo() {
   if (!S.edit || !S.edit.undo.length) { toast('Nothing to undo.'); return; }
   if (S.busy) return;
-  const m = S.edit.undo.pop(); S.edit.log.push('undid an edit');
+  const m = S.edit.undo.pop(); S.edit.log.push('undid an edit'); S.jCover = null;
   S._editing = true; try { setModel(m, S.viewN, true); } finally { S._editing = false; } editPalette(); editSaveSoon();
 }
 $('editUndo').onclick = editUndo;
@@ -569,7 +587,7 @@ function buildRig(m) {
       for (const [d, quad] of DIRS) {
         if (g.get(x + d[0], y + d[1], z + d[2])) continue;
         const base = pos.length / 3, P = [];
-        if (!ve) { ve = { key: p.name + ',' + x + ',' + y + ',' + z, part: p.name, x, y, z, hidden: !!p.hidden, c: [A[0] + x + 0.5 - p.pivot[0], A[1] + y + 0.5 - p.pivot[1], A[2] + z + 0.5 - p.pivot[2]], bases: [] }; vox.push(ve); }
+        if (!ve) { ve = { key: p.name + ',' + x + ',' + y + ',' + z, part: p.name, x, y, z, hidden: !!p.hidden, ph: !!p.hidden, c: [A[0] + x + 0.5 - p.pivot[0], A[1] + y + 0.5 - p.pivot[1], A[2] + z + 0.5 - p.pivot[2]], bases: [] }; vox.push(ve); }
         ve.bases.push(base); quadVox[glow].push(vox.length - 1);
         for (const q of quad) {
           const pc = [(A[0] + x + q[0] - p.pivot[0]) * vs, (A[1] + y + q[1] - p.pivot[1]) * vs, (A[2] + z + q[2] - p.pivot[2]) * vs];
@@ -601,7 +619,7 @@ function buildRig(m) {
   geo.computeBoundingBox();
   const bb = vis.isEmpty() ? geo.boundingBox : vis, center = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
   const byKey = new Map(vox.map(e => [e.key, e]));
-  return { mesh, bones, byName, center, size, vox, byKey, quadVox: quadVox[0].concat(quadVox[1]) };
+  return { mesh, bones, byName, center, size, vox, byKey, quadVox: quadVox[0].concat(quadVox[1]), idx, qv: quadVox };
 }
 
 const D2R = Math.PI / 180, M4 = new THREE.Matrix4();
@@ -637,7 +655,9 @@ function showModel(m, keepCamera) {
   if (!rig) return;
   scene.add(rig.mesh);
   placeComparison();
+  applyPartVis();
   setPartsMode(S.partsMode);
+  jointRefresh();
   const U = unionBox(), us = U.getSize(new THREE.Vector3()), uc = U.getCenter(new THREE.Vector3());
   const r = Math.max(us.x, us.z, us.y * 0.6);
   ground.scale.setScalar(r * 0.9 + 40); ring.scale.setScalar(r * 0.9 + 40);
@@ -687,21 +707,157 @@ function setPartsMode(on) {
   a.array.set(on ? rig.mesh.geometry.userData.pcol : rig.mesh.geometry.userData.col); a.needsUpdate = true;
   if (crig) { const ca = crig.mesh.geometry.attributes.color; ca.array.set(on ? crig.mesh.geometry.userData.pcol : crig.mesh.geometry.userData.col); ca.needsUpdate = true; }
   hlRepaint();
-  lg.replaceChildren();
-  if (on) S.model.parts.forEach((p, i) => {
-    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('div'), sw = document.createElement('span');
-    sw.style.background = '#' + c.getHexString(); row.append(sw, document.createTextNode(p.name + (p.hidden ? ' (hidden)' : '')));
-    lg.append(row);
-  });
+  if (on) partsPanel();
   lg.style.display = on ? 'flex' : 'none';
 }
+
+// Parts panel (Show parts): tick boxes hide parts in the view only, so Matt can see inside and reach hidden voxels.
+function partsPanel() {
+  const lg = $('legend'); lg.replaceChildren();
+  if (!S.model) return;
+  const top = document.createElement('div'); top.className = 'lgtop';
+  const all = document.createElement('button'); all.textContent = 'Show all'; all.onclick = () => { S.partHide.clear(); applyPartVis(); partsPanel(); };
+  const none = document.createElement('button'); none.textContent = 'Hide all'; none.onclick = () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); };
+  top.append(all, none); lg.append(top);
+  S.model.parts.forEach((p, i) => {
+    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('label'), sw = document.createElement('span'), cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !S.partHide.has(p.name); cb.setAttribute('aria-label', 'Show ' + p.name);
+    cb.onchange = () => { if (cb.checked) S.partHide.delete(p.name); else S.partHide.add(p.name); applyPartVis(); };
+    sw.style.background = '#' + c.getHexString();
+    const nm = document.createElement('b'); nm.style.fontWeight = 'inherit'; nm.textContent = p.name + (p.hidden ? ' (hidden in game)' : '');
+    nm.title = 'Pick ' + p.name + ' for Move to part and for Joints';
+    nm.onclick = ev => { ev.preventDefault(); pickPart(p.name); };
+    const only = document.createElement('button'); only.className = 'only'; only.textContent = 'only'; only.title = 'Show only ' + p.name;
+    only.onclick = ev => { ev.preventDefault(); S.partHide = new Set(S.model.parts.map(q => q.name).filter(n => n !== p.name)); applyPartVis(); partsPanel(); };
+    if (S.jSel === p.name) row.classList.add('sel');
+    row.append(cb, sw, nm, only); lg.append(row);
+  });
+}
+function pickPart(name) {
+  if ($('editMoveTo').querySelector(`option[value="${name}"]`)) $('editMoveTo').value = name;
+  if (C.part(S.model, name).parent) { S.jSel = name; jointRefresh(); }
+  if (S.partsMode) partsPanel();
+}
+function applyPartVis() {
+  if (!rig) return;
+  const hide = S.partHide, g = rig.mesh.geometry;
+  let n = [0, 0];
+  for (let k = 0; k < 2; k++) for (const q of rig.qv[k]) if (!hide.has(rig.vox[q].part)) n[k] += 6;
+  const out = new Uint32Array(n[0] + n[1]), qv = []; let o = 0;
+  for (let k = 0; k < 2; k++) { const I = rig.idx[k], Q = rig.qv[k]; for (let q = 0; q < Q.length; q++) { if (hide.has(rig.vox[Q[q]].part)) continue; for (let t = 0; t < 6; t++) out[o++] = I[q * 6 + t]; qv.push(Q[q]); } }
+  g.setIndex(new THREE.BufferAttribute(out, 1)); g.clearGroups(); g.addGroup(0, n[0], 0); g.addGroup(n[0], n[1], 1);
+  rig.quadVox = qv;
+  for (const e of rig.vox) e.hidden = e.ph || hide.has(e.part);
+}
+function fillPartSelect(sel, names) {
+  const keep = sel.value; sel.replaceChildren();
+  for (const n of names) { const o = document.createElement('option'); o.value = o.textContent = n; sel.append(o); }
+  if (names.includes(keep)) sel.value = keep;
+}
+
+// Joints: a dot at each part's pivot (where it bends). Dragging one moves the pivot; the voxels stay put.
+const jointGroup = new THREE.Group(); jointGroup.renderOrder = 999; scene.add(jointGroup);
+const jGeo = new THREE.SphereGeometry(1, 14, 10);
+const jMat = { in: new THREE.MeshBasicMaterial({ color: 0x4ee08a, depthTest: false, transparent: true, opacity: 0.95 }), out: new THREE.MeshBasicMaterial({ color: 0xffa23c, depthTest: false, transparent: true, opacity: 0.95 }), sel: new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }) };
+const jRing = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0x4fd8e8, wireframe: true, transparent: true, opacity: 0.35, depthTest: false })); jRing.renderOrder = 998;
+// How many cells near each joint are open to the air (0 = the joint is buried inside voxels).
+function jointCover(m) {
+  const abs = C.absPivots(m), out = new Map();
+  const filled = (c) => m.parts.some(q => { if (q.hidden) return false; const A = abs[q.name]; return q.grid.get(Math.floor(c[0] - A[0] + q.pivot[0]), Math.floor(c[1] - A[1] + q.pivot[1]), Math.floor(c[2] - A[2] + q.pivot[2])); });
+  for (const p of m.parts) {
+    if (!p.parent || p.hidden) continue;
+    const P = abs[p.name]; let open = 0;
+    for (let dz = -2; dz <= 2; dz++) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (dx * dx + dy * dy + dz * dz > 2.3 * 2.3) continue;
+      if (!filled([P[0] + dx, P[1] + dy, P[2] + dz])) open++;
+    }
+    out.set(p.name, open);
+  }
+  return out;
+}
+function jointRefresh() {
+  jointGroup.clear();
+  const on = S.jointMode && rig && S.model;
+  $('jointBar').hidden = !on; $('jointBtn').classList.toggle('on', !!S.jointMode);
+  if (S.model) {
+    const names = S.model.parts.map(p => p.name);
+    fillPartSelect($('editMoveTo'), names);
+    fillPartSelect($('jPart'), S.model.parts.filter(p => p.parent).map(p => p.name));
+  }
+  if (!on) return;
+  const m = S.model, vs = m.voxelSize || 1, abs = C.absPivots(m), cover = S.jCover || (S.jCover = jointCover(m));
+  if (!S.jSel || !m.parts.some(p => p.name === S.jSel && p.parent)) S.jSel = (m.parts.find(p => p.parent) || {}).name || null;
+  const r = Math.max(1.2, rig.size.length() * 0.0055);
+  for (const p of m.parts) {
+    if (!p.parent || S.partHide.has(p.name)) continue;
+    const sel = p.name === S.jSel, dot = new THREE.Mesh(jGeo, sel ? jMat.sel : cover.get(p.name) ? jMat.out : jMat.in);
+    dot.position.set(...T3(...abs[p.name].map(v => v * vs))); dot.scale.setScalar(sel ? r * 1.5 : r); dot.renderOrder = 999; dot.userData.part = p.name;
+    jointGroup.add(dot);
+  }
+  const p = S.jSel && C.part(m, S.jSel);
+  if (!p) return;
+  $('jPart').value = p.name;
+  const A = abs[p.name], j = m.joints.find(q => q.b === p.name && q.a === p.parent);
+  [$('jX').value, $('jY').value, $('jZ').value] = A.map(v => +v.toFixed(2));
+  $('jR').value = j ? +j.r.toFixed(1) : 0;
+  const open = cover.get(p.name);
+  $('jState').textContent = p.name + ' bends on ' + p.parent + (open ? ' · at the surface (' + open + ' open cells next to it)' : ' · buried inside the model');
+  if (j) { jRing.position.set(...T3(...A.map(v => v * vs))); jRing.scale.setScalar(j.r); jointGroup.add(jRing); }
+}
+function jointMove(name, to) {
+  let said = '';
+  editApply('moved the ' + name + ' joint', m => { said = C.applyEdit(m, { op: 'move_pivot', part: name, to: to.map(v => Math.round(v * 2) / 2) }); return 1; });
+  if (said) toast('Moved the ' + name + ' joint. Turn Joints off to watch the animation bend there.');
+}
+$('jointBtn').onclick = () => {
+  S.jointMode = !S.jointMode;
+  if (S.jointMode) { S.spin = false; $('spinBtn').classList.remove('on'); }
+  jointRefresh();
+};
+$('jPart').onchange = () => { S.jSel = $('jPart').value; jointRefresh(); if (S.partsMode) partsPanel(); };
+for (const id of ['jX', 'jY', 'jZ']) $(id).onchange = () => { if (S.jSel) jointMove(S.jSel, [+$('jX').value, +$('jY').value, +$('jZ').value]); };
+$('jR').onchange = () => {
+  const p = S.jSel && C.part(S.model, S.jSel); if (!p) return;
+  const r = Math.max(0, +$('jR').value || 0), vs = S.model.voxelSize || 1, A = C.absPivots(S.model)[p.name];
+  editApply('changed the ' + p.name + ' soft skin', m => { C.applyEdit(m, { op: 'set_joint', a: p.parent, b: p.name, at: A.map(v => +(v * vs).toFixed(2)), r }); return 1; });
+};
+function jointHit(ev) {
+  if (!S.jointMode || !jointGroup.children.length) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(jointGroup.children.filter(o => o.userData.part), false)[0];
+  return hit ? hit.object : null;
+}
+function jointDragTo(ev, d) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const pt = new THREE.Vector3(); if (!ray.ray.intersectPlane(d.plane, pt)) return;
+  d.obj.position.copy(pt); d.moved = true;
+  const vs = S.model.voxelSize || 1, g = [pt.x / vs, pt.z / vs, pt.y / vs].map(v => Math.round(v * 2) / 2);
+  [$('jX').value, $('jY').value, $('jZ').value] = g; d.to = g;
+}
+// For automated checks of the Lab page.
+window.CMLab = { dots: () => jointGroup.children.filter(o => o.userData.part).map(o => o.userData.part),
+  dotAt: name => { const d = jointGroup.children.find(c => c.userData.part === name); if (!d) return null; const v = d.position.clone().project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
+  model: () => S.model, hl: () => S.hl.size };
+$('editMove').onclick = () => {
+  if (!S.hl.size) { toast('Highlight the voxels first (drag on the model with Edit on), then pick a part and press Move to part.'); return; }
+  const to = $('editMoveTo').value, cd = camera.getWorldDirection(new THREE.Vector3());
+  const vox = [...S.hl].map(k => { const [p, x, y, z] = k.split(','); return [p, +x, +y, +z]; });
+  let said = '';
+  editApply('moved voxels into ' + to, m => { said = C.applyEdit(m, { op: 'assign_voxels', to, voxels: vox, dir: $('editThrough').checked ? [cd.x, cd.z, cd.y] : null }); return /^moved/.test(said) ? 1 : 0; });
+  hlClear();
+  toast(/^moved/.test(said) ? said.charAt(0).toUpperCase() + said.slice(1) + '.' : 'Those voxels are already in ' + to + '.');
+};
 
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (S.playing) S.t += dt * S.speed;
   if (S.spin) orbit.yaw += dt * 0.6;
-  if (S.hlMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
+  if (S.hlMode || S.jointMode) { const keep = S.clip; S.clip = null; applyPose(0); S.clip = keep; } else applyPose(S.t);
   placeCamera(camera, orbit);
   // The floor hides when Matt turns it off, or when the camera looks from below it.
   ground.visible = ring.visible = !!rig && S.floor && camera.position.y > ground.position.y + 1;
@@ -989,7 +1145,8 @@ function setModel(m, n, keepCamera) {
   // Leaving hand edits unsaved? Save them first (to their own model), then start fresh.
   if (!S._editing && S.edit) { if (S.edit.log.length) { clearTimeout(editT); editSave(); } S.edit = null; $('editState').textContent = ''; }
   const sameModel = S.model && S.model.id === m.id;
-  if (!sameModel) { S.hl.clear(); hlChip(); }
+  if (!sameModel) { S.hl.clear(); hlChip(); S.partHide.clear(); S.jSel = null; }
+  if (!S._editing) S.jCover = null;
   S.model = m; S.viewN = n;
   if (!S.clip || !m.animations[S.clip]) S.clip = Object.keys(m.animations)[0] || null;
   showModel(m, keepCamera || sameModel);
@@ -1251,6 +1408,7 @@ Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel
  Channels: pitch (tilts the front up/down, about y), yaw (turns left/right, about z), roll (about x), in degrees; x, y, z move the part from its rest position in cm; sx, sy, sz scale it (absolute); show (0 hides, 1 shows). The track "_root" moves the whole body.
  Formulas use t (seconds into the clip), p (0 to 1 through the clip), PI, + - * / % **, comparisons, && || !, a ? b : c, and sin cos tan abs min max clamp lerp ease smooth floor ceil round sqrt pow sign mod step. Looping clips should line up at t = duration.
 Skin joints: {op:"set_joint", a, b, at:[x,y,z] in cm, r, mode:"p" (distance in 3D) or "z" (height only)} (r 0 removes).
+Joint position: {op:"move_pivot", part, to:[x,y,z] model voxels (or by:[dx,dy,dz])} moves where a part bends without moving any voxel. Reassign voxels: {op:"assign_voxels", to: part, voxels:[[part,x,y,z],...] in each part's own grid, dir (optional model direction to take the same part's voxels behind them, all the way through)}.
 
 STYLE
 Keep the game's handcrafted voxel look: chunky, readable shapes that read from a 3/4 top-down camera, two or three shades per material (lighter on top, darker underneath), big expressive eyes, no black outlines. Keep left and right symmetrical unless asked. Prefer adding detail with the existing palette; add colours only when needed.
