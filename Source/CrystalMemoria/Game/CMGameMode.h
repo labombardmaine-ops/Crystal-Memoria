@@ -53,7 +53,8 @@ public:
 	FLinearColor GetScreenFlash() const;
 
 	// --- Dialogue (one or two lines per page; interact again to advance) ---
-	/** Choices (e.g. Yes / No) appear on the last page; OnChoice gets the picked index after the box closes. */
+	/** Choices (e.g. Yes / No) appear on the last page; OnChoice gets the picked index after the box closes.
+	 *  v0.8.0: "{Hero}" in the speaker, a page or a choice becomes the hero's name (New Game's name entry). */
 	void StartDialogue(const FText& Speaker, const TArray<FText>& Pages, const TArray<FText>& Choices = TArray<FText>(), TFunction<void(int32)> OnChoice = nullptr, AActor* SpeakerActor = nullptr);
 	/** Who is talking: the speech bubble floats above them (null: above the hero). */
 	AActor* GetDialogueActor() const { return DialogueActor.Get(); }

@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Name your hero.** New Game now asks for the hero's name (Hiro unless you change it), then the
+  month of his birth, then confirms and starts the journey. Type the name on the keyboard (Enter is
+  OK, Backspace deletes, Esc goes back), or pick letters from the on-screen grid with the gamepad:
+  (A) a letter, (B) delete, (X) space, (Y) capitals, Start OK; the mouse can click the letters too.
+  Names are up to 10 letters (letters, digits, space, `-`, `'` and `.`). The name and month are
+  stored in the save; older saves load as Hiro with no month. The month isn't used yet.
+- The name shows on the save cards (Files tab, Load Game and the crystal's picker), over the hero's
+  portrait on the Equipment tab, and in dialogue: a line with `{Hero}` says the name (the Gate
+  Guard's warning uses it). The puppy is left as he is; naming him comes later with the intro cutscene.
+- Test `CMTest071 40` drives the name entry, the month picker and a `{Hero}` line.
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.

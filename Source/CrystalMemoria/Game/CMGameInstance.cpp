@@ -7,6 +7,7 @@
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/World.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 
@@ -44,8 +45,24 @@ void UCMGameInstance::ResetJourney()
 	PlayTime = 0.f;
 	WorldFlags.Reset();
 	TimeOfDay = 9.f;
+	HeroName = DefaultHeroName();
+	BirthMonth = 0;
 	CurrentSlot = -1;
 	bSpawnAtCrystal = false;
+}
+
+FString UCMGameInstance::HeroNameOf(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UCMGameInstance* GI = World ? World->GetGameInstance<UCMGameInstance>() : nullptr;
+	return GI && !GI->HeroName.IsEmpty() ? GI->HeroName : DefaultHeroName();
+}
+
+FString UCMGameInstance::MonthName(int32 Month)
+{
+	static const TCHAR* Names[12] = { TEXT("January"), TEXT("February"), TEXT("March"), TEXT("April"), TEXT("May"), TEXT("June"),
+		TEXT("July"), TEXT("August"), TEXT("September"), TEXT("October"), TEXT("November"), TEXT("December") };
+	return Month >= 1 && Month <= 12 ? FString(Names[Month - 1]) : FString();
 }
 
 FCMSlotInfo UCMGameInstance::GetSlotInfo(int32 Slot) const
@@ -55,6 +72,7 @@ FCMSlotInfo UCMGameInstance::GetSlotInfo(int32 Slot) const
 	if (const UCMSaveGame* S = Cast<UCMSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName(Slot), 0)))
 	{
 		Info.bUsed = true;
+		Info.HeroName = S->HeroName.IsEmpty() ? DefaultHeroName() : S->HeroName;
 		Info.AreaName = S->AreaDisplayName.IsEmpty() ? S->Area : S->AreaDisplayName;
 		Info.Level = S->Hero.Level;
 		Info.Gold = S->Hero.Gold;
@@ -96,6 +114,8 @@ bool UCMGameInstance::SaveToSlot(int32 Slot, const ACMHero* Hero, const FString&
 	S->PlayTime = PlayTime;
 	S->WorldFlags = WorldFlags.Array();
 	S->TimeOfDay = TimeOfDay;
+	S->HeroName = HeroName.IsEmpty() ? DefaultHeroName() : HeroName;
+	S->BirthMonth = BirthMonth;
 	S->SavedAt = FDateTime::Now();
 	const bool bOk = UGameplayStatics::SaveGameToSlot(S, SlotName(Slot), 0);
 	if (bOk) { CurrentSlot = Slot; }
@@ -121,10 +141,12 @@ bool UCMGameInstance::LoadFromSlot(int32 Slot)
 	// Saves from before the Giant Crystal Snapper replaced the Mossback.
 	if (DefeatedBosses.Remove(TEXT("Mossback")) > 0) { DefeatedBosses.Add(TEXT("CrystalSnapper")); }
 	PlayTime = S->PlayTime;
+	HeroName = S->HeroName.IsEmpty() ? DefaultHeroName() : S->HeroName; // older saves: the default name
+	BirthMonth = FMath::Clamp(S->BirthMonth, 0, 12);
 	CurrentSlot = Slot;
 	bSpawnAtCrystal = true;
 	bTitleDone = true;
-	UE_LOG(LogCrystal, Log, TEXT("Load %s: area %s, level %d"), *SlotName(Slot), *S->Area, S->Hero.Level);
+	UE_LOG(LogCrystal, Log, TEXT("Load %s: %s, area %s, level %d"), *SlotName(Slot), *HeroName, *S->Area, S->Hero.Level);
 	if (UWorld* World = GetWorld())
 	{
 		UGameplayStatics::SetGamePaused(World, false);

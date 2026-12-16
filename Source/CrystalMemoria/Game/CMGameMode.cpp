@@ -403,10 +403,19 @@ void ACMGameMode::StartDialogue(const FText& Speaker, const TArray<FText>& Pages
 {
 	if (Pages.Num() == 0) return;
 	DialogueActor = SpeakerActor;
-	DialogueSpeaker = Speaker;
-	DialoguePages = Pages;
+	// The hero's name where a line says {Hero}; lines without it keep their text untouched.
+	const FString HeroName = UCMGameInstance::HeroNameOf(this);
+	auto Named = [&HeroName](const FText& In) -> FText
+	{
+		const FString Str = In.ToString();
+		return Str.Contains(TEXT("{Hero}"), ESearchCase::CaseSensitive) ? FText::FromString(Str.Replace(TEXT("{Hero}"), *HeroName, ESearchCase::CaseSensitive)) : In;
+	};
+	DialogueSpeaker = Named(Speaker);
+	DialoguePages.Reset();
+	for (const FText& P : Pages) { DialoguePages.Add(Named(P)); }
 	DialoguePage = 0;
-	DialogueChoices = Choices;
+	DialogueChoices.Reset();
+	for (const FText& C : Choices) { DialogueChoices.Add(Named(C)); }
 	DialogueOnChoice = MoveTemp(OnChoice);
 	DialoguePageStart = GetWorld()->GetRealTimeSeconds();
 }

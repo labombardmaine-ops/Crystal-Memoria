@@ -2802,6 +2802,67 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, Was, OPC](float) { BindAbility(*Was, BindX); OPC->CMMenuKey(TEXT("Escape")); return true; });
 	}
 
+	else if (Which == 40)
+	{
+		// --- v0.8.0 New Game: name entry (keyboard and on-screen letters), month of birth, the name in dialogue. ---
+		UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		if (!GI) { UE_LOG(LogCrystal, Warning, TEXT("T071: no game instance")); return; }
+		TSharedRef<FString> OldName = MakeShared<FString>(GI->HeroName);
+		TSharedRef<int32> OldMonth = MakeShared<int32>(GI->BirthMonth);
+		T->Steps.Add([Menu](float) { Menu->BeginNewGame(); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) {
+			T->Check(Menu->IsTitle() && Menu->DevGetNameStep() == 0, TEXT("New Game opens the name entry"));
+			T->Check(Menu->DevGetNameEntry() == TEXT("Hiro"), FString::Printf(TEXT("the name starts as Hiro (\"%s\")"), *Menu->DevGetNameEntry()));
+			return true; });
+		// Typing replaces the default name; Backspace deletes.
+		T->Steps.Add([Key](float) { Key(EKeys::M); Key(EKeys::A); Key(EKeys::X); Key(EKeys::X); Key(EKeys::BackSpace); return true; });
+		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetNameEntry().Equals(TEXT("max"), ESearchCase::IgnoreCase), FString::Printf(TEXT("typed max (\"%s\")"), *Menu->DevGetNameEntry())); return true; });
+		// The on-screen letters with the gamepad: (A) on the focused letter (NK4 is E), (X) a space, (B) deletes it.
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("NK4"); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([T, Menu, Key](float) {
+			T->Check(Menu->DevGetNameEntry().Equals(TEXT("maxe"), ESearchCase::IgnoreCase), FString::Printf(TEXT("(A) types the focused letter (\"%s\")"), *Menu->DevGetNameEntry()));
+			Key(EKeys::Gamepad_FaceButton_Left); Key(EKeys::Gamepad_FaceButton_Right); Key(EKeys::Gamepad_FaceButton_Right);
+			return true; });
+		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetNameEntry().Equals(TEXT("max"), ESearchCase::IgnoreCase), FString::Printf(TEXT("(X) space then (B) twice (\"%s\")"), *Menu->DevGetNameEntry())); return true; });
+		// Too long stops at ten letters.
+		T->Steps.Add([Key](float) { for (int32 I = 0; I < 12; ++I) { Key(EKeys::O); } return true; });
+		T->Steps.Add([T, Menu, Key](float) {
+			T->Check(Menu->DevGetNameEntry().Len() == 10, FString::Printf(TEXT("names stop at 10 letters (%d)"), Menu->DevGetNameEntry().Len()));
+			for (int32 I = 0; I < 7; ++I) { Key(EKeys::BackSpace); }
+			return true; });
+		// Enter: on to the month of birth; Esc comes back to the name.
+		T->Steps.Add([Key](float) { Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetNameStep() == 1, TEXT("Enter moves on to the month of birth")); Key(EKeys::Escape); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetNameStep() == 0 && Menu->DevGetNameEntry().Equals(TEXT("max"), ESearchCase::IgnoreCase), TEXT("Esc goes back to the name, still typed")); Key(EKeys::Gamepad_Special_Right); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("NM5"); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetNameStep() == 1, TEXT("Start moves on too")); Key(EKeys::Gamepad_FaceButton_Bottom); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_FaceButton_Bottom); return true; }); // Yes (focused) on "Begin your journey as ..."
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, GI](float) {
+			T->Check(!Menu->IsOpen(), TEXT("the journey starts after the confirm"));
+			T->Check(GI->HeroName.Equals(TEXT("max"), ESearchCase::IgnoreCase) && GI->BirthMonth == 5, FString::Printf(TEXT("name and month kept (%s, %d)"), *GI->HeroName, GI->BirthMonth));
+			T->Check(UCMGameInstance::MonthName(GI->BirthMonth) == TEXT("May"), TEXT("month 5 is May"));
+			return true; });
+		// {Hero} in a line becomes the name.
+		T->Steps.Add([T, GM, GI](float) {
+			GM->StartDialogue(FText::FromString(TEXT("Gate Guard")), { FText::FromString(TEXT("Keep your blade up, {Hero}.")) });
+			const FString P = GM->GetDialoguePage().ToString();
+			T->Check(P == FString::Printf(TEXT("Keep your blade up, %s."), *GI->HeroName), FString::Printf(TEXT("dialogue says the name: \"%s\""), *P));
+			return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([GM](float In) { if (GM->IsDialogueOpen()) { GM->AdvanceDialogue(); } return !GM->IsDialogueOpen() || In > 3.f; });
+		T->Steps.Add([GI, OldName, OldMonth](float) { GI->HeroName = *OldName; GI->BirthMonth = *OldMonth; return true; });
+	}
+
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu
 	// pauses the game.
 	TWeakObjectPtr<ACMHero> WHero(this);
