@@ -2258,6 +2258,10 @@ void UCMMenu::DevScreenshot()
 {
 	Close();
 	bShotHide = true; // the HUD (bars, minimap, prompts) stays off until the picture is taken
+	// The HUD (which runs the blur's fade) is off meanwhile, so clear the menu blur now.
+	Blur = 0.f;
+	if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), 0.f); }
+	if (BlurVolume) { BlurVolume->bEnabled = false; }
 	TWeakObjectPtr<UCMMenu> Self(this);
 	// A moment later, once the menu and its blur are gone.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self](float) -> bool
