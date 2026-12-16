@@ -61,7 +61,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
 .bar button.on{border-color:var(--accent);color:var(--accent)}
 #anims button.on{background:var(--accent);color:#08202a}
 #legend{position:absolute;left:12px;top:70px;display:none;z-index:3;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
-#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}button.danger{border-color:#e07070;color:#ffb0b0}.renBtn{min-height:0;padding:0 6px;margin-left:8px;font-size:14px;opacity:.55;vertical-align:4px}.renBtn:hover{opacity:1}.renIn{font-size:22px;font-weight:700;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:8px;padding:2px 8px;width:min(420px,60vw)}#glbBox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}#glbBox .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#glbBox input[type=text],#glbBox input[type=number],#glbBox select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}#densNote{color:var(--dim);font-size:12px}#densSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:330px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
+#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .lgrow{display:grid;grid-template-columns:62px 56px 1fr;align-items:center;min-height:20px;white-space:nowrap}#legend .lgrow input{justify-self:center;margin:0}#legend .lghead{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}#legend .lghead span:nth-child(-n+2){text-align:center}#legend .lgrow.sel{color:var(--accent);font-weight:600}#legend .lghead span,#legend span.lgname{width:auto;height:auto;margin:0;border-radius:0;display:block}#legend .lgname{display:flex!important;align-items:center;gap:4px;min-width:0}#legend .lgname b{overflow:hidden;text-overflow:ellipsis;margin-right:auto}#legend .lgname .only{flex:none}#legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:2px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}button.danger{border-color:#e07070;color:#ffb0b0}.renBtn{min-height:0;padding:0 6px;margin-left:8px;font-size:14px;opacity:.55;vertical-align:4px}.renBtn:hover{opacity:1}.renIn{font-size:22px;font-weight:700;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:8px;padding:2px 8px;width:min(420px,60vw)}#glbBox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}#glbBox .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#glbBox input[type=text],#glbBox input[type=number],#glbBox select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}#densNote{color:var(--dim);font-size:12px}#densSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:330px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
 #right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
@@ -728,33 +728,48 @@ function setPartsMode(on) {
 }
 
 // Parts panel (Show parts): tick boxes hide parts in the view only, so Matt can see inside and reach hidden voxels.
+function partHl(name, on) {
+  if (!rig) return;
+  for (const e of rig.vox) if (e.part === name && !e.hidden) { if (on) { if (!S.hl.has(e.key)) { S.hl.add(e.key); hlColor(e, true); } } else if (S.hl.delete(e.key)) hlColor(e, false); }
+  hlChip();
+}
+function partIsHl(name) { if (!rig) return false; let any = false; for (const e of rig.vox) if (e.part === name && !e.hidden) { if (!S.hl.has(e.key)) return false; any = true; } return any; }
 function partsPanel() {
   const lg = $('legend'); lg.replaceChildren();
   if (!S.model) return;
-  const top = document.createElement('div'); top.className = 'lgtop';
-  const all = document.createElement('button'); all.textContent = 'Show all'; all.onclick = () => { S.partHide.clear(); applyPartVis(); partsPanel(); };
-  const none = document.createElement('button'); none.textContent = 'Hide all'; none.onclick = () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); };
-  const np = document.createElement('button'); np.textContent = '+ New part'; np.title = 'Make a new part from the voxels you have highlighted (Edit on, drag over them)';
-  np.onclick = () => partForm(top, 'new');
+  const mk = (txt, title, fn) => { const b = document.createElement('button'); b.textContent = txt; b.title = title; b.onclick = fn; return b; };
+  const top = document.createElement('div'); top.className = 'lgtop'; top.style.flexWrap = 'wrap';
+  top.append(
+    mk('Highlight all', 'Highlight every part (pink), e.g. to move or delete everything shown', () => { S.model.parts.forEach(p => partHl(p.name, true)); partsPanel(); }),
+    mk('Unhighlight all', 'Clear all highlighting', () => { hlClear(); partsPanel(); }),
+    mk('Display all', 'Show every part in the viewer', () => { S.partHide.clear(); applyPartVis(); partsPanel(); }),
+    mk('Hide all', 'Hide every part in the viewer', () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); }));
+  const np = mk('+ New part', 'Make a new part from the voxels you have highlighted', () => partForm(top, 'new'));
   const lock = partsLocked();
   if (lock) { np.disabled = true; np.title = lock; }
-  top.append(all, none, np); lg.append(top);
+  top.append(np); lg.append(top);
+  const head = document.createElement('div'); head.className = 'lgrow lghead';
+  head.innerHTML = '<span title="Highlight the whole part in pink">Highlight</span><span title="Show the part in the viewer">Display</span><span>Part</span>';
+  lg.append(head);
   S.model.parts.forEach((p, i) => {
-    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('label'), sw = document.createElement('span'), cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = !S.partHide.has(p.name); cb.setAttribute('aria-label', 'Show ' + p.name);
-    cb.onchange = () => { if (cb.checked) S.partHide.delete(p.name); else S.partHide.add(p.name); applyPartVis(); };
-    sw.style.background = '#' + c.getHexString();
-    const nm = document.createElement('b'); nm.style.fontWeight = 'inherit'; nm.textContent = p.name + (p.hidden ? ' (hidden in game)' : '');
+    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('div'); row.className = 'lgrow';
+    const hl = document.createElement('input'); hl.type = 'checkbox'; hl.checked = partIsHl(p.name); hl.setAttribute('aria-label', 'Highlight ' + p.name); hl.title = 'Highlight ' + p.name;
+    hl.onchange = () => partHl(p.name, hl.checked);
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !S.partHide.has(p.name); cb.setAttribute('aria-label', 'Display ' + p.name); cb.title = 'Display ' + p.name;
+    cb.onchange = () => { if (cb.checked) S.partHide.delete(p.name); else S.partHide.add(p.name); applyPartVis(); hl.checked = partIsHl(p.name); };
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = '#' + c.getHexString();
+    const nm = document.createElement('b'); nm.style.fontWeight = 'inherit'; nm.style.cursor = 'pointer'; nm.textContent = p.name + (p.hidden ? ' (hidden in game)' : '');
     nm.title = 'Pick ' + p.name + ' for Move to part and for Joints';
     nm.onclick = ev => { ev.preventDefault(); pickPart(p.name); };
-    const only = document.createElement('button'); only.className = 'only'; only.textContent = 'only'; only.title = 'Show only ' + p.name;
+    const only = document.createElement('button'); only.className = 'only'; only.textContent = 'only'; only.title = 'Display only ' + p.name;
     only.onclick = ev => { ev.preventDefault(); S.partHide = new Set(S.model.parts.map(q => q.name).filter(n => n !== p.name)); applyPartVis(); partsPanel(); };
     if (S.jSel === p.name) row.classList.add('sel');
-    const rn = document.createElement('button'); rn.className = 'only'; rn.textContent = '✎'; rn.title = 'Rename ' + p.name; rn.onclick = ev => { ev.preventDefault(); partForm(row, 'rename', p.name); };
+    const rn = document.createElement('button'); rn.className = 'only'; rn.textContent = '✎'; rn.title = 'Rename ' + p.name; rn.style.marginLeft = '0'; rn.onclick = ev => { ev.preventDefault(); partForm(row, 'rename', p.name); };
     const dl = document.createElement('button'); dl.className = 'only'; dl.textContent = '✕'; dl.title = 'Delete ' + p.name; dl.style.marginLeft = '0'; dl.onclick = ev => { ev.preventDefault(); partForm(row, 'delete', p.name); };
     if (!p.parent) dl.disabled = true;
     if (lock) { rn.disabled = dl.disabled = true; rn.title = dl.title = lock; }
-    row.append(cb, sw, nm, only, rn, dl); lg.append(row);
+    const name = document.createElement('span'); name.className = 'lgname'; name.append(sw, nm, only, rn, dl);
+    row.append(hl, cb, name); lg.append(row);
   });
 }
 function pickPart(name) {
