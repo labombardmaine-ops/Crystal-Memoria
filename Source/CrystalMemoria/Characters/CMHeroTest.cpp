@@ -2408,12 +2408,20 @@ void ACMHero::CMTest071(int32 Which)
 		// scene at 30% and red beams; everything cleared away when it dies. ---
 		TSharedRef<TWeakObjectPtr<ACMCrystalSnapper>> Boss = MakeShared<TWeakObjectPtr<ACMCrystalSnapper>>();
 		auto B = [Boss]() { return Boss->Get(); };
-		// Keep him alive and in front of it, Dist cm out from its middle.
-		auto Front = [this, B](float Dist) {
+		// Keep him alive and in front of it, Dist cm out from its middle. Always on the clearing side
+		// (the way to the clearing's middle, fixed at the first call): whichever way it happens to
+		// face, out past its back or side he would stand in the trees and banks round the edge.
+		TSharedRef<FVector> FrontDir = MakeShared<FVector>(FVector::ZeroVector);
+		auto Front = [this, B, FrontDir](float Dist) {
 			Health = MaxHealth;
 			if (ACMCrystalSnapper* S = B())
 			{
-				const FVector F = FRotator(0, S->GetFacingYawForTest(), 0).Vector();
+				if (FrontDir->IsZero())
+				{
+					*FrontDir = (S->ArenaCenterForTest() - S->GetActorLocation()).GetSafeNormal2D();
+					if (FrontDir->IsZero()) { *FrontDir = FRotator(0, S->GetFacingYawForTest(), 0).Vector(); }
+				}
+				const FVector F = *FrontDir;
 				const FVector To = S->GetActorLocation() + F * Dist;
 				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 				BodyYaw = (-F).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); LastMoveDir = -F;
@@ -2484,7 +2492,8 @@ void ACMHero::CMTest071(int32 Which)
 			Front(1300.f);
 			ACMCrystalSnapper* S = B();
 			if (!S) return true;
-			if (In > 0.6f && FMath::Fmod(In, 0.3f) < 0.03f)
+			// The runner steps In by 0.05: offset it so float drift can't skip a 0.3 s mark.
+			if (In > 0.55f && FMath::Fmod(In + 0.01f, 0.3f) < 0.05f)
 			{
 				if (ACMWeakPoint* WP = S->WeakPointForTest((*Hits) % FMath::Max(1, S->WeakPointCountForTest())))
 				{
@@ -2498,7 +2507,9 @@ void ACMHero::CMTest071(int32 Which)
 			T->Check(S && S->IsStaggered(), FString::Printf(TEXT("shots at its lit crystals stagger it before it fires (%d hits, %s)"), *Hits, S ? *S->StateNameForTest().ToString() : TEXT("-")));
 			T->Check(S && !S->IsBeamOnForTest(), TEXT("the beam is broken"));
 			return true; });
-		// The punish: a sword blow while it's down does about double.
+		// The punish: a sword blow while it's down does about double (after the last shot's 0.2 s of
+		// hit immunity has passed).
+		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, B](float) {
 			ACMCrystalSnapper* S = B();
 			if (!S) return true;
