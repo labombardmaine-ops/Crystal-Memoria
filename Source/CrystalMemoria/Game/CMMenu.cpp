@@ -1794,7 +1794,7 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	// Zoom level, top centre, with the keys.
 	{
 		static const TCHAR* ZoomNames[4] = { TEXT("AREA"), TEXT("REGION"), TEXT("HALF MAP"), TEXT("WORLD") };
-		const FString ZT = FString::Printf(TEXT("%s   %s"), ZoomNames[MapZoom], (PC && Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad()) ? TEXT("LT / RT  zoom") : TEXT("W / S or wheel  zoom"));
+		const FString ZT = FString::Printf(TEXT("%s   %s"), ZoomNames[MapZoom], (PC && Cast<const ACMPlayerController>(PC) && Cast<const ACMPlayerController>(PC)->IsUsingGamepad()) ? TEXT("LT / RT  zoom") : TEXT("W / S or wheel  zoom"));
 		const float ZW = Kit->TextWidth(ZT, Px2) + 44.f * S;
 		Kit->Glass(X + (W - ZW) * 0.5f, Y + 26.f * S, ZW, 50.f * S, Appear, 0.f, 10.f * S);
 		Kit->TextCentered(ZT, X + W * 0.5f, Y + 51.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
