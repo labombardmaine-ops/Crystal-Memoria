@@ -2450,9 +2450,15 @@ void ACMHero::CMTest071(int32 Which)
 		// The card: Hero page first; C (or the right arrow) to the puppy, Z back.
 		T->Steps.Add([OPC, Menu](float) { Menu->DevSetCharPage(0); OPC->CMMenu(UCMMenu::TabEquipment); return true; });
 		T->Steps.Add(Wait(0.8f));
-		T->Steps.Add([T, Menu, Key, Shot](float) { Shot(TEXT("hero_page")); T->Check(Menu->DevGetCharPage() == 0, TEXT("the card opens on the hero")); Key(EKeys::C); return true; });
-		T->Steps.Add(Wait(0.6f));
-		T->Steps.Add([T, Menu, Key, Shot](float) { Shot(TEXT("puppy_page")); T->Check(Menu->DevGetCharPage() == 1, TEXT("C flips to the puppy page")); Key(EKeys::Z); return true; });
+		// A screenshot is taken at the end of the frame, so each picture gets a step of its own, with the
+		// camera settled, before the next key flips the page.
+		T->Steps.Add([Shot](float) { Shot(TEXT("hero_page")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetCharPage() == 0, TEXT("the card opens on the hero")); Key(EKeys::C); return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("puppy_page")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetCharPage() == 1, TEXT("C flips to the puppy page")); Key(EKeys::Z); return true; });
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetCharPage() == 0, TEXT("Z flips back to the hero")); Menu->DevFocus = TEXT("CharNext"); return true; });
 		T->Steps.Add(Wait(0.2f));
