@@ -257,6 +257,9 @@ private:
 	void BuildDeepWaterBlocker();
 	/** Open sea out to the horizon beyond the water margins, so the edge of the world never shows. */
 	void BuildFarSea();
+	/** v0.8.0: a ground-coloured skin just under every land tile, so hairline cracks in the voxel
+	 *  surface (greedy-mesh T-junctions, chunk seams) show earth instead of the sky below the world. */
+	void BuildUnderlay();
 	/** v0.7.1: the swelling sea sheet and the boats riding it (Tidewell). */
 	void BuildSea();
 	/** v0.8: the animated water sheets, spray and foam of the waterfalls. */
@@ -268,6 +271,7 @@ private:
 	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */
 	void SpawnSwayTrees();
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Underlay;
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> DeepWaterBlocker;
 	void UpdateGrass();

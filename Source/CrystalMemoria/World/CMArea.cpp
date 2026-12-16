@@ -1,6 +1,7 @@
 #include "World/CMArea.h"
 #include "World/CMLayout.h"
 
+static TAutoConsoleVariable<int32> CVarUnderlay(TEXT("cm.World.Underlay"), 1, TEXT("A ground-coloured skin under land tiles so surface cracks show earth, not sky (read when an area builds)."));
 static TAutoConsoleVariable<int32> CVarTreeCrowns(TEXT("cm.Tree.Crowns"), 1, TEXT("v0.7.8: broadleaf crowns as their own rustling meshes (0 = built into the terrain as before, for comparisons). Read when an area loads."));
 static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEXT("v0.7.8: little patches of single grass blades on the grass (0 = off, for before/after pictures)."));
 #include "Game/CMSfx.h"
@@ -3366,6 +3367,7 @@ void ACMArea::BuildChunks()
 	BuildGrass();
 	BuildDeepWaterBlocker();
 	BuildFarSea();
+	BuildUnderlay();
 	BuildSea();
 	BuildWaterfalls();
 	UE_LOG(LogCrystal, Log, TEXT("ACMArea: built %d chunks and %d houses for '%s' in %.2fs"), ChunkMeshes.Num(), Houses.Num(), *MapName, FPlatformTime::Seconds() - T0);
@@ -4478,6 +4480,45 @@ void ACMArea::OnExitOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherAc
 	{
 		GM->TravelToArea(*Target);
 	}
+}
+
+void ACMArea::BuildUnderlay()
+{
+	if (Underlay) { Underlay->DestroyComponent(); Underlay = nullptr; }
+	if (!CVarUnderlay.GetValueOnGameThread()) return;
+	TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tan;
+	const TArray<FLinearColor>& Pal = CMPal::LinearColors();
+	const int32 Last = TileVoxels - 1;
+	for (int32 TY = 0; TY < Map.Height; ++TY)
+		for (int32 TX = 0; TX < Map.Width; ++TX)
+		{
+			const TCHAR T = Map.TerrainAt(TX, TY);
+			if (T == 'W' || T == 'w' || T == 'K' || T == 'B') continue; // water shows its own bed
+			// The lowest ground in the tile (ramps and berms slope), one voxel under it.
+			int32 Lo = MAX_int32;
+			for (const FIntPoint L : { FIntPoint(0, 0), FIntPoint(Last, 0), FIntPoint(0, Last), FIntPoint(Last, Last), FIntPoint(Last / 2, Last / 2) })
+			{
+				Lo = FMath::Min(Lo, GroundTop(Map, TX, TY, L.X, L.Y));
+			}
+			const float Z = (Lo - BaseZ - 1) * VoxelSize - 0.5f;
+			const uint8 C = (T == 'G' || T == 'g' || T == 'E' || T == 'O' || T == 'T') ? CMPal::GrassDark1
+				: (T == 'S') ? CMPal::Sand1 : (T == 'R' || T == 'M' || T == 'Q' || T == 'H') ? CMPal::Stone1 : CMPal::Dirt1;
+			const int32 B = V.Num();
+			// A hair larger than the tile so neighbouring skins overlap instead of leaving their own gaps.
+			const float X0 = TX * TileSize - 1.f, Y0 = TY * TileSize - 1.f, X1 = (TX + 1) * TileSize + 1.f, Y1 = (TY + 1) * TileSize + 1.f;
+			V.Add(FVector(X0, Y0, Z)); V.Add(FVector(X1, Y0, Z)); V.Add(FVector(X1, Y1, Z)); V.Add(FVector(X0, Y1, Z));
+			for (int32 K = 0; K < 4; ++K) { N.Add(FVector::UpVector); Col.Add(Pal[C] * 0.8f); Tan.Add(FProcMeshTangent(1, 0, 0)); UV.Add(FVector2D(0, 0)); }
+			Tri.Append({ B, B + 2, B + 1, B, B + 3, B + 2 });
+		}
+	if (!V.Num()) return;
+	Underlay = NewObject<UProceduralMeshComponent>(this, TEXT("Underlay"), RF_Transient);
+	Underlay->SetupAttachment(Root);
+	Underlay->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Underlay->SetCastShadow(false);
+	Underlay->RegisterComponent();
+	Underlay->CreateMeshSection_LinearColor(0, V, Tri, N, UV, Col, Tan, false);
+	Underlay->SetMaterial(0, VoxelMaterial);
+	UE_LOG(LogCrystal, Log, TEXT("Underlay: %d land tiles in %s"), V.Num() / 4, *MapName);
 }
 
 void ACMArea::BuildFarSea()
