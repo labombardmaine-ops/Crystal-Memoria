@@ -237,6 +237,8 @@ private:
 	TArray<FItem> Items, LastItems;
 	FName Focus, Activated, Hovered, Dragging, DefaultFocus;
 	FName RestoreFocus;
+	/** The focus last moved because the mouse passed over a widget (not the keys or the pad). */
+	bool bFocusByHover = false;
 	float RestoreFocusTime = 0.f;
 	int32 Adjust = 0;
 	bool bBlockWidgets = false;

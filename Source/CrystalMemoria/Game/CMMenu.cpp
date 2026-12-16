@@ -561,7 +561,7 @@ void UCMMenu::Navigate(int32 DX, int32 DY)
 			if (Back > Far) { Far = Back; BestId = It.Id; }
 		}
 	}
-	if (!BestId.IsNone()) { Focus = BestId; }
+	if (!BestId.IsNone()) { Focus = BestId; bFocusByHover = false; }
 }
 
 // =================================================================================================
@@ -758,7 +758,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	// mouse moving over other windows no longer moves the menu's focus), and not in automated runs.
 	const bool bHoverOk = CVarMenuMouseHover.GetValueOnGameThread() != 0 && FPlatformApplicationMisc::IsThisApplicationForeground();
 	if (!bHoverOk) { Hovered = NAME_None; }
-	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor && !Popup.bOpen) { Focus = Hovered; }
+	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor && !Popup.bOpen && Focus != Hovered) { Focus = Hovered; bFocusByHover = true; }
 	if (!DevFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DevFocus; })) { Focus = DevFocus; DevFocus = NAME_None; }
 	// A widget that moved the focus to something drawn only from the next frame on (a page that
 	// opens, or the button it came from on closing) gets it once it shows up.
@@ -2443,7 +2443,7 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		}
 		if (bBlockWidgets) continue;
 		if (Activated == Id) { Activated = NAME_None; bJumpIn = true; if (OptSection != I) { SetOptSection(I); } }
-		else if (Focus == Id && Focus != Hovered && OptSection != I) { SetOptSection(I); }
+		else if (Focus == Id && !bFocusByHover && OptSection != I) { SetOptSection(I); } // keys / pad, not the mouse passing over
 	}
 	if (bTitleOpts && Button(TEXT("Back"), X, Y + H - BackH, LW, BackH, TEXT("Back")))
 	{
@@ -2728,6 +2728,7 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 			: Focus == TEXT("OptControls") ? FString(TEXT("Every action's keys and buttons, and the controller picture."))
 			: Focus == TEXT("OptApply") || Focus == TEXT("OptRevert") ? FString(TEXT("Display and graphics changes take effect when you press Apply."))
 			: Focus.ToString().StartsWith(TEXT("OptSec")) ? FString(TEXT("Enter / (A) or Right to go in. Esc / (B) steps back."))
+			: OptSection == SecDisplay || OptSection == SecGraphics ? FString(TEXT("Changes here take effect when you press Apply."))
 			: FString(TEXT("Changes apply right away and are remembered next time."));
 		{
 			const float HW = Kit->TextWithButtons(Hint, 0, 0, Kit->FontPx(2.f), FLinearColor::White, false);
@@ -3083,7 +3084,7 @@ void UCMMenu::DrawConfirm()
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale();
 	Kit->Rect(0, 0, C->ClipX, C->ClipY, FLinearColor(0.01f, 0.03f, 0.06f, 0.55f));
-	const float PW = 780.f * S, PH = 300.f * S;
+	const float PW = 920.f * S, PH = 300.f * S;
 	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f;
 	// A solid backing so the cards behind do not show through the glass.
 	Kit->RoundRect(PX, PY, PW, PH, 14.f * S, FLinearColor(0.04f, 0.09f, 0.15f, 0.92f), FLinearColor(0.02f, 0.05f, 0.09f, 0.95f));
