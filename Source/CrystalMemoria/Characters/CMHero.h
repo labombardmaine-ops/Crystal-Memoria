@@ -99,6 +99,9 @@ public:
 	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }
 	void CancelBallThrow() { BallPup.Reset(); BallThrowAt = -1.f; }
 	FVector HandLocation() const;
+	/** Midway between his two hands (v0.8.0: where he holds the puppy in PetaDog). */
+	FVector HandsMidpoint() const;
+	bool IsPettingPup(const class ACMPuppy* P) const { return P && PettingPup.Get() == P; }
 	void TurnToYaw(float InYaw);
 	/** Crystal Shards gathered from the meadow's crystal clusters. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stats") int32 Shards = 0;
@@ -624,7 +627,10 @@ protected:
 	void TickSlip(float DeltaSeconds, float Speed);
 	// Falling asleep (after cm.Sleep.After s of standing idle; FallAsleep, then Sleeping until any input)
 	// and petting the puppy with the PetaDog clip. Each only when its clip exists.
-	int32 SleepStage = 0;          // 0 awake, 1 FallAsleep, 2 Sleeping
+	int32 SleepStage = 0;          // 0 awake, 1 dozing off (the intro clips), 2 Sleeping
+	/** v0.8.0: the dozing-off clips that exist, played in turn (cm.Sleep.Intro), and which one is on. */
+	TArray<FName> SleepIntro;
+	int32 SleepIntroIdx = 0;
 	float SleepClock = 0.f;
 	bool bSleepAbsentLogged = false;
 	void TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActing, bool bDialogue);

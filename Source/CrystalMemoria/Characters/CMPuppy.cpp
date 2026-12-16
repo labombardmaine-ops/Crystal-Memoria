@@ -300,7 +300,7 @@ void ACMPuppy::Tick(float DeltaSeconds)
 		LastHouse = House;
 	}
 	if (JoyHop >= 0.f) { JoyHop += Dt; if (JoyHop > 0.42f) { JoyHop = -1.f; } }
-	if (PetTime >= 0.f) { PetTime += Dt; if (PetTime > PetLength) { PetTime = -1.f; PetLength = 1.4f; } }
+	if (PetTime >= 0.f) { PetTime += Dt; if (PetTime > PetLength) { PetTime = -1.f; PetLength = 1.4f; bPetPickUp = false; } }
 
 	// Sounds: now and then while trotting along, never in a dialogue or a cutscene.
 	RunTime = Speed > RunFrom ? RunTime + Dt : 0.f;
@@ -953,10 +953,25 @@ void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
 	}
 	PetTime = 0.f;
 	PetLength = FMath::Max(1.4f, Duration);
+	bPetPickUp = H && CMAnim::FLibrary::Get().Find(PupRig, FName(TEXT("PickedUp"))) != nullptr;
 	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::Scratch || Mode == EMode::Move || Mode == EMode::Stand) { SetMode(EMode::Sit); }
 	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
 	if (CanMakeSound(H)) { Yip(); }
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted (PetaDog, %.1f s)"), PetLength);
+}
+
+static TAutoConsoleVariable<float> CVarPupHoldFwd(TEXT("cm.Pup.HoldForward"), 22.f, TEXT("Held puppy: cm in front of the hero's hands."));
+static TAutoConsoleVariable<float> CVarPupHoldUp(TEXT("cm.Pup.HoldUp"), 8.f, TEXT("Held puppy: cm above the hero's hands."));
+
+float ACMPuppy::GetHeldWeight() const
+{
+	// PetaDog's PickUp and PutDown events (0.82 s and 3.75 s), with a 0.15 s blend each way.
+	if (!bPetPickUp || PetTime < 0.f) return 0.f;
+	constexpr float Up = 0.82f, Down = 3.75f, Blend = 0.15f;
+	const float In = FMath::Clamp((PetTime - Up) / Blend, 0.f, 1.f);
+	const float Out = FMath::Clamp((Down + Blend - PetTime) / Blend, 0.f, 1.f);
+	const float W = FMath::Min(In, Out);
+	return W * W * (3.f - 2.f * W);
 }
 
 void ACMPuppy::SpawnHeart()
@@ -1179,7 +1194,13 @@ void ACMPuppy::Animate(float Dt)
 	case EMode::GetUp: Clip = ClipGetUp; break;
 	}
 	if (!Lib.Find(PupRig, Clip)) { Clip = ClipIdle; }
-	AnimBase.Play(Clip, bModeChanged && (Mode == EMode::LieDown || Mode == EMode::GetUp));
+	// v0.8.0: picked up and snuggled; the clip starts with his PetaDog so the two line up.
+	static const FName ClipPickedUp(TEXT("PickedUp"));
+	// If he is knocked out of PetaDog (hit, or a cutscene), it drops down and the pet ends.
+	if (bPetPickUp && PetTime > 0.1f && !(Hero.IsValid() && Hero->IsPettingPup(this))) { PetTime = -1.f; PetLength = 1.4f; bPetPickUp = false; }
+	const bool bPickUpNow = bPetPickUp && PetTime >= 0.f;
+	if (bPickUpNow) { Clip = ClipPickedUp; }
+	AnimBase.Play(Clip, (bModeChanged && (Mode == EMode::LieDown || Mode == EMode::GetUp)) || (bPickUpNow && AnimBase.Current != ClipPickedUp));
 	bModeChanged = false;
 	AnimBase.Rate = Rate;
 	if (const CMAnim::FClip* OC = AnimOver.CurrentClip(); OC && AnimOver.TargetWeight > 0.f && AnimOver.Time >= OC->Duration && !(PantLeft > 0.f && AnimOver.Current == FName(TEXT("Panting")))) { AnimOver.Stop(0.1f); }
@@ -1247,12 +1268,24 @@ void ACMPuppy::Animate(float Dt)
 	// A happy wiggle when petted, a hop of joy.
 	FVector RootOff = BodyRoot->GetRelativeLocation();
 	FRotator RootRot = BodyRoot->GetRelativeRotation();
-	if (PetTime >= 0.f)
+	if (PetTime >= 0.f && !bPetPickUp)
 	{
 		const float Fade = 1.f - FMath::Clamp(PetTime / 1.4f, 0.f, 1.f);
 		RootRot.Yaw += FMath::Sin(PetTime * 24.f) * 9.f * Fade;
 		RootRot.Roll += FMath::Sin(PetTime * 24.f + 1.f) * 4.f * Fade;
 		RootOff.Z += FMath::Abs(FMath::Sin(PetTime * 12.f)) * 3.f * Fade;
+	}
+	// In his hands: the Body pivot (21 cm up, 15 cm back from the root, rig units) rides the
+	// midpoint of his hands, facing him; blended in and out round PickUp and PutDown.
+	if (const float W = GetHeldWeight(); W > 0.f && H)
+	{
+		// Out in front of his hands and a touch higher, so it shows against his chest rather than inside it.
+		const FVector Fwd = (GetActorLocation() - HeroFeet(H)).GetSafeNormal2D();
+		const FVector Mid = H->HandsMidpoint() + Fwd * CVarPupHoldFwd.GetValueOnGameThread() + FVector(0, 0, CVarPupHoldUp.GetValueOnGameThread());
+		const FVector Want = GetActorRotation().UnrotateVector(Mid - GetActorLocation()) - FVector(-15.f, 0.f, 21.f) * BodyScale;
+		RootOff = FMath::Lerp(RootOff, Want, W);
+		Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw;
+		SetActorRotation(FRotator(0, Yaw, 0));
 	}
 	if (JoyHop >= 0.f) { RootOff.Z += FMath::Sin(FMath::Clamp(JoyHop / 0.42f, 0.f, 1.f) * PI) * 16.f; }
 	if (bHopping) { RootRot.Pitch += FMath::Lerp(14.f, -14.f, FMath::Clamp(HopTime / FMath::Max(0.1f, HopDur), 0.f, 1.f)); }

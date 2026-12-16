@@ -59,6 +59,9 @@ public:
 	void SpawnHeart();
 	int32 HeartsForTest = 0;
 	bool IsBeingPetted() const { return PetTime >= 0.f; }
+	/** v0.8.0: in PetaDog he picks it up and snuggles it (its PickedUp clip). 0..1 while in his hands. */
+	float GetHeldWeight() const;
+	bool IsHeldByHero() const { return GetHeldWeight() > 0.5f; }
 
 	// --- v0.8.0 puppy wheel (Interact opens it; see UCMMenu::DrawPupWheel) ---
 	enum class EOrder : uint8 { Follow = 0, Stay = 1, Home = 2 };
@@ -254,6 +257,8 @@ private:
 	// --- Petting ---
 	float PetTime = -1.f;
 	float PetLength = 1.4f;
+	/** This pet is the pick-up-and-snuggle (PickedUp clip present). */
+	bool bPetPickUp = false;
 
 	// --- Stage ---
 	bool bStaged = false;

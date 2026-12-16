@@ -902,7 +902,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T](float In) -> bool {
 			if (!HasClip(TEXT("Sleeping"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no Sleeping clip here: sleep checks skipped")); return true; }
 			if (SleepStageForTest() == 0 && In < 20.f) return false;
-			T->Check(SleepStageForTest() > 0 && (OnceBase == TEXT("FallAsleep") || OnceBase == TEXT("Sleeping")),
+			T->Check(SleepStageForTest() > 0 && !OnceBase.IsNone(),
 				FString::Printf(TEXT("standing idle a while: he falls asleep (%s, after %.1f s)"), *OnceBase.ToString(), In));
 			return true; });
 		T->Steps.Add([this, T](float In) -> bool {
@@ -958,14 +958,15 @@ void ACMHero::CMTest071(int32 Which)
 			const float D = FVector::Dist2D(FeetLocation(), P->GetActorLocation());
 			T->Check(D > 30.f && D < 60.f, FString::Printf(TEXT("he kneels at the clip's reach (%.0f cm from it)"), D));
 			return true; });
-		T->Steps.Add(Wait(2.8f));
+		T->Steps.Add(Wait(3.1f));
 		T->Steps.Add([this, T, Pup, Hearts0](float) {
 			ACMPuppy* P = Pup();
 			if (!HasClip(TEXT("PetaDog")) || !P) return true;
+			if (P->IsBeingPetted()) { T->Check(P->IsHeldByHero(), TEXT("he has the puppy up in his arms for the snuggle")); }
 			T->Check(P->HeartsForTest - *Hearts0 >= 3, FString::Printf(TEXT("hearts on the clip's Heart events (%d)"), P->HeartsForTest - *Hearts0));
 			T->Check(P->IsBeingPetted(), TEXT("the puppy is still there being petted"));
 			return true; });
-		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add(Wait(1.7f));
 		T->Steps.Add([this, T, Pup](float) {
 			if (!HasClip(TEXT("PetaDog")) || !Pup()) return true;
 			T->Check(OnceBase.IsNone(), FString::Printf(TEXT("he stands up again after PetaDog (%s)"), *OnceBase.ToString()));

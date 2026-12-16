@@ -36,6 +36,7 @@ using namespace CMAnim;
 
 namespace
 {
+	TAutoConsoleVariable<FString> CVarSleepIntro(TEXT("cm.Sleep.Intro"), TEXT("SleepySit"), TEXT("v0.8.0: the clips he plays in turn as he dozes off, before the Sleeping loop (missing ones are skipped). Default: the Studio's linked set, Sleepy sit then its sitting Sleeping loop."));
 	TAutoConsoleVariable<float> CVarSleepAfter(TEXT("cm.Sleep.After"), 30.f, TEXT("Seconds of standing idle (no input, out of a fight) before he falls asleep (FallAsleep, then Sleeping), when those clips exist."));
 	TAutoConsoleVariable<int32> CVarSlipAlways(TEXT("cm.Slip.Always"), 0, TEXT("1: every slippery patch he walks into makes him slip (test helper; normally the patch's chance)."));
 	TAutoConsoleVariable<int32> CVarWaveAlways(TEXT("cm.Anim.WaveAlways"), 0, TEXT("1: the hero always waves at a villager in front (test helper; normally 40%)."));
@@ -1029,19 +1030,29 @@ void ACMHero::TickSleep(float DeltaSeconds, float Speed, bool bInput, bool bActi
 				return;
 			}
 			SleepClock = 0.f;
-			if (PlayClip(TEXT("FallAsleep"), EClipLayer::Base, TEXT("idle a long while"))) { SleepStage = 1; }
+			// The dozing-off clips that exist (get sleepy, sit down, ...), then the Sleeping loop.
+			SleepIntro.Reset(); SleepIntroIdx = 0;
+			TArray<FString> Names; CVarSleepIntro.GetValueOnGameThread().ParseIntoArray(Names, TEXT(","));
+			for (FString& Nm : Names) { Nm.TrimStartAndEndInline(); if (!Nm.IsEmpty() && Lib.Find(TEXT("Hero"), FName(*Nm))) { SleepIntro.Add(FName(*Nm)); } }
+			if (SleepIntro.Num() && PlayClip(SleepIntro[0], EClipLayer::Base, TEXT("idle a long while"))) { SleepStage = 1; }
 			else if (PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("idle a long while"))) { SleepStage = 2; }
 		}
 		return;
 	}
 	if (SleepStage == 1)
 	{
-		const FClip* C = Lib.Find(TEXT("Hero"), TEXT("FallAsleep"));
-		if (OnceBase != TEXT("FallAsleep") || !C) { SleepStage = 0; StandUpright(); UE_LOG(LogCrystal, Log, TEXT("Sleep: woken while dozing off")); return; }
-		// Straight into the sleeping loop as the doze ends (no step back through the idle).
+		const FName Cur = SleepIntro.IsValidIndex(SleepIntroIdx) ? SleepIntro[SleepIntroIdx] : NAME_None;
+		const FClip* C = Cur.IsNone() ? nullptr : Lib.Find(TEXT("Hero"), Cur);
+		if (OnceBase != Cur || !C) { SleepStage = 0; StandUpright(); UE_LOG(LogCrystal, Log, TEXT("Sleep: woken while dozing off")); return; }
+		// Each clip runs straight into the next, and the last into the sleeping loop (no step back through the idle).
 		if (bOnceBaseStarted && AnimBase.Current == OnceBase && AnimBase.Time >= C->Duration - 0.05f && bQuiet)
 		{
-			if (PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("fell asleep"))) { SleepStage = 2; }
+			if (SleepIntro.IsValidIndex(SleepIntroIdx + 1))
+			{
+				++SleepIntroIdx;
+				if (!PlayClip(SleepIntro[SleepIntroIdx], EClipLayer::Base, TEXT("dozing off"))) { SleepStage = 0; StandUpright(); }
+			}
+			else if (PlayClip(TEXT("Sleeping"), EClipLayer::Base, TEXT("fell asleep"))) { SleepStage = 2; }
 		}
 		return;
 	}
@@ -1215,6 +1226,12 @@ void ACMHero::NoseBubble(bool bPop)
 FVector ACMHero::HandLocation() const
 {
 	return HandR ? HandR->GetComponentLocation() : GetActorLocation() + GetFacing().GetSafeNormal2D() * 30.f + FVector(0, 0, 20.f);
+}
+
+FVector ACMHero::HandsMidpoint() const
+{
+	if (HandL && HandR) return (HandL->GetComponentLocation() + HandR->GetComponentLocation()) * 0.5f;
+	return HandLocation();
 }
 
 void ACMHero::TurnToYaw(float InYaw)

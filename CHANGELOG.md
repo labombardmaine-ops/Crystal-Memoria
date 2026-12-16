@@ -59,6 +59,17 @@ Polish for 0.8.0 (Matt's list).
 - **Signpost lanterns** sit on top of the post, above the sign.
 - **Auto lock-on reaches further:** about 18 m instead of 13 (`cm.Lock.Range`), so it picks enemies
   up earlier; how it chooses is unchanged.
+- **Pet the puppy = pick it up and snuggle:** the Pet action now has him kneel, scoop the puppy up
+  to his chest, snuggle it (it rubs its head on him and licks, hearts float up) and set it down,
+  where it gives a little hop. New PetaDog and puppy PickedUp clips; the puppy rides his hands.
+- **Controls page pictures:** Options > Controls now shows a proper controller illustration (Xbox- or
+  PlayStation-style, following the Button prompts option) with every button labelled, from
+  Content/UI/Controllers (Pixabay drawings, no maker logos; credits in that folder). On keyboard and
+  mouse it opens on the full key list instead. The old drawn pad stays as a fallback.
+- **No more sky-blue slivers in the ground:** hairline cracks in the voxel ground (where the mesher's
+  faces meet, more common now with the new path edges and berms) showed the pale sky under the world,
+  which looked like water. A ground-coloured skin now sits one voxel under every land tile, so a
+  crack shows earth (`cm.World.Underlay`, 0 = off).
 - **Ground Ring Lock:** the lock-on marker is now a gold ring on the ground round the target's feet.
   It lands wide and snaps tight when the lock changes (with a brief chevron over the head), then
   slowly turns and breathes. Replaces the corner brackets.
