@@ -1649,12 +1649,12 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		TargetC.X = WorldSize.X <= 2.f * HalfX ? WorldSize.X * 0.5f : FMath::Clamp(TargetC.X, HalfX, WorldSize.X - HalfX);
 		TargetC.Y = WorldSize.Y <= 2.f * HalfY ? WorldSize.Y * 0.5f : FMath::Clamp(TargetC.Y, HalfY, WorldSize.Y - HalfY);
 	}
-	const float Dt = FMath::Clamp(Now - MapLastNow, 0.f, 0.1f);
+	const float MapDt = FMath::Clamp(Now - MapLastNow, 0.f, 0.1f);
 	MapLastNow = Now;
-	if (MapSpanAnim <= 0.f || Dt <= 0.f || Appear < 0.05f) { MapSpanAnim = TargetTPP; MapCenterAnim = TargetC; }
+	if (MapSpanAnim <= 0.f || MapDt <= 0.f || Appear < 0.05f) { MapSpanAnim = TargetTPP; MapCenterAnim = TargetC; }
 	else
 	{
-		const float K = 1.f - FMath::Exp(-10.f * Dt);
+		const float K = 1.f - FMath::Exp(-10.f * MapDt);
 		MapSpanAnim = FMath::Exp(FMath::Lerp(FMath::Loge(MapSpanAnim), FMath::Loge(TargetTPP), K)); // ease in log space so each step feels the same
 		MapCenterAnim = FMath::Lerp(MapCenterAnim, TargetC, K);
 	}
