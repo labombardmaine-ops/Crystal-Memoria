@@ -197,11 +197,11 @@ namespace
 		return Best;
 	}
 
-	/** v0.8.0: smooth value noise over world voxels (0..1), cells of Cell voxels. */
-	float SmoothNoise(int32 WX, int32 WY, int32 Cell, uint32 Seed)
+	/** v0.8.0: smooth value noise over world voxels (0..1), cells of NoiseCell voxels. */
+	float SmoothNoise(int32 WX, int32 WY, int32 NoiseCell, uint32 Seed)
 	{
-		const int32 CX = FMath::FloorToInt((float)WX / Cell), CY = FMath::FloorToInt((float)WY / Cell);
-		const float FX = (WX - CX * Cell + 0.5f) / Cell, FY = (WY - CY * Cell + 0.5f) / Cell;
+		const int32 CX = FMath::FloorToInt((float)WX / NoiseCell), CY = FMath::FloorToInt((float)WY / NoiseCell);
+		const float FX = (WX - CX * NoiseCell + 0.5f) / NoiseCell, FY = (WY - CY * NoiseCell + 0.5f) / NoiseCell;
 		const float SX = FX * FX * (3.f - 2.f * FX), SY = FY * FY * (3.f - 2.f * FY);
 		const float A = CMHash01(CX, CY, 0, Seed), B = CMHash01(CX + 1, CY, 0, Seed), C = CMHash01(CX, CY + 1, 0, Seed), D = CMHash01(CX + 1, CY + 1, 0, Seed);
 		return FMath::Lerp(FMath::Lerp(A, B, SX), FMath::Lerp(C, D, SX), SY);
@@ -1902,8 +1902,8 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					// little frog sits on one.
 					if (bFreshwater && T == 'W' && Dist >= 5.f)
 					{
-						constexpr int32 Cell = 28; // voxels (3.5 m): one clump at most per cell
-						const int32 CX0 = FMath::FloorToInt((float)WX / Cell), CY0 = FMath::FloorToInt((float)WY / Cell);
+						constexpr int32 PadCell = 28; // voxels (3.5 m): one clump at most per cell
+						const int32 CX0 = FMath::FloorToInt((float)WX / PadCell), CY0 = FMath::FloorToInt((float)WY / PadCell);
 						bool bSet = false;
 						for (int32 NY = CY0 - 1; NY <= CY0 + 1 && !bSet; ++NY)
 							for (int32 NX = CX0 - 1; NX <= CX0 + 1 && !bSet; ++NX)
@@ -1914,7 +1914,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 								if ((LH % 100) >= (uint32)(15.f + 55.f * Lush)) continue;
 								const bool bLoner = (LH >> 7) % 4 == 0;
 								const int32 NPads = bLoner ? 1 : 3 + (int32)((LH >> 9) % 2);
-								const int32 KX = NX * Cell + 6 + (int32)((LH >> 11) % (Cell - 12)), KY = NY * Cell + 6 + (int32)((LH >> 16) % (Cell - 12));
+								const int32 KX = NX * PadCell + 6 + (int32)((LH >> 11) % (PadCell - 12)), KY = NY * PadCell + 6 + (int32)((LH >> 16) % (PadCell - 12));
 								const bool bFrogClump = (LH >> 21) % 9 == 0;
 								for (int32 PI2 = 0; PI2 < NPads && !bSet; ++PI2)
 								{
