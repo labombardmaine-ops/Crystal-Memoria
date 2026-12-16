@@ -1,5 +1,6 @@
 #include "Game/CMPreviewStage.h"
 #include "Characters/CMHero.h"
+#include "Characters/CMPuppy.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -8,6 +9,12 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+
+namespace
+{
+	/** Where the puppy copy sits on the pedestal: beside him, a little forward, on screen right. */
+	const FVector PreviewPupSpot(-38.f, 58.f, 0.f);
+}
 
 ACMPreviewStage::ACMPreviewStage()
 {
@@ -103,6 +110,25 @@ void ACMPreviewStage::BeginPlay()
 		UGameplayStatics::FinishSpawningActor(Model, T);
 	}
 
+	// v0.8.0 (Matt): the puppy copy, staged for good (it only animates; Get never returns it).
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		P.bDeferConstruction = true;
+		P.Owner = this;
+		const FTransform PT(FRotator(0.f, PupYaw, 0.f), GetActorLocation() + PreviewPupSpot);
+		PupModel = GetWorld()->SpawnActor<ACMPuppy>(ACMPuppy::StaticClass(), PT, P);
+		if (PupModel)
+		{
+			PupModel->bPreviewModel = true;
+			PupModel->FinishSpawning(PT);
+			PupModel->SetStaged(true);
+			PupModel->SetTickableWhenPaused(true); // the menu pauses the game; it still breathes and wags
+			PupModel->StagePlace(GetActorLocation() + PreviewPupSpot, PupYaw);
+			PupModel->StagePlay(TEXT("Idle"));
+		}
+	}
+
 	Target = NewObject<UTextureRenderTarget2D>(this);
 	Target->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8_SRGB;
 	Target->ClearColor = FLinearColor(0.02f, 0.05f, 0.08f, 1.f);
@@ -111,21 +137,46 @@ void ACMPreviewStage::BeginPlay()
 	Capture->TextureTarget = Target;
 	Capture->ShowOnlyActors.Add(this);
 	if (Model) { Capture->ShowOnlyActors.Add(Model); }
+	if (PupModel) { Capture->ShowOnlyActors.Add(PupModel); }
+}
+
+void ACMPreviewStage::SetPuppyShown(bool bShown)
+{
+	if (PupModel && PupModel->IsHidden() == bShown) { PupModel->SetActorHiddenInGame(!bShown); }
 }
 
 void ACMPreviewStage::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (Model) { Model->Destroy(); }
+	if (PupModel) { PupModel->Destroy(); }
 	Super::EndPlay(Reason);
 }
 
 void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 {
-	Yaw = FMath::UnwindDegrees(Yaw + DeltaRealSeconds * 22.f);
+	// The one in the spotlight turns slowly; the other eases round to face the camera (yaw 180).
+	const float Dt = FMath::Min(DeltaRealSeconds, 0.1f);
+	const float Target01 = Subject == 1 ? 1.f : 0.f;
+	Blend = bFirstFrame ? Target01 : FMath::FInterpTo(Blend, Target01, Dt, 6.f);
+	bFirstFrame = false;
+	if (Subject == 1)
+	{
+		PupYaw = FMath::UnwindDegrees(PupYaw + Dt * 22.f);
+		Yaw = FMath::FixedTurn(Yaw, 195.f, 90.f * Dt);
+	}
+	else
+	{
+		Yaw = FMath::UnwindDegrees(Yaw + Dt * 22.f);
+		PupYaw = FMath::FixedTurn(PupYaw, 215.f, 90.f * Dt);
+	}
 	if (Model)
 	{
 		Model->SetActorRotation(FRotator(0.f, Yaw, 0.f));
 		Model->RefreshEquipmentLook();
 	}
+	if (PupModel) { PupModel->StagePlace(GetActorLocation() + PreviewPupSpot, PupYaw); }
+	// The camera: the hero's full-length shot, or low and close on the puppy.
+	Capture->SetRelativeLocation(FMath::Lerp(FVector(-520.f, 0.f, 138.f), FVector(-330.f, PreviewPupSpot.Y - 10.f, 62.f), Blend));
+	Capture->SetRelativeRotation(FMath::Lerp(FRotator(-5.f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), Blend));
 	Capture->CaptureScene();
 }

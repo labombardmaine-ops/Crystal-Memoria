@@ -12,6 +12,7 @@
 #include "Game/CMItems.h"
 #include "Game/CMPreviewStage.h"
 #include "Characters/CMHero.h"
+#include "Characters/CMPuppy.h"
 #include "World/CMArea.h"
 #include "CrystalMemoria.h"
 #include "Engine/Canvas.h"
@@ -365,6 +366,12 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 	}
 	if (Screen == ECMScreen::Pause && (Tab == TabEquipment || Tab == TabItems) && !Confirm.bOpen && Event == IE_Pressed)
 	{
+		// v0.8.0 (Matt): flip the character card (the hero, the puppy): Z / C, or the triggers.
+		if (BindPick.IsNone() && (Key == EKeys::Z || Key == EKeys::C || Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_RightTrigger))
+		{
+			FlipCharPage(Key == EKeys::Z || Key == EKeys::Gamepad_LeftTrigger ? -1 : 1);
+			return true;
+		}
 		// Putting a skill or item on a button: focus it and press the button (or Confirm, then the button).
 		const FName* CellAb = CellAbility.Find(Focus);
 		const FName* CellBl = CellBlade.Find(Focus);
@@ -1227,6 +1234,209 @@ void UCMMenu::DrawPause()
 	Kit->Rect(X + 40.f * S, Y + 96.f * S, PW - 80.f * S, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
 }
 
+// -------------------------------------------------------------------------------------------------
+// v0.8.0 (Matt): the character card on the Equipment and Items tabs. Pages flip with the white
+// arrows either side of the portrait (or Z / C, LT / RT): the hero, then his puppy. The pages share
+// the portrait, the name, the level and the EXP bar; each draws its own block of stats below. A new
+// page (another companion, more puppy pages) is one more ECharPage entry and its Draw*Page.
+// -------------------------------------------------------------------------------------------------
+
+void UCMMenu::FlipCharPage(int32 Dir)
+{
+	CharPage = (CharPage + Dir + CharPageCount) % CharPageCount;
+	PupNote.Reset();
+	PlayUI(TEXT("UIMove"));
+	UE_LOG(LogCrystal, Log, TEXT("Character card: page %d"), CharPage);
+}
+
+void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
+{
+	const float S = Kit->Scale();
+	const float Px2 = Kit->FontPx(2.f);
+	ACMPuppy* Pup = ACMPuppy::Get(HUD->GetWorld());
+	const bool bPupPage = CharPage == CharPuppy;
+	Kit->Glass(X, Y, PW, PH, Appear);
+
+	// --- Live 3D portrait (the preview stage frames whoever the page is about) ---
+	if (!Preview)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Preview = HUD->GetWorld()->SpawnActor<ACMPreviewStage>(FVector(400000.f, 400000.f, 20000.f), FRotator::ZeroRotator, P);
+	}
+	// The puppy page's needs take a little more room than the hero's stats: both pages keep the
+	// same portrait so flipping does not make it jump.
+	const float IW = PW - 24.f * S, IH = FMath::Min(IW * 1.25f, PH - 264.f * S);
+	const float IX = X + 12.f * S, IY = Y + 12.f * S;
+	if (Preview)
+	{
+		Preview->SetSubject(bPupPage ? 1 : 0);
+		Preview->SetPuppyShown(Pup != nullptr);
+		if (Preview->GetTarget())
+		{
+			Preview->CaptureFrame(Dt);
+			const float UVH = IH / (IW * 1.25f);
+			MenuDrawTexture(Kit->GetCanvas(), Preview->GetTarget(), IX, IY, IW, IH, FLinearColor(1, 1, 1, Appear),
+				FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
+			Kit->RoundOutline(IX, IY, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
+		}
+	}
+	// The name, top left on the portrait (the hero's name from Matt's mock-up; the puppy has none yet).
+	static const TCHAR* PageNames[CharPageCount] = { TEXT("Hiro"), TEXT("Puppy") };
+	Kit->Text(PageNames[CharPage], IX + 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(UCMUIKit::GoldText));
+	// One dot per page, bottom centre.
+	for (int32 I = 0; I < CharPageCount; ++I)
+	{
+		const float DX = IX + IW * 0.5f + (I - (CharPageCount - 1) * 0.5f) * 18.f * S;
+		Kit->Diamond(DX, IY + IH - 14.f * S, (I == CharPage ? 5.f : 3.5f) * S, Fade(I == CharPage ? FLinearColor::White : FLinearColor(1, 1, 1, 0.45f)));
+	}
+
+	// --- The two white arrows, either side of the portrait ---
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FName Id = Side == 0 ? FName(TEXT("CharPrev")) : FName(TEXT("CharNext"));
+		const float BW = 44.f * S, BH = 72.f * S;
+		const float BX = Side == 0 ? IX + 6.f * S : IX + IW - 6.f * S - BW;
+		const float BY = IY + (IH - BH) * 0.5f;
+		Register(Id, BX, BY, BW, BH);
+		const float F = FocusAnim(Id);
+		const float CX = BX + BW * 0.5f, CY = BY + BH * 0.5f;
+		const float Dir = Side == 0 ? -1.f : 1.f;
+		const float R = (13.f + 3.f * F) * S;
+		auto Tri = [&](float OX, float OY, const FLinearColor& C)
+		{
+			TArray<FVector2D> T;
+			T.Add(FVector2D(CX + OX + Dir * R, CY + OY));
+			T.Add(FVector2D(CX + OX - Dir * R * 0.75f, CY + OY - R * 1.25f));
+			T.Add(FVector2D(CX + OX - Dir * R * 0.75f, CY + OY + R * 1.25f));
+			Kit->Poly(T, C);
+		};
+		Tri(2.f * S, 3.f * S, Fade(FLinearColor(0.f, 0.02f, 0.06f, 0.55f)));        // drop shadow
+		Tri(0.f, 0.f, Fade(FLinearColor(1.f, 1.f, 1.f, 0.82f + 0.18f * F)));
+		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; FlipCharPage(Side == 0 ? -1 : 1); }
+	}
+
+	// --- Level and EXP (both pages) ---
+	const int32 Lv = bPupPage ? Hero->PupStats.Level : Hero->Level;
+	const int32 Xp = bPupPage ? Hero->PupStats.XP : Hero->XP;
+	const int32 XpNext = bPupPage ? Hero->PupStats.XPToNextLevel() : Hero->XPToNextLevel();
+	const float LY = Y + 26.f * S + IH;
+	Kit->Text(FString::Printf(TEXT("LV %d"), Lv), X + 24.f * S, LY, Kit->FontPx(4.f), Fade(UCMUIKit::GoldText));
+	const float XPFrac = Xp / (float)FMath::Max(1, XpNext);
+	const float BX = X + 150.f * S, BW = PW - 174.f * S, BYb = LY + 6.f * S;
+	const FLinearColor Track(0.02f, 0.05f, 0.09f, 0.7f);
+	Kit->RoundRect(BX, BYb, BW, 12.f * S, 6.f * S, Fade(Track), Fade(Track));
+	Kit->RoundRect(BX, BYb, FMath::Max(12.f * S, BW * XPFrac), 12.f * S, 6.f * S, Fade(FLinearColor(0.55f, 0.8f, 1.f, 1.f)), Fade(FLinearColor(0.25f, 0.5f, 0.95f, 1.f)));
+	Kit->Text(FString::Printf(TEXT("EXP %d / %d"), Xp, XpNext), BX, BYb + 22.f * S, Px2, Fade(UCMUIKit::TextDim));
+	const float StY = BYb + 62.f * S;
+	Kit->Rect(X + 24.f * S, StY - 12.f * S, PW - 48.f * S, FMath::Max(1.f, S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.25f)));
+
+	if (bPupPage) { DrawPupPage(X, IY, IW, IH, PW, LY, StY, Hero, Pup); }
+	else { DrawHeroPage(X, PW, LY, StY, Hero); }
+}
+
+void UCMMenu::DrawHeroPage(float X, float PW, float LY, float StY, ACMHero* Hero)
+{
+	const float S = Kit->Scale();
+	const float Px2 = Kit->FontPx(2.f);
+	const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
+	const TPair<FString, FString> Rows[] = {
+		{ TEXT("HP"), FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
+		{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
+		{ TEXT("MP"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
+		{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
+		{ TEXT("ST"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->Stamina), FMath::RoundToInt(Hero->MaxStamina)) },
+		{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
+	};
+	const float ColW = (PW - 48.f * S - 28.f * S) * 0.5f;
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Rows); ++I)
+	{
+		const float CX0 = X + 24.f * S + (I % 2) * (ColW + 28.f * S);
+		const float RY = StY + (I / 2) * 34.f * S;
+		Kit->Text(Rows[I].Key, CX0, RY, Px2, Fade(UCMUIKit::TextDim));
+		Kit->TextRight(Rows[I].Value, CX0 + ColW, RY, Px2, Fade(UCMUIKit::TextColor));
+	}
+	if (Hero->PendingLevelUps > 0)
+	{
+		Kit->TextRight(FString::Printf(TEXT("%d raise%s to choose"), Hero->PendingLevelUps, Hero->PendingLevelUps > 1 ? TEXT("s") : TEXT("")), X + PW - 24.f * S, LY + 4.f * S, Px2, Fade(UCMUIKit::GoldText));
+	}
+}
+
+void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float LY, float StY, ACMHero* Hero, ACMPuppy* Pup)
+{
+	const float S = Kit->Scale();
+	const float Px2 = Kit->FontPx(2.f), PxS = Kit->FontPx(1.8f);
+	const FCMPupState& P = Hero->PupStats;
+	const float IX = X + 12.f * S;
+
+	// What it is doing, on the portrait above the page dots; Call when it is at home.
+	if (Pup)
+	{
+		Kit->TextCentered(Pup->StatusLine(), IX + IW * 0.5f, IY + IH - 44.f * S, PxS, Fade(UCMUIKit::TextColor));
+		if (Pup->GetOrder() == ACMPuppy::EOrder::Home)
+		{
+			const FString Why = Pup->CallBlocked(Hero);
+			const float CW = 150.f * S, CH = 46.f * S;
+			const float CX = IX + IW - CW - 16.f * S, CY = IY + 14.f * S;
+			if (Button(TEXT("PupCall"), CX, CY, CW, CH, TEXT("Call"), Why.IsEmpty()))
+			{
+				Pup->Call(Hero);
+				PupNote = TEXT("He's on his way!");
+				PupNoteTime = Now;
+			}
+			else if (IsFocused(TEXT("PupCall")) && !Why.IsEmpty()) { PupNote = Why; PupNoteTime = Now; }
+		}
+		if (!PupNote.IsEmpty() && Now - PupNoteTime < 2.5f)
+		{
+			Kit->TextRight(PupNote, IX + IW - 16.f * S, IY + 68.f * S, PxS, Fade(UCMUIKit::GoldText));
+		}
+	}
+
+	// Its stats: HP, Attack, Defense in one line.
+	{
+		const TPair<FString, FString> Rows[] = {
+			{ TEXT("HP"), FString::Printf(TEXT("%d/%d"), P.CurrentHP(), P.MaxHP()) },
+			{ TEXT("Attack"), FString::FromInt(P.Attack()) },
+			{ TEXT("Defense"), FString::FromInt(P.Defense()) },
+		};
+		const float Gap = 20.f * S;
+		const float ColW = (PW - 48.f * S - 2.f * Gap) / 3.f;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Rows); ++I)
+		{
+			const float CX0 = X + 24.f * S + I * (ColW + Gap);
+			Kit->Text(Rows[I].Key, CX0, StY, Px2, Fade(UCMUIKit::TextDim));
+			Kit->TextRight(Rows[I].Value, CX0 + ColW, StY, Px2, Fade(UCMUIKit::TextColor));
+		}
+	}
+
+	// A small separator, then a coloured 0-100 % bar for each need (CMPup's table, two to a row).
+	const float SepY = StY + 32.f * S;
+	Kit->Rect(X + 24.f * S, SepY, PW - 48.f * S, FMath::Max(1.f, S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.18f)));
+	const float ColW = (PW - 48.f * S - 28.f * S) * 0.5f;
+	const FLinearColor Track(0.02f, 0.05f, 0.09f, 0.7f);
+	for (int32 I = 0; I < CMPup::NeedCount(); ++I)
+	{
+		const ECMPupNeed N = (ECMPupNeed)I;
+		const CMPup::FNeedDef& D = CMPup::NeedDef(N);
+		const float V = P.Need(N);
+		const bool bLow = V < CMPup::LowBelow;
+		const float CX0 = X + 24.f * S + (I % 2) * (ColW + 28.f * S);
+		const float RY = SepY + 12.f * S + (I / 2) * 44.f * S;
+		// Low: the label blinks gently and the bar goes red.
+		const float Pulse = bLow ? 0.65f + 0.35f * FMath::Abs(FMath::Sin(Now * 3.f)) : 1.f;
+		Kit->Text(D.Label, CX0, RY, PxS, Fade((bLow ? FLinearColor(1.f, 0.55f, 0.5f) : UCMUIKit::TextDim) * FLinearColor(1, 1, 1, Pulse)));
+		Kit->TextRight(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V)), CX0 + ColW, RY, PxS, Fade(UCMUIKit::TextColor));
+		const float BarY = RY + 20.f * S, BarH = 10.f * S;
+		Kit->RoundRect(CX0, BarY, ColW, BarH, 5.f * S, Fade(Track), Fade(Track));
+		if (V > 0.5f)
+		{
+			const FLinearColor Top = bLow ? FLinearColor(1.f, 0.45f, 0.4f) : D.Top;
+			const FLinearColor Bot = bLow ? FLinearColor(0.8f, 0.15f, 0.15f) : D.Bottom;
+			Kit->RoundRect(CX0, BarY, FMath::Max(BarH, ColW * V / 100.f), BarH, 5.f * S, Fade(Top), Fade(Bot));
+		}
+	}
+}
+
 void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 {
 	const float S = Kit->Scale();
@@ -1241,57 +1451,9 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const bool bItemsTab = Tab == TabItems;
 	const float Px3 = Kit->FontPx(3.f), Px2 = Kit->FontPx(2.f);
 
-	// --- Live 3D portrait, level and status ---
-	const float PW = 470.f * S, PH = H;
-	Kit->Glass(X, Y, PW, PH, Appear);
-	if (!Preview)
-	{
-		FActorSpawnParameters P;
-		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Preview = HUD->GetWorld()->SpawnActor<ACMPreviewStage>(FVector(400000.f, 400000.f, 20000.f), FRotator::ZeroRotator, P);
-	}
-	const float IW = PW - 24.f * S, IH = FMath::Min(IW * 1.25f, PH - 236.f * S);
-	if (Preview && Preview->GetTarget())
-	{
-		Preview->CaptureFrame(Dt);
-		const float UVH = IH / (IW * 1.25f);
-		MenuDrawTexture(Kit->GetCanvas(), Preview->GetTarget(), X + 12.f * S, Y + 12.f * S, IW, IH, FLinearColor(1, 1, 1, Appear),
-			FVector2D(0.f, (1.f - UVH) * 0.5f), FVector2D(1.f, (1.f + UVH) * 0.5f));
-		Kit->RoundOutline(X + 12.f * S, Y + 12.f * S, IW, IH, 4.f * S, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.5f)), FMath::Max(1.f, S));
-	}
-	const float LY = Y + 26.f * S + IH;
-	Kit->Text(FString::Printf(TEXT("LV %d"), Hero->Level), X + 24.f * S, LY, Kit->FontPx(4.f), Fade(UCMUIKit::GoldText));
-	const float XPFrac = Hero->XP / (float)FMath::Max(1, Hero->XPToNextLevel());
-	const float BX = X + 150.f * S, BW = PW - 174.f * S, BYb = LY + 6.f * S;
-	const FLinearColor Track(0.02f, 0.05f, 0.09f, 0.7f);
-	Kit->RoundRect(BX, BYb, BW, 12.f * S, 6.f * S, Fade(Track), Fade(Track));
-	Kit->RoundRect(BX, BYb, FMath::Max(12.f * S, BW * XPFrac), 12.f * S, 6.f * S, Fade(FLinearColor(0.55f, 0.8f, 1.f, 1.f)), Fade(FLinearColor(0.25f, 0.5f, 0.95f, 1.f)));
-	Kit->Text(FString::Printf(TEXT("EXP %d / %d"), Hero->XP, Hero->XPToNextLevel()), BX, BYb + 22.f * S, Px2, Fade(UCMUIKit::TextDim));
-	{
-		const int32 Bonus = FMath::RoundToInt(Hero->GetAttackPower() - Hero->Attack);
-		const TPair<FString, FString> Rows[] = {
-			{ TEXT("HP"), FString::Printf(TEXT("%d/%d"), FMath::CeilToInt(Hero->GetHealthFraction() * Hero->MaxHealth), FMath::RoundToInt(Hero->MaxHealth)) },
-			{ TEXT("Attack"), Bonus ? FString::Printf(TEXT("%d (+%d)"), FMath::RoundToInt(Hero->GetAttackPower()), Bonus) : FString::FromInt(FMath::RoundToInt(Hero->Attack)) },
-			{ TEXT("MP"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->MP), FMath::RoundToInt(Hero->MaxMP)) },
-			{ TEXT("Defense"), FString::FromInt(Hero->GetDefense()) },
-			{ TEXT("ST"), FString::Printf(TEXT("%d/%d"), FMath::FloorToInt(Hero->Stamina), FMath::RoundToInt(Hero->MaxStamina)) },
-			{ TEXT("Gold"), FString::FromInt(Hero->Gold) },
-		};
-		const float StY = BYb + 62.f * S;
-		Kit->Rect(X + 24.f * S, StY - 12.f * S, PW - 48.f * S, FMath::Max(1.f, S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.25f)));
-		const float ColW = (PW - 48.f * S - 28.f * S) * 0.5f;
-		for (int32 I = 0; I < UE_ARRAY_COUNT(Rows); ++I)
-		{
-			const float CX0 = X + 24.f * S + (I % 2) * (ColW + 28.f * S);
-			const float RY = StY + (I / 2) * 34.f * S;
-			Kit->Text(Rows[I].Key, CX0, RY, Px2, Fade(UCMUIKit::TextDim));
-			Kit->TextRight(Rows[I].Value, CX0 + ColW, RY, Px2, Fade(UCMUIKit::TextColor));
-		}
-		if (Hero->PendingLevelUps > 0)
-		{
-			Kit->TextRight(FString::Printf(TEXT("%d raise%s to choose"), Hero->PendingLevelUps, Hero->PendingLevelUps > 1 ? TEXT("s") : TEXT("")), X + PW - 24.f * S, LY + 4.f * S, Px2, Fade(UCMUIKit::GoldText));
-		}
-	}
+	// --- v0.8.0 (Matt): the character card, paged (the hero, his puppy) ---
+	const float PW = 470.f * S;
+	DrawCharCard(X, Y, PW, H, Hero);
 
 	// --- Worn gear: three cards in a strip ---
 	const float RX = X + PW + 30.f * S, RW = X + W - RX;

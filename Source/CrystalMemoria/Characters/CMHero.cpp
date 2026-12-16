@@ -1167,6 +1167,7 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.Herbs = Herbs; Out.Shards = Shards; Out.LanternStage = LanternStage;
 	Out.Arrows = Arrows;
 	Out.Bones = Bones; Out.PuppyFood = PuppyFood; Out.bPupTreatsGiven = true; Out.PuppyOrder = PuppyOrder;
+	Out.Pup = PupStats;
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -1184,6 +1185,8 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	// Told to stay somewhere else, it catches up after a trip or a load (it is never left behind);
 	// sent home, it stays home in Tidewell.
 	PuppyOrder = In.PuppyOrder == 2 ? 2 : 0;
+	PupStats = In.Pup;
+	PupStats.Level = FMath::Max(1, PupStats.Level);
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.

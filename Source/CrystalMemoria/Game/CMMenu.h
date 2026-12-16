@@ -17,6 +17,8 @@ class UMaterialInstanceDynamic;
 class UTexture2D;
 class UTexture;
 class UMediaPlayer;
+class ACMHero;
+class ACMPuppy;
 
 enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, SavePicker, Shop, LevelUp, PupWheel };
 
@@ -86,6 +88,10 @@ public:
 	/** v0.8.0 (Matt): the Options submenus, in the order they are listed down the left. */
 	enum EOptSection { SecGame, SecDisplay, SecGraphics, SecAudio, SecControls, SecAccess, SecFiles, SecSystem, OptSectionCount };
 	int32 DevGetOptSection() const { return OptSection; }
+	/** v0.8.0 (Matt): the character card's pages on the Equipment and Items tabs. */
+	enum ECharPage { CharHero, CharPuppy, CharPageCount };
+	int32 DevGetCharPage() const { return CharPage; }
+	void DevSetCharPage(int32 Page) { CharPage = FMath::Clamp(Page, 0, (int32)CharPageCount - 1); }
 	/** Options is showing (on the title screen, or the pause menu's Options tab). */
 	bool IsOptionsOpen() const { return Screen == ECMScreen::TitleOptions || (Screen == ECMScreen::Pause && Tab == TabOptions); }
 
@@ -154,6 +160,17 @@ private:
 	void DrawPause();
 	void DrawSavePicker();
 	void DrawEquipment(float X, float Y, float W, float H);
+	/** v0.8.0 (Matt): the character card left of the gear: portrait, white page arrows, level, and the
+	 *  page's own stats. Pages: the hero (HP, MP, ST, Attack, Defense, Gold), the puppy (HP, Attack,
+	 *  Defense, then its needs as coloured bars, and Call while it is at home). */
+	void DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero);
+	void DrawHeroPage(float X, float PW, float LY, float StY, ACMHero* Hero);
+	void DrawPupPage(float X, float IY, float IW, float IH, float PW, float LY, float StY, ACMHero* Hero, ACMPuppy* Pup);
+	void FlipCharPage(int32 Dir);
+	int32 CharPage = 0;
+	/** The puppy page's note by Call (why it is greyed, or that he is coming). */
+	FString PupNote;
+	float PupNoteTime = -10.f;
 	void DrawMap(float X, float Y, float W, float H);
 	void DrawFiles(float X, float Y, float W, float H, bool bSave);
 	void DrawOptions(float X, float Y, float W, float H);
