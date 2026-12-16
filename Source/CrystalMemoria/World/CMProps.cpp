@@ -303,7 +303,7 @@ ACMSignpost::ACMSignpost()
 	Board->SetupAttachment(Root);
 	Board->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Lantern = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Lantern"));
-	Lantern->SetupAttachment(Board);
+	Lantern->SetupAttachment(Root); // v0.8.0: on top of the post, above the sign
 	Lantern->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Lantern->SetCastShadow(false);
 	Blocker = CreateDefaultSubobject<UBoxComponent>(TEXT("Blocker"));
@@ -312,7 +312,7 @@ ACMSignpost::ACMSignpost()
 	Blocker->SetRelativeLocation(FVector(0, 0, 90.f));
 	Blocker->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
-	Light->SetupAttachment(Board);
+	Light->SetupAttachment(Root);
 	Light->SetLightColor(FLinearColor(1.f, 0.66f, 0.3f));
 	Light->SetIntensityUnits(ELightUnits::Candelas);
 	Light->SetIntensity(5.f);
@@ -334,7 +334,6 @@ void ACMSignpost::BeginPlay()
 	for (int32 Z = 6; Z < H - 2; Z += 7) { G.Box(C - 1, C - 1, Z, C + 2, C + 2, Z, CMPal::Wood0); } // carved bands
 	G.Box(C - 1, C - 1, H, C + 2, C + 2, H, CMPal::Wood0);
 	G.Box(C, C, H + 1, C + 1, C + 1, H + 1, CMPal::Wood1);
-	G.Set(C, C, H + 2, CMPal::Wood1);
 	// Vine spiralling up two faces.
 	for (int32 Z = 1; Z < 20; ++Z)
 	{
@@ -378,7 +377,7 @@ void ACMSignpost::BeginPlay()
 	Board->SetRelativeLocation(FVector(0, 0, (H - 9) * PropVoxel));
 	Board->SetRelativeRotation(FRotator(0, ArrowYaw - GetActorRotation().Yaw, 0));
 
-	// A little lantern hanging under the back end of the board.
+	// v0.8.0 (Matt): the little lantern sits on top of the post, above the sign (it hung under the board).
 	FCMVoxelGrid L(5, 5, 8);
 	L.Box(2, 2, 6, 2, 2, 7, CMPal::SteelShade);
 	L.Box(0, 0, 5, 4, 4, 5, CMPal::SteelShade);
@@ -393,11 +392,11 @@ void ACMSignpost::BeginPlay()
 		FlameMID->SetVectorParameterValue(TEXT("FlashColor"), FLinearColor(1.f, 0.55f, 0.15f));
 		FlameMID->SetScalarParameterValue(TEXT("Flash"), 1.1f);
 	}
-	const FVector LOrigin = FVector(-2.5f, -2.5f, -8.f) * PropVoxel;
+	const FVector LOrigin = FVector(-2.5f, -2.5f, 0.f) * PropVoxel;
 	CMVoxelMesher::BuildSection(Lantern, 0, L, PropVoxel, LOrigin, false, Mat);
 	CMVoxelMesher::BuildSection(Lantern, 1, Fl, PropVoxel, LOrigin, false, FlameMID ? static_cast<UMaterialInterface*>(FlameMID) : Mat);
-	Lantern->SetRelativeLocation(FVector(-1.f, 0.5f, 0.f) * PropVoxel);
-	Light->SetRelativeLocation(FVector(-1.f, 0.5f, -5.f) * PropVoxel);
+	Lantern->SetRelativeLocation(FVector(0.f, 0.f, (H + 2) * PropVoxel));
+	Light->SetRelativeLocation(FVector(0.f, 0.f, (H + 5) * PropVoxel));
 	Phase = FMath::FRandRange(0.f, 10.f);
 }
 
@@ -406,7 +405,7 @@ void ACMSignpost::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	Phase += DeltaSeconds;
 	// The lantern sways a touch and flickers.
-	Lantern->SetRelativeRotation(FRotator(0, 0, 4.f * FMath::Sin(Phase * 1.7f)));
+	// (It stands on the post now: no swing.)
 	const float Flicker = 0.85f + 0.1f * FMath::Sin(Phase * 8.3f) + 0.05f * FMath::Sin(Phase * 21.f);
 	const float On = ACMDayNight::LampAmount(this, 0.2f);
 	Light->SetIntensity(7.f * 0.85f * On); // v0.8: steady light, flickering flame
