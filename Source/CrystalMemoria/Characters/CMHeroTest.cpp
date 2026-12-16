@@ -2412,8 +2412,8 @@ void ACMHero::CMTest071(int32 Which)
 		ACMPlayerController* OPC = Cast<ACMPlayerController>(GetController());
 		UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
 		auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T31") / FString::Printf(TEXT("%s.png"), Name)), true, false); };
-		struct FWas { int32 Preset, GIQ, Shake, Text; bool bFps, bMBlur; float Bright, Master; };
-		TSharedRef<FWas> Was = MakeShared<FWas>(FWas{ GUS->GetOverallScalabilityLevel(), GUS->GetGlobalIlluminationQuality(), GI->CameraShake, GI->TextSpeed, GI->bShowFps, GI->bMotionBlur, GI->Brightness, GI->MasterVolume });
+		struct FWas { Scalability::FQualityLevels Q; int32 Shake, Text; bool bFps, bMBlur; float Bright, Master; };
+		TSharedRef<FWas> Was = MakeShared<FWas>(FWas{ GUS->ScalabilityQuality, GI->CameraShake, GI->TextSpeed, GI->bShowFps, GI->bMotionBlur, GI->Brightness, GI->MasterVolume });
 		auto Section = [Menu]() { return Menu->DevGetOptSection(); };
 		// Each submenu opens and draws.
 		const TCHAR* Probe[UCMMenu::OptSectionCount] = { TEXT("OptLockOn"), TEXT("OptWindow"), TEXT("OptPreset"), TEXT("OptMaster"), TEXT("OptPrompts"), TEXT("OptShake"), TEXT("OptSec6"), TEXT("SysQuit") };
@@ -2490,7 +2490,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetFocus() == TEXT("SysCredits") && Menu->IsOptionsOpen(), FString::Printf(TEXT("Esc closes the credits (focus %s)"), *Menu->DevGetFocus().ToString())); return true; });
 		// Put everything back.
 		T->Steps.Add([GI, GUS, Was, Menu](float) {
-			if (Was->Preset >= 0) { GUS->SetOverallScalabilityLevel(Was->Preset); } else { GUS->SetGlobalIlluminationQuality(Was->GIQ); }
+			GUS->ScalabilityQuality = Was->Q; // every group as it was
 			GUS->ApplyNonResolutionSettings(); GUS->SaveSettings();
 			GI->CameraShake = Was->Shake; GI->TextSpeed = Was->Text; GI->bShowFps = Was->bFps; GI->bMotionBlur = Was->bMBlur; GI->Brightness = Was->Bright; GI->MasterVolume = Was->Master;
 			GI->ApplyGraphics(); GI->SaveSettings();
