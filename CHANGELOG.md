@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Polish for 0.8.0 (Matt's list).
+
+### Added
+- **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
+  the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.
+- **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and
+  off to one side, then pans slowly over the area while its name writes itself in large letters, one
+  by one; as they fade the camera zips back and play carries on. Any button hurries it
+  (`cm.Cine.AreaIntro 0` turns it off).
+- **Sleep camera:** a few seconds after the hero dozes off the bars come in and the camera circles
+  him slowly until he wakes (`cm.Cine.SleepAfter`, 0 = off).
+- **The puppy goes for a swim:** back by a dock or a pond after a while away (`cm.Pup.SwimAfter`,
+  150 s), it runs to the edge, leaps in, paddles about, climbs out and shakes off.
+- **Fish in the rivers** (small schools along open water, as well as the ponds) and **fish leaping**
+  out of the pools under the waterfalls now and then.
+- **Brush-by plants:** blade tufts, ferns, reeds, cattails and flowers lean away as the hero, the
+  puppy or a creature passes and stir in a light breeze (new material `M_VoxelSway`, made by
+  `cm_setup.py`).
+
+### Changed
+- **The East Gate and the way to Brackenfold Meadow:** no more tunnel. The East Gate is a guarded
+  stone gate with a tower each side, walls along the road and two guards; the road then crosses a
+  small grassy hill between thick tree lines, with lower rock behind them.
+- **Tiny flowers:** meadow flowers are small daisies, cups and bud clusters on thin stems, finer than
+  a voxel, instead of single coloured blocks.
+- **Lily pads** gather in loose clumps of 3 or 4 (with the odd loner), more in some stretches of
+  water than others, and now and then a little frog sits on one.
+- **Dirt paths** have meandering edges that grass grows over and spills past, soft worn patches and
+  stones in clusters. **Dirt slopes** ease in and out, and the grass beside a slope or a dirt stair
+  rises to meet it in a soft bank.
+- **Signpost lanterns** sit on top of the post, above the sign.
+- **HUD drop shadow** much stronger (`cm.HUD.ShadowOpacity` 0.8, offset 3.5 px, three passes).
+- **The hero's stance** is narrower again: legs turned about 5 degrees further in at the hip in Idle,
+  Walk, Run and the 43 other moves that share the standing stance (feet kept flat, no sliding).
+
+### Fixed
+- Play in the editor no longer crashes on the hero's nocked arrow (its name clashed with an
+  editor-only part).
+- The editor starts with full ray tracing (`r.SkinCache.CompileShaders` is on).
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.
