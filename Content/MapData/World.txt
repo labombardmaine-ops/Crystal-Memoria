@@ -12,3 +12,15 @@ Meadow     118  50  1   Brackenfold Meadow
 # v0.7.9, the open world: ways opened between regions. x0 y0 x1 y1 terrain height (world tiles,
 # inclusive). v0.8.0: none needed any more. The East Gate is an open, guarded stone gate and the
 # way to Brackenfold Meadow goes over a small hill between tree lines (drawn in both region maps).
+[painted]
+# v0.8.0 (Matt): the Map tab shows Matt's painted overworld (WorldMap.jpg, with a small copy,
+# WorldMap_Small.jpg, for zoomed out) under the clouds. Units: pixels of the original 4x painting,
+# whatever size the jpg is saved at. The tile maps stay the truth for where things are: each
+# region below is given a box on the painting, and its tiles are stretched to fill that box
+# (the hero, crystals, labels and the cloud hole all follow it). Delete this section, or the
+# jpg, to go back to the tile-drawn map.
+# image            painting-width painting-height
+WorldMap.jpg       5376 3024
+# map      x      y      w     h      (the box on the painting)
+Tidewell   319    1831   941   907    # the walled port, bottom left
+Meadow     1230   2060   940   540    # the green land east of it, river and bridge

@@ -76,6 +76,18 @@ namespace
 		return FMath::Lerp(A, B, FY);
 	}
 
+	/** v0.8.0: a picture from disk as a UI texture (the painted world map). Null if missing or unreadable. */
+	UTexture2D* MenuLoadPicture(const FString& Path)
+	{
+		FImage Img;
+		if (!FPaths::FileExists(Path) || !FImageUtils::LoadImage(*Path, Img)) return nullptr;
+		Img.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		UTexture2D* T = FImageUtils::CreateTexture2DFromImage(Img);
+		if (!T) return nullptr;
+		T->Filter = TF_Bilinear; T->SRGB = true; T->LODGroup = TEXTUREGROUP_UI; T->UpdateResource();
+		return T;
+	}
+
 	void MenuDrawTexture(UCanvas* C, UTexture* Tex, float X, float Y, float W, float H, const FLinearColor& Color,
 		FVector2D UV0 = FVector2D(0, 0), FVector2D UV1 = FVector2D(1, 1), ESimpleElementBlendMode Blend = SE_BLEND_Translucent)
 	{
@@ -1551,7 +1563,11 @@ void UCMMenu::LoadWorld()
 {
 	bWorldLoaded = true;
 	Regions.Reset();
+	MapArt = MapArtSmall = nullptr;
 	FString Text;
+	FString ArtFile;
+	FVector2D ArtSize = FVector2D::ZeroVector;
+	TMap<FName, FBox2D> PaintedBoxes;
 	if (!FFileHelper::LoadFileToString(Text, *FCMTileMap::MapDataPath(TEXT("World"))))
 	{
 		UE_LOG(LogCrystal, Warning, TEXT("Menu: World.txt not found, the map shows only clouds."));
@@ -1577,6 +1593,7 @@ void UCMMenu::LoadWorld()
 			R.Map = FName(*P[0]);
 			R.Offset = FIntPoint(FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
 			R.bStartRevealed = P[3] == TEXT("1");
+			R.BoxMin = FVector2D(R.Offset);
 			TArray<FString> LabelWords;
 			for (int32 I = 4; I < P.Num(); ++I) { LabelWords.Add(P[I]); }
 			R.Label = FString::Join(LabelWords, TEXT(" "));
@@ -1586,6 +1603,7 @@ void UCMMenu::LoadWorld()
 				UE_LOG(LogCrystal, Warning, TEXT("Menu: world region %s: %s"), *P[0], *Err);
 				continue;
 			}
+			R.BoxSize = FVector2D(R.Tiles.Width, R.Tiles.Height);
 			CMLayout::Apply(R.Tiles, P[0], nullptr, false); // the map shows the layout editor's town too
 			// Memory Crystals: one marker per cluster of 'Y' tiles.
 			for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
@@ -1599,6 +1617,43 @@ void UCMMenu::LoadWorld()
 				}
 			Regions.Add(MoveTemp(R));
 		}
+		else if (Section == TEXT("[painted]") && P.Num() >= 3 && ArtFile.IsEmpty() && (P[0].EndsWith(TEXT(".jpg")) || P[0].EndsWith(TEXT(".png"))))
+		{
+			ArtFile = P[0];
+			ArtSize = FVector2D(FCString::Atof(*P[1]), FCString::Atof(*P[2]));
+		}
+		else if (Section == TEXT("[painted]") && P.Num() >= 5)
+		{
+			const FVector2D Min(FCString::Atof(*P[1]), FCString::Atof(*P[2]));
+			PaintedBoxes.Add(FName(*P[0]), FBox2D(Min, Min + FVector2D(FCString::Atof(*P[3]), FCString::Atof(*P[4]))));
+		}
+	}
+	MapSize = FVector2D(WorldSize);
+
+	// v0.8.0 (Matt): the painted overworld. Regions without a box on it keep their tile place, scaled onto the painting.
+	if (!ArtFile.IsEmpty() && ArtSize.X > 0.f && ArtSize.Y > 0.f)
+	{
+		const FString Dir = FPaths::GetPath(FCMTileMap::MapDataPath(TEXT("World")));
+		MapArt = MenuLoadPicture(Dir / ArtFile);
+		if (MapArt)
+		{
+			MapArtSmall = MenuLoadPicture(Dir / (FPaths::GetBaseFilename(ArtFile) + TEXT("_Small.") + FPaths::GetExtension(ArtFile)));
+			MapSize = ArtSize;
+			const FVector2D TileToArt(ArtSize.X / FMath::Max(1, WorldSize.X), ArtSize.Y / FMath::Max(1, WorldSize.Y));
+			for (FRegion& R : Regions)
+			{
+				if (const FBox2D* B = PaintedBoxes.Find(R.Map)) { R.BoxMin = B->Min; R.BoxSize = B->GetSize(); }
+				else
+				{
+					UE_LOG(LogCrystal, Warning, TEXT("Menu: region %s has no box on the painted map (World.txt [painted]); placing it by its tiles."), *R.Map.ToString());
+					R.BoxMin *= TileToArt; R.BoxSize *= TileToArt;
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogCrystal, Warning, TEXT("Menu: painted map %s not found, the map is drawn from tiles."), *ArtFile);
+		}
 	}
 }
 
@@ -1611,14 +1666,17 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	const float IX = X + 16.f * S, IY = Y + 16.f * S, IW = W - 32.f * S, IH = H - 32.f * S;
 	const UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
 	auto Revealed = [GI](const FRegion& R) { return R.bStartRevealed || (GI && GI->RevealedRegions.Contains(R.Map)); };
+	// v0.8.0 (Matt): with the painted map loaded, map units are pixels of the painting and each region is
+	// stretched into its box on it (World.txt [painted]). Without it, map units are tiles, as before.
+	const bool bPainted = MapArt != nullptr;
 
-	// Where the hero is, in world tiles (the map centres on him when zoomed in).
+	// Where the hero is, in map units (the map centres on him when zoomed in).
 	const APlayerController* PC = HUD->GetOwningPlayerController();
 	const ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
 	const ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
 	const ACMArea* Area = GM ? GM->GetArea() : nullptr;
 	const FRegion* HereR = nullptr;
-	FVector2D HeroT(WorldSize.X * 0.5f, WorldSize.Y * 0.5f);
+	FVector2D HeroT(MapSize.X * 0.5f, MapSize.Y * 0.5f);
 	if (Hero && Area)
 	{
 		for (const FRegion& R : Regions)
@@ -1626,31 +1684,35 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 			if (R.Map.ToString() != Area->MapName) continue;
 			HereR = &R;
 			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation(); // the area sits at its region's place (v0.7.9)
-			HeroT = FVector2D(R.Offset.X + Local.X / CMWorld::TileSize, R.Offset.Y + Local.Y / CMWorld::TileSize);
+			HeroT = R.ToMap((float)(Local.X / CMWorld::TileSize), (float)(Local.Y / CMWorld::TileSize));
 			break;
 		}
 	}
 
-	// v0.8.0 (Matt): four zoom levels, eased: area (about 40 tiles), region, half the world, the whole world.
-	const float WorldSpan = FMath::Max(WorldSize.X / IW, WorldSize.Y / IH); // tiles per pixel at "whole world"
+	// v0.8.0 (Matt): four zoom levels, eased: area around the hero, his region, half the world, the whole world.
+	const float WorldSpan = (float)FMath::Max(MapSize.X / IW, MapSize.Y / IH); // map units per pixel at "whole world"
+	// The painting is never blown up past 2 screen pixels per texel, so it stays sharp enough.
+	const float MinTPP = bPainted ? (float)(0.5f * MapSize.X / FMath::Max(1, MapArt->GetSizeX())) : 0.f;
+	const float RegionFit = HereR ? (float)FMath::Max(HereR->BoxSize.X * 1.1f / IW, HereR->BoxSize.Y * 1.1f / IH) : WorldSpan * 0.35f;
 	float TargetTPP = WorldSpan;
-	FVector2D TargetC(WorldSize.X * 0.5f, WorldSize.Y * 0.5f);
+	FVector2D TargetC(MapSize.X * 0.5f, MapSize.Y * 0.5f);
 	switch (MapZoom)
 	{
-	case 0: TargetTPP = 40.f / FMath::Min(IW, IH); TargetC = HeroT; break;
-	case 1:
-		if (HereR) { TargetTPP = FMath::Max((HereR->Tiles.Width + 12.f) / IW, (HereR->Tiles.Height + 12.f) / IH); TargetC = HeroT; }
-		else { TargetTPP = WorldSpan * 0.35f; TargetC = HeroT; }
+	case 0:
+		// Tiles: about 40 across. Painted: about 60% of the region's box (the town fills the view).
+		TargetTPP = bPainted ? RegionFit * 0.6f : 40.f / FMath::Min(IW, IH);
+		TargetC = HeroT;
 		break;
+	case 1: TargetTPP = RegionFit; TargetC = HeroT; break;
 	case 2: TargetTPP = WorldSpan * 0.5f; TargetC = HeroT; break;
 	default: break;
 	}
-	TargetTPP = FMath::Min(TargetTPP, WorldSpan);
+	TargetTPP = FMath::Clamp(TargetTPP, MinTPP, WorldSpan);
 	// Keep the view inside the world when it is smaller than the world.
 	{
 		const float HalfX = IW * TargetTPP * 0.5f, HalfY = IH * TargetTPP * 0.5f;
-		TargetC.X = WorldSize.X <= 2.f * HalfX ? WorldSize.X * 0.5f : FMath::Clamp(TargetC.X, HalfX, WorldSize.X - HalfX);
-		TargetC.Y = WorldSize.Y <= 2.f * HalfY ? WorldSize.Y * 0.5f : FMath::Clamp(TargetC.Y, HalfY, WorldSize.Y - HalfY);
+		TargetC.X = MapSize.X <= 2.f * HalfX ? MapSize.X * 0.5f : FMath::Clamp(TargetC.X, (double)HalfX, MapSize.X - HalfX);
+		TargetC.Y = MapSize.Y <= 2.f * HalfY ? MapSize.Y * 0.5f : FMath::Clamp(TargetC.Y, (double)HalfY, MapSize.Y - HalfY);
 	}
 	const float MapDt = FMath::Clamp(Now - MapLastNow, 0.f, 0.1f);
 	MapLastNow = Now;
@@ -1665,10 +1727,23 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	const float OX = IX + IW * 0.5f - MapCenterAnim.X * Sc, OY = IY + IH * 0.5f - MapCenterAnim.Y * Sc;
 	const float CX0 = IX, CY0 = IY, CX1 = IX + IW, CY1 = IY + IH; // the map's clip box
 	auto Inside = [&](float PX, float PY, float M) { return PX >= CX0 - M && PX <= CX1 + M && PY >= CY0 - M && PY <= CY1 + M; };
+	// The world's rectangle on screen, clipped to the map box.
+	const float SX0 = FMath::Max(OX, CX0), SY0 = FMath::Max(OY, CY0), SX1 = FMath::Min((float)(OX + MapSize.X * Sc), CX1), SY1 = FMath::Min((float)(OY + MapSize.Y * Sc), CY1);
 
-	// Sea under everything (shows at cloud gaps along the coast).
+	if (bPainted)
 	{
-		const float SX0 = FMath::Max(OX, CX0), SY0 = FMath::Max(OY, CY0), SX1 = FMath::Min(OX + WorldSize.X * Sc, CX1), SY1 = FMath::Min(OY + WorldSize.Y * Sc, CY1);
+		// The painting, clipped to the view. Zoomed out, the small copy (the big one has no mips and would shimmer).
+		UTexture2D* Art = (MapArtSmall && MapArt->GetSizeX() * Sc / MapSize.X < 0.5f) ? MapArtSmall.Get() : MapArt.Get();
+		if (SX1 > SX0 && SY1 > SY0)
+		{
+			const FVector2D UV0((SX0 - OX) / (MapSize.X * Sc), (SY0 - OY) / (MapSize.Y * Sc));
+			const FVector2D UV1((SX1 - OX) / (MapSize.X * Sc), (SY1 - OY) / (MapSize.Y * Sc));
+			MenuDrawTexture(C, Art, SX0, SY0, SX1 - SX0, SY1 - SY0, FLinearColor(1.f, 1.f, 1.f, Appear), UV0, UV1);
+		}
+	}
+	else
+	{
+		// Sea under everything (shows at cloud gaps along the coast).
 		Kit->RoundRect(SX0, SY0, SX1 - SX0, SY1 - SY0, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
 	}
 
@@ -1684,10 +1759,10 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		Tris.Add(A); Tris.Add(B);
 	};
 
-	// Uncovered regions, one chunky block per tile.
+	// No painting: uncovered regions, one chunky block per tile.
 	for (const FRegion& R : Regions)
 	{
-		if (!Revealed(R)) continue;
+		if (bPainted || !Revealed(R)) continue;
 		// Secret shelves not yet found are drawn as rock.
 		TArray<FIntPoint> Hidden;
 		for (const FCMSpawnEntry& E : R.Tiles.Spawns)
@@ -1710,26 +1785,39 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 			}
 	}
 
-	// Clouds over everything not yet uncovered: chunky voxel puffs, slowly drifting.
-	const int32 CellT = 4;
-	const float CellPx = CellT * Sc;
-	for (int32 CY = 0; CY * CellT < WorldSize.Y; ++CY)
-		for (int32 CX = 0; CX * CellT < WorldSize.X; ++CX)
+	// Clouds over everything not yet uncovered: chunky voxel puffs, slowly drifting. The holes are the
+	// revealed regions' boxes (on the painting, the painted spot each region was given).
+	const float CellU = bPainted ? (float)(MapSize.X / 100.0) : 4.f; // 65 cells across on tiles; finer on the painting
+	const float CellPx = CellU * Sc;
+	const int32 CellsX = FMath::CeilToInt(MapSize.X / CellU), CellsY = FMath::CeilToInt(MapSize.Y / CellU);
+	// Only the cells in view.
+	const int32 CXA = FMath::Clamp(FMath::FloorToInt((CX0 - OX) / CellPx), 0, CellsX), CXB = FMath::Clamp(FMath::CeilToInt((CX1 - OX) / CellPx), 0, CellsX);
+	const int32 CYA = FMath::Clamp(FMath::FloorToInt((CY0 - OY) / CellPx), 0, CellsY), CYB = FMath::Clamp(FMath::CeilToInt((CY1 - OY) / CellPx), 0, CellsY);
+	for (int32 CY = CYA; CY < CYB; ++CY)
+		for (int32 CX = CXA; CX < CXB; ++CX)
 		{
-			const FVector2D Center((CX + 0.5f) * CellT, (CY + 0.5f) * CellT);
-			float D = 1e6f;
+			const FVector2D Center((CX + 0.5f) * CellU, (CY + 0.5f) * CellU);
+			float D = 1e9f;
 			for (const FRegion& R : Regions)
 			{
 				if (!Revealed(R)) continue;
-				const float DX = FMath::Max3((float)(R.Offset.X - Center.X), 0.f, (float)(Center.X - (R.Offset.X + R.Tiles.Width)));
-				const float DY = FMath::Max3((float)(R.Offset.Y - Center.Y), 0.f, (float)(Center.Y - (R.Offset.Y + R.Tiles.Height)));
-				D = FMath::Min(D, FMath::Sqrt(DX * DX + DY * DY));
+				const float DX = FMath::Max3((float)(R.BoxMin.X - Center.X), 0.f, (float)(Center.X - (R.BoxMin.X + R.BoxSize.X)));
+				const float DY = FMath::Max3((float)(R.BoxMin.Y - Center.Y), 0.f, (float)(Center.Y - (R.BoxMin.Y + R.BoxSize.Y)));
+				float RD = FMath::Sqrt(DX * DX + DY * DY);
+				if (bPainted && RD <= 0.f)
+				{
+					// Inside the box: negative, the distance to its nearest edge (so wisps only nibble at the edges).
+					RD = -FMath::Min(FMath::Min((float)(Center.X - R.BoxMin.X), (float)(R.BoxMin.X + R.BoxSize.X - Center.X)),
+						FMath::Min((float)(Center.Y - R.BoxMin.Y), (float)(R.BoxMin.Y + R.BoxSize.Y - Center.Y)));
+				}
+				D = FMath::Min(D, RD);
 			}
 			// Two layers of drifting noise: big billows and small puffs, shaded in 4 voxel steps.
 			const float Big = MenuNoise(CX * 0.16f + Now * 0.06f, CY * 0.16f + Now * 0.02f);
 			const float Small = MenuNoise(CX * 0.55f - Now * 0.15f + 40.f, CY * 0.55f + 17.f);
 			const float N = Big * 0.65f + Small * 0.35f;
-			const float Edge = D / CellT - 0.4f + (Small - 0.5f) * 1.6f;
+			// Painted: no stray puffs over the middle of a revealed spot, only a ragged rim around it.
+			const float Edge = D / CellU + (bPainted ? 0.2f : -0.4f) + (Small - 0.5f) * 1.6f;
 			const float Alpha = Edge <= 0.f ? 0.f : (Edge < 0.6f ? 0.6f : 0.97f);
 			if (Alpha <= 0.f) continue;
 			const float Step = FMath::FloorToFloat(FMath::Clamp((N - 0.25f) * 2.f, 0.f, 0.999f) * 4.f) / 3.f;
@@ -1737,7 +1825,7 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 			FLinearColor Col = FMath::Lerp(Shadow, Lit, Step);
 			Col.A = Alpha * Appear;
 			const float X0 = OX + CX * CellPx, Y0 = OY + CY * CellPx;
-			const float X1 = FMath::Min(X0 + CellPx, OX + WorldSize.X * Sc), Y1 = FMath::Min(Y0 + CellPx, OY + WorldSize.Y * Sc);
+			const float X1 = FMath::Min(X0 + CellPx, (float)(OX + MapSize.X * Sc)), Y1 = FMath::Min(Y0 + CellPx, (float)(OY + MapSize.Y * Sc));
 			Quad(X0, Y0, X1, Y1, Col);
 		}
 	if (Tris.Num())
@@ -1754,16 +1842,17 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		if (!Revealed(R)) continue;
 		for (const FIntPoint& Cr : R.Crystals)
 		{
-			const float CXp = OX + (R.Offset.X + Cr.X + 0.5f) * Sc, CYp = OY + (R.Offset.Y + Cr.Y + 0.5f) * Sc;
+			const FVector2D M = R.ToMap(Cr.X + 0.5f, Cr.Y + 0.5f);
+			const float CXp = OX + M.X * Sc, CYp = OY + M.Y * Sc;
 			if (!Inside(CXp, CYp, -6.f * S)) continue;
 			const float Pulse = 1.f + 0.15f * FMath::Sin(Now * 3.f);
 			Kit->Diamond(CXp, CYp, 11.f * S * Pulse, Fade(FLinearColor(0.02f, 0.08f, 0.14f, 0.85f)));
 			Kit->Diamond(CXp, CYp, 8.f * S * Pulse, Fade(FLinearColor(0.4f, 0.92f, 1.f, 1.f)));
 			Kit->Diamond(CXp, CYp - 2.f * S, 3.f * S, Fade(FLinearColor::White));
 		}
-		float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = OY + R.Offset.Y * Sc - 34.f * S;
+		const float RX0 = OX + R.BoxMin.X * Sc, RX1 = RX0 + R.BoxSize.X * Sc, RY0 = OY + R.BoxMin.Y * Sc, RY1 = RY0 + R.BoxSize.Y * Sc;
+		float LX = (RX0 + RX1) * 0.5f, LY = RY0 - 34.f * S;
 		// Zoomed in, the label rides along the top of the view while its region is on screen.
-		const float RX0 = OX + R.Offset.X * Sc, RX1 = RX0 + R.Tiles.Width * Sc, RY0 = OY + R.Offset.Y * Sc, RY1 = RY0 + R.Tiles.Height * Sc;
 		if (RX1 < CX0 || RX0 > CX1 || RY1 < CY0 || RY0 > CY1) continue;
 		LX = FMath::Clamp(LX, FMath::Max(RX0, CX0) + 120.f * S, FMath::Min(RX1, CX1) - 120.f * S);
 		LY = FMath::Clamp(LY, CY0 + 70.f * S, CY1 - 110.f * S);
@@ -1776,22 +1865,21 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	FString Here;
 	if (HereR)
 	{
-		{
-			Here = HereR->Label;
-			const float HX = OX + HeroT.X * Sc, HY = OY + HeroT.Y * Sc;
-			FVector2D F(Hero->GetFacing().X, Hero->GetFacing().Y);
-			F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();
-			const FVector2D Side(-F.Y, F.X), P(HX, HY);
-			const float Ring = FMath::Frac(Now * 0.8f);
-			FLinearColor RingCol = UCMUIKit::GoldText; RingCol.A = (1.f - Ring) * 0.8f * Appear;
-			const float RR = (8.f + 18.f * Ring) * S;
-			Kit->RoundOutline(HX - RR, HY - RR, 2.f * RR, 2.f * RR, RR, RingCol, 2.f * S);
-			const float A = 12.f * S;
-			const FVector2D Sh(1.5f * S, 1.5f * S);
-			Kit->Poly({ P + F * A * 1.3f + Sh, P - F * A * 0.7f + Side * A + Sh, P - F * A * 0.7f - Side * A + Sh }, Fade(FLinearColor(0, 0, 0, 0.7f)));
-			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.7f + Side * A, P - F * A * 0.3f }, Fade(FLinearColor(1.f, 0.82f, 0.25f)));
-			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.3f, P - F * A * 0.7f - Side * A }, Fade(FLinearColor(0.9f, 0.6f, 0.1f)));
-		}
+		Here = HereR->Label;
+		const float HX = OX + HeroT.X * Sc, HY = OY + HeroT.Y * Sc;
+		// The region may be stretched on the painting: turn the facing the same way the tiles were stretched.
+		FVector2D F(Hero->GetFacing().X * HereR->BoxSize.X / FMath::Max(1, HereR->Tiles.Width), Hero->GetFacing().Y * HereR->BoxSize.Y / FMath::Max(1, HereR->Tiles.Height));
+		F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();
+		const FVector2D Side(-F.Y, F.X), P(HX, HY);
+		const float Ring = FMath::Frac(Now * 0.8f);
+		FLinearColor RingCol = UCMUIKit::GoldText; RingCol.A = (1.f - Ring) * 0.8f * Appear;
+		const float RR = (8.f + 18.f * Ring) * S;
+		Kit->RoundOutline(HX - RR, HY - RR, 2.f * RR, 2.f * RR, RR, RingCol, 2.f * S);
+		const float A = 12.f * S;
+		const FVector2D Sh(1.5f * S, 1.5f * S);
+		Kit->Poly({ P + F * A * 1.3f + Sh, P - F * A * 0.7f + Side * A + Sh, P - F * A * 0.7f - Side * A + Sh }, Fade(FLinearColor(0, 0, 0, 0.7f)));
+		Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.7f + Side * A, P - F * A * 0.3f }, Fade(FLinearColor(1.f, 0.82f, 0.25f)));
+		Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.3f, P - F * A * 0.7f - Side * A }, Fade(FLinearColor(0.9f, 0.6f, 0.1f)));
 	}
 
 	// Zoom level, top centre, with the keys.

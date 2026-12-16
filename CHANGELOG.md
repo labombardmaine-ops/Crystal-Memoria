@@ -11,6 +11,13 @@ Polish for 0.8.0 (Matt's list).
 ### Added
 - **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
   the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.
+- **Painted world map:** the Map tab now shows Matt's painted overworld under the clouds
+  (`Content/MapData/WorldMap.jpg`). Each region is given a spot on the painting in `World.txt`
+  `[painted]` (Tidewell is the walled port, bottom left; Brackenfold Meadow the river land east of
+  it); the clouds part over that spot once the region is uncovered and the hero arrow, Memory
+  Crystals and labels follow it. The zoom levels fit the painting: Area frames the town, Region the
+  whole spot, and zooming in stops before the painting goes blurry. Without the jpg the map is drawn
+  from tiles as before.
 - **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and
   off to one side, then pans slowly over the area while its name writes itself in large letters, one
   by one; as they fade the camera zips back and play carries on. Any button hurries it

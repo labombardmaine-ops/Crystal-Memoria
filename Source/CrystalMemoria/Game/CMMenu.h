@@ -174,14 +174,26 @@ private:
 	void Ask(const FString& Text, TFunction<void(bool)> OnResult);
 
 	// --- World map ---
-	struct FRegion { FName Map; FString Label; FIntPoint Offset; bool bStartRevealed = false; FCMTileMap Tiles; TArray<FIntPoint> Crystals; };
+	struct FRegion
+	{
+		FName Map; FString Label; FIntPoint Offset; bool bStartRevealed = false; FCMTileMap Tiles; TArray<FIntPoint> Crystals;
+		/** v0.8.0: the region's box in map units (tiles, or pixels of the painted map). Its tiles are stretched to fill it. */
+		FVector2D BoxMin = FVector2D::ZeroVector, BoxSize = FVector2D(1, 1);
+		/** A tile position (fractional) in map units. */
+		FVector2D ToMap(float TX, float TY) const { return BoxMin + FVector2D(TX / FMath::Max(1, Tiles.Width) * BoxSize.X, TY / FMath::Max(1, Tiles.Height) * BoxSize.Y); }
+	};
 	void LoadWorld();
 	bool bWorldLoaded = false;
 	FIntPoint WorldSize = FIntPoint(260, 180);
 	TArray<FRegion> Regions;
+	/** v0.8.0 (Matt): the painted overworld under the clouds (Content/MapData/WorldMap.jpg, see World.txt [painted]).
+	 *  When it is loaded, map units are pixels of the original painting (MapSize); otherwise tiles (WorldSize). */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapArt;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapArtSmall;
+	FVector2D MapSize = FVector2D(260, 180);
 	/** v0.8.0 (Matt): map zoom levels. 0 = area around the hero, 1 = his region, 2 = half the world, 3 = the whole world. */
 	int32 MapZoom = 1;
-	float MapSpanAnim = -1.f;          // eased span in tiles (the longer side of the view)
+	float MapSpanAnim = -1.f;          // eased map units per screen pixel
 	FVector2D MapCenterAnim = FVector2D(-1.f, -1.f);
 	float MapLastNow = 0.f;
 
