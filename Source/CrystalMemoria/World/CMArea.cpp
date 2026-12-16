@@ -90,6 +90,13 @@ namespace
 			const float P = FMath::Clamp((AlongVoxel - R0 * TileVoxels) / ((R1 - R0 + 1) * TileVoxels), 0.f, 1.f);
 			return FMath::Lerp(A, B, P);
 		}
+		/** v0.8.0: the same with eased ends, so a dirt slope rolls out of the ground and into it. */
+		float AtSmooth(float AlongVoxel) const
+		{
+			const float P = FMath::Clamp((AlongVoxel - R0 * TileVoxels) / ((R1 - R0 + 1) * TileVoxels), 0.f, 1.f);
+			// Half eased, half straight: smoother ends, and never far from the walking line.
+			return FMath::Lerp(A, B, FMath::Lerp(P, P * P * (3.f - 2.f * P), 0.6f));
+		}
 	};
 
 	bool RampAt(const FCMTileMap& Map, int32 TX, int32 TY, FRamp& Out)
@@ -186,6 +193,26 @@ namespace
 				Best = FMath::Min(Best, FMath::Sqrt(QX * QX + QY * QY));
 			}
 		return Best;
+	}
+
+	/** v0.8.0: smooth value noise over world voxels (0..1), cells of Cell voxels. */
+	float SmoothNoise(int32 WX, int32 WY, int32 Cell, uint32 Seed)
+	{
+		const int32 CX = FMath::FloorToInt((float)WX / Cell), CY = FMath::FloorToInt((float)WY / Cell);
+		const float FX = (WX - CX * Cell + 0.5f) / Cell, FY = (WY - CY * Cell + 0.5f) / Cell;
+		const float SX = FX * FX * (3.f - 2.f * FX), SY = FY * FY * (3.f - 2.f * FY);
+		const float A = CMHash01(CX, CY, 0, Seed), B = CMHash01(CX + 1, CY, 0, Seed), C = CMHash01(CX, CY + 1, 0, Seed), D = CMHash01(CX + 1, CY + 1, 0, Seed);
+		return FMath::Lerp(FMath::Lerp(A, B, SX), FMath::Lerp(C, D, SX), SY);
+	}
+
+	/**
+	 * v0.8.0 (Matt: dirt paths should feel more natural): where a path's edge runs. A slow wobble
+	 * so the edge meanders instead of following the tiles: the path is a little narrower in places
+	 * and spills a little onto the grass in others. Returns an offset in voxels (-1 .. 3).
+	 */
+	float PathWobble(int32 WX, int32 WY)
+	{
+		return SmoothNoise(WX, WY, 7, 401) * 2.8f + SmoothNoise(WX, WY, 3, 403) * 1.2f - 1.f;
 	}
 
 	/**
@@ -1460,11 +1487,45 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 		{
 			const float Along = (Ramp.bNS ? TY * TileVoxels + LY : TX * TileVoxels + LX) + 0.5f;
 			const float L = Ramp.At(Along);
-			if (T == 'U') { return FMath::RoundToInt(L); }
+			if (T == 'U')
+			{
+				// v0.8.0: eased ends, and a gentle unevenness across the slope away from its middle.
+				const float Across = Ramp.bNS ? LX : LY;
+				const float Side = FMath::Abs(Across - (TileVoxels - 1) * 0.5f) / ((TileVoxels - 1) * 0.5f);
+				const float Lump = Side > 0.6f ? (SmoothNoise(TX * TileVoxels + LX, TY * TileVoxels + LY, 3, 421) - 0.5f) * 1.6f : 0.f;
+				return FMath::RoundToInt(Ramp.AtSmooth(Along) + Lump);
+			}
 			// Wooden stairs: two-voxel steps that stay under the slope line (the collision ramp
 			// follows the line, so the steps never catch the hero's feet).
 			const float Lo = FMath::Min(Ramp.A, Ramp.B);
 			return FMath::RoundToInt(Lo) + FMath::FloorToInt((L - Lo) / 2.f + 0.01f) * 2;
+		}
+
+		// v0.8.0 (Matt: ramps should be a more natural change of the ground): grass beside a dirt
+		// slope or a dirt stair rises to meet it in a soft bank, instead of the slope standing up
+		// out of the ground with straight sides.
+		if (T == 'G' || T == 'g' || T == 'S' || T == 'E' || T == 'O')
+		{
+			const int32 PX = TX * TileVoxels + LX, PY = TY * TileVoxels + LY;
+			int32 Bank = Top;
+			for (int32 DY = -1; DY <= 1; ++DY)
+				for (int32 DX = -1; DX <= 1; ++DX)
+				{
+					if (DX == 0 && DY == 0) continue;
+					const int32 NX = TX + DX, NY = TY + DY;
+					const TCHAR NT = Map.TerrainAt(NX, NY);
+					if (NT != 'U' && NT != 'D') continue;
+					// The neighbour's surface at the nearest voxel of it.
+					const int32 QX = FMath::Clamp(PX, NX * TileVoxels, NX * TileVoxels + TileVoxels - 1);
+					const int32 QY = FMath::Clamp(PY, NY * TileVoxels, NY * TileVoxels + TileVoxels - 1);
+					const int32 NTop = GroundTop(Map, NX, NY, QX - NX * TileVoxels, QY - NY * TileVoxels);
+					if (NTop <= Top) continue;
+					const float Dist = FMath::Sqrt((float)FMath::Square(PX - QX) + (float)FMath::Square(PY - QY));
+					// About 45 degrees, a little wavy along the bank.
+					const float Fall = Dist * (1.1f + SmoothNoise(PX, PY, 4, 427) * 0.6f);
+					Bank = FMath::Max(Bank, FMath::RoundToInt(NTop - Fall));
+				}
+			if (Bank > Top) { return FMath::Min(Bank, Top + 3 * LevelVoxels); }
 		}
 
 		// Stair tiles: ramp in single-voxel steps between differing neighbors.
@@ -2034,12 +2095,18 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						}
 						case 'D': case 'U':
 						{
-							Col = CMHash01(WX >> 1, WY >> 1, 0, 19) < 0.5f ? CMPal::Path0 : CMPal::Path1;
-							// Ragged edges: grass creeps onto the path, with the odd pebble.
+							// v0.8.0: worn earth in soft patches (not voxel speckle), a meandering edge
+							// that grass grows over, stones in little clusters.
+							const float Patch = SmoothNoise(WX, WY, 4, 409);
+							Col = Patch < 0.42f ? CMPal::Path0 : Patch < 0.8f ? CMPal::Path1 : CMPal::Dirt1;
+							if (CMHash01(WX, WY, 0, 19) < 0.18f) { Col = Col == CMPal::Path0 ? CMPal::Path1 : CMPal::Path0; }
 							const float ToGrass = DistToTerrain(Map, TX, TY, LX, LY, TEXT("GgTEO"));
 							const float R = CMHash01(WX, WY, 0, 157);
-							if (ToGrass < 2.5f && R < 0.55f - ToGrass * 0.18f) { Col = PickGrass(WX, WY); }
-							else if (R > 0.975f) { Col = CMPal::Pebble; }
+							const float Edge = ToGrass + PathWobble(WX, WY) - 1.f; // < 0: grass has taken this bit back
+							if (ToGrass < 6.f && Edge < 0.f) { Col = PickGrass(WX, WY); }
+							else if (ToGrass < 6.f && Edge < 1.6f && R < 0.45f - Edge * 0.25f) { Col = R < 0.15f ? CMPal::GrassDark1 : PickGrass(WX, WY); }
+							else if (SmoothNoise(WX, WY, 5, 411) > 0.8f && R > 0.72f) { Col = CMPal::Pebble; }
+							else if (R > 0.985f) { Col = CMPal::Pebble; }
 							break;
 						}
 						case 'T':
@@ -2069,7 +2136,13 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 							if (T == 'G' || T == 'g')
 							{
 								const float ToPath = DistToTerrain(Map, TX, TY, LX, LY, TEXT("D"));
-								if (ToPath < 3.f)
+								// v0.8.0: the path's meandering edge spills onto the grass in places.
+								if (ToPath < 3.f && ToPath + 1.f < PathWobble(WX, WY) - 1.f)
+								{
+									const float Patch = SmoothNoise(WX, WY, 4, 409);
+									Col = Patch < 0.42f ? CMPal::Path0 : CMPal::Path1;
+								}
+								else if (ToPath < 3.f)
 								{
 									const float R = CMHash01(WX, WY, 0, 163), R2 = CMHash01(WX >> 1, WY >> 1, 1, 167);
 									const float Chance = 0.5f - ToPath * 0.16f;
