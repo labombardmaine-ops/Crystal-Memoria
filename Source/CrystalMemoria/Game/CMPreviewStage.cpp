@@ -30,7 +30,7 @@ ACMPreviewStage::ACMPreviewStage()
 
 	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
 	Capture->SetupAttachment(Root);
-	Capture->SetRelativeLocation(FVector(-410.f, 0.f, 128.f));
+	Capture->SetRelativeLocation(FVector(-435.f, 0.f, 138.f));
 	Capture->SetRelativeRotation(FRotator(-5.f, 0.f, 0.f));
 	Capture->FOVAngle = 34.f;
 	Capture->bCaptureEveryFrame = false;
@@ -179,7 +179,8 @@ void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 	}
 	// The camera: the hero head to boots (closer than before, so he fills the portrait), or low and
 	// close on the puppy. Moving along the same sight line keeps him centred.
-	Capture->SetRelativeLocation(FMath::Lerp(FVector(-410.f, 0.f, 128.f), FVector(-330.f, PreviewPupSpot.Y - 10.f, 62.f), Blend));
-	Capture->SetRelativeRotation(FMath::Lerp(FRotator(-5.f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), Blend));
+	// (Tuned from the PC's pictures: his hair clear of the top edge; the puppy about half the height, centred.)
+	Capture->SetRelativeLocation(FMath::Lerp(FVector(-435.f, 0.f, 138.f), FVector(-260.f, PreviewPupSpot.Y, 50.f), Blend));
+	Capture->SetRelativeRotation(FMath::Lerp(FRotator(-5.f, 0.f, 0.f), FRotator(-6.f, 0.f, 0.f), Blend));
 	Capture->CaptureScene();
 }
