@@ -719,6 +719,21 @@ void ACMHero::CMAnimPlay(const FString& A, const FString& B, const FString& C)
 // v0.8.0: clips at moments the game already has (each only when its clip exists)
 // ---------------------------------------------------------------------------------------------
 
+void ACMHero::TickMenuPose(float DeltaRealSeconds, FName Clip)
+{
+	if (!bPreviewModel) return;
+	if (AnimPreviewLayer.Current != Clip || !bAnimPreview)
+	{
+		if (!FLibrary::Get().Find(TEXT("Hero"), Clip)) return; // no such clip: he stands in his rest pose
+		bAnimPreview = true;
+		AnimPreviewLayer.Rig = TEXT("Hero");
+		AnimPreviewLayer.Current = Clip; AnimPreviewLayer.Previous = NAME_None;
+		AnimPreviewLayer.Time = 0.f; AnimPreviewLayer.Fade = 1.f; AnimPreviewLayer.Rate = 1.f;
+	}
+	ApplyClips(FMath::Min(DeltaRealSeconds, 0.1f), 0.f);
+	if (SkelBody) { SkelBody->Sync(); } // its own tick does not run while the menu pauses the game
+}
+
 bool ACMHero::HasClip(FName Clip) const
 {
 	return FLibrary::Get().Find(TEXT("Hero"), Clip) != nullptr;

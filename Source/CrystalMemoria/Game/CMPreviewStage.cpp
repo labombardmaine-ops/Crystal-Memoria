@@ -1,6 +1,7 @@
 #include "Game/CMPreviewStage.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMPuppy.h"
+#include "Components/CapsuleComponent.h"
 #include "Voxel/CMVoxelMesher.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -108,6 +109,8 @@ void ACMPreviewStage::BeginPlay()
 		Model->AutoPossessPlayer = EAutoReceiveInput::Disabled;
 		Model->AutoPossessAI = EAutoPossessAI::Disabled;
 		UGameplayStatics::FinishSpawningActor(Model, T);
+		// v0.8.0 (Matt): feet on the pad (he stood about 19 cm up: the old fixed 113 cm was not his capsule's half height).
+		Model->SetActorLocation(GetActorLocation() + FVector(0, 0, Model->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 1.f));
 	}
 
 	// v0.8.0 (Matt): the puppy copy, staged for good (it only animates; Get never returns it).
@@ -154,25 +157,17 @@ void ACMPreviewStage::EndPlay(const EEndPlayReason::Type Reason)
 
 void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 {
-	// The one in the spotlight turns slowly; the other eases round to face the camera (yaw 180).
+	// v0.8.0 (Matt): no turntable; both stand turned a little toward the camera and play their
+	// idle (menu clips can replace Idle later: TickMenuPose's clip, the puppy's StagePlay).
 	const float Dt = FMath::Min(DeltaRealSeconds, 0.1f);
 	const float Target01 = Subject == 1 ? 1.f : 0.f;
 	Blend = bFirstFrame ? Target01 : FMath::FInterpTo(Blend, Target01, Dt, 6.f);
 	bFirstFrame = false;
-	if (Subject == 1)
-	{
-		PupYaw = FMath::UnwindDegrees(PupYaw + Dt * 22.f);
-		Yaw = FMath::FixedTurn(Yaw, 195.f, 90.f * Dt);
-	}
-	else
-	{
-		Yaw = FMath::UnwindDegrees(Yaw + Dt * 22.f);
-		PupYaw = FMath::FixedTurn(PupYaw, 215.f, 90.f * Dt);
-	}
 	if (Model)
 	{
 		Model->SetActorRotation(FRotator(0.f, Yaw, 0.f));
 		Model->RefreshEquipmentLook();
+		Model->TickMenuPose(Dt);
 	}
 	if (PupModel) { PupModel->StagePlace(GetActorLocation() + PreviewPupSpot, PupYaw); }
 	// The camera: the hero's full-length shot, or low and close on the puppy.

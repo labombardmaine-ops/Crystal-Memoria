@@ -99,6 +99,9 @@ public:
 	void PetPuppy(class ACMPuppy* Pup);
 	/** v0.8.0 (Matt): the call-the-puppy button (D-pad down by default): back from home, a Stay, or wherever it is. */
 	void CallPuppy();
+	/** v0.8.0 (Matt): the character window's copy (bPreviewModel) plays a menu clip (Idle for now) instead of
+	 *  standing frozen. Called each drawn frame with real time, so it moves while the menu pauses the game. */
+	void TickMenuPose(float DeltaRealSeconds, FName Clip = TEXT("Idle"));
 	/** Fetch: turns to the spot and throws (ThrowBall's Release event, or a timer). */
 	void ThrowBallFor(class ACMPuppy* Pup, const FVector& Spot);
 	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }

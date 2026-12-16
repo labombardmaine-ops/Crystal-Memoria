@@ -13,7 +13,7 @@ class ACMPuppy;
 
 /**
  * A small lit stage far from the play area with a copy of the hero on a crystal pedestal,
- * filmed by a scene capture for the Equipment tab. It turns slowly and only renders while shown.
+ * filmed by a scene capture for the Equipment tab. It only renders while shown.
  * v0.8.0 (Matt): his puppy sits beside him; the character window's pages pick who the camera
  * frames and who turns (SetSubject).
  */
@@ -47,8 +47,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> Target;
 	UPROPERTY(Transient) TObjectPtr<ACMHero> Model;
 	UPROPERTY(Transient) TObjectPtr<ACMPuppy> PupModel;
+	/** Fixed facings (180 faces the camera): a three-quarter view each. */
 	float Yaw = 200.f;
-	float PupYaw = 205.f;
+	float PupYaw = 215.f;
 	int32 Subject = 0;
 	/** 0 framing the hero .. 1 framing the puppy (eased). */
 	float Blend = 0.f;
