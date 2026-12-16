@@ -2578,11 +2578,22 @@ void UCMMenu::DrawCredits(float X, float Y, float W, float H)
 	// Centred in the panel: measure the whole page first.
 	const int32 NL = (int32)UE_ARRAY_COUNT(CreditLinks);
 	const float LinkBH = 56.f * S, LinkG = 14.f * S;
-	const float PageH = 6.f * S + 48.f * S + 44.f * S + 40.f * S + (FCString::Strlen(CreditsEmail) > 0 ? 34.f * S : 0.f) + 30.f * S + 46.f * S
+	const float LogoH = 170.f * S;
+	const float PageH = 6.f * S + (Logo ? LogoH + 8.f * S : 48.f * S) + 44.f * S + 40.f * S + (FCString::Strlen(CreditsEmail) > 0 ? 34.f * S : 0.f) + 30.f * S + 46.f * S
 		+ ((NL + 1) / 2) * (LinkBH + LinkG) + 20.f * S + LinkBH;
 	float TY = Y + FMath::Max(0.f, (H - PageH) * 0.5f) + 6.f * S;
-	Kit->TextCentered(TEXT("CRYSTAL MEMORIA"), CX, TY, Kit->FontPx(4.f), Fade(FLinearColor(0.88f, 0.98f, 1.f, 1.f)));
-	TY += 48.f * S;
+	if (Logo)
+	{
+		// Matt's painted logo (/Game/UI/T_Logo); the name in pixel letters when it isn't imported.
+		const float LW = LogoH * Logo->GetSizeX() / FMath::Max(1, Logo->GetSizeY());
+		MenuDrawTexture(Kit->GetCanvas(), Logo, CX - LW * 0.5f, TY, LW, LogoH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
+		TY += LogoH + 8.f * S;
+	}
+	else
+	{
+		Kit->TextCentered(TEXT("CRYSTAL MEMORIA"), CX, TY, Kit->FontPx(4.f), Fade(FLinearColor(0.88f, 0.98f, 1.f, 1.f)));
+		TY += 48.f * S;
+	}
 	Kit->TextCentered(FString(TEXT("Version ")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion, CX, TY, Small, Fade(UCMUIKit::TextDim));
 	TY += 44.f * S;
 	Kit->TextCentered(CreditsAuthor, CX, TY, Mid, Fade(UCMUIKit::TextColor));
