@@ -50,6 +50,9 @@ Polish for 0.8.0 (Matt's list).
   faces meet, more common now with the new path edges and berms) showed the pale sky under the world,
   which looked like water. A ground-coloured skin now sits one voxel under every land tile, so a
   crack shows earth (`cm.World.Underlay`, 0 = off).
+- **Preparing shaders panel:** while the GPU is still building pipeline states in the background
+  (the hitchy first minutes of a new build, or a new area), a small panel in the bottom-right corner
+  shows "Preparing shaders" with a progress bar, then "Shaders ready" (`cm.HUD.ShaderProgressMin`).
 - **Ground Ring Lock:** the lock-on marker is now a gold ring on the ground round the target's feet.
   It lands wide and snaps tight when the lock changes (with a brief chevron over the head), then
   slowly turns and breathes. Replaces the corner brackets.

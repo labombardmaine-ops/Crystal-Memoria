@@ -21,8 +21,12 @@
 #include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Misc/App.h"
+#include "PipelineStateCache.h"
+#include "ShaderPipelineCache.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
+
+static TAutoConsoleVariable<int32> CVarShaderMin(TEXT("cm.HUD.ShaderProgressMin"), 8, TEXT("Show the Preparing shaders panel while more than this many pipeline states are compiling (-1 always, 1000000 never)."));
 
 namespace
 {
@@ -967,6 +971,46 @@ void ACMHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas) return;
+	DrawHUDBody();
+	DrawShaderProgress();
+}
+
+void ACMHUD::DrawShaderProgress()
+{
+	// Pipeline states the GPU still has to build: precache requests (materials meeting new meshes)
+	// plus any left from the bundled pipeline cache. Until they finish, the first frames that use
+	// them hitch, so show it rather than leave the player guessing.
+	const int32 N = PipelineStateCache::NumActivePrecompileRequests() + (int32)FShaderPipelineCache::NumPrecompilesRemaining();
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	if (N > CVarShaderMin.GetValueOnGameThread())
+	{
+		if (ShaderShownAt < 0.f) { ShaderShownAt = Now; ShaderPeak = 0; }
+		ShaderPeak = FMath::Max(ShaderPeak, N);
+		ShaderDoneAt = -1.f;
+	}
+	else if (ShaderShownAt >= 0.f && ShaderDoneAt < 0.f) { ShaderDoneAt = Now; }
+	if (ShaderShownAt < 0.f) return;
+	// Linger a moment at 100 % so it reads as finished, then go.
+	if (ShaderDoneAt >= 0.f && Now - ShaderDoneAt > 1.2f) { ShaderShownAt = -1.f; ShaderDoneAt = -1.f; return; }
+	// Don't flash up for a handful that clear in a blink.
+	if (Now - ShaderShownAt < 0.4f && ShaderDoneAt < 0.f) return;
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	if (!Kit) return;
+	Kit->Begin(Canvas);
+	const float S = Kit->Scale();
+	const float Frac = ShaderDoneAt >= 0.f ? 1.f : FMath::Clamp(1.f - (float)N / FMath::Max(1, ShaderPeak), 0.f, 1.f);
+	const float Fade = ShaderDoneAt >= 0.f ? FMath::Clamp(1.f - (Now - ShaderDoneAt - 0.7f) / 0.5f, 0.f, 1.f) : 1.f;
+	const float W = 340.f * S, H = 54.f * S, X = Canvas->ClipX - W - 24.f * S, Y = Canvas->ClipY - H - 24.f * S;
+	Kit->RoundRect(X, Y, W, H, 10.f * S, FLinearColor(0.03f, 0.07f, 0.12f, 0.82f * Fade), FLinearColor(0.02f, 0.04f, 0.08f, 0.88f * Fade));
+	const FString Label = ShaderDoneAt >= 0.f ? FString(TEXT("Shaders ready")) : FString::Printf(TEXT("Preparing shaders  %d%%"), FMath::RoundToInt(Frac * 100.f));
+	Kit->Text(Label, X + 16.f * S, Y + 8.f * S, Kit->FontPx(2.f), FLinearColor(0.85f, 0.95f, 1.f, Fade));
+	const float BX = X + 16.f * S, BY = Y + H - 16.f * S, BW = W - 32.f * S, BH = 6.f * S;
+	Kit->Rect(BX, BY, BW, BH, FLinearColor(1.f, 1.f, 1.f, 0.12f * Fade));
+	Kit->Rect(BX, BY, BW * Frac, BH, FLinearColor(0.45f, 0.85f, 1.f, 0.95f * Fade));
+}
+
+void ACMHUD::DrawHUDBody()
+{
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 
 	ACMHero* MenuHero = Cast<ACMHero>(GetOwningPawn());

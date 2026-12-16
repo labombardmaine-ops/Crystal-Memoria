@@ -38,6 +38,12 @@ class CRYSTALMEMORIA_API ACMHUD : public AHUD
 public:
 	ACMHUD();
 	virtual void DrawHUD() override;
+	/** The HUD proper (DrawHUD adds overlays that sit above everything, menus included). */
+	void DrawHUDBody();
+	/** v0.8.0: "Preparing shaders" with a bar while pipeline states compile in the background. */
+	void DrawShaderProgress();
+	int32 ShaderPeak = 0;
+	float ShaderShownAt = -1.f, ShaderDoneAt = -1.f;
 	virtual void BeginPlay() override;
 	UCMMenu* GetMenu() const { return Menu; }
 
