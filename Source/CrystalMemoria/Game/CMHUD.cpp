@@ -967,6 +967,7 @@ void ACMHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas) return;
+	if (Menu && Menu->bShotHide) return; // Options > Dev > Take screenshot: a clean picture
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 
 	ACMHero* MenuHero = Cast<ACMHero>(GetOwningPawn());

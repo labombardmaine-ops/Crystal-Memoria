@@ -177,6 +177,8 @@ private:
 	int32 DevStats = 0;
 	/** Closes the menu and takes a screenshot a moment later (no menu, no blur). */
 	void DevScreenshot();
+	/** True for the moment a Dev screenshot is taken: the HUD draws nothing. */
+	bool bShotHide = false;
 	/** The FPS counter (Options > Display), drawn over everything. */
 	void DrawFps();
 	float FpsSmooth = 0.f;

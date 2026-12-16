@@ -2257,17 +2257,27 @@ int32 UCMMenu::NumOptSections()
 void UCMMenu::DevScreenshot()
 {
 	Close();
+	bShotHide = true; // the HUD (bars, minimap, prompts) stays off until the picture is taken
 	TWeakObjectPtr<UCMMenu> Self(this);
-	// A moment later, once the menu and its blur are gone. HighResShot leaves the HUD out.
+	// A moment later, once the menu and its blur are gone.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self](float) -> bool
 	{
 		UCMMenu* M = Self.Get();
 		APlayerController* PC = M && M->HUD.IsValid() ? M->HUD->GetOwningPlayerController() : nullptr;
 		if (PC) { PC->ConsoleCommand(TEXT("HighResShot 1")); }
-		if (ACMGameMode* GM = PC ? PC->GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr)
+		// Then the HUD comes back and says where the picture went.
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self](float) -> bool
 		{
-			GM->ShowMessage(FText::FromString(TEXT("Screenshot saved in Saved/Screenshots")), 2.f);
-		}
+			UCMMenu* M2 = Self.Get();
+			if (!M2) return false;
+			M2->bShotHide = false;
+			APlayerController* PC2 = M2->HUD.IsValid() ? M2->HUD->GetOwningPlayerController() : nullptr;
+			if (ACMGameMode* GM = PC2 ? PC2->GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr)
+			{
+				GM->ShowMessage(FText::FromString(TEXT("Screenshot saved in Saved/Screenshots")), 2.f);
+			}
+			return false;
+		}), 0.4f);
 		return false;
 	}), 0.5f);
 }
@@ -2735,6 +2745,11 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		DevButton(TEXT("DevFreeCam"), TEXT("Free camera"), [this, DevPC]()
 			{
 				Close();
+				// The HUD stops drawing under the debug camera, so the menu's blur can't fade out by
+				// itself: clear it now.
+				Blur = 0.f;
+				if (BlurMID) { BlurMID->SetScalarParameterValue(TEXT("Amount"), 0.f); }
+				if (BlurVolume) { BlurVolume->bEnabled = false; }
 				if (DevPC) { DevPC->AddCheats(true); if (DevPC->CheatManager) { DevPC->CheatManager->ToggleDebugCamera(); } }
 			}, TEXT("Fly the engine's debug camera (WASD, mouse, wheel for speed). Press ; to come back."));
 		DevButton(TEXT("DevShot"), TEXT("Take screenshot"), [this]() { DevScreenshot(); }, TEXT("Closes the menu and saves a picture of the game without the HUD."));
