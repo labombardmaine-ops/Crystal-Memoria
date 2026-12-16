@@ -1734,6 +1734,10 @@ view.addEventListener('drop', async e => {
 $('sendBtn').onclick = async () => {
   const meta = S.metas.get(S.cur); if (!meta) return;
   if (S.viewN !== meta.head) { toast('Revert to this version first, or go back to the latest one, then send it.'); return; }
+  // Safety: a model with no voxels can't go to the game; empty parts are fine (they just show nothing) but worth a heads-up.
+  const empty = S.model.parts.filter(p => !p.grid.count()).map(p => p.name);
+  if (empty.length === S.model.parts.length) { toast('This model has no voxels left, so it can\'t be sent to the game.'); return; }
+  if (empty.length) addMsg('sys', 'Heads-up: ' + empty.join(', ') + (empty.length > 1 ? ' have' : ' has') + ' no voxels now, so in the game ' + (empty.length > 1 ? 'they' : 'it') + ' will still move but show nothing. That is safe; give ' + (empty.length > 1 ? 'them' : 'it') + ' voxels again with Move to part if that was not meant.');
   await saveMeta(S.cur, { exportRequested: meta.head, exportRequestedAt: new Date().toISOString() });
   if (S.partsMode) partsPanel();
   renderTitle();
