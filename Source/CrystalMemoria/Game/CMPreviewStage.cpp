@@ -30,7 +30,7 @@ ACMPreviewStage::ACMPreviewStage()
 
 	Capture = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Capture"));
 	Capture->SetupAttachment(Root);
-	Capture->SetRelativeLocation(FVector(-520.f, 0.f, 138.f));
+	Capture->SetRelativeLocation(FVector(-410.f, 0.f, 128.f));
 	Capture->SetRelativeRotation(FRotator(-5.f, 0.f, 0.f));
 	Capture->FOVAngle = 34.f;
 	Capture->bCaptureEveryFrame = false;
@@ -170,8 +170,16 @@ void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 		Model->TickMenuPose(Dt);
 	}
 	if (PupModel) { PupModel->StagePlace(GetActorLocation() + PreviewPupSpot, PupYaw); }
-	// The camera: the hero's full-length shot, or low and close on the puppy.
-	Capture->SetRelativeLocation(FMath::Lerp(FVector(-520.f, 0.f, 138.f), FVector(-330.f, PreviewPupSpot.Y - 10.f, 62.f), Blend));
+	// On the puppy's page the close camera would cut Hiro off at the chest across the left third
+	// (over the title): he steps out of the shot once the camera is most of the way there.
+	if (Model)
+	{
+		const bool bHide = Blend > 0.6f;
+		if (Model->IsHidden() != bHide) { Model->SetActorHiddenInGame(bHide); }
+	}
+	// The camera: the hero head to boots (closer than before, so he fills the portrait), or low and
+	// close on the puppy. Moving along the same sight line keeps him centred.
+	Capture->SetRelativeLocation(FMath::Lerp(FVector(-410.f, 0.f, 128.f), FVector(-330.f, PreviewPupSpot.Y - 10.f, 62.f), Blend));
 	Capture->SetRelativeRotation(FMath::Lerp(FRotator(-5.f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), Blend));
 	Capture->CaptureScene();
 }
