@@ -1,4 +1,5 @@
 #include "Game/CMHUD.h"
+#include "Game/CMCinematic.h"
 #include "Game/CMBossCard.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMPlayerController.h"
@@ -763,6 +764,51 @@ void ACMHUD::DrawTitleCard(const ACMGameMode* GM, UCMUIKit* Kit, float UI)
 	(void)CW;
 }
 
+void ACMHUD::DrawCineTitle(UCMUIKit* Kit, float UI)
+{
+	// v0.8.0 (Matt): a region's name, large, written in letter by letter over the intro's camera
+	// pan, every letter rising and brightening into place; then all of them fade together.
+	const ACMCinematic* Cine = ACMCinematic::Find(this);
+	const float TT = Cine ? Cine->GetTitleTime() : -1.f;
+	if (TT < 0.f) return;
+	const FString Text = Cine->GetTitle();
+	const float FadeAt = Cine->TitleFadeAt();
+	const float Out = 1.f - FMath::Clamp((TT - FadeAt) / ACMCinematic::TitleFadeLen, 0.f, 1.f);
+	const float Px = Kit->FontPx(9.f);
+	const float Gap = 10.f * UI; // letters set a little apart
+	const float TotalW = Kit->TextWidth(Text, Px) + Gap * FMath::Max(0, Text.Len() - 1);
+	const float Y = Canvas->ClipY * 0.66f;
+	float X = (Canvas->ClipX - TotalW) * 0.5f;
+	// A soft dark band behind, and a thin glowing rule that draws out under the letters as they come.
+	const float Written = FMath::Clamp(TT * ACMCinematic::LetterRate / FMath::Max(1, Text.Len()), 0.f, 1.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.28f * Out * FMath::Min(1.f, TT * 3.f)), 0, Y - 34.f * UI, Canvas->ClipX, 8.f * Px + 68.f * UI);
+	const float RuleW = (TotalW + 120.f * UI) * FMath::SmoothStep(0.f, 1.f, Written);
+	DrawRect(FLinearColor(1.f, 0.85f, 0.5f, 0.85f * Out), (Canvas->ClipX - RuleW) * 0.5f, Y + 8.f * Px + 18.f * UI, RuleW, 2.f * UI);
+	for (int32 I = 0; I < Text.Len(); ++I)
+	{
+		const FString Ch = Text.Mid(I, 1);
+		const float LetterIn = FMath::Clamp((TT - I / ACMCinematic::LetterRate) / 0.35f, 0.f, 1.f);
+		const float E = FMath::SmoothStep(0.f, 1.f, LetterIn);
+		const float LA = E * Out;
+		const float Rise = (1.f - E) * 14.f * UI;
+		if (LA > 0.f)
+		{
+			Kit->Text(Ch, X + Px * 0.8f, Y + Rise + Px * 1.f, Px, FLinearColor(0.f, 0.f, 0.03f, 0.75f * LA), false);
+			for (int32 OY = -1; OY <= 1; ++OY)
+				for (int32 OX = -1; OX <= 1; ++OX)
+				{
+					if (OX == 0 && OY == 0) continue;
+					Kit->Text(Ch, X + OX * Px * 0.3f, Y + Rise + OY * Px * 0.3f, Px, FLinearColor(0.05f, 0.03f, 0.02f, 0.9f * LA), false);
+				}
+			// A warm glow edge that flares as the letter arrives, then the cream-gold face.
+			const float Flare = 1.f - E;
+			Kit->Text(Ch, X, Y + Rise - Px * 0.22f, Px, FLinearColor(1.f, 0.7f + 0.3f * Flare, 0.35f + 0.6f * Flare, LA), false);
+			Kit->Text(Ch, X, Y + Rise, Px, FLinearColor(1.f, 0.95f, 0.82f, LA), false);
+		}
+		X += Kit->TextWidth(Ch, Px) + Gap;
+	}
+}
+
 void ACMHUD::DrawClock(float UI)
 {
 	// The time of day on a small glass tab above the minimap, with a sun or a moon.
@@ -975,7 +1021,9 @@ void ACMHUD::DrawHUD()
 	// Scripted scenes: black bars slide in top and bottom and the HUD steps aside.
 	{
 		const float Dt = FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f) / FMath::Max(0.05f, GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation());
-		Letterbox = FMath::FInterpConstantTo(Letterbox, (Hero && Hero->bCutsceneLock) ? 1.f : 0.f, Dt, 2.5f);
+		const ACMCinematic* Cine = ACMCinematic::Find(this);
+		const bool bBars = (Hero && Hero->bCutsceneLock) || (Cine && Cine->WantsLetterbox());
+		Letterbox = FMath::FInterpConstantTo(Letterbox, bBars ? 1.f : 0.f, Dt, 2.5f);
 	}
 	if (Hero && Letterbox < 0.5f)
 	{
@@ -1002,6 +1050,7 @@ void ACMHUD::DrawHUD()
 		DrawRect(FLinearColor::Black, 0, Canvas->ClipY - BarH, Canvas->ClipX, BarH);
 	}
 	if (GM && Kit) { DrawTitleCard(GM, Kit, UI); }
+	if (Kit) { DrawCineTitle(Kit, UI); }
 	if (GM)
 	{
 		const FLinearColor F = GM->GetScreenFlash();

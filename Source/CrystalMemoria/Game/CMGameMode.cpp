@@ -1,4 +1,5 @@
 #include "Game/CMGameMode.h"
+#include "Game/CMCinematic.h"
 #include "Game/CMBossCard.h"
 #include "Game/CMHUD.h"
 #include "CrystalMemoria.h"
@@ -137,7 +138,16 @@ void ACMGameMode::UpdateWorld()
 		if (LastArea.IsValid())
 		{
 			UE_LOG(LogCrystal, Log, TEXT("World: the hero walked from %s into %s"), *LastArea->MapName, *Now->MapName);
-			ShowMessage(Now->DisplayName, 4.f);
+			// v0.8.0 (Matt): the first visit plays a camera pan with the name written large; later visits just show the name.
+			ACMHero* H = Cast<ACMHero>(UGameplayStatics::GetPlayerPawn(this, 0));
+			ACMCinematic* Cine = ACMCinematic::Get(this);
+			const bool bFirst = GI && !GI->RevealedRegions.Contains(FName(*Now->MapName));
+			if (bFirst && H && Cine && !H->bCutsceneLock && !H->IsDead())
+			{
+				const FVector Dir = H->GetVelocity().GetSafeNormal2D();
+				Cine->PlayAreaIntro(H, Now->DisplayName, H->GetActorLocation() + Dir * 1300.f, Dir);
+			}
+			if (!Cine || !Cine->IsPlaying()) { ShowMessage(Now->DisplayName, 4.f); }
 			if (GI && GI->Music) { GI->Music->Play(UCMMusic::TrackForArea(Now->MapName), 2.5f); }
 			Now->ResetEnemies();
 		}
@@ -273,6 +283,7 @@ void ACMGameMode::StartPlay()
 		GI->ApplyAudio(this);
 	}
 	LastArea = Here;
+	ACMCinematic::Get(this); // v0.8.0: the camera scenes (area intros, the sleep camera)
 	UpdateWorld();
 	GetWorldTimerManager().SetTimer(WorldTimer, this, &ACMGameMode::UpdateWorld, 0.2f, true);
 }
