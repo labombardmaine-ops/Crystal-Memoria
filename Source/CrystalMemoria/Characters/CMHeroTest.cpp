@@ -64,6 +64,11 @@ void ACMHero::CMTest071(int32 Which)
 {
 #if !UE_BUILD_SHIPPING
 	TSharedRef<FT071> T = MakeShared<FT071>();
+	// v0.8.0: the scripted checks predate the puppy's swims and the area intros; keep both out of their way.
+	for (const TCHAR* V : { TEXT("cm.Pup.SwimAfter"), TEXT("cm.Cine.AreaIntro") })
+	{
+		if (IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(V)) { CV->Set(0, ECVF_SetByConsole); }
+	}
 	TWeakObjectPtr<ACMHero> WSelf(this);
 	ACMPlayerController* PC = Cast<ACMPlayerController>(GetController());
 	UCMMenu* Menu = PC ? PC->GetMenu() : nullptr;
