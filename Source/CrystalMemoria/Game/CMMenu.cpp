@@ -2190,7 +2190,9 @@ namespace
 	 * About / Credits. Matt: put what you want shown about you in CreditsAuthor, and fill in the
 	 * store links when the pages exist (an empty link shows as "coming soon" and can't be picked).
 	 */
-	const TCHAR* CreditsAuthor = TEXT("A game by Matt");
+	const TCHAR* CreditsAuthor = TEXT("A game by Matt LaBombard \"Big Buck\"");
+	/** Contact email for the credits; shown once it is filled in. */
+	const TCHAR* CreditsEmail = TEXT("");
 	struct FCreditLink { const TCHAR* Id; const TCHAR* Label; const TCHAR* Url; };
 	const FCreditLink CreditLinks[] = {
 		{ TEXT("CredGitHub"), TEXT("GitHub"), TEXT("https://github.com/labombardmaine-ops/crystal-memoria") },
@@ -2568,8 +2570,15 @@ void UCMMenu::DrawCredits(float X, float Y, float W, float H)
 	TY += 44.f * S;
 	Kit->TextCentered(CreditsAuthor, CX, TY, Mid, Fade(UCMUIKit::TextColor));
 	TY += 40.f * S;
-	Kit->TextCentered(TEXT("Made with Claude, Anthropic's AI, and Unreal Engine 5"), CX, TY, Small, Fade(UCMUIKit::TextDim));
-	TY += 50.f * S;
+	if (FCString::Strlen(CreditsEmail) > 0)
+	{
+		Kit->TextCentered(CreditsEmail, CX, TY, Small, Fade(UCMUIKit::TextDim));
+		TY += 34.f * S;
+	}
+	Kit->TextCentered(TEXT("Made with Claude, Anthropic's AI"), CX, TY, Small, Fade(UCMUIKit::TextDim));
+	TY += 30.f * S;
+	Kit->TextCentered(TEXT("Powered by Unreal Engine 5.9"), CX, TY, Small, Fade(UCMUIKit::TextDim));
+	TY += 46.f * S;
 	// Links: two columns of buttons; ones without a page yet are greyed.
 	const int32 N = (int32)UE_ARRAY_COUNT(CreditLinks);
 	const float BW = FMath::Min(380.f * S, (W - 24.f * S) * 0.5f), BH = 56.f * S, G = 14.f * S;
