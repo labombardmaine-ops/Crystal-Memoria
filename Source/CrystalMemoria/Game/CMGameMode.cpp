@@ -29,6 +29,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 
+float ACMGameMode::TypeSpeed = 60.f;
+
 static TAutoConsoleVariable<int32> CVarOpenWorld(TEXT("cm.OpenWorld"), 1, TEXT("v0.7.9: 1 = every region of World.txt in one seamless world; 0 = one area per level with a load between them, as before. Read when a level loads."));
 
 ACMGameMode::ACMGameMode()

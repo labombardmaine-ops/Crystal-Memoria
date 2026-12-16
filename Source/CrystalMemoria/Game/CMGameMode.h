@@ -69,7 +69,8 @@ public:
 	/** Picks a choice: closes the box, then runs the choice callback. */
 	void ChooseDialogue(int32 Index);
 	/** Characters revealed per second by the typewriter. */
-	static constexpr float TypeSpeed = 60.f;
+	/** Dialogue letters per second (Options > Game > Text speed sets it; 60 is normal). */
+	static float TypeSpeed;
 	/** Seconds since the current page appeared (for the typewriter effect). */
 	float GetDialoguePageAge() const;
 	/** The area the hero is in. v0.7.9: in the open world, the region he stands in. */
