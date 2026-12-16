@@ -61,7 +61,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
 .bar button.on{border-color:var(--accent);color:var(--accent)}
 #anims button.on{background:var(--accent);color:#08202a}
 #legend{position:absolute;left:12px;top:70px;display:none;z-index:3;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
-#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .lgrow{display:grid;grid-template-columns:62px 56px 1fr;align-items:center;min-height:20px;white-space:nowrap}#legend .lgrow input{justify-self:center;margin:0}#legend .lghead{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}#legend .lghead span:nth-child(-n+2){text-align:center}#legend .lgrow.sel{color:var(--accent);font-weight:600}#legend .lghead span,#legend span.lgname{width:auto;height:auto;margin:0;border-radius:0;display:block}#legend .lgname{display:flex!important;align-items:center;gap:4px;min-width:0}#legend .lgname b{overflow:hidden;text-overflow:ellipsis;margin-right:auto}#legend .lgname .only{flex:none}#legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:2px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}button.danger{border-color:#e07070;color:#ffb0b0}.renBtn{min-height:0;padding:0 6px;margin-left:8px;font-size:14px;opacity:.55;vertical-align:4px}.renBtn:hover{opacity:1}.renIn{font-size:22px;font-weight:700;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:8px;padding:2px 8px;width:min(420px,60vw)}#glbBox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}#glbBox .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#glbBox input[type=text],#glbBox input[type=number],#glbBox select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}#densNote{color:var(--dim);font-size:12px}#densSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:330px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
+#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .lgrow{display:grid;grid-template-columns:62px 56px 60px 1fr;align-items:center;min-height:20px;white-space:nowrap}#legend .lgrow input{justify-self:center;margin:0}#legend .lghead{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}#legend .lghead span:nth-child(-n+3){text-align:center}#legend .lgcol{display:flex!important;width:auto!important;height:auto!important;margin:0!important;align-items:center;justify-content:center;gap:4px}#legend .lgcol input{margin:0}#legend .swp{width:18px;height:16px;padding:0;border:1px solid var(--line);border-radius:3px;background:none;cursor:pointer}#legend .swp::-webkit-color-swatch-wrapper{padding:0}#legend .swp::-webkit-color-swatch{border:none;border-radius:2px}#legend .lgrow.sel{color:var(--accent);font-weight:600}#legend .lghead span,#legend span.lgname{width:auto;height:auto;margin:0;border-radius:0;display:block}#legend .lgname{display:flex!important;align-items:center;gap:4px;min-width:0}#legend .lgname b{overflow:hidden;text-overflow:ellipsis;margin-right:auto}#legend .lgname .only{flex:none}#legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:2px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}button.danger{border-color:#e07070;color:#ffb0b0}.renBtn{min-height:0;padding:0 6px;margin-left:8px;font-size:14px;opacity:.55;vertical-align:4px}.renBtn:hover{opacity:1}.renIn{font-size:22px;font-weight:700;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:8px;padding:2px 8px;width:min(420px,60vw)}#glbBox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}#glbBox .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#glbBox input[type=text],#glbBox input[type=number],#glbBox select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}#densNote{color:var(--dim);font-size:12px}#densSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:330px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
 #right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
@@ -260,12 +260,11 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
      <label class="chk" title="The active colour for adding and painting">Colour <input type="color" id="editColor" value="#4fd8e8" aria-label="Active colour"></label>
      <div id="editPal" aria-label="Colours in this model"></div>
      <button id="editUndo" title="Undo your last edit (Ctrl+Z)">Undo</button>
+     <button id="editJoints" title="Give every bending joint (legs, neck, tail) a plug so it stays closed when it bends, and make the skin there stretch further">Close joint gaps</button>
      <select id="editMoveTo" aria-label="Part to move the highlighted voxels into" title="Part to move the highlighted voxels into"></select>
      <button id="editMove" title="Move the highlighted voxels into the chosen part. They stay where they are; they just move with that part now">Move to part</button>
      <label class="chk" title="Also move the voxels of the same part behind the highlighted ones, all the way through, as seen from where you are looking"><input type="checkbox" id="editThrough" checked> All the way through</label>
      <label class="chk" title="Re-cut the whole model with smaller voxels (more detail, heavier to draw) or bigger ones. It keeps its size, parts, joints and animations, and saves as a new version you can undo.">Voxel density <select id="densSel" aria-label="Voxel density"></select></label>
-     <span id="densNote"></span>
-     <button id="editJoints" title="Give every bending joint (legs, neck, tail) a plug so it stays closed when it bends, and make the skin there stretch further">Close joint gaps</button>
      <span class="hlhint" id="editHint">Drag to highlight, then press <b>D</b> to delete. Hold <b>A</b> and click to add a voxel, <b>C</b> and click to paint, <b>P</b> and click to pick a colour.</span>
      <span class="hlhint" id="editState"></span>
     </div>
@@ -356,7 +355,7 @@ const C = window.CMCore;
 const LIB = 'crystal-memoria/model-workshop/library';
 const KIND = { hero: 'Hero', npc: 'Villagers', enemy: 'Enemies', boss: 'Bosses', pet: 'Pets' };
 const kindOrder = metas => { const base = ['hero', 'boss', 'enemy', 'npc', 'pet']; return base.concat([...new Set(metas.map(m => m.kind || 'other'))].filter(k => !base.includes(k))); };
-const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false, partHide: new Set(), jointMode: false, jSel: null, studio: null };
+const S = { db: null, files: null, sample: null, metas: new Map(), cur: null, model: null, versions: [], viewN: null, clip: null, t: 0, playing: true, speed: 1, spin: false, partsMode: false, busy: null, local: new Map(), hlMode: false, hlErase: false, hl: new Set(), hlc: new Set(), cmp: null, floor: true, qc: null, qcFor: null, notes: [], pinMode: false, pendingPin: null, selIssue: null, reviewing: false, partHide: new Set(), jointMode: false, jSel: null, studio: null, pcol: { col: {}, off: new Set() } };
 
 // ---------------------------------------------------------------------------------------
 // 3D view
@@ -557,9 +556,14 @@ const DIRS = [
   [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]],
 ];
 const T3 = (x, y, z) => [x, z, y]; // game (x fwd, y right, z up) -> three (y up)
+// Lab-only part label colours and on/off, kept per model in this browser (never saved into the model or sent to the game).
+function labCol() { try { return JSON.parse(localStorage.getItem('cmLabPartCol') || '{}'); } catch (e) { return {}; } }
+function labColFor(id) { const a = labCol()[id] || {}; return { col: a.col || {}, off: new Set(a.off || []) }; }
+function labColSave() { if (!S.cur) return; const all = labCol(); all[S.cur] = { col: S.pcol.col, off: [...S.pcol.off] }; try { localStorage.setItem('cmLabPartCol', JSON.stringify(all)); } catch (e) {} }
+function partColor(name, i) { const h = S.pcol && S.pcol.col[name]; return h ? new THREE.Color(h).convertSRGBToLinear() : partHue(i); }
 function partHue(i, n) { return new THREE.Color().setHSL((i * 0.61803) % 1, 0.65, 0.58).convertSRGBToLinear(); }
 
-function buildRig(m) {
+function buildRig(m, own) {
   const vs = m.voxelSize, abs = C.absPivots(m);
   const bones = [], byName = {};
   const root = new THREE.Bone(); root.name = '_root'; root.userData.rest = new THREE.Vector3(); bones.push(root); byName._root = root;
@@ -593,7 +597,7 @@ function buildRig(m) {
     return [J, W];
   };
   m.parts.forEach((p, pi) => {
-    const g = p.grid, A = abs[p.name], hue = partHue(pi, m.parts.length), glow = p.glow ? 1 : 0;
+    const g = p.grid, A = abs[p.name], hue = own ? partColor(p.name, pi) : partHue(pi, m.parts.length), glow = p.glow ? 1 : 0;
     for (let z = 0; z < g.sz; z++) for (let y = 0; y < g.sy; y++) for (let x = 0; x < g.sx; x++) {
       const v = g.d[g.i(x, y, z)]; if (!v) continue;
       const c = pal[v] || pal[1];
@@ -623,7 +627,7 @@ function buildRig(m) {
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   geo.setIndex(idx[0].concat(idx[1]));
   geo.addGroup(0, idx[0].length, 0); geo.addGroup(idx[0].length, idx[1].length, 1);
-  geo.userData = { col: new Float32Array(col), pcol: new Float32Array(pcol) };
+  geo.userData = { col: new Float32Array(col), pcol: new Float32Array(pcol), eff: new Float32Array(col) };
   const mats = [new THREE.MeshLambertMaterial({ vertexColors: true, skinning: true }), new THREE.MeshBasicMaterial({ vertexColors: true, skinning: true })];
   const mesh = new THREE.SkinnedMesh(geo, mats);
   mesh.castShadow = true; mesh.receiveShadow = true;
@@ -666,7 +670,7 @@ function poseRig(rig, model, clip, t) {
 
 function showModel(m, keepCamera) {
   if (rig) { scene.remove(rig.mesh); rig.mesh.geometry.dispose(); }
-  rig = m ? buildRig(m) : null;
+  S.pcol = labColFor(S.cur); rig = m ? buildRig(m, true) : null;
   $('hello').hidden = !!m;
   if (!rig) return;
   scene.add(rig.mesh);
@@ -714,14 +718,27 @@ function frame(v) {
   const views = { front: [0, 0.08], side: [-Math.PI / 2, 0.08], back: [Math.PI, 0.08], top: [0.0001, 1.45], three: [0.7, 0.28], under: [0.0001, -1.45] };
   const [y, p] = views[v || 'three']; orbit.yaw = y; orbit.pitch = p;
 }
+// What each voxel shows: its real colour, or (Show parts, part colour ticked) its part's label colour.
+function effColors(R, own) {
+  const u = R.mesh.geometry.userData, a = R.mesh.geometry.attributes.color;
+  if (!S.partsMode) u.eff.set(u.col);
+  else if (!own || !S.pcol.off.size) u.eff.set(u.pcol);
+  else { u.eff.set(u.pcol); for (const e of R.vox) if (S.pcol.off.has(e.part)) for (const b of e.bases) { const i = b * 3; for (let k = 0; k < 12; k++) u.eff[i + k] = u.col[i + k]; } }
+  a.array.set(u.eff); a.needsUpdate = true;
+}
+function recolorParts() { if (!rig) return; effColors(rig, true); hlRepaint(); }
+function setPartColor(name, hex) {
+  S.pcol.col[name] = hex; labColSave(); if (!rig) return;
+  const c = new THREE.Color(hex).convertSRGBToLinear(), pc = rig.mesh.geometry.userData.pcol;
+  for (const e of rig.vox) if (e.part === name) for (const b of e.bases) for (let k = 0; k < 4; k++) { const i = (b + k) * 3; pc[i] = c.r; pc[i + 1] = c.g; pc[i + 2] = c.b; }
+  recolorParts();
+}
 function setPartsMode(on) {
   S.partsMode = on;
   $('partsBtn').classList.toggle('on', on);
   const lg = $('legend');
   if (!rig) { lg.style.display = 'none'; return; }
-  const a = rig.mesh.geometry.attributes.color;
-  a.array.set(on ? rig.mesh.geometry.userData.pcol : rig.mesh.geometry.userData.col); a.needsUpdate = true;
-  if (crig) { const ca = crig.mesh.geometry.attributes.color; ca.array.set(on ? crig.mesh.geometry.userData.pcol : crig.mesh.geometry.userData.col); ca.needsUpdate = true; }
+  effColors(rig, true); if (crig) effColors(crig, false);
   hlRepaint();
   if (on) partsPanel();
   lg.style.display = on ? 'flex' : 'none';
@@ -743,21 +760,28 @@ function partsPanel() {
     mk('Highlight all', 'Highlight every part (pink), e.g. to move or delete everything shown', () => { S.model.parts.forEach(p => partHl(p.name, true)); partsPanel(); }),
     mk('Unhighlight all', 'Clear all highlighting', () => { hlClear(); partsPanel(); }),
     mk('Display all', 'Show every part in the viewer', () => { S.partHide.clear(); applyPartVis(); partsPanel(); }),
-    mk('Hide all', 'Hide every part in the viewer', () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); }));
+    mk('Hide all', 'Hide every part in the viewer', () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); }),
+    mk('Colour all', 'Tint every part in its label colour (Lab only)', () => { S.pcol.off.clear(); labColSave(); recolorParts(); partsPanel(); }),
+    mk('No colours', 'Show every part in its real colours', () => { S.model.parts.forEach(p => S.pcol.off.add(p.name)); labColSave(); recolorParts(); partsPanel(); }));
   const np = mk('+ New part', 'Make a new part from the voxels you have highlighted', () => partForm(top, 'new'));
   const lock = partsLocked();
   if (lock) { np.disabled = true; np.title = lock; }
   top.append(np); lg.append(top);
   const head = document.createElement('div'); head.className = 'lgrow lghead';
-  head.innerHTML = '<span title="Highlight the whole part in pink">Highlight</span><span title="Show the part in the viewer">Display</span><span>Part</span>';
+  head.innerHTML = '<span title="Highlight the whole part in pink">Highlight</span><span title="Show the part in the viewer">Display</span><span title="Tint the part in its label colour. Click the square to pick a colour. Lab only: the game never sees it">Colour</span><span>Part</span>';
   lg.append(head);
   S.model.parts.forEach((p, i) => {
-    const c = partHue(i).convertLinearToSRGB(), row = document.createElement('div'); row.className = 'lgrow';
+    const c = partColor(p.name, i).convertLinearToSRGB(), row = document.createElement('div'); row.className = 'lgrow';
     const hl = document.createElement('input'); hl.type = 'checkbox'; hl.checked = partIsHl(p.name); hl.setAttribute('aria-label', 'Highlight ' + p.name); hl.title = 'Highlight ' + p.name;
     hl.onchange = () => partHl(p.name, hl.checked);
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !S.partHide.has(p.name); cb.setAttribute('aria-label', 'Display ' + p.name); cb.title = 'Display ' + p.name;
     cb.onchange = () => { if (cb.checked) S.partHide.delete(p.name); else S.partHide.add(p.name); applyPartVis(); hl.checked = partIsHl(p.name); };
-    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = '#' + c.getHexString();
+    const pcw = document.createElement('span'); pcw.className = 'lgcol';
+    const pk = document.createElement('input'); pk.type = 'checkbox'; pk.checked = !S.pcol.off.has(p.name); pk.title = pk.ariaLabel = 'Colour code ' + p.name;
+    pk.onchange = () => { if (pk.checked) S.pcol.off.delete(p.name); else S.pcol.off.add(p.name); labColSave(); recolorParts(); };
+    const sw = document.createElement('input'); sw.type = 'color'; sw.className = 'swp'; sw.value = '#' + c.getHexString(); sw.title = 'Pick a label colour for ' + p.name + ' (Lab only)';
+    sw.oninput = () => { setPartColor(p.name, sw.value); if (!pk.checked) { pk.checked = true; S.pcol.off.delete(p.name); labColSave(); recolorParts(); } };
+    pcw.append(pk, sw);
     const nm = document.createElement('b'); nm.style.fontWeight = 'inherit'; nm.style.cursor = 'pointer'; nm.textContent = p.name + (p.hidden ? ' (hidden in game)' : '');
     nm.title = 'Pick ' + p.name + ' for Move to part and for Joints';
     nm.onclick = ev => { ev.preventDefault(); pickPart(p.name); };
@@ -768,8 +792,8 @@ function partsPanel() {
     const dl = document.createElement('button'); dl.className = 'only'; dl.textContent = '✕'; dl.title = 'Delete ' + p.name; dl.style.marginLeft = '0'; dl.onclick = ev => { ev.preventDefault(); partForm(row, 'delete', p.name); };
     if (!p.parent) dl.disabled = true;
     if (lock) { rn.disabled = dl.disabled = true; rn.title = dl.title = lock; }
-    const name = document.createElement('span'); name.className = 'lgname'; name.append(sw, nm, only, rn, dl);
-    row.append(hl, cb, name); lg.append(row);
+    const name = document.createElement('span'); name.className = 'lgname'; name.append(nm, only, rn, dl);
+    row.append(hl, cb, pcw, name); lg.append(row);
   });
 }
 function pickPart(name) {
@@ -894,7 +918,7 @@ function fillDensity() {
   const cost = cm => { const c = (3 / cm) ** 3; return c === 1 ? '1× (baseline)' : (c === 0.125 ? '⅛' : c < 1 ? c.toFixed(2) : c < 10 ? c.toFixed(1).replace(/\.0$/, '') : Math.round(c)) + '× the voxels'; };
   // The game loads only these from model files; the others are built in its code, so a re-cut stays in the Lab.
   const FROM_FILES = ['snapper', 'behemoth-snapper', 'puppy-rig'];
-  $('densNote').textContent = FROM_FILES.includes(m.id) || /imported in the Lab/.test(m.source || '') ? '' : 'In the game this model is built in code, so a re-cut shows here only for now.';
+  S.codeBuilt = !(FROM_FILES.includes(m.id) || /imported in the Lab/.test(m.source || ''));
   sel.replaceChildren();
   const opts = DENSITY.slice();
   if (!opts.some(d => Math.abs(d.cm - vs) < 1e-6)) opts.push({ cm: vs, label: 'Current', note: 'as imported' });
@@ -1195,7 +1219,7 @@ requestAnimationFrame(loop);
 // Highlighting: Matt paints voxels in the rest pose; they show pink and go to Claude with his next message.
 const HL = new THREE.Color(0xff3cc8).convertSRGBToLinear();
 function hlColor(e, on, R = rig) {
-  const a = R.mesh.geometry.attributes.color, src = S.partsMode ? R.mesh.geometry.userData.pcol : R.mesh.geometry.userData.col;
+  const a = R.mesh.geometry.attributes.color, src = R.mesh.geometry.userData.eff;
   for (const b of e.bases) for (let k = 0; k < 4; k++) {
     const i = (b + k) * 3;
     if (on) { a.array[i] = src[i] * 0.25 + HL.r * 0.75; a.array[i + 1] = src[i + 1] * 0.25 + HL.g * 0.75; a.array[i + 2] = src[i + 2] * 0.25 + HL.b * 0.75; }
@@ -1524,6 +1548,7 @@ function renderTitle() {
   fillDensity();
   d.title = 'Each voxel is a ' + vs + ' cm cube. 100% density = the game\'s default 3 cm voxel; 200% = 1.5 cm voxels (8 times as many). Size is long × wide × tall.';
   el.append(h, d);
+  if (S.codeBuilt) { const n = document.createElement('div'); n.id = 'densNote'; n.textContent = 'In the game this model is built in code, so a density re-cut shows here only for now.'; el.append(n); }
   renderVersions(head); showSavedReview();
   const [txt] = status(meta); $('sendBtn').textContent = txt === 'Sent to game' ? 'Sent to game ✓' : txt === 'In the game' ? 'In the game ✓' : 'Send to game';
 }
