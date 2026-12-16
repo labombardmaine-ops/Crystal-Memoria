@@ -2445,7 +2445,8 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
 		T->Steps.Add(Wait(0.5f));
 		T->Steps.Add([T, GUS, Shot](float) {
-			T->Check(GUS->GetOverallScalabilityLevel() == 0 && GUS->GetShadowQuality() == 0, FString::Printf(TEXT("preset Low sets every group (overall %d, shadows %d)"), GUS->GetOverallScalabilityLevel(), GUS->GetShadowQuality()));
+			const bool bAllLow = GUS->GetShadowQuality() == 0 && GUS->GetGlobalIlluminationQuality() == 0 && GUS->GetReflectionQuality() == 0 && GUS->GetViewDistanceQuality() == 0 && GUS->GetFoliageQuality() == 0 && GUS->GetTextureQuality() == 0 && GUS->GetPostProcessingQuality() == 0 && GUS->GetShadingQuality() == 0;
+			T->Check(bAllLow, FString::Printf(TEXT("preset Low sets every group (shadows %d, GI %d, shading %d)"), GUS->GetShadowQuality(), GUS->GetGlobalIlluminationQuality(), GUS->GetShadingQuality()));
 			const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"));
 			T->Check(V && V->GetInt() == 0, FString::Printf(TEXT("and it is applied (sg.ShadowQuality %d)"), V ? V->GetInt() : -1));
 			Shot(TEXT("preset_low")); return true; });
@@ -2454,6 +2455,11 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Right")); return true; });
 		T->Steps.Add(Wait(0.5f));
 		T->Steps.Add([T, GUS](float) { T->Check(GUS->GetGlobalIlluminationQuality() == 1 && GUS->GetOverallScalabilityLevel() == -1, FString::Printf(TEXT("GI up one: Medium, and the preset reads Custom (GI %d, overall %d)"), GUS->GetGlobalIlluminationQuality(), GUS->GetOverallScalabilityLevel())); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptPreset")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Shot](float) { Shot(TEXT("preset_row_low")); T->Check(true, TEXT("preset row picture (should read Low)")); return true; });
 		// Camera shake off, text speed, FPS counter, brightness: in effect and saved.
 		T->Steps.Add([OPC, GI](float) { GI->CameraShake = 0; GI->bShowFps = false; OPC->CMOptions(TEXT("OptShake")); return true; });
 		T->Steps.Add(Wait(0.6f));

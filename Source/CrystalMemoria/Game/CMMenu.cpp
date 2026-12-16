@@ -727,8 +727,13 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	if (!bHoverOk) { Hovered = NAME_None; }
 	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
 	if (!DevFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DevFocus; })) { Focus = DevFocus; DevFocus = NAME_None; }
+	// A widget that moved the focus to something drawn only from the next frame on (a page that
+	// opens, or the button it came from on closing) gets it once it shows up.
+	if (!RestoreFocus.IsNone() && Now - RestoreFocusTime > 0.3f) { RestoreFocus = NAME_None; }
+	if (!RestoreFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == RestoreFocus; })) { Focus = RestoreFocus; RestoreFocus = NAME_None; }
 	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
 	{
+		if (!Focus.IsNone() && RestoreFocus.IsNone()) { RestoreFocus = Focus; RestoreFocusTime = Now; }
 		Focus = LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DefaultFocus; }) ? DefaultFocus : LastItems[0].Id;
 	}
 
@@ -2362,7 +2367,16 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 
 	// Graphics
 	Choice(SecGraphics, TEXT("OptPreset"), TEXT("Quality preset"), Quality,
-		[GUS]() { return GUS->GetOverallScalabilityLevel(); },
+		[GUS]()
+		{
+			// Every group at one level is that preset (the engine's own check also wants the preset's
+			// render resolution, which the Display tab sets separately).
+			const int32 L = GUS->GetShadowQuality();
+			const bool bSame = GUS->GetViewDistanceQuality() == L && GUS->GetAntiAliasingQuality() == L && GUS->GetGlobalIlluminationQuality() == L
+				&& GUS->GetReflectionQuality() == L && GUS->GetPostProcessingQuality() == L && GUS->GetTextureQuality() == L
+				&& GUS->GetVisualEffectQuality() == L && GUS->GetFoliageQuality() == L && GUS->GetShadingQuality() == L;
+			return bSame ? L : -1;
+		},
 		[GUS, GfxApply](int32 V)
 		{
 			// Presets set every group below, but keep the chosen render resolution.

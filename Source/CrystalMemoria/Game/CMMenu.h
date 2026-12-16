@@ -233,6 +233,8 @@ private:
 
 	TArray<FItem> Items, LastItems;
 	FName Focus, Activated, Hovered, Dragging, DefaultFocus;
+	FName RestoreFocus;
+	float RestoreFocusTime = 0.f;
 	int32 Adjust = 0;
 	bool bBlockWidgets = false;
 	TMap<FName, float> FocusAnims;
