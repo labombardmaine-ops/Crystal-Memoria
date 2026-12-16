@@ -294,8 +294,13 @@ def make_audio():
 
 
 def import_logo():
-    """The game logo, cut out of its background by Tools/make_title_logo.py, as the title screen texture."""
-    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_title.png"])
+    """The game logo with a transparent background as /Game/UI/T_Logo (title fallback, About / Credits).
+
+    Docs/Images/logo_transparent.tga (Matt's painted logo) when it exists, otherwise the logo cut out of
+    its background by Tools/make_title_logo.py."""
+    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_transparent.tga"])
+    if not unreal.Paths.file_exists(src):
+        src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_title.png"])
     if not unreal.Paths.file_exists(src):
         log("no Docs/Images/logo_title.png yet, title shows the pixel-font name")
         return
