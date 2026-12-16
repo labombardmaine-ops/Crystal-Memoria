@@ -114,11 +114,12 @@ void UCMMenu::Init(ACMHUD* InHUD)
 		UE_LOG(LogCrystal, Warning, TEXT("Menu: /Game/UI/M_MenuBlur is missing, menus will dim instead of blur."));
 	}
 	Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_Logo.T_Logo"));
+	TitleArt = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_TitleArt.T_TitleArt"));
 }
 
 void UCMMenu::StartTitleVideo()
 {
-	if (TitlePlayer) return;
+	if (TitlePlayer || TitleArt) return; // the start screen painting replaces the video
 	UMediaPlayer* Player = LoadObject<UMediaPlayer>(nullptr, TEXT("/Game/UI/Title/MP_TitleLoop.MP_TitleLoop"));
 	UMediaSource* Source = LoadObject<UMediaSource>(nullptr, TEXT("/Game/UI/Title/MS_TitleLoop.MS_TitleLoop"));
 	UMediaTexture* Tex = LoadObject<UMediaTexture>(nullptr, TEXT("/Game/UI/Title/MT_TitleLoop.MT_TitleLoop"));
@@ -459,6 +460,12 @@ void UCMMenu::OnAction(EAction A)
 void UCMMenu::Navigate(int32 DX, int32 DY)
 {
 	const FItem* Cur = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
+	// The start screen's flag menu has one option showing: up and down turn it, like left and right.
+	if (Screen == ECMScreen::Title && TitleArt && UpdateView == EUpdateView::None && DX == 0 && Cur && Cur->bAdjust)
+	{
+		Adjust = DY;
+		return;
+	}
 	if (!Cur)
 	{
 		if (LastItems.Num()) { Focus = LastItems[0].Id; }
@@ -788,10 +795,57 @@ void UCMMenu::ReturnToTitle()
 // Title
 // =================================================================================================
 
+FBox2D UCMMenu::TitleArtRect() const
+{
+	const UCanvas* C = Kit ? Kit->GetCanvas() : nullptr;
+	const float W = C ? C->ClipX : 1920.f, H = C ? C->ClipY : 1080.f;
+	const float IW = TitleArt && TitleArt->GetSizeX() > 0 ? (float)TitleArt->GetSizeX() : 16.f;
+	const float IH = TitleArt && TitleArt->GetSizeY() > 0 ? (float)TitleArt->GetSizeY() : 9.f;
+	// The whole painting always shows (both flags are near its edges); other aspect ratios get bars.
+	const float Sc = FMath::Min(W / IW, H / IH);
+	const float DW = IW * Sc, DH = IH * Sc, X = (W - DW) * 0.5f, Y = (H - DH) * 0.5f;
+	return FBox2D(FVector2D(X, Y), FVector2D(X + DW, Y + DH));
+}
+
 void UCMMenu::DrawTitleBackground()
 {
 	// The looping title video when it exists; otherwise the blurred town shows through.
 	UCanvas* C = Kit->GetCanvas();
+	if (TitleArt)
+	{
+		// The start screen painting. Bars on screens that aren't 16:9 are the painting itself,
+		// stretched to cover and darkened, so they read as a frame rather than black.
+		const float S = Kit->Scale(), W = C->ClipX, H = C->ClipY;
+		const FBox2D R = TitleArtRect();
+		const FVector2D Sz = R.GetSize();
+		if (R.Min.X > 0.5f || R.Min.Y > 0.5f)
+		{
+			const float Cover = FMath::Max(W / Sz.X, H / Sz.Y);
+			const float CW = Sz.X * Cover, CH = Sz.Y * Cover;
+			MenuDrawTexture(C, TitleArt, (W - CW) * 0.5f, (H - CH) * 0.5f, CW, CH, FLinearColor(0.22f, 0.25f, 0.32f, 1.f), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
+		}
+		MenuDrawTexture(C, TitleArt, R.Min.X, R.Min.Y, Sz.X, Sz.Y, FLinearColor(1, 1, 1, 1), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
+
+		// The logo's crystal breathes and sheds a few sparkles.
+		const FVector2D Cr(R.Min.X + 0.235f * Sz.X, R.Min.Y + 0.25f * Sz.Y);
+		const float CrR = 0.06f * Sz.Y;
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(Now * 1.6f);
+		Kit->RoundRect(Cr.X - CrR, Cr.Y - CrR * 1.3f, CrR * 2.f, CrR * 2.6f, CrR, FLinearColor(0.5f, 0.9f, 1.f, 0.04f + 0.06f * Pulse), FLinearColor(0.5f, 0.9f, 1.f, 0.04f + 0.06f * Pulse));
+		for (int32 I = 0; I < 10; ++I)
+		{
+			const float Seed = MenuHash2(I, 7);
+			const float T = FMath::Frac(Now * (0.08f + 0.06f * Seed) + Seed);
+			const float SX = Cr.X + (MenuHash2(I, 3) - 0.5f) * CrR * 4.f + FMath::Sin(Now * 0.7f + I) * 6.f * S;
+			const float SY = Cr.Y + CrR * 1.4f - T * CrR * 3.f;
+			Kit->Diamond(SX, SY, (2.f + 3.f * Seed) * S, FLinearColor(0.8f, 0.98f, 1.f, 0.85f * FMath::Sin(T * PI)));
+		}
+		// Load Game and Options sit on glass over it: dim it so they read.
+		if (Screen != ECMScreen::Title || UpdateView != EUpdateView::None)
+		{
+			Kit->Rect(0, 0, W, H, FLinearColor(0.01f, 0.02f, 0.05f, 0.5f * Appear));
+		}
+		return;
+	}
 	if (TitleVideo && TitlePlayer && TitlePlayer->IsPlaying())
 	{
 		MenuDrawTexture(C, TitleVideo, 0, 0, C->ClipX, C->ClipY, FLinearColor(1, 1, 1, 1), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Opaque);
@@ -807,6 +861,14 @@ void UCMMenu::DrawTitle()
 	const float S = Kit->Scale(), W = C->ClipX, H = C->ClipY;
 	const bool bHasSave = Slots[0].bUsed || Slots[1].bUsed || Slots[2].bUsed;
 	DefaultFocus = bHasSave ? MenuTitleItems[1] : MenuTitleItems[0];
+
+	// The start screen painting has the logo in it, and flags for the version and the menu.
+	if (TitleArt)
+	{
+		if (UpdateView != EUpdateView::None) { DrawUpdatePanel(); return; }
+		DrawTitleFlags(bHasSave);
+		return;
+	}
 
 	// Logo: the game's logo image with a soft glow pulse and drifting crystal sparkles,
 	// or the name in pixel letters if the image is not imported.
@@ -895,6 +957,115 @@ void UCMMenu::DrawTitle()
 		return;
 	}
 	DrawHint(TEXT("Arrows / stick  Choose      Enter / (A)  Select"));
+}
+
+bool UCMMenu::DrawTitleFlags(bool bHasSave)
+{
+	const float S = Kit->Scale();
+	const FBox2D R = TitleArtRect();
+	const FVector2D Sz = R.GetSize();
+	auto At = [&R, &Sz](float U, float V) { return FVector2D(R.Min.X + U * Sz.X, R.Min.Y + V * Sz.Y); };
+	// Pixel-font size for a line filling Fill of a flag's height (a line is 8 font pixels tall).
+	auto FlagPx = [](float FlagH, float Fill) { return FMath::Max(1.f, FMath::RoundToFloat(FlagH * Fill / 8.f)); };
+
+	// Top flag (the navy banner under the logo): the version.
+	{
+		const FVector2D A = At(0.1086f, 0.3575f), B = At(0.3504f, 0.3919f);
+		const float Px = FlagPx(B.Y - A.Y, 0.5f);
+		const FString Version = FString(TEXT("Version ")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion;
+		Kit->TextCentered(Version, (A.X + B.X) * 0.5f, FMath::RoundToFloat((A.Y + B.Y) * 0.5f - 4.f * Px), Px, Fade(UCMUIKit::GoldText));
+	}
+
+	// Bottom flag (bottom right, running off the painting's edge): the menu, one option at a time.
+	// Left / right (or up / down, or the arrows with the mouse) choose; Enter / (A) or a click picks.
+	static const TCHAR* Labels[6] = { TEXT("New Game"), TEXT("Continue"), TEXT("Load Game"), TEXT("Options"), TEXT("Check for Updates"), TEXT("Quit") };
+	const FName Ids[6] = { MenuTitleItems[0], MenuTitleItems[1], MenuTitleItems[2], MenuTitleItems[3], FName(TEXT("TUpdate")), MenuTitleItems[4] };
+	const bool bOn[6] = { true, bHasSave, bHasSave, true, true, true };
+	// Focus set elsewhere (coming back from Load Game, Options or Check for Updates; the default
+	// when the screen opens) chooses the option showing.
+	const FName Want = Focus.IsNone() ? DefaultFocus : Focus;
+	for (int32 I = 0; I < 6; ++I) { if (Ids[I] == Want && bOn[I]) { TitlePick = I; } }
+	if (!bOn[TitlePick % 6]) { TitlePick = 0; }
+	TitlePick %= 6;
+
+	const FVector2D A = At(0.758f, 0.8929f), B = At(0.99f, 0.9415f);
+	const float FH = B.Y - A.Y, FW = B.X - A.X, CX = (A.X + B.X) * 0.5f;
+	const float ArrowW = FMath::Min(FW * 0.16f, 3.f * FH);
+
+	int32 Step = 0;
+	if (!bBlockWidgets && IsFocused(Ids[TitlePick]) && Adjust != 0) { Step = Adjust; Adjust = 0; }
+	bool bPick = !bBlockWidgets && Activated == Ids[TitlePick];
+	if (bPick) { Activated = NAME_None; }
+	if (bPick && bMouseDown && (Mouse.X < A.X + ArrowW || Mouse.X > B.X - ArrowW))
+	{
+		Step = Mouse.X < A.X + ArrowW ? -1 : 1; // a click on an arrow turns, it doesn't pick
+		bPick = false;
+	}
+	if (Step != 0)
+	{
+		int32 P = TitlePick;
+		do { P = (P + (Step > 0 ? 1 : 5)) % 6; } while (!bOn[P]);
+		TitlePick = P;
+		Focus = Ids[P];
+	}
+	const FName Id = Ids[TitlePick];
+	Register(Id, A.X, A.Y, FW, FH, true);
+	float& F = FocusAnims.FindOrAdd(TEXT("TFlag"));
+	F = FMath::FInterpConstantTo(F, IsFocused(Id) && !bBlockWidgets ? 1.f : 0.f, Dt, 7.f);
+	static float TurnTime = -10.f;
+	static float TurnDir = 1.f;
+	if (Step != 0) { TurnTime = Now; TurnDir = Step < 0 ? -1.f : 1.f; }
+
+	// A soft crystal glow inside the flag while it has focus.
+	Kit->RoundRect(A.X + ArrowW * 0.6f, A.Y + FH * 0.12f, FW - ArrowW * 1.2f, FH * 0.76f, FH * 0.38f,
+		FLinearColor(0.4f, 0.85f, 1.f, 0.10f * F * Appear), FLinearColor(0.4f, 0.85f, 1.f, 0.04f * F * Appear));
+
+	const float Px = FlagPx(FH, 0.52f);
+	const float TY = FMath::RoundToFloat(A.Y + FH * 0.5f - 4.f * Px);
+	// The new option slides in from the side it came from.
+	const float Slide = 1.f - MenuSmoothStep01((Now - TurnTime) / 0.16f);
+	const float LabelX = CX + Slide * 18.f * S * TurnDir;
+	Kit->TextCentered(Labels[TitlePick], FMath::RoundToFloat(LabelX), TY, Px, Fade(FMath::Lerp(UCMUIKit::GoldText, FLinearColor::White, 0.35f * F)) * FLinearColor(1, 1, 1, 1.f - 0.6f * Slide));
+
+	// Arrows, nudging outward in time.
+	const float Nudge = (0.5f + 0.5f * FMath::Sin(Now * 5.f)) * 3.f * S * F;
+	FLinearColor Arrow = UCMUIKit::Accent; Arrow.A = (0.45f + 0.55f * F) * Appear;
+	Kit->TextCentered(TEXT("<"), FMath::RoundToFloat(A.X + ArrowW * 0.5f - Nudge), TY, Px, Arrow);
+	Kit->TextCentered(TEXT(">"), FMath::RoundToFloat(B.X - ArrowW * 0.5f + Nudge), TY, Px, Arrow);
+
+	// Pips under the label: which option of how many.
+	int32 Count = 0, Index = 0;
+	for (int32 I = 0; I < 6; ++I) { if (bOn[I]) { if (I == TitlePick) { Index = Count; } ++Count; } }
+	const float PipGap = FMath::Max(8.f * S, FH * 0.16f), PipY = B.Y - FH * 0.15f;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const float PX = CX + (I - (Count - 1) * 0.5f) * PipGap;
+		const bool bCur = I == Index;
+		Kit->Diamond(PX, PipY, (bCur ? 3.5f : 2.f) * S, bCur ? Arrow : FLinearColor(0.75f, 0.85f, 0.95f, 0.45f * Appear));
+	}
+
+	if (!bPick) return false;
+	switch (TitlePick)
+	{
+	case 0:
+		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->PlayTime = 0.f; }
+		Close();
+		return true;
+	case 1:
+		if (UCMGameInstance* G = HUD->GetGameInstance<UCMGameInstance>()) { G->LoadFromSlot(G->MostRecentSlot()); }
+		return true;
+	case 2: Open(ECMScreen::TitleLoad); return true;
+	case 3: Open(ECMScreen::TitleOptions); return true;
+	case 4:
+		if (!Updater) { Updater = MakeShared<FCMUpdateCheck>(); }
+		Updater->Start(GetDefault<UGeneralProjectSettings>()->ProjectVersion);
+		UpdateView = EUpdateView::Panel;
+		Focus = NAME_None;
+		return true;
+	default:
+		UKismetSystemLibrary::QuitGame(HUD.Get(), HUD->GetOwningPlayerController(), EQuitPreference::Quit, false);
+		return true;
+	}
 }
 
 namespace

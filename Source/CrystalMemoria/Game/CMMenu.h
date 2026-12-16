@@ -182,6 +182,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlurMID;
 	/** Game logo for the title screen (/Game/UI/T_Logo); a pixel-font title is drawn if it is missing. */
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> Logo;
+	/** Start screen painting (/Game/UI/T_TitleArt): logo, world map, hero and two empty flags. When it
+	 *  is imported the title draws it full screen with the version in the top flag and the menu in the
+	 *  bottom one, in place of the logo, the title video and the button panel. */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TitleArt;
+	/** Where the painting sits on screen: the whole image, letterboxed if the screen isn't 16:9. */
+	FBox2D TitleArtRect() const;
+	/** The title menu in the bottom flag shows one option at a time; this is the one showing. */
+	int32 TitlePick = 0;
+	/** Draws the flag menu; returns true if the screen changed (the caller stops drawing). */
+	bool DrawTitleFlags(bool bHasSave);
 	/** Looping title video (/Game/UI/Title); the live town scene shows instead while it is missing. */
 	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> TitlePlayer;
 	UPROPERTY(Transient) TObjectPtr<UTexture> TitleVideo;
