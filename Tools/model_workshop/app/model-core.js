@@ -499,6 +499,41 @@
         for (const [p, x, y, z, q] of moves) { const c = p.grid.get(x, y, z); p.grid.set(x, y, z, 0); to.grid.set(q[0] + sh[0], q[1] + sh[1], q[2] + sh[2], c); by[p.name] = (by[p.name] || 0) + 1; }
         return `moved ${moves.length} voxels into ${to.name} (from ${Object.entries(by).map(([k, v]) => k + ' ' + v).join(', ')})`;
       }
+      case 'set_density': {
+        // Re-cuts the whole model at a new voxel size (cm) without changing its size, joints or animations:
+        // smaller voxels = more detail (and more voxels to draw). Each new voxel takes the old voxel at its centre;
+        // when voxels get bigger, a new voxel is filled if enough of the old ones under it were, in their most common colour.
+        const vs = m.voxelSize || 1, ns = Number(e.cm);
+        if (!(ns > 0)) throw new Error('set_density needs cm > 0');
+        const k = vs / ns;
+        if (Math.abs(k - 1) < 1e-6) return 'the model is already at ' + ns + ' cm voxels';
+        let count = 0; for (const p of m.parts) count += p.grid.count();
+        const est = Math.round(count * k * k * k);
+        if (est > (e.max || 3e6)) throw new Error('At ' + ns + ' cm this model would have about ' + est.toLocaleString('en-US') + ' voxels, too many to work with here (the limit is ' + (e.max || 3e6).toLocaleString('en-US') + ').');
+        const abs = absPivots(m), n = Math.max(1, Math.ceil(1 / k)), need = Math.max(1, Math.round(n * n * n * 0.4));
+        const out = {};
+        for (const p of m.parts) {
+          const g = p.grid, A = abs[p.name], O = [A[0] - p.pivot[0], A[1] - p.pivot[1], A[2] - p.pivot[2]];
+          const O2 = O.map(v => Math.floor(v * k + 1e-6)), E2 = [g.sx, g.sy, g.sz].map((sz, i) => Math.ceil((O[i] + sz) * k - 1e-6));
+          const S2 = E2.map((v, i) => Math.max(1, v - O2[i]));
+          if (S2[0] * S2[1] * S2[2] > 4e6) throw new Error(p.name + ' would be too large at ' + ns + ' cm (' + S2.join('x') + ').');
+          const ng = new Grid(S2[0], S2[1], S2[2]), tally = new Map();
+          for (let Z = 0; Z < S2[2]; Z++) for (let Y = 0; Y < S2[1]; Y++) for (let X = 0; X < S2[0]; X++) {
+            let filled = 0, best = 0, bestN = 0; tally.clear();
+            for (let c = 0; c < n; c++) for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+              const v = g.get(Math.floor((O2[0] + X + (a + 0.5) / n) / k - O[0] + 1e-6), Math.floor((O2[1] + Y + (b + 0.5) / n) / k - O[1] + 1e-6), Math.floor((O2[2] + Z + (c + 0.5) / n) / k - O[2] + 1e-6));
+              if (!v) continue; filled++; const t = (tally.get(v) || 0) + 1; tally.set(v, t); if (t > bestN) { bestN = t; best = v; }
+            }
+            if (filled >= need) ng.d[ng.i(X, Y, Z)] = best;
+          }
+          out[p.name] = { grid: ng, pivot: [A[0] * k - O2[0], A[1] * k - O2[1], A[2] * k - O2[2]] };
+        }
+        for (const p of m.parts) { p.grid = out[p.name].grid; p.pivot = out[p.name].pivot; p.offset = p.offset.map(v => v * k); }
+        if (m.jointTravel) for (const [kk, t] of Object.entries(m.jointTravel)) m.jointTravel[kk] = Array.isArray(t) ? t.map(v => Array.isArray(v) ? v.map(w => w * k) : v * k) : t * k;
+        m.voxelSize = ns;
+        let after = 0; for (const p of m.parts) after += p.grid.count();
+        return `re-cut at ${ns} cm voxels (${count.toLocaleString('en-US')} -> ${after.toLocaleString('en-US')} voxels)`;
+      }
       case 'set_voxel_size': m.voxelSize = Number(e.cm); return `voxel size is now ${m.voxelSize} cm`;
       default: throw new Error('Unknown edit op "' + e.op + '"');
     }

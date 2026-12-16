@@ -61,7 +61,7 @@ main{display:grid;grid-template-rows:minmax(0,1fr);height:100vh;overflow:hidden}
 .bar button.on{border-color:var(--accent);color:var(--accent)}
 #anims button.on{background:var(--accent);color:#08202a}
 #legend{position:absolute;left:12px;top:70px;display:none;z-index:3;flex-direction:column;gap:2px;background:rgba(19,17,31,.85);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;max-height:60%;overflow:auto}
-#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
+#legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}#legend label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}#legend label.sel{color:var(--accent);font-weight:600}#legend .lgtop{display:flex;gap:4px;margin-bottom:4px}#legend .lgtop button{padding:1px 6px;font-size:11px}#legend .only{padding:0 5px;font-size:10px;margin-left:auto;opacity:.6;min-height:0;height:16px;line-height:14px;border-radius:5px}#legend label{min-height:18px}#legend .only:hover{opacity:1}#scrubBar{display:flex;align-items:center;gap:6px}#scrubBar[hidden]{display:none}#studioSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:220px}#densSel{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink);max-width:330px}#jointBar input[type=number]{width:62px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:3px 4px}#jointBar select,#editMoveTo{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;color:var(--ink)}
 #hello{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 #hello h3{font:400 22px Silkscreen,monospace;color:var(--ink);margin:0 0 8px}
 #right{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;height:100vh}
@@ -262,6 +262,7 @@ textarea{flex:none;resize:none;height:84px;border-radius:10px;border:1px solid v
      <select id="editMoveTo" aria-label="Part to move the highlighted voxels into" title="Part to move the highlighted voxels into"></select>
      <button id="editMove" title="Move the highlighted voxels into the chosen part. They stay where they are; they just move with that part now">Move to part</button>
      <label class="chk" title="Also move the voxels of the same part behind the highlighted ones, all the way through, as seen from where you are looking"><input type="checkbox" id="editThrough" checked> All the way through</label>
+     <label class="chk" title="Re-cut the whole model with smaller voxels (more detail, heavier to draw) or bigger ones. It keeps its size, parts, joints and animations, and saves as a new version you can undo.">Voxel density <select id="densSel" aria-label="Voxel density"></select></label>
      <button id="editJoints" title="Give every bending joint (legs, neck, tail) a plug so it stays closed when it bends, and make the skin there stretch further">Close joint gaps</button>
      <span class="hlhint" id="editHint">Drag to highlight, then press <b>D</b> to delete. Hold <b>A</b> and click to add a voxel, <b>C</b> and click to paint, <b>P</b> and click to pick a colour.</span>
      <span class="hlhint" id="editState"></span>
@@ -851,6 +852,44 @@ function jointDragTo(ev, d) {
   const g = restPointFor(S.jSel, pt).map(v => Math.round(v * 2) / 2);
   [$('jX').value, $('jY').value, $('jZ').value] = g; d.to = g;
 }
+// Voxel density: re-cut the model at a new voxel size. 100% = the game's default 3 cm voxel.
+const DENSITY = [
+  { cm: 6, label: 'Low', note: 'blockier' },
+  { cm: 3, label: 'Default', note: 'game standard' },
+  { cm: 2, label: 'High' },
+  { cm: 1.5, label: 'Very high' },
+  { cm: 1, label: 'Ultra' },
+  { cm: 0.75, label: 'Max', note: 'use sparingly' },
+];
+function fillDensity() {
+  const sel = $('densSel'), m = S.model; if (!m) return;
+  const vs = m.voxelSize || 1; let n = 0; for (const p of m.parts) n += p.grid.count();
+  const k = cm => (vs / cm) ** 3, fmt = v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : String(Math.round(v));
+  const cost = cm => { const c = (3 / cm) ** 3; return c === 1 ? '1× (baseline)' : (c === 0.125 ? '⅛' : c < 1 ? c.toFixed(2) : c < 10 ? c.toFixed(1).replace(/\.0$/, '') : Math.round(c)) + '× the voxels'; };
+  sel.replaceChildren();
+  const opts = DENSITY.slice();
+  if (!opts.some(d => Math.abs(d.cm - vs) < 1e-6)) opts.push({ cm: vs, label: 'Current', note: 'as imported' });
+  opts.sort((a, b) => b.cm - a.cm);
+  for (const d of opts) {
+    const o = document.createElement('option'), est = n * k(d.cm), pct = Math.round(300 / d.cm), cur = Math.abs(d.cm - vs) < 1e-6;
+    o.value = d.cm;
+    o.textContent = `${d.label} · ${d.cm} cm voxels · ${pct}% · ${cost(d.cm)}${d.note ? ' · ' + d.note : ''} · ≈${fmt(est)} here${cur ? ' (now)' : ''}`;
+    if (est > 3e6) { o.disabled = true; o.textContent += ' (too heavy)'; }
+    if (cur) o.selected = true;
+    sel.append(o);
+  }
+}
+$('densSel').onchange = () => {
+  const cm = +$('densSel').value, d = DENSITY.find(x => x.cm === cm);
+  let said = '';
+  toast('Re-cutting the model at ' + cm + ' cm voxels…');
+  setTimeout(() => {
+    try { editApply('re-cut at ' + (d ? d.label + ' density (' : '') + cm + ' cm voxels' + (d ? ')' : ''), m => { said = C.applyEdit(m, { op: 'set_density', cm }); return /^re-cut/.test(said) ? 1 : 0; }); }
+    catch (err) { said = err.message; }
+    fillDensity();
+    toast(/^re-cut/.test(said) ? said.charAt(0).toUpperCase() + said.slice(1) + '. Undo goes back.' : said);
+  }, 30);
+};
 // For automated checks of the Lab page.
 window.CMLab = { dots: () => jointGroup.children.filter(o => o.userData.part).map(o => o.userData.part),
   dotAt: name => { const d = jointGroup.children.find(c => c.userData.part === name); if (!d) return null; const v = d.position.clone().project(camera), r = renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
@@ -1276,6 +1315,7 @@ function renderTitle() {
   const vs = m.voxelSize || 1, sz = rig ? [rig.size.x, rig.size.z, rig.size.y] : null; // game: long, wide, tall (cm)
   const dims = sz ? ' · ' + sz.map(v => Math.round(v / vs)).join(' × ') + ' voxels (' + sz.map(v => (v / 100).toFixed(v < 100 ? 2 : 1)).join(' × ') + ' m)' : '';
   d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${vs} cm voxels (${Math.round(300 / vs)}% density)${dims}`;
+  fillDensity();
   d.title = 'Each voxel is a ' + vs + ' cm cube. 100% density = the game\'s default 3 cm voxel; 200% = 1.5 cm voxels (8 times as many). Size is long × wide × tall.';
   el.append(h, d);
   renderVersions(head); showSavedReview();
@@ -1534,6 +1574,7 @@ Animations: {op:"set_animation", name, duration, loop, tracks:{PartName:{channel
  Channels: pitch (tilts the front up/down, about y), yaw (turns left/right, about z), roll (about x), in degrees; x, y, z move the part from its rest position in cm; sx, sy, sz scale it (absolute); show (0 hides, 1 shows). The track "_root" moves the whole body.
  Formulas use t (seconds into the clip), p (0 to 1 through the clip), PI, + - * / % **, comparisons, && || !, a ? b : c, and sin cos tan abs min max clamp lerp ease smooth floor ceil round sqrt pow sign mod step. Looping clips should line up at t = duration.
 Skin joints: {op:"set_joint", a, b, at:[x,y,z] in cm, r, mode:"p" (distance in 3D) or "z" (height only)} (r 0 removes).
+Voxel density: {op:"set_density", cm} re-cuts the whole model at a new voxel size (Matt chooses this himself; only use it when he asks).
 Joint position: {op:"move_pivot", part, to:[x,y,z] model voxels (or by:[dx,dy,dz])} moves where a part bends without moving any voxel. Reassign voxels: {op:"assign_voxels", to: part, voxels:[[part,x,y,z],...] in each part's own grid, dir (optional model direction to take the same part's voxels behind them, all the way through)}.
 
 STYLE
