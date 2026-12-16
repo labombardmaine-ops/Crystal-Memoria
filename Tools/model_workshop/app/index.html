@@ -1272,7 +1272,11 @@ function renderTitle() {
   const h = document.createElement('h2'); h.textContent = m.name;
   const d = document.createElement('div');
   const head = meta.head || 0;
-  d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${m.voxelSize} cm voxels`;
+  // Size: each voxel is a cube voxelSize cm on a side. Density is against the game's default 3 cm voxel (3 cm = 100%).
+  const vs = m.voxelSize || 1, sz = rig ? [rig.size.x, rig.size.z, rig.size.y] : null; // game: long, wide, tall (cm)
+  const dims = sz ? ' · ' + sz.map(v => Math.round(v / vs)).join(' × ') + ' voxels (' + sz.map(v => (v / 100).toFixed(v < 100 ? 2 : 1)).join(' × ') + ' m)' : '';
+  d.textContent = `${KIND[m.kind] || m.kind} · version ${S.viewN}${S.viewN !== head ? ' (older version, latest is ' + head + ')' : ''} · ${m.parts.length} parts · ${vs} cm voxels (${Math.round(300 / vs)}% density)${dims}`;
+  d.title = 'Each voxel is a ' + vs + ' cm cube. 100% density = the game\'s default 3 cm voxel; 200% = 1.5 cm voxels (8 times as many). Size is long × wide × tall.';
   el.append(h, d);
   renderVersions(head); showSavedReview();
   const [txt] = status(meta); $('sendBtn').textContent = txt === 'Sent to game' ? 'Sent to game ✓' : txt === 'In the game' ? 'In the game ✓' : 'Send to game';
