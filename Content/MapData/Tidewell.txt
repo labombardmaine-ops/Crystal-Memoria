@@ -248,6 +248,7 @@ Sign 79 3
 Sign 25 63
 Sign 39 18
 Sign 71 41
+Sign 61 63
 NPC_Fisher 49 90
 NPC_Fisher 35 85
 DockCleatN 18 60
@@ -337,6 +338,7 @@ BarrelsCart 64 31 67 32 note="by the Homestead"
 FallenTree 39 1 42 2 reason="A storm-felled oak blocks the old stream path. The woodcutters are on it."
 Rockslide 80 1 83 2 reason="Rockslide! The north road is buried until the miners clear it."
 SignText 72 63 72 63 yaw=0 text="East: through the East Gate and over the hill to Brackenfold Meadow.|North, by the side gate: the Eastern Meadow Trail.|West: the plaza and the harbor."
+SignText 61 63 61 63 yaw=0 text="Tidewell Inn: CLOSED for renovations.|Pardon our dust! The roof is being patched and the beds restuffed.|Weary travelers may rest at the Memory Crystal in the plaza."
 SignText 42 3 42 3 yaw=0 text="Path closed: a storm-felled oak lies across it."
 SignText 79 3 79 3 yaw=0 text="North road closed: rockslide."
 SignText 25 63 25 63 yaw=180 text="West dock.|East: the Crystal Plaza."

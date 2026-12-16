@@ -77,6 +77,8 @@ public:
 	/** v0.7.9: every region of the open world (one area when the world is off). */
 	const TArray<TObjectPtr<ACMArea>>& GetAreas() const { return Areas; }
 	ACMArea* AreaNamed(const FString& MapName) const;
+	/** Where the hero comes back after falling: the last rest spot (crystal, waystation, bed), else the area's start. */
+	FVector GetRespawnLocation() const;
 
 protected:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
@@ -116,6 +118,4 @@ private:
 	TArray<FText> DialogueChoices;
 	TFunction<void(int32)> DialogueOnChoice;
 	float DialoguePageStart = 0.f;
-
-	FVector GetRespawnLocation() const;
 };

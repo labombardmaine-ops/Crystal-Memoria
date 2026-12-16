@@ -24,6 +24,7 @@
 #include "World/CMChest.h"
 #include "Characters/CMEnemy.h"
 #include "World/CMMemoryCrystal.h"
+#include "World/CMRest.h"
 #include "World/CMDayNight.h"
 #include "Characters/CMAnimClip.h"
 #include "HAL/FileManager.h"
@@ -367,7 +368,7 @@ void ACMHero::CMTest071(int32 Which)
 		ACMNPC* Smith = nullptr;
 		for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (It->GetShopKind() == TEXT("Weapon")) { Smith = *It; } }
 		ACMMemoryCrystal* Crystal = nullptr;
-		for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { Crystal = *It; }
+		for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It) { if (!It->bWaystation) { Crystal = *It; } } // the town one, not a Meadow waystation
 		if (!Smith || !Crystal) { UE_LOG(LogCrystal, Warning, TEXT("T071: no smith or crystal")); return; }
 		TWeakObjectPtr<AActor> WS(Smith), WC(Crystal);
 		auto StandAt = [this](TWeakObjectPtr<AActor> Who, float R) -> bool
@@ -2806,6 +2807,122 @@ void ACMHero::CMTest071(int32 Which)
 			T->Check(Hd && Hd->NumAssigning() == 0 && Hd->GetShownBind(BindX) == TEXT("Fire"), TEXT("it lands and the slot shows the fire spell"));
 			return true; });
 		T->Steps.Add([this, Was, OPC](float) { BindAbility(*Was, BindX); OPC->CMMenuKey(TEXT("Escape")); return true; });
+	}
+	else if (Which == 32)
+	{
+		// --- v0.8.0 rest spots (Matt): the waystation before the Snapper's clearing wakes on the first
+		// touch (dim and still before, lit and spinning after, kept in the world flags), restores HP and
+		// MP and becomes the respawn point; the bed in the Hero's House does the same after a fade; the
+		// Tidewell Inn is closed for renovations. ---
+		UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		ACMMemoryCrystal* Way = nullptr; int32 NumWay = 0; float BestD = 1e12f;
+		for (TActorIterator<ACMMemoryCrystal> It(GetWorld()); It; ++It)
+		{
+			if (!It->bWaystation) continue;
+			++NumWay;
+			// The one by the Snapper: nearest the boss.
+			float D = 1e12f;
+			for (TActorIterator<ACMCrystalSnapper> S(GetWorld()); S; ++S) { D = FMath::Min(D, (float)FVector::Dist2D(S->GetActorLocation(), It->GetActorLocation())); }
+			if (D < BestD) { BestD = D; Way = *It; }
+		}
+		ACMBed* Bed = nullptr;
+		for (TActorIterator<ACMBed> It(GetWorld()); It; ++It) { Bed = *It; }
+		ACMNPC* Inn = nullptr;
+		for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { if (It->NPCRole == TEXT("Innkeeper")) { Inn = *It; } }
+		T->Check(NumWay >= 2, FString::Printf(TEXT("waystations in the world: %d (Meadow by the bridge and before the Snapper)"), NumWay));
+		T->Check(Bed != nullptr, TEXT("a bed to sleep in, in the Hero's House"));
+		if (!Way || !Bed || !GI) { UE_LOG(LogCrystal, Warning, TEXT("T071: no waystation or bed")); }
+		else
+		{
+			UE_LOG(LogCrystal, Log, TEXT("T071   waystation %s at %s, %.0f cm from the Snapper"), *Way->Flag.ToString(), *Way->GetActorLocation().ToString(), BestD);
+			T->Check(BestD < 4500.f, FString::Printf(TEXT("a waystation is near the Snapper's clearing (%.0f m)"), BestD / 100.f));
+			T->Check(Way->IsAwake() == GI->WorldFlags.Contains(Way->Flag), TEXT("asleep or awake as the world flags say"));
+			TWeakObjectPtr<ACMMemoryCrystal> WW(Way);
+			TWeakObjectPtr<ACMBed> WB(Bed);
+			auto StandAt = [this](TWeakObjectPtr<AActor> Who, float R) -> bool
+			{
+				for (int32 A = 0; A < 32; ++A)
+				{
+					const float Ang = A * 11.25f;
+					const FVector P = Who->GetActorLocation() + FRotator(0, Ang, 0).RotateVector(FVector(R, 0, 0));
+					SetActorLocation(FVector(P.X, P.Y, Who->GetActorLocation().Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+					BodyYaw = Ang + 180.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
+					if (FindInteractTarget() == Who.Get()) return true;
+				}
+				return false;
+			};
+			// Answer No to saving (keeps the test's files alone).
+			auto DialogueNo = [GM](float In) -> bool {
+				if (!GM->IsDialogueOpen()) return true;
+				if (GM->IsLastDialoguePage()) { if (GM->IsDialogueChoosing() || In > 4.f) { GM->ChooseDialogue(1); return true; } return false; }
+				GM->AdvanceDialogue(); return false; };
+			auto Hurt = [this]() { Health = FMath::Max(1.f, MaxHealth * 0.4f); MP = 0.f; };
+			T->Steps.Add([this, T, WW, StandAt, Hurt](float) {
+				Hurt();
+				T->Check(StandAt(WW, 120.f) || StandAt(WW, 170.f), TEXT("standing at the waystation (prompt: Touch)"));
+				CMInteract(); return true; });
+			T->Steps.Add(Wait(0.3f));
+			T->Steps.Add(DialogueNo);
+			T->Steps.Add(Wait(0.4f));
+			T->Steps.Add([this, T, WW, GI, GM, Menu](float) {
+				T->Check(WW->IsAwake() && GI->WorldFlags.Contains(WW->Flag), TEXT("it is awake and remembered in the world flags"));
+				T->Check(Health >= MaxHealth - 0.5f && MP >= MaxMP - 0.5f, FString::Printf(TEXT("HP and MP full (%.0f / %.0f, %.0f / %.0f)"), Health, MaxHealth, MP, MaxMP));
+				T->Check(FVector::Dist(GI->CrystalRespawn, WW->GetRespawnLocation()) < 1.f, TEXT("the respawn point is the waystation"));
+				T->Check(FVector::Dist2D(GM->GetRespawnLocation(), WW->GetRespawnLocation()) < 1.f, TEXT("and stays there (not snapped to the town crystal)"));
+				T->Check(!Menu->IsOpen(), TEXT("No to saving closes the dialogue without the save picker"));
+				return true; });
+			TSharedRef<float> Spin0 = MakeShared<float>(0.f);
+			T->Steps.Add([WW, Spin0](float) { *Spin0 = WW->GetSpin(); return true; });
+			T->Steps.Add(Wait(2.2f));
+			T->Steps.Add([this, T, WW, Spin0](float) {
+				T->Check(WW->GetSpin() > *Spin0 + 20.f, FString::Printf(TEXT("the woken crystal spins (%.0f degrees in 2 s)"), WW->GetSpin() - *Spin0));
+				CMDie(); return true; });
+			T->Steps.Add([this, T, WW](float In) -> bool {
+				if (In < 0.5f) return false;
+				if (!IsDead() && In > 1.f)
+				{
+					const float D = FVector::Dist2D(GetActorLocation(), WW->GetRespawnLocation());
+					T->Check(D < 250.f, FString::Printf(TEXT("after falling he comes back at the waystation (%.0f cm off)"), D));
+					return true;
+				}
+				if (In > 20.f) { T->Check(false, TEXT("comes back after dying")); return true; }
+				return false; });
+			// The bed: the prompt, then sleeping (the fade and the letterbox), then up beside it rested.
+			T->Steps.Add([this, WB](float) {
+				SetActorLocation(WB->WakeSpot, false, nullptr, ETeleportType::TeleportPhysics);
+				SetFacingYaw(WB->WakeYaw + 180.f);
+				return true; });
+			// The prompt follows the interact focus on the next ticks (and the house's ground streams in).
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([this, T, WB, Hurt](float) {
+				T->Check(FindInteractTarget() == WB.Get() && GetInteractPrompt().ToString() == TEXT("Sleep"), FString::Printf(TEXT("beside the bed the prompt says Sleep (\"%s\")"), *GetInteractPrompt().ToString()));
+				Hurt();
+				WB->Sleep(this);
+				T->Check(bCutsceneLock && WB->IsSleeping(), TEXT("sleeping: letterbox and no input"));
+				return true; });
+			T->Steps.Add(Wait(4.2f));
+			T->Steps.Add([this, T, WB, GI, GM](float) {
+				T->Check(!WB->IsSleeping() && !bCutsceneLock, TEXT("awake again and free to move"));
+				T->Check(Health >= MaxHealth - 0.5f && MP >= MaxMP - 0.5f, FString::Printf(TEXT("rested: HP and MP full (%.0f / %.0f, %.0f / %.0f)"), Health, MaxHealth, MP, MaxMP));
+				T->Check(FVector::Dist2D(GetActorLocation(), WB->WakeSpot) < 120.f, TEXT("he wakes standing beside the bed"));
+				T->Check(FVector::Dist2D(GM->GetRespawnLocation(), WB->WakeSpot) < 1.f, TEXT("the respawn point is the bed"));
+				T->Check(GI->TimeOfDay >= 6.f && GI->TimeOfDay < 19.f, FString::Printf(TEXT("it is day after a night's sleep (%.1f h)"), GI->TimeOfDay));
+				CMDie(); return true; });
+			T->Steps.Add([this, T, WB](float In) -> bool {
+				if (In < 0.5f) return false;
+				if (!IsDead() && In > 1.f)
+				{
+					const float D = FVector::Dist2D(GetActorLocation(), WB->WakeSpot);
+					T->Check(D < 250.f, FString::Printf(TEXT("after falling he wakes at home by his bed (%.0f cm off)"), D));
+					return true;
+				}
+				if (In > 20.f) { T->Check(false, TEXT("comes back after dying")); return true; }
+				return false; });
+			T->Steps.Add([T, Inn](float) {
+				FString All; if (Inn) { for (const FText& L : Inn->GetLines()) { All += L.ToString(); } }
+				T->Check(Inn && All.Contains(TEXT("renovation")), TEXT("the innkeeper says the inn is closed for renovations"));
+				return true; });
+		}
 	}
 
 	// The runner: one step at a time at 20 Hz, on the core ticker so it keeps going while a menu

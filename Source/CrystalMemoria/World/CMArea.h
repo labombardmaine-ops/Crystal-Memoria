@@ -128,6 +128,13 @@ public:
 	 * Crystals, else moved beside the nearest one (saves made before the area's layout changed).
 	 */
 	FVector SnapToCrystal(const FVector& Respawn) const;
+	/**
+	 * v0.8.0: every respawn point a rest can set in this map: beside each Memory Crystal ('Y'
+	 * tiles), each waystation crystal ("Waystation" spawns) and the bed in the Hero's House.
+	 */
+	TArray<FVector> GetRestSpots() const;
+	/** v0.8.0: the bed in the Hero's House: its middle, where he wakes beside it and his facing then. False if there is none. */
+	bool GetHeroBed(FVector& OutCenter, FVector& OutWake, float& OutWakeYaw) const;
 	const FCMTileMap& GetMap() const { return Map; }
 	/** v0.7.8: the Town Layout Editor's suggestion boxes for this area (dev and test builds). */
 	TArray<CMLayout::FSuggestion> LayoutSuggestions;

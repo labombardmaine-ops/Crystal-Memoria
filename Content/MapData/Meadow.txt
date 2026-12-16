@@ -201,6 +201,8 @@ ArenaTree 111 12
 Chest50 31 8
 Secret 31 8
 GuardianStatue 9 67
+Waystation 58 41
+Waystation 95 19
 Secret 9 67
 Crystal 8 63
 Crystal 98 18
