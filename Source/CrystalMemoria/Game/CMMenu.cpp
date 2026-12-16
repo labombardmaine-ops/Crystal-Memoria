@@ -14,6 +14,7 @@
 #include "Characters/CMHero.h"
 #include "World/CMArea.h"
 #include "World/CMDayNight.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/CheatManager.h"
 #include "CrystalMemoria.h"
 #include "Engine/Canvas.h"
@@ -2286,6 +2287,34 @@ void UCMMenu::DevScreenshot()
 	}), 0.5f);
 }
 
+void UCMMenu::DevTeleport(int32 RegionIndex)
+{
+	if (!bWorldLoaded) { LoadWorld(); }
+	if (!Regions.IsValidIndex(RegionIndex) || !HUD.IsValid()) return;
+	const FRegion& R = Regions[RegionIndex];
+	ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
+	APlayerController* PC = HUD->GetOwningPlayerController();
+	ACMHero* Hr = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	if (!GM || !Hr) return;
+	// Its Memory Crystal (two tiles south of it), or the middle of the region.
+	const FIntPoint Tile = R.Crystals.Num() ? R.Crystals[0] + FIntPoint(0, 2) : FIntPoint(R.Tiles.Width / 2, R.Tiles.Height / 2);
+	const ACMArea* Target = nullptr;
+	for (const ACMArea* A : GM->GetAreas()) { if (A && A->MapName == R.Map.ToString()) { Target = A; break; } }
+	Close();
+	if (Target)
+	{
+		// Open world: every region is loaded, so just move there.
+		Hr->SetActorLocation(Target->TileToWorld(Tile) + FVector(0, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		if (UCharacterMovementComponent* Mv = Hr->GetCharacterMovement()) { Mv->Velocity = FVector::ZeroVector; }
+		GM->ShowMessage(FText::FromString(FString::Printf(TEXT("Teleported to %s"), *R.Label)), 2.f);
+		UE_LOG(LogCrystal, Log, TEXT("Dev: teleport to %s tile %d,%d"), *R.Map.ToString(), Tile.X, Tile.Y);
+	}
+	else
+	{
+		GM->TravelToArea(R.Map); // one area per level: load it
+	}
+}
+
 void UCMMenu::SetOptSection(int32 Section)
 {
 	OptSection = FMath::Clamp(Section, 0, NumOptSections() - 1);
@@ -2756,6 +2785,18 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 				if (BlurVolume) { BlurVolume->bEnabled = false; }
 				if (DevPC) { DevPC->AddCheats(true); if (DevPC->CheatManager) { DevPC->CheatManager->ToggleDebugCamera(); } }
 			}, TEXT("Fly the engine's debug camera (WASD, mouse, wheel for speed). Press ; to come back."));
+		{
+			if (!bWorldLoaded) { LoadWorld(); }
+			TArray<FString> RegionNames;
+			for (const FRegion& Rg : Regions) { RegionNames.Add(Rg.Label.IsEmpty() ? Rg.Map.ToString() : Rg.Label); }
+			if (RegionNames.Num())
+			{
+				Choice(SecDev, TEXT("DevRegion"), TEXT("Teleport to"), RegionNames,
+					[this]() { return FMath::Clamp(DevRegion, 0, FMath::Max(0, Regions.Num() - 1)); }, [this](int32 V) { DevRegion = V; },
+					TEXT("Pick a region, then Teleport. It puts you by its Memory Crystal."));
+				DevButton(TEXT("DevTeleport"), TEXT("Teleport"), [this]() { DevTeleport(DevRegion); }, TEXT("Closes the menu and moves the hero to the region picked above."));
+			}
+		}
 		DevButton(TEXT("DevShot"), TEXT("Take screenshot"), [this]() { DevScreenshot(); }, TEXT("Closes the menu and saves a picture of the game without the HUD."));
 		DevButton(TEXT("DevHeal"), TEXT("Full heal"), [DevHero]() { if (DevHero) { DevHero->Health = DevHero->MaxHealth; DevHero->RestoreMP(9999.f); DevHero->Stamina = DevHero->MaxStamina; } }, TEXT("HP, MP and stamina to full."));
 		DevButton(TEXT("DevGold"), TEXT("Give 1000 gold"), [DevHero]() { if (DevHero) { DevHero->Gold += 1000; } }, TEXT("For testing shops."));

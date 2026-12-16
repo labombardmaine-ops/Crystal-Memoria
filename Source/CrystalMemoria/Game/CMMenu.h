@@ -179,6 +179,9 @@ private:
 	int32 DevStats = 0;
 	/** Closes the menu and takes a screenshot a moment later (no menu, no blur). */
 	void DevScreenshot();
+	/** Options > Dev > Teleport: the region picked (index into Regions), and the jump there. */
+	int32 DevRegion = 0;
+	void DevTeleport(int32 RegionIndex);
 	/** The FPS counter (Options > Display), drawn over everything. */
 	void DrawFps();
 	float FpsSmooth = 0.f;

@@ -2535,6 +2535,17 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetFocus() == TEXT("SysCredits") && Menu->IsOptionsOpen(), FString::Printf(TEXT("Esc closes the credits (focus %s)"), *Menu->DevGetFocus().ToString())); return true; });
+		// Dev > Teleport: to another region's crystal, standing on ground there; then back.
+		TSharedRef<FVector> Home = MakeShared<FVector>(FVector::ZeroVector);
+		T->Steps.Add([this, Menu, Home](float) { *Home = GetActorLocation(); Menu->DevTeleport(1); return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([this, T, Home, Shot](float) {
+			const float Moved = FVector::Dist2D(GetActorLocation(), *Home);
+			const bool bGround = GetCharacterMovement() && GetCharacterMovement()->IsMovingOnGround();
+			T->Check(Moved > 1000.f && bGround, FString::Printf(TEXT("Dev > Teleport: %.0f m away and on the ground (%s)"), Moved / 100.f, *GetActorLocation().ToString()));
+			Shot(TEXT("teleport")); return true; });
+		T->Steps.Add([this, Home](float) { SetActorLocation(*Home, false, nullptr, ETeleportType::TeleportPhysics); return true; });
+		T->Steps.Add(Wait(1.f));
 		// Put everything back.
 		T->Steps.Add([GI, GUS, Was, Menu](float) {
 			Menu->Close(); // first: closing drops any unapplied change
