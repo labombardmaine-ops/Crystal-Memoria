@@ -394,6 +394,18 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		if (A == EAction::Confirm) { Activated = Focus; return true; }
 		return true;
 	}
+	if (Screen == ECMScreen::Pause && Tab == TabMap && !Confirm.bOpen)
+	{
+		// v0.8.0 (Matt): zoom the map from the area around you out to the region, half the world and the whole world.
+		const bool bIn = A == EAction::Up || Key == EKeys::MouseScrollUp || Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Add || Key == EKeys::Equals;
+		const bool bOut = A == EAction::Down || Key == EKeys::MouseScrollDown || Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Subtract || Key == EKeys::Hyphen;
+		if (bIn || bOut)
+		{
+			const int32 Z = FMath::Clamp(MapZoom + (bOut ? 1 : -1), 0, 3);
+			if (Z != MapZoom) { MapZoom = Z; PlayUI(TEXT("UIMove")); }
+			return true;
+		}
+	}
 	OnAction(A);
 	return true;
 }
@@ -1594,17 +1606,74 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	const float S = Kit->Scale();
 	Kit->Glass(X, Y, W, H, Appear);
 	const float IX = X + 16.f * S, IY = Y + 16.f * S, IW = W - 32.f * S, IH = H - 32.f * S;
-	const float Sc = FMath::Min(IW / WorldSize.X, IH / WorldSize.Y);
-	const float OX = IX + (IW - WorldSize.X * Sc) * 0.5f, OY = IY + (IH - WorldSize.Y * Sc) * 0.5f;
 	const UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
 	auto Revealed = [GI](const FRegion& R) { return R.bStartRevealed || (GI && GI->RevealedRegions.Contains(R.Map)); };
 
+	// Where the hero is, in world tiles (the map centres on him when zoomed in).
+	const APlayerController* PC = HUD->GetOwningPlayerController();
+	const ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
+	const ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
+	const ACMArea* Area = GM ? GM->GetArea() : nullptr;
+	const FRegion* HereR = nullptr;
+	FVector2D HeroT(WorldSize.X * 0.5f, WorldSize.Y * 0.5f);
+	if (Hero && Area)
+	{
+		for (const FRegion& R : Regions)
+		{
+			if (R.Map.ToString() != Area->MapName) continue;
+			HereR = &R;
+			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation(); // the area sits at its region's place (v0.7.9)
+			HeroT = FVector2D(R.Offset.X + Local.X / CMWorld::TileSize, R.Offset.Y + Local.Y / CMWorld::TileSize);
+			break;
+		}
+	}
+
+	// v0.8.0 (Matt): four zoom levels, eased: area (about 40 tiles), region, half the world, the whole world.
+	const float WorldSpan = FMath::Max(WorldSize.X / IW, WorldSize.Y / IH); // tiles per pixel at "whole world"
+	float TargetTPP = WorldSpan;
+	FVector2D TargetC(WorldSize.X * 0.5f, WorldSize.Y * 0.5f);
+	switch (MapZoom)
+	{
+	case 0: TargetTPP = 40.f / FMath::Min(IW, IH); TargetC = HeroT; break;
+	case 1:
+		if (HereR) { TargetTPP = FMath::Max((HereR->Tiles.Width + 12.f) / IW, (HereR->Tiles.Height + 12.f) / IH); TargetC = HeroT; }
+		else { TargetTPP = WorldSpan * 0.35f; TargetC = HeroT; }
+		break;
+	case 2: TargetTPP = WorldSpan * 0.5f; TargetC = HeroT; break;
+	default: break;
+	}
+	TargetTPP = FMath::Min(TargetTPP, WorldSpan);
+	// Keep the view inside the world when it is smaller than the world.
+	{
+		const float HalfX = IW * TargetTPP * 0.5f, HalfY = IH * TargetTPP * 0.5f;
+		TargetC.X = WorldSize.X <= 2.f * HalfX ? WorldSize.X * 0.5f : FMath::Clamp(TargetC.X, HalfX, WorldSize.X - HalfX);
+		TargetC.Y = WorldSize.Y <= 2.f * HalfY ? WorldSize.Y * 0.5f : FMath::Clamp(TargetC.Y, HalfY, WorldSize.Y - HalfY);
+	}
+	const float Dt = FMath::Clamp(Now - MapLastNow, 0.f, 0.1f);
+	MapLastNow = Now;
+	if (MapSpanAnim <= 0.f || Dt <= 0.f || Appear < 0.05f) { MapSpanAnim = TargetTPP; MapCenterAnim = TargetC; }
+	else
+	{
+		const float K = 1.f - FMath::Exp(-10.f * Dt);
+		MapSpanAnim = FMath::Exp(FMath::Lerp(FMath::Loge(MapSpanAnim), FMath::Loge(TargetTPP), K)); // ease in log space so each step feels the same
+		MapCenterAnim = FMath::Lerp(MapCenterAnim, TargetC, K);
+	}
+	const float Sc = 1.f / MapSpanAnim;
+	const float OX = IX + IW * 0.5f - MapCenterAnim.X * Sc, OY = IY + IH * 0.5f - MapCenterAnim.Y * Sc;
+	const float CX0 = IX, CY0 = IY, CX1 = IX + IW, CY1 = IY + IH; // the map's clip box
+	auto Inside = [&](float PX, float PY, float M) { return PX >= CX0 - M && PX <= CX1 + M && PY >= CY0 - M && PY <= CY1 + M; };
+
 	// Sea under everything (shows at cloud gaps along the coast).
-	Kit->RoundRect(OX, OY, WorldSize.X * Sc, WorldSize.Y * Sc, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
+	{
+		const float SX0 = FMath::Max(OX, CX0), SY0 = FMath::Max(OY, CY0), SX1 = FMath::Min(OX + WorldSize.X * Sc, CX1), SY1 = FMath::Min(OY + WorldSize.Y * Sc, CY1);
+		Kit->RoundRect(SX0, SY0, SX1 - SX0, SY1 - SY0, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
+	}
 
 	TArray<FCanvasUVTri> Tris;
-	auto Quad = [&Tris](float X0, float Y0, float X1, float Y1, const FLinearColor& Col)
+	auto Quad = [&](float X0, float Y0, float X1, float Y1, const FLinearColor& Col)
 	{
+		X0 = FMath::Max(X0, CX0); Y0 = FMath::Max(Y0, CY0); X1 = FMath::Min(X1, CX1); Y1 = FMath::Min(Y1, CY1);
+		if (X1 <= X0 || Y1 <= Y0) return; // clipped away (zoomed in)
 		FCanvasUVTri A, B;
 		A.V0_Pos = FVector2D(X0, Y0); A.V1_Pos = FVector2D(X1, Y0); A.V2_Pos = FVector2D(X1, Y1);
 		B.V0_Pos = FVector2D(X0, Y0); B.V1_Pos = FVector2D(X1, Y1); B.V2_Pos = FVector2D(X0, Y1);
@@ -1622,8 +1691,11 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		{
 			if (E.Type == TEXT("Secret") && !(GI && GI->WorldFlags.Contains(FName(*FString::Printf(TEXT("Secret_%s_%d_%d"), *R.Map.ToString(), E.Tile.X, E.Tile.Y))))) { Hidden.Add(E.Tile); }
 		}
-		for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
-			for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
+		// Only the tiles in view (zoomed in, most of the world is off the map).
+		const int32 TX0 = FMath::Max(0, FMath::FloorToInt((CX0 - OX) / Sc) - R.Offset.X - 1), TX1 = FMath::Min(R.Tiles.Width - 1, FMath::CeilToInt((CX1 - OX) / Sc) - R.Offset.X + 1);
+		const int32 TY0 = FMath::Max(0, FMath::FloorToInt((CY0 - OY) / Sc) - R.Offset.Y - 1), TY1 = FMath::Min(R.Tiles.Height - 1, FMath::CeilToInt((CY1 - OY) / Sc) - R.Offset.Y + 1);
+		for (int32 TY = TY0; TY <= TY1; ++TY)
+			for (int32 TX = TX0; TX <= TX1; ++TX)
 			{
 				TCHAR T = R.Tiles.TerrainAt(TX, TY);
 				for (const FIntPoint& HS : Hidden) { if (FMath::Abs(TX - HS.X) <= 3 && FMath::Abs(TY - HS.Y) <= 3) { T = 'R'; } }
@@ -1680,31 +1752,30 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		for (const FIntPoint& Cr : R.Crystals)
 		{
 			const float CXp = OX + (R.Offset.X + Cr.X + 0.5f) * Sc, CYp = OY + (R.Offset.Y + Cr.Y + 0.5f) * Sc;
+			if (!Inside(CXp, CYp, -6.f * S)) continue;
 			const float Pulse = 1.f + 0.15f * FMath::Sin(Now * 3.f);
 			Kit->Diamond(CXp, CYp, 11.f * S * Pulse, Fade(FLinearColor(0.02f, 0.08f, 0.14f, 0.85f)));
 			Kit->Diamond(CXp, CYp, 8.f * S * Pulse, Fade(FLinearColor(0.4f, 0.92f, 1.f, 1.f)));
 			Kit->Diamond(CXp, CYp - 2.f * S, 3.f * S, Fade(FLinearColor::White));
 		}
-		const float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = OY + R.Offset.Y * Sc - 34.f * S;
+		float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = OY + R.Offset.Y * Sc - 34.f * S;
+		// Zoomed in, the label rides along the top of the view while its region is on screen.
+		const float RX0 = OX + R.Offset.X * Sc, RX1 = RX0 + R.Tiles.Width * Sc, RY0 = OY + R.Offset.Y * Sc, RY1 = RY0 + R.Tiles.Height * Sc;
+		if (RX1 < CX0 || RX0 > CX1 || RY1 < CY0 || RY0 > CY1) continue;
+		LX = FMath::Clamp(LX, FMath::Max(RX0, CX0) + 120.f * S, FMath::Min(RX1, CX1) - 120.f * S);
+		LY = FMath::Clamp(LY, CY0 + 70.f * S, CY1 - 110.f * S);
 		const float LW = Kit->TextWidth(R.Label, Px2) + 32.f * S;
 		Kit->Glass(LX - LW * 0.5f, LY, LW, 28.f * S, Appear, 0.3f, 8.f * S);
 		Kit->TextCentered(R.Label, LX, LY + 14.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
 	}
 
 	// The hero.
-	const APlayerController* PC = HUD->GetOwningPlayerController();
-	const ACMHero* Hero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr;
-	const ACMGameMode* GM = HUD->GetWorld()->GetAuthGameMode<ACMGameMode>();
-	const ACMArea* Area = GM ? GM->GetArea() : nullptr;
 	FString Here;
-	if (Hero && Area)
+	if (HereR)
 	{
-		for (const FRegion& R : Regions)
 		{
-			if (R.Map.ToString() != Area->MapName) continue;
-			Here = R.Label;
-			const FVector Local = Hero->GetActorLocation() - Area->GetActorLocation(); // the area sits at its region's place (v0.7.9)
-			const float HX = OX + (R.Offset.X + Local.X / CMWorld::TileSize) * Sc, HY = OY + (R.Offset.Y + Local.Y / CMWorld::TileSize) * Sc;
+			Here = HereR->Label;
+			const float HX = OX + HeroT.X * Sc, HY = OY + HeroT.Y * Sc;
 			FVector2D F(Hero->GetFacing().X, Hero->GetFacing().Y);
 			F = F.IsNearlyZero() ? FVector2D(0, 1) : F.GetSafeNormal();
 			const FVector2D Side(-F.Y, F.X), P(HX, HY);
@@ -1717,7 +1788,20 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 			Kit->Poly({ P + F * A * 1.3f + Sh, P - F * A * 0.7f + Side * A + Sh, P - F * A * 0.7f - Side * A + Sh }, Fade(FLinearColor(0, 0, 0, 0.7f)));
 			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.7f + Side * A, P - F * A * 0.3f }, Fade(FLinearColor(1.f, 0.82f, 0.25f)));
 			Kit->Poly({ P + F * A * 1.3f, P - F * A * 0.3f, P - F * A * 0.7f - Side * A }, Fade(FLinearColor(0.9f, 0.6f, 0.1f)));
-			break;
+		}
+	}
+
+	// Zoom level, top centre, with the keys.
+	{
+		static const TCHAR* ZoomNames[4] = { TEXT("AREA"), TEXT("REGION"), TEXT("HALF MAP"), TEXT("WORLD") };
+		const FString ZT = FString::Printf(TEXT("%s   %s"), ZoomNames[MapZoom], (PC && Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad()) ? TEXT("LT / RT  zoom") : TEXT("W / S or wheel  zoom"));
+		const float ZW = Kit->TextWidth(ZT, Px2) + 44.f * S;
+		Kit->Glass(X + (W - ZW) * 0.5f, Y + 26.f * S, ZW, 50.f * S, Appear, 0.f, 10.f * S);
+		Kit->TextCentered(ZT, X + W * 0.5f, Y + 51.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float DX = X + W * 0.5f + (i - 1.5f) * 18.f * S;
+			Kit->Diamond(DX, Y + 90.f * S, (i == MapZoom ? 6.f : 4.f) * S, Fade(i == MapZoom ? UCMUIKit::GoldText : UCMUIKit::TextDim));
 		}
 	}
 

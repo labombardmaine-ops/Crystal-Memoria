@@ -257,8 +257,8 @@ ACMHUD::ACMHUD()
 // Shapes
 // -------------------------------------------------------------------------------------------------
 
-static TAutoConsoleVariable<float> CVarHudShadowOpacity(TEXT("cm.HUD.ShadowOpacity"), 0.4f, TEXT("v0.7.8: the HUD's drop shadow opacity (0 = off)."));
-static TAutoConsoleVariable<float> CVarHudShadowOffset(TEXT("cm.HUD.ShadowOffset"), 2.f, TEXT("v0.7.8: the HUD's drop shadow offset down, in 1080p pixels (right is 0.6 of it); scales with the HUD."));
+static TAutoConsoleVariable<float> CVarHudShadowOpacity(TEXT("cm.HUD.ShadowOpacity"), 0.8f, TEXT("v0.7.8: the HUD's drop shadow opacity (0 = off). v0.8.0: 0.4 -> 0.8 (Matt: stronger)."));
+static TAutoConsoleVariable<float> CVarHudShadowOffset(TEXT("cm.HUD.ShadowOffset"), 3.5f, TEXT("v0.7.8: the HUD's drop shadow offset down, in 1080p pixels (right is 0.6 of it); scales with the HUD."));
 static TAutoConsoleVariable<float> CVarHudShadowBlur(TEXT("cm.HUD.ShadowBlur"), 1.f, TEXT("v0.7.8: soften the HUD's drop shadow (two passes; 0 = one sharp pass)."));
 FLinearColor ACMHUD::Ink(const FLinearColor& C) const { return UCMUIKit::ShadowA > 0.f ? FLinearColor(0.f, 0.f, 0.02f, C.A * HudAlpha * UCMUIKit::ShadowA) : C * FLinearColor(1, 1, 1, HudAlpha); }
 
@@ -1046,10 +1046,13 @@ void ACMHUD::DrawHudWidgets(ACMHero* Hero, float UI, float Alpha)
 		const float Off = CVarHudShadowOffset.GetValueOnGameThread() * UI;
 		const bool bBlur = CVarHudShadowBlur.GetValueOnGameThread() > 0.f;
 		bShadowPass = true;
-		for (int32 Pass = 0; Pass < (bBlur ? 2 : 1); ++Pass)
+		// v0.8.0 (Matt: noticeably stronger): three passes, a wide soft halo, a mid pass and a tight dark core.
+		static const float PassK[3] = { 1.8f, 1.15f, 0.6f };
+		static const float PassA[3] = { 0.35f, 0.6f, 0.9f };
+		for (int32 Pass = 0; Pass < (bBlur ? 3 : 1); ++Pass)
 		{
-			const float K = bBlur ? (Pass == 0 ? 1.5f : 0.8f) : 1.f;
-			UCMUIKit::ShadowA = bBlur ? ShA * (Pass == 0 ? 0.45f : 0.7f) : ShA;
+			const float K = bBlur ? PassK[Pass] : 1.f;
+			UCMUIKit::ShadowA = FMath::Min(1.f, bBlur ? ShA * PassA[Pass] : ShA);
 			Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(FVector(Off * 0.6f * K, Off * K, 0.f)));
 			Kit->Begin(Canvas);
 			DrawHudWidgetsPass(Hero, UI, Alpha);

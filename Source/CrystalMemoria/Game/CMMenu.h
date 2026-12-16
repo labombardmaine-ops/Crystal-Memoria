@@ -175,6 +175,11 @@ private:
 	bool bWorldLoaded = false;
 	FIntPoint WorldSize = FIntPoint(260, 180);
 	TArray<FRegion> Regions;
+	/** v0.8.0 (Matt): map zoom levels. 0 = area around the hero, 1 = his region, 2 = half the world, 3 = the whole world. */
+	int32 MapZoom = 1;
+	float MapSpanAnim = -1.f;          // eased span in tiles (the longer side of the view)
+	FVector2D MapCenterAnim = FVector2D(-1.f, -1.f);
+	float MapLastNow = 0.f;
 
 	UPROPERTY(Transient) TObjectPtr<UCMUIKit> Kit;
 	UPROPERTY(Transient) TObjectPtr<ACMPreviewStage> Preview;
