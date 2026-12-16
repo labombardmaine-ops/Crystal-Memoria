@@ -688,6 +688,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	if (!bTitleChecked)
 	{
 		bTitleChecked = true;
+		if (GI) { GI->AutoDetectGraphics(); } // first run only: picks a preset for this PC
 		if (GI && (!GI->bTitleDone || GI->bForceTitle))
 		{
 			GI->bTitleDone = true;
@@ -2391,9 +2392,12 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	QualityRow(TEXT("OptGI"), TEXT("Global illumination"), [GUS]() { return GUS->GetGlobalIlluminationQuality(); }, [GUS](int32 V) { GUS->SetGlobalIlluminationQuality(V); },
 		TEXT("Lumen bounce light. Low and Medium turn Lumen off: much faster, but flatter and darker indoors."));
 	Toggle(SecGraphics, TEXT("OptRT"), TEXT("Hardware ray tracing"), GI->bRayTracing, [GI, Save]() { GI->ApplyGraphics(); Save(); },
-		TEXT("Lumen uses the GPU's ray tracing cores. Off uses software Lumen, often faster."));
+		TEXT("Lumen uses the GPU's ray tracing cores. Off uses software Lumen and skips ray tracing work: often much faster."));
 	QualityRow(TEXT("OptRefl"), TEXT("Reflections"), [GUS]() { return GUS->GetReflectionQuality(); }, [GUS](int32 V) { GUS->SetReflectionQuality(V); },
 		TEXT("Water, crystal and floor reflections. Low and Medium use cheaper screen-space ones."));
+	Choice(SecGraphics, TEXT("OptShadowType"), TEXT("Shadow type"), { TEXT("Classic"), TEXT("Virtual") },
+		[GI]() { return GI->bVirtualShadows ? 1 : 0; }, [GI, Save](int32 V) { GI->bVirtualShadows = V == 1; GI->ApplyGraphics(); Save(); },
+		TEXT("Virtual shadow maps are crisp and detailed. Classic shadows are softer and much cheaper."));
 	QualityRow(TEXT("OptShadow"), TEXT("Shadows"), [GUS]() { return GUS->GetShadowQuality(); }, [GUS](int32 V) { GUS->SetShadowQuality(V); },
 		TEXT("Virtual shadow map detail and how far shadows reach."));
 	QualityRow(TEXT("OptView"), TEXT("View distance"), [GUS]() { return GUS->GetViewDistanceQuality(); }, [GUS](int32 V) { GUS->SetViewDistanceQuality(V); },

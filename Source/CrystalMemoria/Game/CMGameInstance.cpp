@@ -6,6 +6,9 @@
 #include "Game/CMMusic.h"
 #include "Game/CMGameMode.h"
 #include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
 #include "Kismet/GameplayStatics.h"
@@ -160,6 +163,7 @@ void UCMGameInstance::LoadSettings()
 		CameraShake = FMath::Clamp(S->CameraShake, 0, 2);
 		TextSpeed = FMath::Clamp(S->TextSpeed, 0, 3);
 		VoxelMaterialQuality = FMath::Clamp(S->VoxelMaterialQuality, 0, 2);
+		bVirtualShadows = S->bVirtualShadows;
 	}
 }
 
@@ -187,6 +191,7 @@ void UCMGameInstance::SaveSettings()
 	S->CameraShake = CameraShake;
 	S->TextSpeed = TextSpeed;
 	S->VoxelMaterialQuality = VoxelMaterialQuality;
+	S->bVirtualShadows = bVirtualShadows;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
 }
 
@@ -219,6 +224,9 @@ void UCMGameInstance::ApplyGraphics()
 	};
 	// Lumen's hardware ray tracing; off falls back to software Lumen (faster on most GPUs).
 	SetCVar(TEXT("r.Lumen.HardwareRayTracing"), bRayTracing ? 1 : 0);
+	// With it off the ray tracing scene (the BVH over every voxel chunk) isn't built at all.
+	SetCVar(TEXT("r.RayTracing.Enable"), bRayTracing ? 1 : 0);
+	SetCVar(TEXT("r.Shadow.Virtual.Enable"), bVirtualShadows ? 1 : 0);
 	static const int32 AAValues[4] = { 4, 2, 1, 0 }; // TSR, TAA, FXAA, none
 	SetCVar(TEXT("r.AntiAliasingMethod"), AAValues[FMath::Clamp(AAMethod, 0, 3)]);
 	SetCVar(TEXT("cm.VoxelMaterialQuality"), FMath::Clamp(VoxelMaterialQuality, 0, 2));
@@ -228,6 +236,21 @@ void UCMGameInstance::ApplyGraphics()
 	ACMGameMode::TypeSpeed = TextSpeeds[FMath::Clamp(TextSpeed, 0, 3)];
 	UE_LOG(LogCrystal, Log, TEXT("Graphics options: ray tracing %d, AA %d, gamma %.2f, text speed %d, voxel materials %d"),
 		bRayTracing ? 1 : 0, AAMethod, GEngine ? GEngine->DisplayGamma : 0.f, TextSpeed, VoxelMaterialQuality);
+}
+
+void UCMGameInstance::AutoDetectGraphics()
+{
+	UGameUserSettings* GUS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (!GUS || ACMAnimStage::Requested() || FParse::Param(FCommandLine::Get(), TEXT("NoBenchmark"))) return;
+	if (GUS->GetLastGPUBenchmarkResult() >= 0.f) return; // already done once
+	GUS->RunHardwareBenchmark();
+	GUS->ApplyHardwareBenchmarkResults(); // sets the groups (and render resolution), applies and saves
+	const int32 Level = GUS->GetShadowQuality();
+	bRayTracing = Level >= 2;
+	ApplyGraphics();
+	SaveSettings();
+	UE_LOG(LogCrystal, Log, TEXT("First run: hardware benchmark GPU %.0f CPU %.0f, quality %d, ray tracing %s"),
+		GUS->GetLastGPUBenchmarkResult(), GUS->GetLastCPUBenchmarkResult(), Level, bRayTracing ? TEXT("on") : TEXT("off"));
 }
 
 void UCMGameInstance::ApplyAudio(UObject* Context)

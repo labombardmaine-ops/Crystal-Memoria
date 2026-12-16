@@ -113,6 +113,8 @@ public:
 	UPROPERTY(SaveGame) int32 TextSpeed = 1;
 	/** Voxel material detail for the material upgrade, 0 low, 1 medium, 2 high (cvar cm.VoxelMaterialQuality). */
 	UPROPERTY(SaveGame) int32 VoxelMaterialQuality = 2;
+	/** Virtual shadow maps (true) or classic cascaded shadows (cheaper). */
+	UPROPERTY(SaveGame) bool bVirtualShadows = true;
 };
 
 /** What the file picker shows for a slot. */
@@ -216,6 +218,10 @@ public:
 	int32 CameraShake = 0;
 	int32 TextSpeed = 1;
 	int32 VoxelMaterialQuality = 2;
+	bool bVirtualShadows = true;
+	/** First run (no hardware benchmark yet): benchmark the PC and pick the quality preset from it;
+	 * a result below High also turns ray tracing off. */
+	void AutoDetectGraphics();
 	/** Puts the game's own graphics options into effect (ray tracing, AA method, brightness, text speed, voxel materials). */
 	void ApplyGraphics();
 	/** Camera shake strength multiplier for the Camera shake option (1, 0.4 or 0). */
