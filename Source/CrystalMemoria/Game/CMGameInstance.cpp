@@ -224,8 +224,8 @@ void UCMGameInstance::ApplyGraphics()
 	SetCVar(TEXT("cm.VoxelMaterialQuality"), FMath::Clamp(VoxelMaterialQuality, 0, 2));
 	// Brightness through the display gamma: 0.5 is the normal 2.2.
 	if (GEngine) { GEngine->DisplayGamma = 1.7f + FMath::Clamp(Brightness, 0.f, 1.f); }
-	static const float Speeds[4] = { 30.f, 60.f, 110.f, 100000.f };
-	ACMGameMode::TypeSpeed = Speeds[FMath::Clamp(TextSpeed, 0, 3)];
+	static const float TextSpeeds[4] = { 30.f, 60.f, 110.f, 100000.f };
+	ACMGameMode::TypeSpeed = TextSpeeds[FMath::Clamp(TextSpeed, 0, 3)];
 	UE_LOG(LogCrystal, Log, TEXT("Graphics options: ray tracing %d, AA %d, gamma %.2f, text speed %d, voxel materials %d"),
 		bRayTracing ? 1 : 0, AAMethod, GEngine ? GEngine->DisplayGamma : 0.f, TextSpeed, VoxelMaterialQuality);
 }

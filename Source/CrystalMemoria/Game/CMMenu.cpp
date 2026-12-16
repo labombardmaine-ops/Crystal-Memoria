@@ -2225,7 +2225,7 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	// opens it and steps into its panel. ---
 	const float LW = FMath::Min(330.f * S, W * 0.27f), LG = 36.f * S, SecGap = 10.f * S;
 	const float BackH = bTitleOpts ? 60.f * S : 0.f;
-	const float SecH = FMath::Min(62.f * S, (H - (BackH > 0.f ? BackH + 24.f * S : 0.f) - SecGap * (OptSectionCount - 1)) / OptSectionCount);
+	const float SecH = FMath::Min(62.f * S, (H - (BackH > 0.f ? BackH + 24.f * S : 0.f) - SecGap * (float)(OptSectionCount - 1)) / (float)OptSectionCount);
 	DefaultFocus = OptSecId(OptSection);
 	bool bJumpIn = false;
 	for (int32 I = 0; I < OptSectionCount; ++I)
