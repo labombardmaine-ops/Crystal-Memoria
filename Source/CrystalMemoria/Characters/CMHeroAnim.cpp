@@ -36,7 +36,7 @@ using namespace CMAnim;
 
 namespace
 {
-	TAutoConsoleVariable<FString> CVarSleepIntro(TEXT("cm.Sleep.Intro"), TEXT("GetSleepy,SitDown,FallAsleep"), TEXT("v0.8.0: the clips he plays in turn as he dozes off, before the Sleeping loop (missing ones are skipped)."));
+	TAutoConsoleVariable<FString> CVarSleepIntro(TEXT("cm.Sleep.Intro"), TEXT("SleepySit"), TEXT("v0.8.0: the clips he plays in turn as he dozes off, before the Sleeping loop (missing ones are skipped). Default: the Studio's linked set, Sleepy sit then its sitting Sleeping loop."));
 	TAutoConsoleVariable<float> CVarSleepAfter(TEXT("cm.Sleep.After"), 30.f, TEXT("Seconds of standing idle (no input, out of a fight) before he falls asleep (FallAsleep, then Sleeping), when those clips exist."));
 	TAutoConsoleVariable<int32> CVarSlipAlways(TEXT("cm.Slip.Always"), 0, TEXT("1: every slippery patch he walks into makes him slip (test helper; normally the patch's chance)."));
 	TAutoConsoleVariable<int32> CVarWaveAlways(TEXT("cm.Anim.WaveAlways"), 0, TEXT("1: the hero always waves at a villager in front (test helper; normally 40%)."));
