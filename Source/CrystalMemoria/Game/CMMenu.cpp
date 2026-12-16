@@ -2468,7 +2468,13 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	const float CY = Y + 56.f * S, CH = H - 56.f * S;
 
 	if (OptSection == SecControls && bShowControls) { DrawControls(RX, CY, RW, CH); }
-	else if (OptSection == SecFiles) { DrawFiles(RX, CY, RW, CH, false); }
+	else if (OptSection == SecFiles)
+	{
+		// Centred in the panel (Matt): the three cards at their natural height.
+		const float CardH = FMath::Min(140.f * S, (CH - 40.f * S - 2.f * 18.f * S) / 3.f);
+		const float BlockH = 40.f * S + 3.f * CardH + 2.f * 18.f * S;
+		DrawFiles(RX, CY + FMath::Max(0.f, (CH - BlockH) * 0.5f), RW, BlockH, false);
+	}
 	else if (OptSection == SecSystem) { if (bShowCredits) { DrawCredits(RX, CY, RW, CH); } else { DrawSystem(RX, CY, RW, CH); } }
 	else
 	{
@@ -2485,9 +2491,13 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 			if (FocusRow >= OptFirstRow + Fit) { OptFirstRow = FocusRow - Fit + 1; }
 		}
 		OptFirstRow = FMath::Clamp(OptFirstRow, 0, FMath::Max(0, Rows.Num() - Fit));
+		// Matt: a list that fits is centred up and down in the panel (rows, hint and button together);
+		// one that scrolls stays at the top.
+		const float BlockH = Rows.Num() * Pitch + 50.f * S + (bCtlButton ? RH * 0.85f : 0.f);
+		const float Y0 = Rows.Num() <= Fit ? CY + FMath::Max(0.f, (CH - BlockH) * 0.5f) : CY;
 		for (int32 I = 0; I < Rows.Num(); ++I)
 		{
-			const float RY = CY + (I - OptFirstRow) * Pitch;
+			const float RY = Y0 + (I - OptFirstRow) * Pitch;
 			if (I >= OptFirstRow && I < OptFirstRow + Fit) { Rows[I].Draw(RY); }
 			else { Register(Rows[I].Id, RX, RY, RW, RH, true); } // out of view: still reachable by the pad and keys
 		}
@@ -2495,10 +2505,10 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		{
 			FLinearColor More = UCMUIKit::Accent; More.A = 0.8f * Appear;
 			const float AX = RX + RW + 20.f * S;
-			if (OptFirstRow > 0) { Kit->Diamond(AX, CY + 10.f * S + FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
-			if (OptFirstRow + Fit < Rows.Num()) { Kit->Diamond(AX, CY + FMath::Min(Fit, Rows.Num()) * Pitch - RG - 10.f * S - FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+			if (OptFirstRow > 0) { Kit->Diamond(AX, Y0 + 10.f * S + FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+			if (OptFirstRow + Fit < Rows.Num()) { Kit->Diamond(AX, Y0 + FMath::Min(Fit, Rows.Num()) * Pitch - RG - 10.f * S - FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
 		}
-		float RY = CY + FMath::Min(Fit, Rows.Num()) * Pitch;
+		float RY = Y0 + FMath::Min(Fit, Rows.Num()) * Pitch;
 		const FOptRow* FocusDef = Rows.FindByPredicate([this](const FOptRow& R) { return R.Id == Focus; });
 		const FString Hint = FocusDef ? FocusDef->Hint
 			: Focus == TEXT("OptControls") ? FString(TEXT("Every action's keys and buttons, and the controller picture."))
@@ -2529,7 +2539,9 @@ void UCMMenu::DrawSystem(float X, float Y, float W, float H)
 	const bool bPause = Screen == ECMScreen::Pause;
 	const float BW = FMath::Min(520.f * S, W), BH = 64.f * S, Gap = 16.f * S;
 	const float BX = X + (W - BW) * 0.5f;
-	float BY = Y + 10.f * S;
+	const int32 NB = bPause ? 4 : 3;
+	const float BlockH = NB * BH + (NB - 1) * Gap + Gap * 2.f + 24.f * S;
+	float BY = Y + FMath::Max(10.f * S, (H - BlockH) * 0.5f); // centred in the panel
 	if (bPause)
 	{
 		if (Button(TEXT("SysReturn"), BX, BY, BW, BH, TEXT("Return to Title"))) { ReturnToTitle(); return; }
@@ -2563,7 +2575,12 @@ void UCMMenu::DrawCredits(float X, float Y, float W, float H)
 	const float S = Kit->Scale();
 	const float Small = Kit->FontPx(2.f), Mid = Kit->FontPx(3.f);
 	const float CX = X + W * 0.5f;
-	float TY = Y + 6.f * S;
+	// Centred in the panel: measure the whole page first.
+	const int32 NL = (int32)UE_ARRAY_COUNT(CreditLinks);
+	const float LinkBH = 56.f * S, LinkG = 14.f * S;
+	const float PageH = 6.f * S + 48.f * S + 44.f * S + 40.f * S + (FCString::Strlen(CreditsEmail) > 0 ? 34.f * S : 0.f) + 30.f * S + 46.f * S
+		+ ((NL + 1) / 2) * (LinkBH + LinkG) + 20.f * S + LinkBH;
+	float TY = Y + FMath::Max(0.f, (H - PageH) * 0.5f) + 6.f * S;
 	Kit->TextCentered(TEXT("CRYSTAL MEMORIA"), CX, TY, Kit->FontPx(4.f), Fade(FLinearColor(0.88f, 0.98f, 1.f, 1.f)));
 	TY += 48.f * S;
 	Kit->TextCentered(FString(TEXT("Version ")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion, CX, TY, Small, Fade(UCMUIKit::TextDim));
