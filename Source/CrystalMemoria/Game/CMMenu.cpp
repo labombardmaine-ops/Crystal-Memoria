@@ -13,6 +13,8 @@
 #include "Game/CMPreviewStage.h"
 #include "Characters/CMHero.h"
 #include "World/CMArea.h"
+#include "World/CMDayNight.h"
+#include "GameFramework/CheatManager.h"
 #include "CrystalMemoria.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -506,7 +508,7 @@ void UCMMenu::OnAction(EAction A)
 		}
 		else if (Screen == ECMScreen::TitleOptions && !Confirm.bOpen && !IsUpdateOpen())
 		{
-			SetOptSection((OptSection + (A == EAction::NextTab ? 1 : OptSectionCount - 1)) % OptSectionCount);
+			SetOptSection((OptSection + (A == EAction::NextTab ? 1 : NumOptSections() - 1)) % NumOptSections());
 			Focus = FName(*FString::Printf(TEXT("OptSec%d"), OptSection));
 		}
 		break;
@@ -2219,7 +2221,7 @@ void UCMMenu::DrawShop()
 namespace
 {
 	const TCHAR* OptSectionNames[UCMMenu::OptSectionCount] = {
-		TEXT("Game"), TEXT("Display"), TEXT("Graphics"), TEXT("Audio"), TEXT("Controls"), TEXT("Accessibility"), TEXT("Save / Load"), TEXT("System") };
+		TEXT("Game"), TEXT("Display"), TEXT("Graphics"), TEXT("Audio"), TEXT("Controls"), TEXT("Accessibility"), TEXT("Save / Load"), TEXT("System"), TEXT("Dev") };
 	FName OptSecId(int32 I) { return FName(*FString::Printf(TEXT("OptSec%d"), I)); }
 	const int32 FrameCaps[] = { 0, 30, 60, 90, 120, 144, 165, 240 };
 	const int32 RenderScales[] = { 50, 60, 67, 75, 85, 100 };
@@ -2241,9 +2243,38 @@ namespace
 	};
 }
 
+static TAutoConsoleVariable<int32> CVarDevMenu(TEXT("cm.DevMenu"), 1, TEXT("1: Options shows the Dev submenu (development builds only; Shipping never has it). 0: hidden."));
+
+int32 UCMMenu::NumOptSections()
+{
+#if UE_BUILD_SHIPPING
+	return SecDev;
+#else
+	return CVarDevMenu.GetValueOnGameThread() != 0 ? OptSectionCount : SecDev;
+#endif
+}
+
+void UCMMenu::DevScreenshot()
+{
+	Close();
+	TWeakObjectPtr<UCMMenu> Self(this);
+	// A moment later, once the menu and its blur are gone. HighResShot leaves the HUD out.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self](float) -> bool
+	{
+		UCMMenu* M = Self.Get();
+		APlayerController* PC = M && M->HUD.IsValid() ? M->HUD->GetOwningPlayerController() : nullptr;
+		if (PC) { PC->ConsoleCommand(TEXT("HighResShot 1")); }
+		if (ACMGameMode* GM = PC ? PC->GetWorld()->GetAuthGameMode<ACMGameMode>() : nullptr)
+		{
+			GM->ShowMessage(FText::FromString(TEXT("Screenshot saved in Saved/Screenshots")), 2.f);
+		}
+		return false;
+	}), 0.5f);
+}
+
 void UCMMenu::SetOptSection(int32 Section)
 {
-	OptSection = FMath::Clamp(Section, 0, OptSectionCount - 1);
+	OptSection = FMath::Clamp(Section, 0, NumOptSections() - 1);
 	Popup = FPopup();
 	OptFirstRow = 0;
 	bShowControls = false;
@@ -2424,10 +2455,11 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	// opens it and steps into its panel. ---
 	const float LW = FMath::Min(330.f * S, W * 0.27f), LG = 36.f * S, SecGap = 10.f * S;
 	const float BackH = bTitleOpts ? 60.f * S : 0.f;
-	const float SecH = FMath::Min(62.f * S, (H - (BackH > 0.f ? BackH + 24.f * S : 0.f) - SecGap * (float)(OptSectionCount - 1)) / (float)OptSectionCount);
+	const float SecH = FMath::Min(62.f * S, (H - (BackH > 0.f ? BackH + 24.f * S : 0.f) - SecGap * (float)(NumOptSections() - 1)) / (float)NumOptSections());
 	DefaultFocus = OptSecId(OptSection);
 	bool bJumpIn = false;
-	for (int32 I = 0; I < OptSectionCount; ++I)
+	if (OptSection >= NumOptSections()) { SetOptSection(0); }
+	for (int32 I = 0; I < NumOptSections(); ++I)
 	{
 		const FName Id = OptSecId(I);
 		const float BY = Y + I * (SecH + SecGap);
@@ -2666,10 +2698,57 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		[GI]() { return FMath::Clamp(GI->CameraShake, 0, 2); }, [GI, Save](int32 V) { GI->CameraShake = V; Save(); },
 		TEXT("Screen shake from slams, roars and big hits."));
 
+#if !UE_BUILD_SHIPPING
+	// Dev (Matt): handy switches for testing. Development builds only; nothing here is saved.
+	{
+		ACMHero* DevHero = Hero();
+		APlayerController* DevPC = HUD->GetOwningPlayerController();
+		Toggle(SecDev, TEXT("DevGod"), TEXT("Invincible"), GI->bDevGod, nullptr, TEXT("Nothing hurts the hero, water included."));
+		Toggle(SecDev, TEXT("DevMP"), TEXT("Infinite MP"), GI->bDevInfiniteMP, nullptr, TEXT("MP stays full."));
+		Toggle(SecDev, TEXT("DevStamina"), TEXT("Infinite stamina"), GI->bDevInfiniteStamina, nullptr, TEXT("Stamina stays full: dodge, block and spin freely."));
+		Toggle(SecDev, TEXT("DevNoClip"), TEXT("No-clip"), GI->bDevNoClip, [Hero]() { if (ACMHero* Hr = Hero()) { Hr->ApplyDevNoClip(); } },
+			TEXT("Walk through walls and over water at the current height. Turn off over solid ground."));
+		Choice(SecDev, TEXT("DevStats"), TEXT("Stats overlay"), { TEXT("Off"), TEXT("FPS"), TEXT("Frame times"), TEXT("GPU") },
+			[this]() { return DevStats; },
+			[this, DevPC](int32 V)
+			{
+				DevStats = V;
+				if (!DevPC) return;
+				DevPC->ConsoleCommand(TEXT("stat none"));
+				static const TCHAR* Cmds[4] = { nullptr, TEXT("stat fps"), TEXT("stat unit"), TEXT("stat gpu") };
+				if (Cmds[V]) { DevPC->ConsoleCommand(Cmds[V]); }
+			}, TEXT("Engine stats in the corner: frame rate, game / draw / GPU times, or the GPU's passes."));
+		Secs[SecDev].Add({ TEXT("DevHour"), [&, DevHero](float RY) {
+			const float Hr = ACMDayNight::GetHour(HUD.Get());
+			if (const int32 D = OptionRow(TEXT("DevHour"), RX, RY, RW, RH, TEXT("Time of day"), ACMDayNight::FormatHour(Hr)))
+			{
+				ACMDayNight::SetHour(HUD.Get(), FMath::Fmod(FMath::RoundToFloat(Hr) + D + 24.f, 24.f));
+			} }, TEXT("Left / right moves the clock an hour.") });
+		Choice(SecDev, TEXT("DevSpeed"), TEXT("Game speed"), { TEXT("x0.25"), TEXT("x0.5"), TEXT("x1"), TEXT("x2"), TEXT("x4") },
+			[this]() { static const float Sp[5] = { 0.25f, 0.5f, 1.f, 2.f, 4.f }; const float Cur = UGameplayStatics::GetGlobalTimeDilation(HUD.Get()); int32 B = 2; for (int32 I = 0; I < 5; ++I) { if (FMath::IsNearlyEqual(Sp[I], Cur, 0.01f)) { B = I; } } return B; },
+			[this](int32 V) { static const float Sp[5] = { 0.25f, 0.5f, 1.f, 2.f, 4.f }; UGameplayStatics::SetGlobalTimeDilation(HUD.Get(), Sp[V]); },
+			TEXT("Slow motion or fast forward (after the menu closes)."));
+		auto DevButton = [&](FName Id, const TCHAR* Label, TFunction<void()> Do, const FString& Hint)
+		{
+			Secs[SecDev].Add({ Id, [&, Id, Label, Do](float RY) { if (Button(Id, RX, RY, RW, RH, Label)) { Do(); } }, Hint });
+		};
+		DevButton(TEXT("DevFreeCam"), TEXT("Free camera"), [this, DevPC]()
+			{
+				Close();
+				if (DevPC) { DevPC->AddCheats(true); if (DevPC->CheatManager) { DevPC->CheatManager->ToggleDebugCamera(); } }
+			}, TEXT("Fly the engine's debug camera (WASD, mouse, wheel for speed). Press ; to come back."));
+		DevButton(TEXT("DevShot"), TEXT("Take screenshot"), [this]() { DevScreenshot(); }, TEXT("Closes the menu and saves a picture of the game without the HUD."));
+		DevButton(TEXT("DevHeal"), TEXT("Full heal"), [DevHero]() { if (DevHero) { DevHero->Health = DevHero->MaxHealth; DevHero->RestoreMP(9999.f); DevHero->Stamina = DevHero->MaxStamina; } }, TEXT("HP, MP and stamina to full."));
+		DevButton(TEXT("DevGold"), TEXT("Give 1000 gold"), [DevHero]() { if (DevHero) { DevHero->Gold += 1000; } }, TEXT("For testing shops."));
+		DevButton(TEXT("DevXP"), TEXT("Give 500 XP"), [DevHero]() { if (DevHero) { DevHero->CMGiveXP(500); } }, TEXT("Level ups are chosen after the menu closes."));
+		DevButton(TEXT("DevKill"), TEXT("Defeat nearby enemies"), [DevHero]() { if (DevHero) { DevHero->CMKillNear(2000.f); } }, TEXT("Every enemy within 20 m."));
+	}
+#endif
+
 	// Tests (CMOptions <row>): open the submenu that holds the row.
 	if (!DevFocus.IsNone())
 	{
-		for (int32 K = 0; K < OptSectionCount; ++K)
+		for (int32 K = 0; K < NumOptSections(); ++K)
 		{
 			const bool bHere = Secs[K].ContainsByPredicate([this](const FOptRow& R) { return R.Id == DevFocus; })
 				|| (K == SecControls && DevFocus == TEXT("OptControls")) || (K == SecSystem && DevFocus.ToString().StartsWith(TEXT("Sys")));

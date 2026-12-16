@@ -85,7 +85,9 @@ public:
 
 	enum ETab { TabEquipment, TabItems, TabMap, TabOptions, TabCount };
 	/** v0.8.0 (Matt): the Options submenus, in the order they are listed down the left. */
-	enum EOptSection { SecGame, SecDisplay, SecGraphics, SecAudio, SecControls, SecAccess, SecFiles, SecSystem, OptSectionCount };
+	enum EOptSection { SecGame, SecDisplay, SecGraphics, SecAudio, SecControls, SecAccess, SecFiles, SecSystem, SecDev, OptSectionCount };
+	/** Submenus listed: Dev (the last) only in development builds (never in Shipping) while cm.DevMenu is 1. */
+	static int32 NumOptSections();
 	int32 DevGetOptSection() const { return OptSection; }
 	bool DevPopupOpen() const { return Popup.bOpen; }
 	void DevDiscardGfx() { DiscardGfx(); }
@@ -171,6 +173,10 @@ private:
 	void StartUpdateCheck();
 	bool IsUpdateOpen() const { return UpdateView != EUpdateView::None && (Screen == ECMScreen::Title || IsOptionsOpen()); }
 	FName UpdateReturnFocus() const { return Screen == ECMScreen::Title ? FName(TEXT("TUpdate")) : FName(TEXT("SysUpdate")); }
+	/** v0.8.0 (Matt): stat overlay from Options > Dev (0 off, 1 FPS, 2 unit times, 3 GPU). */
+	int32 DevStats = 0;
+	/** Closes the menu and takes a screenshot a moment later (no menu, no blur). */
+	void DevScreenshot();
 	/** The FPS counter (Options > Display), drawn over everything. */
 	void DrawFps();
 	float FpsSmooth = 0.f;

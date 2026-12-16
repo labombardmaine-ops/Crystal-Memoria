@@ -31,3 +31,8 @@ to the old ones after 15 seconds without an answer (Revert drops unapplied chang
 with some asks first). Resolution offers a fixed list of standard sizes (16:9, 16:10, 21:9, 32:9,
 4:3) up to the desktop's size. Settings with three or more choices open a pop-up list on Enter / (A)
 or a click; Left / Right still step through them.
+
+**Dev** (development builds only; never in Shipping, and `cm.DevMenu 0` hides it): Invincible,
+Infinite MP, Infinite stamina, No-clip, Stats overlay (FPS, frame times, GPU), Time of day,
+Game speed, Free camera (the engine's debug camera; `;` comes back), Take screenshot (no HUD),
+Full heal, Give 1000 gold, Give 500 XP and Defeat nearby enemies. Nothing in it is saved.

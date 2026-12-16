@@ -2416,7 +2416,7 @@ void ACMHero::CMTest071(int32 Which)
 		TSharedRef<FWas> Was = MakeShared<FWas>(FWas{ GUS->ScalabilityQuality, GI->CameraShake, GI->TextSpeed, GI->bShowFps, GI->bMotionBlur, GI->Brightness, GI->MasterVolume });
 		auto Section = [Menu]() { return Menu->DevGetOptSection(); };
 		// Each submenu opens and draws.
-		const TCHAR* Probe[UCMMenu::OptSectionCount] = { TEXT("OptLockOn"), TEXT("OptWindow"), TEXT("OptPreset"), TEXT("OptMaster"), TEXT("OptPrompts"), TEXT("OptShake"), TEXT("OptSec6"), TEXT("SysQuit") };
+		const TCHAR* Probe[UCMMenu::OptSectionCount] = { TEXT("OptLockOn"), TEXT("OptWindow"), TEXT("OptPreset"), TEXT("OptMaster"), TEXT("OptPrompts"), TEXT("OptShake"), TEXT("OptSec6"), TEXT("SysQuit"), TEXT("DevGod") };
 		for (int32 K = 0; K < UCMMenu::OptSectionCount; ++K)
 		{
 			const FName Id(Probe[K]);
@@ -2429,6 +2429,14 @@ void ACMHero::CMTest071(int32 Which)
 				Shot(*FString::Printf(TEXT("section_%d"), K)); return true; });
 			T->Steps.Add(Wait(0.4f));
 		}
+		// Dev: Invincible keeps the hero's health full.
+		T->Steps.Add([OPC, GI](float) { GI->bDevGod = false; OPC->CMOptions(TEXT("DevGod")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, Menu](float) { Menu->Close(); Health = MaxHealth * 0.5f; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, GI](float) { T->Check(GI->bDevGod && Health >= MaxHealth, FString::Printf(TEXT("Dev > Invincible: on, and health refills (%.0f / %.0f)"), Health, MaxHealth)); GI->bDevGod = false; return true; });
 		// Esc in a panel goes back to the submenu list, not out of the menu.
 		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptShadow")); return true; });
 		T->Steps.Add(Wait(0.6f));

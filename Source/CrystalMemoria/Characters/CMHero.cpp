@@ -1938,6 +1938,9 @@ void ACMHero::CMBlock(float Seconds)
 ECMHitResult ACMHero::ReceiveHit(const FCMHit& Hit)
 {
 	NudgeAwake(TEXT("hit"));
+#if !UE_BUILD_SHIPPING
+	if (const UCMGameInstance* DevGI = GetGameInstance<UCMGameInstance>(); DevGI && DevGI->bDevGod) { return ECMHitResult::Ignored; } // Options > Dev > Invincible
+#endif
 	// Shield block: a hit from the front (within about 70 degrees) loses the shield's share of
 	// its damage and most of its push. Heavy blows (a goring boar, a slam) still shove you back a bit.
 	const FCMItemDef* Shield = CMItems::Find(Equipped[(int32)ECMEquipSlot::Shield]);
@@ -2322,6 +2325,14 @@ void ACMHero::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
+	// Options > Dev.
+	if (const UCMGameInstance* DevGI = GetGameInstance<UCMGameInstance>())
+	{
+		if (DevGI->bDevGod) { Health = MaxHealth; }
+		if (DevGI->bDevInfiniteMP) { MP = MaxMP; }
+		if (DevGI->bDevInfiniteStamina) { Stamina = MaxStamina; }
+		if (DevGI->bDevNoClip && GetCharacterMovement() && GetCharacterMovement()->MovementMode != MOVE_Flying) { ApplyDevNoClip(); }
+	}
 	// A slow frame (a hitch) in the log, so what ran just before it can be found.
 	if (const float RealDt = FApp::GetDeltaTime(); RealDt > 0.06f && GetWorld()->GetTimeSeconds() > 3.f) { UE_LOG(LogCrystal, Log, TEXT("Hitch: %.0f ms frame"), RealDt * 1000.f); }
 #endif
@@ -3028,6 +3039,17 @@ void ACMHero::CMWalk(float Right, float Up, float Seconds)
 		const FVector L = GetActorLocation();
 		UE_LOG(LogCrystal, Log, TEXT("CMWalk done: hero at tile %.1f %.1f, z %.0f"), L.X / 100.f, L.Y / 100.f, L.Z);
 	}), FMath::Max(0.05f, Seconds), false);
+}
+
+void ACMHero::ApplyDevNoClip()
+{
+	const UCMGameInstance* G = GetGameInstance<UCMGameInstance>();
+	const bool bOn = G && G->bDevNoClip;
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move) return;
+	Move->SetMovementMode(bOn ? MOVE_Flying : MOVE_Walking);
+	Move->Velocity = FVector::ZeroVector;
+	GetCapsuleComponent()->SetCollisionEnabled(bOn ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 }
 
 void ACMHero::CMHour(float Hour)

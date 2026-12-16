@@ -340,6 +340,8 @@ public:
 	UFUNCTION(Exec) void CMZoom(int32 NewZoom) { ZoomLevel = FMath::Clamp(NewZoom, 0, 2); }
 	/** Dev: set the hour of the day (0..24). */
 	UFUNCTION(Exec) void CMHour(float Hour);
+	/** Options > Dev > No-clip on or off (flying with no collision). */
+	void ApplyDevNoClip();
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
