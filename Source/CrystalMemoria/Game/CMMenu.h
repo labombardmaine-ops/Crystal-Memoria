@@ -40,6 +40,8 @@ public:
 	void Draw(UCanvas* Canvas);
 	/** True when the key was used by the UI (it then does not reach the hero). */
 	bool HandleKey(const FKey& Key, EInputEvent Event);
+	/** v0.8.0: analog stick values (the Map tab's cursor and panning). */
+	void HandleAxis(const FKey& Key, float Value);
 
 	bool HasCheckedTitle() const { return bTitleChecked; }
 	bool IsOpen() const { return Screen != ECMScreen::None; }
@@ -174,16 +176,52 @@ private:
 	void Ask(const FString& Text, TFunction<void(bool)> OnResult);
 
 	// --- World map ---
-	struct FRegion { FName Map; FString Label; FIntPoint Offset; bool bStartRevealed = false; FCMTileMap Tiles; TArray<FIntPoint> Crystals; };
+	struct FRegion
+	{
+		FName Map; FString Label; FIntPoint Offset; bool bStartRevealed = false; FCMTileMap Tiles; TArray<FIntPoint> Crystals;
+		/** v0.8.0: the region's box in map units (tiles, or pixels of the painted map). Its tiles are stretched to fill it. */
+		FVector2D BoxMin = FVector2D::ZeroVector, BoxSize = FVector2D(1, 1);
+		/** A tile position (fractional) in map units. */
+		FVector2D ToMap(float TX, float TY) const { return BoxMin + FVector2D(TX / FMath::Max(1, Tiles.Width) * BoxSize.X, TY / FMath::Max(1, Tiles.Height) * BoxSize.Y); }
+	};
 	void LoadWorld();
 	bool bWorldLoaded = false;
 	FIntPoint WorldSize = FIntPoint(260, 180);
 	TArray<FRegion> Regions;
+	/** v0.8.0 (Matt): the painted overworld under the clouds (Content/MapData/WorldMap.jpg, see World.txt [painted]).
+	 *  When it is loaded, map units are pixels of the original painting (MapSize); otherwise tiles (WorldSize). */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapArt;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapArtSmall;
+	FVector2D MapSize = FVector2D(260, 180);
 	/** v0.8.0 (Matt): map zoom levels. 0 = area around the hero, 1 = his region, 2 = half the world, 3 = the whole world. */
 	int32 MapZoom = 1;
-	float MapSpanAnim = -1.f;          // eased span in tiles (the longer side of the view)
+	float MapSpanAnim = -1.f;          // eased map units per screen pixel
 	FVector2D MapCenterAnim = FVector2D(-1.f, -1.f);
 	float MapLastNow = 0.f;
+	/** v0.8.0 (Matt): left stick / mouse cursor (map units), right stick / right-drag / arrow keys pan the view.
+	 *  Once panned, the view stays where it was put (bMapFree) until R3 / H brings it back to the hero. */
+	FVector2D MapCursor = FVector2D(-1.f, -1.f);
+	FVector2D MapViewC = FVector2D::ZeroVector;
+	bool bMapFree = false;
+	FVector2D MapStickL = FVector2D::ZeroVector, MapStickR = FVector2D::ZeroVector;
+	FVector2D MapKeyPan = FVector2D::ZeroVector;      // arrow keys, one step per press
+	bool bMapDrag = false;
+	FVector2D MapDragLast = FVector2D(-1.f, -1.f), MapMouseLast = FVector2D(-1.f, -1.f);
+	FBox2D MapBox = FBox2D(ForceInit);                // the map's clip box on screen, last frame
+	float MapLastTPP = 1.f;                           // map units per pixel, last frame
+	FVector2D MapLastO = FVector2D::ZeroVector;       // screen position of map (0,0), last frame
+	/** Pins: 5 colours, one pin each. The one A / left click puts down next. */
+	int32 MapPinColor = 0;
+	/** Legend: categories that can be shown or hidden, gamepad focus on the legend (Y) and its row. */
+	enum EMapCat : uint8 { MapCatTown, MapCatCave, MapCatDungeon, MapCatSave, MapCatPOI, MapCatCount };
+	struct FMapMarker { uint8 Cat = MapCatPOI; FName Region; FVector2D Tile = FVector2D::ZeroVector; FString Label; };
+	TArray<FMapMarker> MapMarkers;
+	bool bMapLegend = false;
+	int32 MapLegendRow = 0;
+	FString MapToast; float MapToastAt = -10.f;
+	void MapPinAtCursor();
+	void MapToggleCat(int32 Cat);
+	void DrawMapIcon(int32 Cat, float CX, float CY, float R, float Alpha);
 
 	UPROPERTY(Transient) TObjectPtr<UCMUIKit> Kit;
 	UPROPERTY(Transient) TObjectPtr<ACMPreviewStage> Preview;

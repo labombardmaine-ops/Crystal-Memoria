@@ -55,6 +55,7 @@ bool ACMPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const bool bStageKey = Params.Key == EKeys::Tab && ACMAnimStage::Get(GetWorld());
 	if (UCMMenu* M = GetMenu(); M && !bStageKey)
 	{
+		if (Params.Event == IE_Axis) { M->HandleAxis(Params.Key, Params.AmountDepressed); }
 		if (M->HandleKey(Params.Key, Params.Event))
 		{
 			// Releases always reach the game too, so no key is left "held" behind a menu.
