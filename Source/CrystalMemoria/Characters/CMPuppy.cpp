@@ -957,6 +957,9 @@ void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: petted (PetaDog, %.1f s)"), PetLength);
 }
 
+static TAutoConsoleVariable<float> CVarPupHoldFwd(TEXT("cm.Pup.HoldForward"), 22.f, TEXT("Held puppy: cm in front of the hero's hands."));
+static TAutoConsoleVariable<float> CVarPupHoldUp(TEXT("cm.Pup.HoldUp"), 8.f, TEXT("Held puppy: cm above the hero's hands."));
+
 float ACMPuppy::GetHeldWeight() const
 {
 	// PetaDog's PickUp and PutDown events (0.82 s and 3.75 s), with a 0.15 s blend each way.
@@ -1273,7 +1276,9 @@ void ACMPuppy::Animate(float Dt)
 	// midpoint of his hands, facing him; blended in and out round PickUp and PutDown.
 	if (const float W = GetHeldWeight(); W > 0.f && H)
 	{
-		const FVector Mid = H->HandsMidpoint();
+		// Out in front of his hands and a touch higher, so it shows against his chest rather than inside it.
+		const FVector Fwd = (GetActorLocation() - HeroFeet(H)).GetSafeNormal2D();
+		const FVector Mid = H->HandsMidpoint() + Fwd * CVarPupHoldFwd.GetValueOnGameThread() + FVector(0, 0, CVarPupHoldUp.GetValueOnGameThread());
 		const FVector Want = GetActorRotation().UnrotateVector(Mid - GetActorLocation()) - FVector(-15.f, 0.f, 21.f) * BodyScale;
 		RootOff = FMath::Lerp(RootOff, Want, W);
 		Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw;

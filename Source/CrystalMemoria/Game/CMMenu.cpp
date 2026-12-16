@@ -2333,7 +2333,7 @@ void UCMMenu::DrawControls(float X, float Y, float W, float H)
 		return;
 	}
 	const float LineH = FMath::Min(36.f * S, (BtnY - Y - 10.f * S) / (N + 1));
-	const float C0 = X + 20.f * S, C1 = X + W * 0.38f, C2 = X + W * 0.74f;
+	const float C0 = X + 20.f * S, C1 = X + W * 0.45f, C2 = X + W * 0.76f;
 	Kit->Text(TEXT("ACTION"), C0, Y, Px, Fade(UCMUIKit::Accent));
 	Kit->Text(TEXT("KEYBOARD / MOUSE"), C1, Y, Px, Fade(UCMUIKit::Accent));
 	Kit->Text(TEXT("GAMEPAD"), C2, Y, Px, Fade(UCMUIKit::Accent));
@@ -2396,7 +2396,7 @@ void UCMMenu::DrawControllerPicture(float X, float Y, float W, float H)
 	if (UTexture2D* Tex = GetPadTexture(bPS))
 	{
 		const float Aspect = Tex->GetSizeY() / FMath::Max(1.f, (float)Tex->GetSizeX());
-		BW = FMath::Min(W * 0.44f, (H - 90.f * S) / Aspect);
+		BW = FMath::Min(W * 0.52f, (H - 70.f * S) / Aspect);
 		const float BH = BW * Aspect;
 		const float IX = CX - BW * 0.5f, IY = CY - BH * 0.42f;
 		// A soft pale glow so the dark shell reads on the dark glass.
