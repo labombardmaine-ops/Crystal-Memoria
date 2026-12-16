@@ -3838,6 +3838,36 @@ void ACMArea::SpawnTownFolk()
 	SpawnFoam();
 	SpawnShardClusters();
 	SpawnSwayTrees();
+	// v0.8.0 (Matt): fish in the rivers too, not only the ponds the map names: a small school every
+	// few metres of open fresh water, away from the banks and from the schools the map places.
+	if (MapName != TEXT("Tidewell"))
+	{
+		TArray<FIntPoint> Schools;
+		for (const FCMSpawnEntry& E : Map.Spawns) { if (E.Type == TEXT("Fish")) { Schools.Add(E.Tile); } }
+		int32 Added = 0;
+		for (int32 TY = 2; TY < Map.Height - 2; ++TY)
+			for (int32 TX = 2; TX < Map.Width - 2; ++TX)
+			{
+				if (Map.TerrainAt(TX, TY) != 'W' || CMHash01(TX, TY, 21, 991) > 0.035f) continue;
+				// Water on both sides along at least one axis (mid-river, not the edge).
+				const bool bAcross = Map.TerrainAt(TX - 1, TY) == 'W' && Map.TerrainAt(TX + 1, TY) == 'W';
+				const bool bAlong = Map.TerrainAt(TX, TY - 1) == 'W' && Map.TerrainAt(TX, TY + 1) == 'W';
+				if (!bAcross && !bAlong) continue;
+				bool bClose = false;
+				for (const FIntPoint& S : Schools) { bClose |= FMath::Abs(S.X - TX) + FMath::Abs(S.Y - TY) < 9; }
+				if (bClose) continue;
+				Schools.Add(FIntPoint(TX, TY));
+				const FTransform T(FRotator::ZeroRotator, TileToWorld(FIntPoint(TX, TY)) - FVector(0, 0, CMWorld::VoxelSize * 1.6f));
+				if (ACMFishSchool* FS = World->SpawnActorDeferred<ACMFishSchool>(ACMFishSchool::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+				{
+					FS->Count = 2 + (int32)(CMHash(TX, TY, 22, 993) % 3);
+					FS->Radius = 70.f;
+					FS->FinishSpawning(T);
+					++Added;
+				}
+			}
+		UE_LOG(LogCrystal, Log, TEXT("River fish: %d schools in %s"), Added, *MapName);
+	}
 	for (const FCMSpawnEntry& E : Map.Spawns)
 	{
 		// v0.7.8: a spawn the layout editor turned: whatever this line spawns turns about its tile.

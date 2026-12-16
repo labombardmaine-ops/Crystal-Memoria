@@ -4,6 +4,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/Pawn.h"
+#include "Voxel/CMVoxelMesher.h"
+#include "Voxel/CMVoxelTypes.h"
 
 namespace
 {
@@ -32,6 +34,33 @@ void ACMWaterfalls::Build(const TArray<FFall>& InFalls, UMaterialInterface* Mate
 {
 	Falls = InFalls;
 	Owed.Init(FVector4f(0.f, 0.f, 0.f, 0.f), Falls.Num());
+	// v0.8.0: two leaping fish shared by all the falls of the area (only falls near the hero use them).
+	NextJump.Init(0.f, Falls.Num());
+	for (float& NJ : NextJump) { NJ = FMath::FRandRange(1.5f, 5.f); }
+	if (Jumpers.Num() == 0 && Falls.Num() > 0)
+	{
+		UMaterialInterface* VoxMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel"));
+		using namespace CMPal;
+		for (int32 I = 0; I < 2; ++I)
+		{
+			FCMVoxelGrid G(7, 3, 3);
+			const uint8 Back = I == 0 ? HairAuburn : SteelShade, Belly = I == 0 ? Gold : Steel;
+			G.Box(1, 0, 0, 5, 2, 0, Belly); G.Box(1, 0, 1, 5, 2, 2, Back); G.Box(2, 1, 0, 4, 1, 0, Belly);
+			G.Box(0, 1, 0, 0, 1, 2, Back);               // tail fin
+			G.Set(6, 1, 1, Back);                        // nose
+			G.Set(5, 0, 2, Eye); G.Set(5, 2, 2, Eye);
+			UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("LeapFish%d"), I));
+			M->SetupAttachment(Root);
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			M->SetCastShadow(true);
+			M->RegisterComponent();
+			CMVoxelMesher::BuildSection(M, 0, G, 5.f, FVector(-3.5f, -1.5f, -1.5f) * 5.f, false, VoxMat);
+			M->SetVisibility(false);
+			FJumper J; J.Mesh = M;
+			Jumpers.Add(J);
+			JumperMeshes.Add(M);
+		}
+	}
 	TArray<FVector> V, N;
 	TArray<int32> Tri;
 	TArray<FVector2D> UV;
@@ -133,6 +162,72 @@ void ACMWaterfalls::Tick(float DeltaSeconds)
 		// Only falls near the hero spray (the camera never sees much further).
 		if (FVector::DistSquared2D(C, HL) > FMath::Square(2400.f)) { Owed[I] = FVector4f(0.f, 0.f, 0.f, 0.f); continue; }
 		Emit(F, Owed[I], Dt, FX);
+	}
+	TickJumpers(Dt, HL, FX);
+}
+
+void ACMWaterfalls::Splash(const FVector& LocalPos, int32 Count, UCMVoxelFX* FX)
+{
+	const FTransform& Xf = GetActorTransform();
+	for (int32 K = 0; K < Count; ++K)
+	{
+		FCMVoxelParticle P;
+		P.Color = FMath::RandBool() ? FLinearColor(0.93f, 0.97f, 1.f) : FLinearColor(0.75f, 0.9f, 0.97f);
+		P.Size = FMath::FRandRange(3.f, 6.f);
+		P.Life = FMath::FRandRange(0.4f, 0.7f);
+		P.FadeStart = 0.3f;
+		P.Gravity = 900.f;
+		P.Glow = 0.3f; P.GlowDecay = 0.5f; P.MinGlow = 0.15f;
+		const float A = FMath::FRandRange(0.f, 2.f * PI), S = FMath::FRandRange(30.f, 90.f);
+		P.Location = Xf.TransformPosition(LocalPos + FVector(0, 0, 2.f));
+		P.Velocity = Xf.TransformVector(FVector(FMath::Cos(A) * S, FMath::Sin(A) * S, FMath::FRandRange(120.f, 260.f)));
+		FX->Add(P);
+	}
+}
+
+void ACMWaterfalls::TickJumpers(float Dt, const FVector& HL, UCMVoxelFX* FX)
+{
+	constexpr float G = 980.f;
+	for (FJumper& J : Jumpers)
+	{
+		if (J.T < 0.f || !J.Mesh) continue;
+		J.T += Dt;
+		if (J.T >= J.Dur)
+		{
+			const FFall& F = Falls[J.Fall];
+			Splash(FVector(J.From.X + J.Vel.X * J.Dur, J.From.Y + J.Vel.Y * J.Dur, F.PoolZ), 10, FX);
+			J.Mesh->SetVisibility(false);
+			J.T = -1.f;
+			continue;
+		}
+		const FVector P = J.From + J.Vel * J.T + FVector(0, 0, -0.5f * G * J.T * J.T);
+		const FVector V = J.Vel + FVector(0, 0, -G * J.T);
+		J.Mesh->SetRelativeLocation(P);
+		// Nose along the flight, with a flick of the tail.
+		const FRotator R = V.Rotation();
+		J.Mesh->SetRelativeRotation(FRotator(R.Pitch, R.Yaw + FMath::Sin(J.T * 28.f) * 14.f, 0.f));
+	}
+	for (int32 I = 0; I < Falls.Num(); ++I)
+	{
+		const FFall& F = Falls[I];
+		const FVector C((F.X0 + F.X1) * 0.5f, F.FaceY, F.PoolZ);
+		if (FVector::DistSquared2D(C, HL) > FMath::Square(2000.f)) continue;
+		NextJump[I] -= Dt;
+		if (NextJump[I] > 0.f) continue;
+		NextJump[I] = FMath::FRandRange(3.f, 9.f);
+		FJumper* Free = Jumpers.FindByPredicate([](const FJumper& J) { return J.T < 0.f && J.Mesh; });
+		if (!Free) continue;
+		// Up out of the pool a little way out from the foot, toward the falling water, and back in.
+		const float H = F.TopZ - F.PoolZ;
+		const float ImpactY = F.FaceY + SheetOut(H);
+		const float Up = FMath::FRandRange(380.f, 520.f);
+		Free->Fall = I;
+		Free->Dur = 2.f * Up / G;
+		Free->From = FVector(FMath::FRandRange(F.X0 + 10.f, F.X1 - 10.f), ImpactY + FMath::FRandRange(70.f, 140.f), F.PoolZ - 5.f);
+		Free->Vel = FVector(FMath::FRandRange(-25.f, 25.f), -FMath::FRandRange(40.f, 80.f) / FMath::Max(Free->Dur, 0.3f), Up);
+		Free->T = 0.f;
+		Free->Mesh->SetVisibility(true);
+		Splash(Free->From + FVector(0, 0, 5.f), 8, FX);
 	}
 }
 

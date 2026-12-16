@@ -767,6 +767,8 @@ void ACMFishSchool::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
 	const FVector Center = GetActorLocation();
+	// v0.8.0: many more schools now (the rivers have them too): only those near the hero swim.
+	if (Hero && FVector::DistSquared2D(Hero->GetActorLocation(), Center) > FMath::Square(3500.f)) { return; }
 	Cooldown -= Dt;
 	const bool bScare = Hero && FVector::Dist2D(Hero->GetActorLocation(), Center) < Radius + 160.f && Hero->GetVelocity().Size2D() > 30.f;
 	for (FFish& F : Fish)

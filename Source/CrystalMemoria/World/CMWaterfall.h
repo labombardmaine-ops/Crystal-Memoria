@@ -49,4 +49,12 @@ private:
 	TArray<FVector4f> Owed;
 
 	void Emit(const FFall& F, FVector4f& Acc, float Dt, UCMVoxelFX* FX);
+
+	/** v0.8.0 (Matt): now and then a fish leaps out of the pool toward the fall and drops back in. */
+	struct FJumper { TObjectPtr<UProceduralMeshComponent> Mesh; int32 Fall = -1; float T = -1.f, Dur = 1.f; FVector From, Vel; };
+	TArray<FJumper> Jumpers;
+	TArray<float> NextJump;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> JumperMeshes;
+	void TickJumpers(float Dt, const FVector& HeroLocal, UCMVoxelFX* FX);
+	void Splash(const FVector& LocalPos, int32 Count, UCMVoxelFX* FX);
 };
