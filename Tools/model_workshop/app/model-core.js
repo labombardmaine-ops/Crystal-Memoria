@@ -714,7 +714,7 @@
     m.parts.forEach(visit);
     const used = new Set(); for (const p of m.parts) for (const v of p.grid.d) if (v) used.add(v);
     const cols = [...used].sort((a, b) => a - b), remap = new Map(cols.map((c, i) => [c, i]));
-    const lines = ['CMVOX 1', 'origin 0 0 0', 'colors ' + cols.length];
+    const lines = ['CMVOX 1', 'origin 0 0 0', 'voxelsize ' + (m.voxelSize || 1), 'colors ' + cols.length];
     for (const c of cols) lines.push(m.palette[c].join(' '));
     const notes = [];
     for (const p of order) {
