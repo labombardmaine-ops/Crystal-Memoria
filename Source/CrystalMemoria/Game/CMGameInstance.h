@@ -98,6 +98,23 @@ public:
 	UPROPERTY(SaveGame) bool bBackgroundAudio = false;
 	UPROPERTY(SaveGame) float MusicVolume = 0.8f;
 	UPROPERTY(SaveGame) float SoundVolume = 0.8f;
+	/** v0.8.0 options rebuild. Scalability, VSync, frame cap and resolution scale live in GameUserSettings. */
+	UPROPERTY(SaveGame) float MasterVolume = 1.f;
+	UPROPERTY(SaveGame) bool bMotionBlur = false;
+	UPROPERTY(SaveGame) bool bRayTracing = true;
+	/** 0 TSR, 1 TAA, 2 FXAA, 3 off. */
+	UPROPERTY(SaveGame) int32 AAMethod = 0;
+	/** 0..1, 0.5 is the engine's normal 2.2 display gamma. */
+	UPROPERTY(SaveGame) float Brightness = 0.5f;
+	UPROPERTY(SaveGame) bool bShowFps = false;
+	/** 0 full, 1 reduced, 2 off. */
+	UPROPERTY(SaveGame) int32 CameraShake = 0;
+	/** 0 slow, 1 normal, 2 fast, 3 instant. */
+	UPROPERTY(SaveGame) int32 TextSpeed = 1;
+	/** Voxel material detail for the material upgrade, 0 low, 1 medium, 2 high (cvar cm.VoxelMaterialQuality). */
+	UPROPERTY(SaveGame) int32 VoxelMaterialQuality = 2;
+	/** Virtual shadow maps (true) or classic cascaded shadows (cheaper). */
+	UPROPERTY(SaveGame) bool bVirtualShadows = true;
 };
 
 /** What the file picker shows for a slot. */
@@ -192,6 +209,23 @@ public:
 	void ApplyBackground();
 	float MusicVolume = 0.8f;
 	float SoundVolume = 0.8f;
+	float MasterVolume = 1.f;
+	bool bMotionBlur = false;
+	bool bRayTracing = true;
+	int32 AAMethod = 0;
+	float Brightness = 0.5f;
+	bool bShowFps = false;
+	int32 CameraShake = 0;
+	int32 TextSpeed = 1;
+	int32 VoxelMaterialQuality = 2;
+	bool bVirtualShadows = true;
+	/** First run (no hardware benchmark yet): benchmark the PC and pick the quality preset from it;
+	 * a result below High also turns ray tracing off. */
+	void AutoDetectGraphics();
+	/** Puts the game's own graphics options into effect (ray tracing, AA method, brightness, text speed, voxel materials). */
+	void ApplyGraphics();
+	/** Camera shake strength multiplier for the Camera shake option (1, 0.4 or 0). */
+	float CameraShakeScale() const { return CameraShake == 2 ? 0.f : CameraShake == 1 ? 0.4f : 1.f; }
 	void SaveSettings();
 	/** Pushes the music and sound volumes to the sound mix. */
 	void ApplyAudio(UObject* Context);

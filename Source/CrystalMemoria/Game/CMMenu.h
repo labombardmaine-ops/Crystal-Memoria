@@ -6,6 +6,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Game/CMGameInstance.h"
 #include "World/CMTileMap.h"
+#include "Scalability.h"
 #include "CMMenu.generated.h"
 
 class ACMHUD;
@@ -26,7 +27,7 @@ enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, Save
  * between those rectangles and activate them.
  *
  * Screens: the title screen (New Game, Continue, Load, Options, Quit), the pause menu (tabs
- * Equipment, Map, Files, Options), the crystal's save-file picker, confirm boxes and the
+ * Equipment, Items, Map, Options; Options has submenus down the left, Save/Load among them), the crystal's save-file picker, confirm boxes and the
  * NPC dialogue box. The game behind full menus is blurred (and paused, except on the title).
  */
 UCLASS()
@@ -82,7 +83,14 @@ public:
 	bool IsTransitioning() const { return TransOut >= 0.f || TransIn >= 0.f; }
 	static constexpr float TransTime = 0.6f;
 
-	enum ETab { TabEquipment, TabItems, TabMap, TabFiles, TabOptions, TabCount };
+	enum ETab { TabEquipment, TabItems, TabMap, TabOptions, TabCount };
+	/** v0.8.0 (Matt): the Options submenus, in the order they are listed down the left. */
+	enum EOptSection { SecGame, SecDisplay, SecGraphics, SecAudio, SecControls, SecAccess, SecFiles, SecSystem, OptSectionCount };
+	int32 DevGetOptSection() const { return OptSection; }
+	bool DevPopupOpen() const { return Popup.bOpen; }
+	void DevDiscardGfx() { DiscardGfx(); }
+	/** Options is showing (on the title screen, or the pause menu's Options tab). */
+	bool IsOptionsOpen() const { return Screen == ECMScreen::TitleOptions || (Screen == ECMScreen::Pause && Tab == TabOptions); }
 
 private:
 	enum class EAction : uint8 { None, Up, Down, Left, Right, Confirm, Back, PrevTab, NextTab, Menu, MapKey };
@@ -152,6 +160,20 @@ private:
 	void DrawMap(float X, float Y, float W, float H);
 	void DrawFiles(float X, float Y, float W, float H, bool bSave);
 	void DrawOptions(float X, float Y, float W, float H);
+	/** The open Options submenu (EOptSection). */
+	int32 OptSection = 0;
+	void SetOptSection(int32 Section);
+	/** System > About / Credits is showing in the Options panel. */
+	bool bShowCredits = false;
+	void DrawSystem(float X, float Y, float W, float H);
+	void DrawCredits(float X, float Y, float W, float H);
+	/** Starts Check for Updates and shows its panel (title screen corner button, or Options > System). */
+	void StartUpdateCheck();
+	bool IsUpdateOpen() const { return UpdateView != EUpdateView::None && (Screen == ECMScreen::Title || IsOptionsOpen()); }
+	FName UpdateReturnFocus() const { return Screen == ECMScreen::Title ? FName(TEXT("TUpdate")) : FName(TEXT("SysUpdate")); }
+	/** The FPS counter (Options > Display), drawn over everything. */
+	void DrawFps();
+	float FpsSmooth = 0.f;
 	/** The full list of keyboard / mouse and gamepad bindings (Options > Controls). */
 	void DrawControls(float X, float Y, float W, float H);
 	bool bShowControls = false;
@@ -214,6 +236,10 @@ private:
 
 	TArray<FItem> Items, LastItems;
 	FName Focus, Activated, Hovered, Dragging, DefaultFocus;
+	FName RestoreFocus;
+	/** The focus last moved because the mouse passed over a widget (not the keys or the pad). */
+	bool bFocusByHover = false;
+	float RestoreFocusTime = 0.f;
 	int32 Adjust = 0;
 	bool bBlockWidgets = false;
 	TMap<FName, float> FocusAnims;
@@ -228,7 +254,14 @@ private:
 
 	FCMSlotInfo Slots[UCMGameInstance::NumSlots];
 
-	struct FConfirm { bool bOpen = false; FString Text; TFunction<void(bool)> OnResult; FName ReturnFocus; };
+	struct FConfirm
+	{
+		bool bOpen = false; FString Text; TFunction<void(bool)> OnResult; FName ReturnFocus;
+		/** Timed questions (keep these settings?): answers No by itself at Deadline; the text gets a countdown. */
+		float Deadline = -1.f; FString YesLabel, NoLabel;
+	};
+	/** Ask with a countdown that answers No when it runs out; Yes is focused. */
+	void AskTimed(const FString& Text, float Seconds, const FString& YesLabel, const FString& NoLabel, TFunction<void(bool)> OnResult);
 	FConfirm Confirm;
 
 	TArray<FIntPoint> Resolutions;
@@ -241,5 +274,36 @@ private:
 	int32 PendingWindowMode = -1;
 	FIntPoint PendingResolution = FIntPoint(0, 0);
 	bool bDisplayApplyQueued = false;
+	/** Scalability, VSync, frame cap or resolution scale changed: applied and saved on the next tick. */
+	bool bGraphicsPending = false;
+
+	/**
+	 * v0.8.0 (Matt): Display and Graphics changes wait for Apply, then ask "keep these settings?"
+	 * with a countdown that puts the old ones back. The state before the first unapplied change:
+	 */
+	struct FGfxState
+	{
+		Scalability::FQualityLevels Q; bool bVSync = false; float FrameCap = 0.f; int32 Mode = 0; FIntPoint Res = FIntPoint(0, 0);
+		bool bRT = true, bVSM = true, bDOF = true, bMBlur = false; int32 AA = 0, Vox = 2; float Bright = 0.5f;
+	};
+	FGfxState GfxBefore;
+	bool bGfxDirty = false;
+	FGfxState TakeGfxState() const;
+	/** Puts a state back into the settings objects; bApply also applies it (revert after Apply). */
+	void SetGfxState(const FGfxState& St, bool bApply);
+	void ApplyGfx();
+	void DiscardGfx();
+	/** Leaving Options with unapplied changes: asks to discard them first (then runs Then). Returns true if it asked. */
+	bool GfxLeaveGuard(TFunction<void()> Then);
+
+	/** v0.8.0 (Matt): a setting's pop-up list of its choices (Confirm or a click on a row with three or more). */
+	struct FPopup
+	{
+		bool bOpen = false; FName Row; TArray<FString> Names; int32 Hi = 0, First = 0;
+		TFunction<void(int32)> Set; FBox2D Anchor; TArray<FBox2D> Rects;
+	};
+	FPopup Popup;
+	void DrawPopup();
+	void PopupPick(int32 Index);
 	void QueueDisplayApply();
 };

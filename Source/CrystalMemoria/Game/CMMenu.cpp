@@ -138,6 +138,10 @@ void UCMMenu::Open(ECMScreen NewScreen)
 	const bool bWasOpen = IsOpen();
 	Screen = NewScreen;
 	bShowControls = false;
+	bShowCredits = false;
+	UpdateView = EUpdateView::None;
+	Popup = FPopup();
+	DiscardGfx();
 	OpenTime = HUD.IsValid() ? HUD->GetWorld()->GetRealTimeSeconds() : 0.f;
 	Focus = NAME_None;
 	SoundFocus = NAME_None;
@@ -219,6 +223,8 @@ void UCMMenu::Close()
 {
 	if (!IsOpen()) return;
 	if (!IsTitle()) { PlayUI(TEXT("UIClose")); }
+	Popup = FPopup();
+	DiscardGfx(); // unapplied display / graphics changes don't outlive the menu
 	Screen = ECMScreen::None;
 	Confirm = FConfirm();
 	SetPaused(false);
@@ -308,6 +314,12 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		if (Event == IE_Released) { bMouseDown = false; Dragging = NAME_None; return bModal; }
 		if (Event != IE_Pressed || !bModal) return false;
 		bMouseDown = true;
+		if (Popup.bOpen && !Confirm.bOpen)
+		{
+			const int32 Hit = Popup.Rects.IndexOfByPredicate([this](const FBox2D& R) { return R.IsInside(Mouse); });
+			PopupPick(Hit >= 0 ? Popup.First + Hit : -1); // a click outside closes it
+			return true;
+		}
 		if (!Hovered.IsNone())
 		{
 			bHoverArmed = true;
@@ -324,7 +336,12 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 		}
 		return true;
 	}
-	if ((Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) && Screen == ECMScreen::Title && UpdateView == EUpdateView::Notes)
+	if ((Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) && Popup.bOpen && Event == IE_Pressed)
+	{
+		Popup.Hi = FMath::Clamp(Popup.Hi + (Key == EKeys::MouseScrollUp ? -1 : 1), 0, FMath::Max(0, Popup.Names.Num() - 1));
+		return true;
+	}
+	if ((Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) && IsUpdateOpen() && UpdateView == EUpdateView::Notes)
 	{
 		NotesScroll += (Key == EKeys::MouseScrollUp ? -80.f : 80.f) * (Kit ? Kit->Scale() : 1.f);
 		return true;
@@ -415,12 +432,25 @@ bool UCMMenu::HandleKey(const FKey& Key, EInputEvent Event)
 
 void UCMMenu::OnAction(EAction A)
 {
+	if (Popup.bOpen && !Confirm.bOpen)
+	{
+		const int32 N = Popup.Names.Num();
+		switch (A)
+		{
+		case EAction::Up: Popup.Hi = (Popup.Hi + N - 1) % FMath::Max(N, 1); PlayUI(TEXT("UIMove")); break;
+		case EAction::Down: Popup.Hi = (Popup.Hi + 1) % FMath::Max(N, 1); PlayUI(TEXT("UIMove")); break;
+		case EAction::Confirm: PopupPick(Popup.Hi); break;
+		case EAction::Back: case EAction::Menu: PopupPick(-1); break;
+		default: break;
+		}
+		return;
+	}
 	const FItem* Cur = LastItems.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	const bool bAdjustable = Cur && Cur->bAdjust && !Confirm.bOpen;
 	switch (A)
 	{
-	case EAction::Up: if (UpdateView == EUpdateView::Notes && Screen == ECMScreen::Title) { NotesScroll -= 60.f * Kit->Scale(); } else { Navigate(0, -1); } break;
-	case EAction::Down: if (UpdateView == EUpdateView::Notes && Screen == ECMScreen::Title) { NotesScroll += 60.f * Kit->Scale(); } else { Navigate(0, 1); } break;
+	case EAction::Up: if (UpdateView == EUpdateView::Notes && IsUpdateOpen()) { NotesScroll -= 60.f * Kit->Scale(); } else { Navigate(0, -1); } break;
+	case EAction::Down: if (UpdateView == EUpdateView::Notes && IsUpdateOpen()) { NotesScroll += 60.f * Kit->Scale(); } else { Navigate(0, 1); } break;
 	case EAction::Left: if (bAdjustable) { Adjust = -1; } else { Navigate(-1, 0); } break;
 	case EAction::Right: if (bAdjustable) { Adjust = 1; } else { Navigate(1, 0); } break;
 	case EAction::Confirm: Activated = Focus; if (!Focus.IsNone()) { PlayUI(TEXT("UIConfirm")); } break;
@@ -433,17 +463,29 @@ void UCMMenu::OnAction(EAction A)
 			Confirm = FConfirm();
 			if (Cb) { Cb(false); }
 		}
-		else if (Screen == ECMScreen::Title && UpdateView != EUpdateView::None)
+		else if (IsUpdateOpen())
 		{
 			const bool bNotes = UpdateView == EUpdateView::Notes;
 			UpdateView = bNotes ? EUpdateView::Panel : EUpdateView::None;
-			Focus = bNotes ? FName(TEXT("UpdNotes")) : FName(TEXT("TUpdate"));
+			Focus = bNotes ? FName(TEXT("UpdNotes")) : UpdateReturnFocus();
 		}
-		else if (bShowControls && (Screen == ECMScreen::TitleOptions || Screen == ECMScreen::Pause))
+		else if (bShowControls && IsOptionsOpen())
 		{
 			bShowControls = false;
 			Focus = TEXT("OptControls");
 		}
+		else if (bShowCredits && IsOptionsOpen())
+		{
+			bShowCredits = false;
+			Focus = TEXT("SysCredits");
+		}
+		else if (IsOptionsOpen() && !Focus.IsNone() && !Focus.ToString().StartsWith(TEXT("OptSec")) && Focus != TEXT("Back"))
+		{
+			// In a submenu's panel: back to the submenu list first.
+			Focus = FName(*FString::Printf(TEXT("OptSec%d"), OptSection));
+		}
+		else if (Screen == ECMScreen::TitleOptions && GfxLeaveGuard([this]() { Open(ECMScreen::Title); Focus = MenuTitleItems[3]; })) {}
+		else if (Screen == ECMScreen::Pause && Tab == TabOptions && GfxLeaveGuard([this]() { Close(); })) {}
 		else if (Screen == ECMScreen::TitleLoad || Screen == ECMScreen::TitleOptions)
 		{
 			const FName Back = Screen == ECMScreen::TitleLoad ? MenuTitleItems[2] : MenuTitleItems[3];
@@ -454,14 +496,22 @@ void UCMMenu::OnAction(EAction A)
 		break;
 	case EAction::PrevTab:
 	case EAction::NextTab:
-		if (Screen == ECMScreen::Pause && !Confirm.bOpen)
+		if (Screen == ECMScreen::Pause && !Confirm.bOpen && Tab == TabOptions && GfxLeaveGuard([this, A]() { Tab = (Tab + (A == EAction::NextTab ? 1 : TabCount - 1)) % TabCount; Focus = NAME_None; })) {}
+		else if (Screen == ECMScreen::Pause && !Confirm.bOpen)
 		{
 			Tab = (Tab + (A == EAction::NextTab ? 1 : TabCount - 1)) % TabCount;
 			Focus = NAME_None;
-			bShowControls = false;
+			bShowControls = bShowCredits = false;
+			UpdateView = EUpdateView::None;
+		}
+		else if (Screen == ECMScreen::TitleOptions && !Confirm.bOpen && !IsUpdateOpen())
+		{
+			SetOptSection((OptSection + (A == EAction::NextTab ? 1 : OptSectionCount - 1)) % OptSectionCount);
+			Focus = FName(*FString::Printf(TEXT("OptSec%d"), OptSection));
 		}
 		break;
 	case EAction::Menu:
+		if (Screen == ECMScreen::Pause && Tab == TabOptions && !Confirm.bOpen && GfxLeaveGuard([this]() { Close(); })) { break; }
 		if (Screen == ECMScreen::Pause || Screen == ECMScreen::SavePicker || Screen == ECMScreen::Shop) { Close(); }
 		break;
 	case EAction::MapKey:
@@ -483,9 +533,15 @@ void UCMMenu::Navigate(int32 DX, int32 DY)
 	const FVector2D Dir(DX, DY);
 	float Best = TNumericLimits<float>::Max();
 	FName BestId;
+	// Options: up / down stays in its column (the submenu list, or the open panel), so stepping off
+	// the top of a panel doesn't open another submenu.
+	const bool bOpts = IsOptionsOpen() && DY != 0;
+	auto InList = [this](FName Id) { return Id.ToString().StartsWith(TEXT("OptSec")) || (Screen == ECMScreen::TitleOptions && Id == TEXT("Back")); };
+	const bool bFromList = bOpts && InList(Focus);
 	for (const FItem& It : LastItems)
 	{
 		if (It.Id == Focus) continue;
+		if (bOpts && InList(It.Id) != bFromList) continue;
 		const FVector2D D = It.Box.GetCenter() - From;
 		const float Along = FVector2D::DotProduct(D, Dir);
 		if (Along <= 1.f) continue;
@@ -505,7 +561,7 @@ void UCMMenu::Navigate(int32 DX, int32 DY)
 			if (Back > Far) { Far = Back; BestId = It.Id; }
 		}
 	}
-	if (!BestId.IsNone()) { Focus = BestId; }
+	if (!BestId.IsNone()) { Focus = BestId; bFocusByHover = false; }
 }
 
 // =================================================================================================
@@ -565,12 +621,25 @@ void UCMMenu::QueueDisplayApply()
 		M->bDisplayApplyQueued = false;
 		if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 		{
+			const bool bDisplay = M->PendingWindowMode >= 0 || M->PendingResolution.X > 0;
 			if (M->PendingWindowMode >= 0) { G->SetFullscreenMode((EWindowMode::Type)M->PendingWindowMode); }
 			if (M->PendingResolution.X > 0) { G->SetScreenResolution(M->PendingResolution); }
 			M->PendingWindowMode = -1;
 			M->PendingResolution = FIntPoint(0, 0);
-			G->ApplySettings(false);
-			UE_LOG(LogCrystal, Log, TEXT("Display settings applied: mode %d, %d x %d"), (int32)G->GetFullscreenMode(), G->GetScreenResolution().X, G->GetScreenResolution().Y);
+			if (bDisplay)
+			{
+				G->ApplySettings(false); // also applies (and saves) the graphics settings
+				UE_LOG(LogCrystal, Log, TEXT("Display settings applied: mode %d, %d x %d"), (int32)G->GetFullscreenMode(), G->GetScreenResolution().X, G->GetScreenResolution().Y);
+			}
+			else if (M->bGraphicsPending)
+			{
+				// v0.8.0 Graphics / Display options: scalability groups, VSync, frame cap, render resolution.
+				G->ApplyNonResolutionSettings();
+				G->SaveSettings();
+				UE_LOG(LogCrystal, Log, TEXT("Graphics settings applied: preset %d, GI %d, shadows %d, reflections %d, vsync %d, cap %.0f"),
+					G->GetOverallScalabilityLevel(), G->GetGlobalIlluminationQuality(), G->GetShadowQuality(), G->GetReflectionQuality(), G->IsVSyncEnabled() ? 1 : 0, G->GetFrameRateLimit());
+			}
+			M->bGraphicsPending = false;
 		}
 		return false;
 	}), 0.f);
@@ -651,6 +720,7 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	if (!bTitleChecked)
 	{
 		bTitleChecked = true;
+		if (GI) { GI->AutoDetectGraphics(); } // first run only: picks a preset for this PC
 		if (GI && (!GI->bTitleDone || GI->bForceTitle))
 		{
 			GI->bTitleDone = true;
@@ -688,10 +758,15 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	// mouse moving over other windows no longer moves the menu's focus), and not in automated runs.
 	const bool bHoverOk = CVarMenuMouseHover.GetValueOnGameThread() != 0 && FPlatformApplicationMisc::IsThisApplicationForeground();
 	if (!bHoverOk) { Hovered = NAME_None; }
-	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor) { Focus = Hovered; }
+	if (bHoverArmed && bMoved && !Hovered.IsNone() && PC && PC->bShowMouseCursor && !Popup.bOpen && Focus != Hovered) { Focus = Hovered; bFocusByHover = true; }
 	if (!DevFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DevFocus; })) { Focus = DevFocus; DevFocus = NAME_None; }
+	// A widget that moved the focus to something drawn only from the next frame on (a page that
+	// opens, or the button it came from on closing) gets it once it shows up.
+	if (!RestoreFocus.IsNone() && Now - RestoreFocusTime > 0.3f) { RestoreFocus = NAME_None; }
+	if (!RestoreFocus.IsNone() && LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == RestoreFocus; })) { Focus = RestoreFocus; RestoreFocus = NAME_None; }
 	if (LastItems.Num() && !LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == Focus; }))
 	{
+		if (!Focus.IsNone() && RestoreFocus.IsNone()) { RestoreFocus = Focus; RestoreFocusTime = Now; }
 		Focus = LastItems.ContainsByPredicate([this](const FItem& I) { return I.Id == DefaultFocus; }) ? DefaultFocus : LastItems[0].Id;
 	}
 
@@ -781,6 +856,8 @@ void UCMMenu::Draw(UCanvas* Canvas)
 			UGameplayStatics::OpenLevel(World, FName(TEXT("L_Tidewell")));
 		}
 	}
+
+	if (GI && GI->bShowFps) { DrawFps(); }
 
 	Activated = NAME_None;
 	Adjust = 0;
@@ -903,10 +980,7 @@ void UCMMenu::DrawTitle()
 	// Check for Updates, tucked into the bottom-left corner.
 	if (Button(TEXT("TUpdate"), 30.f * S, H - 100.f * S, 330.f * S, 52.f * S, TEXT("Check for Updates")))
 	{
-		if (!Updater) { Updater = MakeShared<FCMUpdateCheck>(); }
-		Updater->Start(GetDefault<UGeneralProjectSettings>()->ProjectVersion);
-		UpdateView = EUpdateView::Panel;
-		Focus = NAME_None;
+		StartUpdateCheck();
 		return;
 	}
 	DrawHint(TEXT("Arrows / stick  Choose      Enter / (A)  Select"));
@@ -965,7 +1039,8 @@ void UCMMenu::DevOptions(FName FocusId)
 {
 	if (Screen == ECMScreen::Title) { Open(ECMScreen::TitleOptions); }
 	else if (Screen != ECMScreen::TitleOptions && !(Screen == ECMScreen::Pause && Tab == TabOptions)) { OpenPause(TabOptions); }
-	DevFocus = FocusId; // taken once the Options rows have been laid out
+	bShowControls = bShowCredits = false;
+	DevFocus = FocusId; // taken once the Options rows have been laid out (its submenu opens first)
 }
 
 void UCMMenu::DevUpdateView(int32 View)
@@ -1051,7 +1126,7 @@ void UCMMenu::DrawUpdatePanel()
 		if (Button(TEXT("UpdClose"), X, BY, BW, BH, Label))
 		{
 			UpdateView = EUpdateView::None;
-			Focus = TEXT("TUpdate");
+			Focus = UpdateReturnFocus();
 			return true;
 		}
 		return false;
@@ -1130,20 +1205,16 @@ void UCMMenu::DrawTitleLoad()
 
 void UCMMenu::DrawTitleOptions()
 {
+	if (IsUpdateOpen()) { DrawUpdatePanel(); return; }
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale();
-	const float PW = 1100.f * S, PH = FMath::Min(860.f * S, C->ClipY - 40.f * S);
+	const float PW = FMath::Min(1560.f * S, C->ClipX - 60.f * S), PH = FMath::Min(900.f * S, C->ClipY - 40.f * S);
 	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
 	Kit->Glass(PX, PY, PW, PH, Appear);
-	Kit->TextCentered(TEXT("OPTIONS"), PX + PW * 0.5f, PY + 34.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
+	Kit->TextCentered(TEXT("OPTIONS"), PX + PW * 0.5f, PY + 30.f * S, Kit->FontPx(4.f), Fade(UCMUIKit::TextColor));
 	DrawOptions(PX + 40.f * S, PY + 100.f * S, PW - 80.f * S, PH - 140.f * S);
-	if (!bShowControls && Button(TEXT("Back"), PX + PW * 0.5f - 150.f * S, PY + PH - 96.f * S, 300.f * S, 60.f * S, TEXT("Back")))
-	{
-		Open(ECMScreen::Title);
-		Focus = MenuTitleItems[3];
-		return;
-	}
-	DrawHint(TEXT("Left / Right  Change      Esc / (B)  Back"));
+	if (Screen != ECMScreen::TitleOptions) return;
+	DrawHint(TEXT("Arrows / stick  Choose      Left / Right  Change      {LB} / {RB}  Submenu      Esc / (B)  Back"));
 }
 
 // =================================================================================================
@@ -1156,6 +1227,7 @@ void UCMMenu::DrawPause()
 	const float S = Kit->Scale();
 	const float PW = FMath::Min(1560.f * S, C->ClipX - 60.f * S), PH = FMath::Min(880.f * S, C->ClipY - 60.f * S);
 	const float X = (C->ClipX - PW) * 0.5f, Y = (C->ClipY - PH) * 0.5f + (1.f - Appear) * 30.f * S;
+	if (Tab == TabOptions && IsUpdateOpen()) { DrawUpdatePanel(); return; }
 	Kit->Glass(X, Y, PW, PH, Appear, 0.f, 20.f * S);
 
 	// Content first, so its first widget takes the focus when a tab opens.
@@ -1165,12 +1237,11 @@ void UCMMenu::DrawPause()
 	case TabEquipment:
 	case TabItems: DrawEquipment(CX, CY, CW, CH); break;
 	case TabMap: DrawMap(CX, CY, CW, CH); break;
-	case TabFiles: DrawFiles(CX + (CW - 960.f * S) * 0.5f, CY + 10.f * S, 960.f * S, CH - 20.f * S, false); break;
-	default: DrawOptions(CX + (CW - 1000.f * S) * 0.5f, CY + 20.f * S, 1000.f * S, CH - 40.f * S); break;
+	default: DrawOptions(CX, CY + 10.f * S, CW, CH - 10.f * S); break; // Options (Save / Load is one of its submenus)
 	}
 	if (Screen != ECMScreen::Pause) return; // a widget closed the menu
 
-	static const TCHAR* Names[TabCount] = { TEXT("Equipment"), TEXT("Items"), TEXT("Map"), TEXT("Files"), TEXT("Options") };
+	static const TCHAR* Names[TabCount] = { TEXT("Equipment"), TEXT("Items"), TEXT("Map"), TEXT("Options") };
 	const float TW = 250.f * S, TH = 54.f * S, TG = 16.f * S;
 	const float Total = (float)TabCount * TW + (float)(TabCount - 1) * TG;
 	const float TX = X + (PW - Total) * 0.5f, TY = Y + 28.f * S;
@@ -1184,7 +1255,12 @@ void UCMMenu::DrawPause()
 		const bool bSel = I == Tab;
 		Kit->Glass(BX, TY, TW, TH, Appear * (bSel ? 1.f : 0.75f), bSel ? 1.f : F * 0.5f, 12.f * S);
 		Kit->TextCentered(Names[I], BX + TW * 0.5f, TY + (TH - 8.f * Px) * 0.5f, Px, Fade(bSel ? FLinearColor::White : UCMUIKit::TextDim));
-		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; Tab = I; Focus = NAME_None; }
+		if (!bBlockWidgets && Activated == Id)
+		{
+			Activated = NAME_None;
+			auto Go = [this, I]() { Tab = I; Focus = NAME_None; bShowControls = bShowCredits = false; UpdateView = EUpdateView::None; };
+			if (!(Tab == TabOptions && I != Tab && GfxLeaveGuard(Go))) { Go(); }
+		}
 	}
 	Kit->Rect(X + 40.f * S, Y + 96.f * S, PW - 80.f * S, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
 }
@@ -2140,150 +2216,651 @@ void UCMMenu::DrawShop()
 // Options
 // =================================================================================================
 
+namespace
+{
+	const TCHAR* OptSectionNames[UCMMenu::OptSectionCount] = {
+		TEXT("Game"), TEXT("Display"), TEXT("Graphics"), TEXT("Audio"), TEXT("Controls"), TEXT("Accessibility"), TEXT("Save / Load"), TEXT("System") };
+	FName OptSecId(int32 I) { return FName(*FString::Printf(TEXT("OptSec%d"), I)); }
+	const int32 FrameCaps[] = { 0, 30, 60, 90, 120, 144, 165, 240 };
+	const int32 RenderScales[] = { 50, 60, 67, 75, 85, 100 };
+
+	/**
+	 * About / Credits. Matt: put what you want shown about you in CreditsAuthor, and fill in the
+	 * store links when the pages exist (an empty link shows as "coming soon" and can't be picked).
+	 */
+	const TCHAR* CreditsAuthor = TEXT("A game by Matt LaBombard \"Big Buck\"");
+	/** Contact email for the credits; shown once it is filled in. */
+	const TCHAR* CreditsEmail = TEXT("");
+	struct FCreditLink { const TCHAR* Id; const TCHAR* Label; const TCHAR* Url; };
+	const FCreditLink CreditLinks[] = {
+		{ TEXT("CredGitHub"), TEXT("GitHub"), TEXT("https://github.com/labombardmaine-ops/crystal-memoria") },
+		{ TEXT("CredClaude"), TEXT("Made with Claude"), TEXT("https://claude.ai") },
+		{ TEXT("CredSteam"), TEXT("Steam"), TEXT("") },
+		{ TEXT("CredPatreon"), TEXT("Patreon"), TEXT("") },
+		{ TEXT("CredItch"), TEXT("itch.io"), TEXT("") },
+	};
+}
+
+void UCMMenu::SetOptSection(int32 Section)
+{
+	OptSection = FMath::Clamp(Section, 0, OptSectionCount - 1);
+	Popup = FPopup();
+	OptFirstRow = 0;
+	bShowControls = false;
+	bShowCredits = false;
+}
+
+void UCMMenu::StartUpdateCheck()
+{
+	if (!Updater) { Updater = MakeShared<FCMUpdateCheck>(); }
+	Updater->Start(GetDefault<UGeneralProjectSettings>()->ProjectVersion);
+	UpdateView = EUpdateView::Panel;
+	Focus = NAME_None;
+}
+
+UCMMenu::FGfxState UCMMenu::TakeGfxState() const
+{
+	FGfxState St;
+	const UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
+	const UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr;
+	if (GUS)
+	{
+		St.Q = GUS->ScalabilityQuality;
+		St.bVSync = GUS->IsVSyncEnabled();
+		St.FrameCap = GUS->GetFrameRateLimit();
+		St.Mode = PendingWindowMode >= 0 ? PendingWindowMode : (int32)GUS->GetFullscreenMode();
+		St.Res = PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution();
+	}
+	if (GI)
+	{
+		St.bRT = GI->bRayTracing; St.bVSM = GI->bVirtualShadows; St.bDOF = GI->bDepthOfField; St.bMBlur = GI->bMotionBlur;
+		St.AA = GI->AAMethod; St.Vox = GI->VoxelMaterialQuality; St.Bright = GI->Brightness;
+	}
+	return St;
+}
+
+void UCMMenu::SetGfxState(const FGfxState& St, bool bApply)
+{
+	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
+	UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr;
+	if (!GUS || !GI) return;
+	const int32 CurMode = (int32)GUS->GetFullscreenMode();
+	const FIntPoint CurRes = GUS->GetScreenResolution();
+	GUS->ScalabilityQuality = St.Q;
+	GUS->SetVSyncEnabled(St.bVSync);
+	GUS->SetFrameRateLimit(St.FrameCap);
+	GI->bRayTracing = St.bRT; GI->bVirtualShadows = St.bVSM; GI->bDepthOfField = St.bDOF; GI->bMotionBlur = St.bMBlur;
+	GI->AAMethod = St.AA; GI->VoxelMaterialQuality = St.Vox; GI->Brightness = St.Bright;
+	PendingWindowMode = -1;
+	PendingResolution = FIntPoint(0, 0);
+	if (!bApply) return;
+	if (St.Mode != CurMode) { PendingWindowMode = St.Mode; }
+	if (St.Res != CurRes) { PendingResolution = St.Res; }
+	bGraphicsPending = true;
+	QueueDisplayApply();
+	GI->ApplyGraphics();
+	GI->SaveSettings();
+	if (APlayerController* PC = HUD->GetOwningPlayerController()) { if (ACMHero* Hr = Cast<ACMHero>(PC->GetPawn())) { Hr->ApplyDepthOfField(); } }
+}
+
+void UCMMenu::ApplyGfx()
+{
+	UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr;
+	if (!GI || !bGfxDirty) return;
+	const FGfxState Before = GfxBefore;
+	bGfxDirty = false;
+	bGraphicsPending = true;
+	QueueDisplayApply(); // window mode, resolution and the GameUserSettings groups, next tick
+	GI->ApplyGraphics();
+	GI->SaveSettings();
+	if (APlayerController* PC = HUD->GetOwningPlayerController()) { if (ACMHero* Hr = Cast<ACMHero>(PC->GetPawn())) { Hr->ApplyDepthOfField(); } }
+	UE_LOG(LogCrystal, Log, TEXT("Options: display and graphics applied, asking to keep them"));
+	TWeakObjectPtr<UCMMenu> Self(this);
+	AskTimed(TEXT("Keep these settings?"), 15.f, TEXT("Keep"), TEXT("Revert"), [Self, Before](bool bKeep)
+	{
+		if (!bKeep && Self.IsValid())
+		{
+			Self->SetGfxState(Before, true);
+			UE_LOG(LogCrystal, Log, TEXT("Options: display and graphics reverted"));
+		}
+	});
+}
+
+void UCMMenu::DiscardGfx()
+{
+	if (!bGfxDirty) return;
+	bGfxDirty = false;
+	SetGfxState(GfxBefore, false);
+	if (UCMGameInstance* GI = HUD.IsValid() ? HUD->GetGameInstance<UCMGameInstance>() : nullptr) { GI->SaveSettings(); } // in case another page saved meanwhile
+}
+
+bool UCMMenu::GfxLeaveGuard(TFunction<void()> Then)
+{
+	if (!bGfxDirty) return false;
+	Ask(TEXT("Discard the display and graphics changes you haven't applied?"), [this, Then](bool bYes)
+	{
+		if (!bYes) return;
+		DiscardGfx();
+		if (Then) { Then(); }
+	});
+	return true;
+}
+
+void UCMMenu::AskTimed(const FString& Text, float Seconds, const FString& YesLabel, const FString& NoLabel, TFunction<void(bool)> OnResult)
+{
+	Ask(Text, MoveTemp(OnResult));
+	Confirm.Deadline = Now + Seconds;
+	Confirm.YesLabel = YesLabel;
+	Confirm.NoLabel = NoLabel;
+	Focus = TEXT("ConfirmYes");
+	SoundFocus = Focus;
+}
+
+void UCMMenu::PopupPick(int32 Index)
+{
+	if (!Popup.bOpen) return;
+	TFunction<void(int32)> Set = Popup.Set;
+	const FName Row = Popup.Row;
+	Popup = FPopup();
+	if (Set && Index >= 0) { Set(Index); PlayUI(TEXT("UIConfirm")); }
+	else { PlayUI(TEXT("UIBack")); }
+	Focus = Row;
+}
+
+void UCMMenu::DrawPopup()
+{
+	UCanvas* C = Kit->GetCanvas();
+	const float S = Kit->Scale();
+	const int32 N = Popup.Names.Num();
+	if (N == 0) { Popup = FPopup(); return; }
+	Popup.Hi = FMath::Clamp(Popup.Hi, 0, N - 1);
+	const float IH = 46.f * S, Pad = 10.f * S;
+	const int32 Vis = FMath::Min(N, 9);
+	if (Popup.Hi < Popup.First) { Popup.First = Popup.Hi; }
+	if (Popup.Hi >= Popup.First + Vis) { Popup.First = Popup.Hi - Vis + 1; }
+	Popup.First = FMath::Clamp(Popup.First, 0, N - Vis);
+	const float Px = Kit->FontPx(3.f);
+	float LW = 0.f;
+	for (const FString& Nm : Popup.Names) { LW = FMath::Max(LW, Kit->TextWidth(Nm, Px)); }
+	const FBox2D& A = Popup.Anchor;
+	const float PW = FMath::Min(LW + 90.f * S, A.GetSize().X * 0.6f + 60.f * S);
+	const float PH = Vis * IH + 2.f * Pad;
+	const float PX = A.Max.X - PW - 20.f * S;
+	float PY = A.Max.Y + 4.f * S;
+	if (PY + PH > C->ClipY - 20.f * S) { PY = FMath::Max(20.f * S, A.Min.Y - PH - 4.f * S); } // no room below: open upwards
+	Kit->RoundRect(PX, PY, PW, PH, 12.f * S, FLinearColor(0.04f, 0.09f, 0.15f, 0.96f), FLinearColor(0.02f, 0.05f, 0.09f, 0.97f));
+	Kit->Glass(PX, PY, PW, PH, 1.f, 0.3f, 12.f * S);
+	Popup.Rects.Reset();
+	for (int32 I = 0; I < Vis; ++I)
+	{
+		const int32 K = Popup.First + I;
+		const FBox2D R(FVector2D(PX + Pad, PY + Pad + I * IH), FVector2D(PX + PW - Pad, PY + Pad + (I + 1) * IH));
+		Popup.Rects.Add(R);
+		if (bHoverArmed && R.IsInside(Mouse)) { Popup.Hi = K; }
+		const bool bHi = K == Popup.Hi;
+		if (bHi) { Kit->Glass(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 1.f, 1.f, 10.f * S); }
+		Kit->Text(Popup.Names[K], R.Min.X + 34.f * S, R.Min.Y + (IH - 8.f * Px) * 0.5f, Px, bHi ? FLinearColor::White : UCMUIKit::TextColor);
+		if (bHi)
+		{
+			FLinearColor Cc = UCMUIKit::Accent;
+			Kit->Diamond(R.Min.X + 16.f * S, R.Min.Y + IH * 0.5f, 6.f * S, Cc);
+		}
+	}
+	FLinearColor More = UCMUIKit::Accent; More.A = 0.8f;
+	if (Popup.First > 0) { Kit->Diamond(PX + PW * 0.5f, PY + 4.f * S, 5.f * S, More); }
+	if (Popup.First + Vis < N) { Kit->Diamond(PX + PW * 0.5f, PY + PH - 4.f * S, 5.f * S, More); }
+}
+
 void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 {
 	const float S = Kit->Scale();
 	UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
 	UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
 	if (!GI || !GUS) return;
-	if (bShowControls) { DrawControls(X, Y, W, H); return; }
-	// v0.7.8: twelve rows, more than fit: they scroll, keeping the focused row in view. Rows keep
-	// the size nine of them had; a hint line and the buttons sit below.
+	const bool bTitleOpts = Screen == ECMScreen::TitleOptions;
+	const float Px = Kit->FontPx(3.f);
+
+	// --- Left: the submenus. Moving onto one with the keys or the pad opens it; a click or Confirm
+	// opens it and steps into its panel. ---
+	const float LW = FMath::Min(330.f * S, W * 0.27f), LG = 36.f * S, SecGap = 10.f * S;
+	const float BackH = bTitleOpts ? 60.f * S : 0.f;
+	const float SecH = FMath::Min(62.f * S, (H - (BackH > 0.f ? BackH + 24.f * S : 0.f) - SecGap * (float)(OptSectionCount - 1)) / (float)OptSectionCount);
+	DefaultFocus = OptSecId(OptSection);
+	bool bJumpIn = false;
+	for (int32 I = 0; I < OptSectionCount; ++I)
+	{
+		const FName Id = OptSecId(I);
+		const float BY = Y + I * (SecH + SecGap);
+		Register(Id, X, BY, LW, SecH);
+		const float F = FocusAnim(Id);
+		const bool bSel = I == OptSection;
+		Kit->Glass(X, BY, LW, SecH, Appear * (bSel ? 1.f : 0.75f), bSel ? 1.f : F * 0.6f, 12.f * S);
+		Kit->Text(OptSectionNames[I], X + 28.f * S, BY + (SecH - 8.f * Px) * 0.5f, Px, Fade(bSel ? FLinearColor::White : FMath::Lerp(UCMUIKit::TextDim, UCMUIKit::TextColor, F)));
+		if (bSel)
+		{
+			FLinearColor C = UCMUIKit::Accent; C.A = Appear;
+			Kit->Diamond(X + LW - 24.f * S, BY + SecH * 0.5f, 6.f * S, C);
+		}
+		if (bBlockWidgets) continue;
+		if (Activated == Id) { Activated = NAME_None; bJumpIn = true; if (OptSection != I) { SetOptSection(I); } }
+		else if (Focus == Id && !bFocusByHover && OptSection != I) { SetOptSection(I); } // keys / pad, not the mouse passing over
+	}
+	if (bTitleOpts && Button(TEXT("Back"), X, Y + H - BackH, LW, BackH, TEXT("Back")))
+	{
+		auto Leave = [this]() { Open(ECMScreen::Title); Focus = MenuTitleItems[3]; };
+		if (!GfxLeaveGuard(Leave)) { Leave(); }
+		return;
+	}
+	Kit->Rect(X + LW + LG * 0.5f, Y, FMath::Max(1.f, 1.5f * S), H, Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.25f)));
+
+	// --- Right: the open submenu's panel. ---
+	const float RX = X + LW + LG, RW = W - LW - LG;
+	const int32 PanelStart = Items.Num();
 	const float RG = 10.f * S;
-	const float RH = FMath::Clamp((H - 60.f * S) / 9.85f - RG, 46.f * S, 70.f * S);
-	const float ViewH = H - 50.f * S - RH * 0.85f - 14.f * S;
-	struct FOptRow { FName Id; TFunction<void(float)> Draw; };
-	TArray<FOptRow> Rows;
+	const float RH = FMath::Clamp((H - 60.f * S) / 9.85f - RG, 46.f * S, 66.f * S);
+	struct FOptRow { FName Id; TFunction<void(float)> Draw; FString Hint; };
+	TArray<FOptRow> Secs[OptSectionCount];
 	auto Hero = [this]() -> ACMHero* { const APlayerController* PC = HUD->GetOwningPlayerController(); return PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr; };
-	Rows.Add({ TEXT("OptDOF"), [&](float RY) {
-		if (OptionRow(TEXT("OptDOF"), X, RY, W, RH, TEXT("Depth of field"), GI->bDepthOfField ? TEXT("On") : TEXT("Off")) != 0)
+	auto Save = [GI]() { GI->SaveSettings(); };
+	// Display and Graphics: a change waits for Apply (the state before it is kept every frame until then).
+	if (!bGfxDirty) { GfxBefore = TakeGfxState(); }
+	auto Dirty = [this]() { bGfxDirty = true; };
+	// An On / Off row.
+	auto Toggle = [&](int32 Sec, FName Id, const TCHAR* Label, bool& Value, TFunction<void()> OnChange, const FString& Hint)
+	{
+		bool* V = &Value;
+		Secs[Sec].Add({ Id, [&, Id, Label, V, OnChange](float RY) {
+			if (OptionRow(Id, RX, RY, RW, RH, Label, *V ? TEXT("On") : TEXT("Off")) != 0) { *V = !*V; if (OnChange) { OnChange(); } }
+		}, Hint });
+	};
+	// A row stepping through named choices (Get returns -1 for "Custom": none of them).
+	auto Choice = [&](int32 Sec, FName Id, const TCHAR* Label, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set, const FString& Hint)
+	{
+		Secs[Sec].Add({ Id, [&, Id, Label, Names, Get, Set](float RY) {
+			const int32 N = Names.Num();
+			const int32 Cur = Get();
+			// Three or more choices: Confirm or a click opens the pop-up list (left / right still step).
+			if (N >= 3 && !bBlockWidgets && !Popup.bOpen && Activated == Id)
+			{
+				Activated = NAME_None;
+				Popup = FPopup();
+				Popup.bOpen = true; Popup.Row = Id; Popup.Names = Names; Popup.Hi = FMath::Max(Cur, 0); Popup.Set = Set;
+				Popup.Anchor = FBox2D(FVector2D(RX, RY), FVector2D(RX + RW, RY + RH));
+				PlayUI(TEXT("UIOpen"));
+			}
+			if (const int32 D = OptionRow(Id, RX, RY, RW, RH, Label, Names.IsValidIndex(Cur) ? Names[Cur] : FString(TEXT("Custom"))))
+			{
+				Set(Cur < 0 ? (D > 0 ? 0 : N - 1) : (Cur + D + N) % N);
+			}
+		}, Hint });
+	};
+	auto SliderRow = [&](int32 Sec, FName Id, const TCHAR* Label, float& Value, TFunction<void()> OnChange, const FString& Hint)
+	{
+		float* V = &Value;
+		Secs[Sec].Add({ Id, [&, Id, Label, V, OnChange](float RY) {
+			const float NewV = Slider(Id, RX, RY, RW, RH, Label, *V);
+			if (!FMath::IsNearlyEqual(NewV, *V)) { *V = NewV; if (OnChange) { OnChange(); } }
+		}, Hint });
+	};
+	const TArray<FString> Quality = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
+	auto QualityRow = [&](FName Id, const TCHAR* Label, TFunction<int32()> Get, TFunction<void(int32)> Set, const FString& Hint)
+	{
+		Choice(SecGraphics, Id, Label, Quality, Get, [Set, Dirty](int32 V) { Set(V); Dirty(); }, Hint);
+	};
+
+	// Game
+	Choice(SecGame, TEXT("OptLockOn"), TEXT("Lock-on for arrows and fire"), { TEXT("Off"), TEXT("Auto"), TEXT("Hold L1 / Alt") },
+		[GI]() { return FMath::Clamp(GI->LockOnMode, 0, 2); }, [GI, Save](int32 V) { GI->LockOnMode = V; Save(); },
+		GI->LockOnMode == 2 ? TEXT("Shots lock on only while you hold {LB} or Left Alt.") : GI->LockOnMode == 1 ? TEXT("Arrows and fire aim at the nearest enemy ahead.") : TEXT("Arrows and fire fly straight where he faces."));
+	Choice(SecGame, TEXT("OptHud"), TEXT("HUD display"), { TEXT("On"), TEXT("Off"), TEXT("Dynamic") },
+		[GI]() { return FMath::Clamp(GI->HudMode, 0, 2); }, [GI, Save](int32 V) { GI->HudMode = V; Save(); },
+		GI->HudMode == 2 ? TEXT("The HUD fades away when nothing is happening and comes back when it matters.") : GI->HudMode == 1 ? TEXT("No HUD in play. Prompts, messages and menus still show.") : TEXT("The HUD is always on screen."));
+	Choice(SecGame, TEXT("OptTextSpeed"), TEXT("Text speed"), { TEXT("Slow"), TEXT("Normal"), TEXT("Fast"), TEXT("Instant") },
+		[GI]() { return FMath::Clamp(GI->TextSpeed, 0, 3); }, [GI, Save](int32 V) { GI->TextSpeed = V; GI->ApplyGraphics(); Save(); },
+		TEXT("How fast dialogue letters appear."));
+
+	// Display
+	{
+		static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::Windowed, EWindowMode::WindowedFullscreen };
+		Choice(SecDisplay, TEXT("OptWindow"), TEXT("Window mode"), { TEXT("Fullscreen"), TEXT("Windowed"), TEXT("Borderless") },
+			[this, GUS]() { const EWindowMode::Type Mode = PendingWindowMode >= 0 ? (EWindowMode::Type)PendingWindowMode : GUS->GetFullscreenMode(); return Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::Windowed ? 1 : 2; },
+			[this, Dirty](int32 V) { PendingWindowMode = (int32)Modes[V]; Dirty(); },
+			TEXT("Borderless fills the screen and switches windows quickly."));
+	}
+	{
+		// v0.8.0 (Matt): a fixed list of standard sizes (16:9, 16:10, 21:9, 32:9, 4:3) that fit the
+		// desktop, plus the current size if it is something else.
+		struct FRes { int32 W, H; const TCHAR* Aspect; };
+		static const FRes Std[] = {
+			{ 1280, 720, TEXT("16:9") }, { 1366, 768, TEXT("16:9") }, { 1600, 900, TEXT("16:9") }, { 1920, 1080, TEXT("16:9") }, { 2560, 1440, TEXT("16:9") }, { 3200, 1800, TEXT("16:9") }, { 3840, 2160, TEXT("16:9") },
+			{ 1280, 800, TEXT("16:10") }, { 1440, 900, TEXT("16:10") }, { 1680, 1050, TEXT("16:10") }, { 1920, 1200, TEXT("16:10") }, { 2560, 1600, TEXT("16:10") },
+			{ 2560, 1080, TEXT("21:9") }, { 3440, 1440, TEXT("21:9") }, { 3840, 1600, TEXT("21:9") }, { 5120, 2160, TEXT("21:9") },
+			{ 3840, 1080, TEXT("32:9") }, { 5120, 1440, TEXT("32:9") },
+			{ 1024, 768, TEXT("4:3") }, { 1280, 960, TEXT("4:3") }, { 1600, 1200, TEXT("4:3") },
+		};
+		const FIntPoint Desk = GUS->GetDesktopResolution();
+		const FIntPoint CurRes = PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution();
+		TArray<FIntPoint> List;
+		TArray<FString> Names;
+		for (const FRes& R : Std)
 		{
-			GI->bDepthOfField = !GI->bDepthOfField; GI->SaveSettings();
-			if (ACMHero* Hr = Hero()) { Hr->ApplyDepthOfField(); }
-		} } });
-	Rows.Add({ TEXT("OptOutline"), [&](float RY) {
-		if (OptionRow(TEXT("OptOutline"), X, RY, W, RH, TEXT("Show hero behind objects"), GI->bHeroOutline ? TEXT("On") : TEXT("Off")) != 0)
+			if (Desk.X > 0 && (R.W > Desk.X || R.H > Desk.Y)) continue;
+			List.Add(FIntPoint(R.W, R.H));
+			Names.Add(FString::Printf(TEXT("%d x %d  (%s)"), R.W, R.H, R.Aspect));
+		}
+		if (!List.Contains(CurRes) && CurRes.X > 0) { List.Add(CurRes); Names.Add(FString::Printf(TEXT("%d x %d"), CurRes.X, CurRes.Y)); }
+		Resolutions = List;
+		Choice(SecDisplay, TEXT("OptRes"), TEXT("Resolution"), Names,
+			[this, GUS]() { return Resolutions.IndexOfByKey(PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution()); },
+			[this, Dirty](int32 V) { if (Resolutions.IsValidIndex(V)) { PendingResolution = Resolutions[V]; Dirty(); } },
+			TEXT("The size of the game window (or the screen mode in Fullscreen)."));
+	}
+	Choice(SecDisplay, TEXT("OptVSync"), TEXT("VSync"), { TEXT("Off"), TEXT("On") },
+		[GUS]() { return GUS->IsVSyncEnabled() ? 1 : 0; }, [GUS, Dirty](int32 V) { GUS->SetVSyncEnabled(V == 1); Dirty(); },
+		TEXT("Waits for the screen's refresh: no tearing, a little more input lag."));
+	{
+		TArray<FString> Names;
+		for (const int32 C : FrameCaps) { Names.Add(C == 0 ? FString(TEXT("Unlimited")) : FString::FromInt(C)); }
+		Choice(SecDisplay, TEXT("OptFpsCap"), TEXT("Frame rate limit"), Names,
+			[GUS]() { const float L = GUS->GetFrameRateLimit(); int32 Best = 0; for (int32 I = 0; I < (int32)UE_ARRAY_COUNT(FrameCaps); ++I) { if (FMath::Abs(FrameCaps[I] - L) < FMath::Abs(FrameCaps[Best] - L)) { Best = I; } } return Best; },
+			[GUS, Dirty](int32 V) { GUS->SetFrameRateLimit((float)FrameCaps[V]); Dirty(); },
+			TEXT("A cap keeps the GPU cooler and quieter. Unlimited runs as fast as it can."));
+	}
+	{
+		TArray<FString> Names;
+		for (const int32 P : RenderScales) { Names.Add(FString::Printf(TEXT("%d%%"), P)); }
+		Choice(SecDisplay, TEXT("OptResScale"), TEXT("Render resolution"), Names,
+			[GUS]() { float N, Cur, Mn, Mx; GUS->GetResolutionScaleInformationEx(N, Cur, Mn, Mx); int32 Best = 0; for (int32 I = 0; I < (int32)UE_ARRAY_COUNT(RenderScales); ++I) { if (FMath::Abs(RenderScales[I] - Cur) < FMath::Abs(RenderScales[Best] - Cur)) { Best = I; } } return Best; },
+			[GUS, Dirty](int32 V) { GUS->SetResolutionScaleValueEx((float)RenderScales[V]); Dirty(); },
+			TEXT("Renders fewer pixels and upscales them (TSR). Lower is faster and softer."));
+	}
+	SliderRow(SecDisplay, TEXT("OptBright"), TEXT("Brightness"), GI->Brightness, [Dirty]() { Dirty(); },
+		TEXT("50 is normal. Raise it if dark caves are hard to see."));
+	Toggle(SecDisplay, TEXT("OptFps"), TEXT("Show FPS counter"), GI->bShowFps, Save, TEXT("Frames per second and frame time, in the top-right corner."));
+
+	// Graphics
+	Choice(SecGraphics, TEXT("OptPreset"), TEXT("Quality preset"), Quality,
+		[GUS]()
 		{
-			GI->bHeroOutline = !GI->bHeroOutline; GI->SaveSettings();
-			if (ACMHero* Hr = Hero()) { Hr->ApplyHeroOutline(); }
-		} } });
-	Rows.Add({ TEXT("OptLockOn"), [&](float RY) {
-		static const TCHAR* Names[3] = { TEXT("Off"), TEXT("Auto"), TEXT("Hold L1 / Alt") };
-		if (const int32 D = OptionRow(TEXT("OptLockOn"), X, RY, W, RH, TEXT("Lock-on for arrows and fire"), Names[FMath::Clamp(GI->LockOnMode, 0, 2)]))
+			// Every group at one level is that preset (the engine's own check also wants the preset's
+			// render resolution, which the Display tab sets separately).
+			const int32 L = GUS->GetShadowQuality();
+			const bool bSame = GUS->GetViewDistanceQuality() == L && GUS->GetAntiAliasingQuality() == L && GUS->GetGlobalIlluminationQuality() == L
+				&& GUS->GetReflectionQuality() == L && GUS->GetPostProcessingQuality() == L && GUS->GetTextureQuality() == L
+				&& GUS->GetVisualEffectQuality() == L && GUS->GetFoliageQuality() == L && GUS->GetShadingQuality() == L;
+			return bSame ? L : -1;
+		},
+		[GUS, Dirty](int32 V)
 		{
-			// Left / right step through Off, Auto, Hold; confirm steps forward.
-			GI->LockOnMode = (GI->LockOnMode + D + 3) % 3; GI->SaveSettings();
-		} } });
-	Rows.Add({ TEXT("OptHud"), [&](float RY) {
-		static const TCHAR* Names[3] = { TEXT("On"), TEXT("Off"), TEXT("Dynamic") };
-		if (const int32 D = OptionRow(TEXT("OptHud"), X, RY, W, RH, TEXT("HUD display"), Names[FMath::Clamp(GI->HudMode, 0, 2)]))
+			// Presets set every group below, but keep the chosen render resolution.
+			float N, Cur, Mn, Mx; GUS->GetResolutionScaleInformationEx(N, Cur, Mn, Mx);
+			GUS->SetOverallScalabilityLevel(V);
+			GUS->SetResolutionScaleValueEx(Cur);
+			Dirty();
+		},
+		TEXT("Sets everything below at once. Changing any one of them makes it Custom."));
+	QualityRow(TEXT("OptGI"), TEXT("Global illumination"), [GUS]() { return GUS->GetGlobalIlluminationQuality(); }, [GUS](int32 V) { GUS->SetGlobalIlluminationQuality(V); },
+		TEXT("Lumen bounce light. Low and Medium turn Lumen off: much faster, but flatter and darker indoors."));
+	Toggle(SecGraphics, TEXT("OptRT"), TEXT("Hardware ray tracing"), GI->bRayTracing, [Dirty]() { Dirty(); },
+		TEXT("Lumen uses the GPU's ray tracing cores. Off uses software Lumen and skips ray tracing work: often much faster."));
+	QualityRow(TEXT("OptRefl"), TEXT("Reflections"), [GUS]() { return GUS->GetReflectionQuality(); }, [GUS](int32 V) { GUS->SetReflectionQuality(V); },
+		TEXT("Water, crystal and floor reflections. Low and Medium use cheaper screen-space ones."));
+	Choice(SecGraphics, TEXT("OptShadowType"), TEXT("Shadow type"), { TEXT("Classic"), TEXT("Virtual") },
+		[GI]() { return GI->bVirtualShadows ? 1 : 0; }, [GI, Dirty](int32 V) { GI->bVirtualShadows = V == 1; Dirty(); },
+		TEXT("Virtual shadow maps are crisp and detailed. Classic shadows are softer and much cheaper."));
+	QualityRow(TEXT("OptShadow"), TEXT("Shadows"), [GUS]() { return GUS->GetShadowQuality(); }, [GUS](int32 V) { GUS->SetShadowQuality(V); },
+		TEXT("Virtual shadow map detail and how far shadows reach."));
+	QualityRow(TEXT("OptView"), TEXT("View distance"), [GUS]() { return GUS->GetViewDistanceQuality(); }, [GUS](int32 V) { GUS->SetViewDistanceQuality(V); },
+		TEXT("How far away things keep their detail."));
+	QualityRow(TEXT("OptFoliage"), TEXT("Foliage"), [GUS]() { return GUS->GetFoliageQuality(); }, [GUS](int32 V) { GUS->SetFoliageQuality(V); },
+		TEXT("How much grass and small plant detail is drawn."));
+	QualityRow(TEXT("OptTex"), TEXT("Textures"), [GUS]() { return GUS->GetTextureQuality(); }, [GUS](int32 V) { GUS->SetTextureQuality(V); },
+		TEXT("Texture sharpness. Lower it if your GPU has little video memory."));
+	QualityRow(TEXT("OptFx"), TEXT("Effects"), [GUS]() { return GUS->GetVisualEffectQuality(); }, [GUS](int32 V) { GUS->SetVisualEffectQuality(V); },
+		TEXT("Particles, sparkles and spell effects."));
+	QualityRow(TEXT("OptPost"), TEXT("Post-processing"), [GUS]() { return GUS->GetPostProcessingQuality(); }, [GUS](int32 V) { GUS->SetPostProcessingQuality(V); },
+		TEXT("Bloom, depth of field and light shafts quality."));
+	QualityRow(TEXT("OptAAQ"), TEXT("Anti-aliasing quality"), [GUS]() { return GUS->GetAntiAliasingQuality(); }, [GUS](int32 V) { GUS->SetAntiAliasingQuality(V); },
+		TEXT("How hard the anti-aliasing works to smooth edges."));
+	Choice(SecGraphics, TEXT("OptAA"), TEXT("Anti-aliasing method"), { TEXT("TSR"), TEXT("TAA"), TEXT("FXAA"), TEXT("Off") },
+		[GI]() { return FMath::Clamp(GI->AAMethod, 0, 3); }, [GI, Dirty](int32 V) { GI->AAMethod = V; Dirty(); },
+		TEXT("TSR is sharpest and upscales. FXAA is cheapest. Off shows jagged edges."));
+	Choice(SecGraphics, TEXT("OptVoxMat"), TEXT("Voxel material detail"), { TEXT("Low"), TEXT("Medium"), TEXT("High") },
+		[GI]() { return FMath::Clamp(GI->VoxelMaterialQuality, 0, 2); }, [GI, Dirty](int32 V) { GI->VoxelMaterialQuality = V; Dirty(); },
+		TEXT("Surface detail on the voxel world's blocks."));
+	Toggle(SecGraphics, TEXT("OptDOF"), TEXT("Depth of field"), GI->bDepthOfField, [Dirty]() { Dirty(); },
+		TEXT("Softly blurs what is far from the hero."));
+	Toggle(SecGraphics, TEXT("OptMBlur"), TEXT("Motion blur"), GI->bMotionBlur, [Dirty]() { Dirty(); },
+		TEXT("Blurs fast camera moves."));
+	Secs[SecGraphics].Add({ TEXT("OptUpscale"), [&](float RY) {
+		OptionRow(TEXT("OptUpscale"), RX, RY, RW, RH, TEXT("DLSS / FSR / Frame generation"), TEXT("Coming soon"));
+	}, TEXT("These arrive when their plugins support Unreal Engine 5.9.") });
+
+	// Audio
+	SliderRow(SecAudio, TEXT("OptMaster"), TEXT("Master volume"), GI->MasterVolume, [this, GI, Save]() { GI->ApplyAudio(HUD.Get()); Save(); }, TEXT("Everything at once."));
+	SliderRow(SecAudio, TEXT("OptMusic"), TEXT("Music volume"), GI->MusicVolume, [this, GI, Save]() { GI->ApplyAudio(HUD.Get()); Save(); }, TEXT("Changes apply right away and are remembered next time."));
+	SliderRow(SecAudio, TEXT("OptSound"), TEXT("Sound volume"), GI->SoundVolume, [this, GI, Save]() { GI->ApplyAudio(HUD.Get()); Save(); }, TEXT("Changes apply right away and are remembered next time."));
+	Toggle(SecAudio, TEXT("OptBgAudio"), TEXT("Sound in background"), GI->bBackgroundAudio, [GI, Save]() { GI->ApplyBackground(); Save(); },
+		TEXT("Music and sounds keep playing while another window is in front."));
+
+	// Controls
+	Choice(SecControls, TEXT("OptPrompts"), TEXT("Button prompts"), { TEXT("Xbox"), TEXT("PlayStation") },
+		[GI]() { return GI->PromptStyle == 1 ? 1 : 0; }, [GI, Save](int32 V) { GI->PromptStyle = V; GI->ApplyPromptStyle(); Save(); },
+		TEXT("Which controller's buttons the game shows: {A} {B} {X} {Y}"));
+	Toggle(SecControls, TEXT("OptRumble"), TEXT("Controller rumble"), GI->bRumble, [this, GI, Save]()
 		{
-			GI->HudMode = (GI->HudMode + D + 3) % 3; GI->SaveSettings();
-		} } });
-	Rows.Add({ TEXT("OptPrompts"), [&](float RY) {
-		if (OptionRow(TEXT("OptPrompts"), X, RY, W, RH, TEXT("Button prompts"), GI->PromptStyle == 1 ? TEXT("PlayStation") : TEXT("Xbox")) != 0)
-		{
-			GI->PromptStyle = 1 - GI->PromptStyle; GI->ApplyPromptStyle(); GI->SaveSettings();
-		} } });
-	Rows.Add({ TEXT("OptRumble"), [&](float RY) {
-		if (OptionRow(TEXT("OptRumble"), X, RY, W, RH, TEXT("Controller rumble"), GI->bRumble ? TEXT("On") : TEXT("Off")) != 0)
-		{
-			GI->bRumble = !GI->bRumble; GI->SaveSettings();
+			Save();
 			if (APlayerController* PC = HUD->GetOwningPlayerController())
 			{
 				PC->bForceFeedbackEnabled = GI->bRumble;
 				if (GI->bRumble) { PC->PlayDynamicForceFeedback(0.5f, 0.2f, true, true, true, true); } // a short buzz to feel it
 			}
-		} } });
-	Rows.Add({ TEXT("OptBgPad"), [&](float RY) {
-		if (OptionRow(TEXT("OptBgPad"), X, RY, W, RH, TEXT("Controller in background"), GI->bBackgroundPad ? TEXT("On") : TEXT("Off")) != 0)
+		}, TEXT("Controller vibration on hits, slams and roars."));
+	Toggle(SecControls, TEXT("OptBgPad"), TEXT("Controller in background"), GI->bBackgroundPad, [GI, Save]() { GI->ApplyBackground(); Save(); },
+		TEXT("A gamepad still plays the game while another window is in front."));
+
+	// Accessibility
+	Toggle(SecAccess, TEXT("OptOutline"), TEXT("Show hero behind objects"), GI->bHeroOutline, [GI, Save, Hero]() { Save(); if (ACMHero* Hr = Hero()) { Hr->ApplyHeroOutline(); } },
+		TEXT("A glowing outline of the hero when walls or trees hide him."));
+	Choice(SecAccess, TEXT("OptShake"), TEXT("Camera shake"), { TEXT("Full"), TEXT("Reduced"), TEXT("Off") },
+		[GI]() { return FMath::Clamp(GI->CameraShake, 0, 2); }, [GI, Save](int32 V) { GI->CameraShake = V; Save(); },
+		TEXT("Screen shake from slams, roars and big hits."));
+
+	// Tests (CMOptions <row>): open the submenu that holds the row.
+	if (!DevFocus.IsNone())
+	{
+		for (int32 K = 0; K < OptSectionCount; ++K)
 		{
-			GI->bBackgroundPad = !GI->bBackgroundPad; GI->ApplyBackground(); GI->SaveSettings();
-		} } });
-	Rows.Add({ TEXT("OptBgAudio"), [&](float RY) {
-		if (OptionRow(TEXT("OptBgAudio"), X, RY, W, RH, TEXT("Sound in background"), GI->bBackgroundAudio ? TEXT("On") : TEXT("Off")) != 0)
-		{
-			GI->bBackgroundAudio = !GI->bBackgroundAudio; GI->ApplyBackground(); GI->SaveSettings();
-		} } });
-	Rows.Add({ TEXT("OptMusic"), [&](float RY) {
-		const float Music = Slider(TEXT("OptMusic"), X, RY, W, RH, TEXT("Music volume"), GI->MusicVolume);
-		if (!FMath::IsNearlyEqual(Music, GI->MusicVolume)) { GI->MusicVolume = Music; GI->ApplyAudio(HUD.Get()); GI->SaveSettings(); } } });
-	Rows.Add({ TEXT("OptSound"), [&](float RY) {
-		const float Sound = Slider(TEXT("OptSound"), X, RY, W, RH, TEXT("Sound volume"), GI->SoundVolume);
-		if (!FMath::IsNearlyEqual(Sound, GI->SoundVolume)) { GI->SoundVolume = Sound; GI->ApplyAudio(HUD.Get()); GI->SaveSettings(); } } });
-	Rows.Add({ TEXT("OptWindow"), [&](float RY) {
-		static const EWindowMode::Type Modes[3] = { EWindowMode::Fullscreen, EWindowMode::Windowed, EWindowMode::WindowedFullscreen };
-		static const TCHAR* ModeNames[3] = { TEXT("Fullscreen"), TEXT("Windowed"), TEXT("Borderless") };
-		const EWindowMode::Type Mode = PendingWindowMode >= 0 ? (EWindowMode::Type)PendingWindowMode : GUS->GetFullscreenMode();
-		int32 MI = Mode == EWindowMode::Fullscreen ? 0 : Mode == EWindowMode::Windowed ? 1 : 2;
-		if (const int32 D = OptionRow(TEXT("OptWindow"), X, RY, W, RH, TEXT("Window mode"), ModeNames[MI]))
-		{
-			MI = (MI + D + 3) % 3; PendingWindowMode = (int32)Modes[MI]; QueueDisplayApply();
-		} } });
-	Rows.Add({ TEXT("OptRes"), [&](float RY) {
-		if (Resolutions.Num() == 0)
-		{
-			UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
-			Resolutions.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
-			for (int32 I = Resolutions.Num() - 1; I > 0; --I) { if (Resolutions[I] == Resolutions[I - 1]) { Resolutions.RemoveAt(I); } }
-			Resolutions.RemoveAll([](const FIntPoint& R) { return R.X < 1024 || R.Y < 600; });
+			const bool bHere = Secs[K].ContainsByPredicate([this](const FOptRow& R) { return R.Id == DevFocus; })
+				|| (K == SecControls && DevFocus == TEXT("OptControls")) || (K == SecSystem && DevFocus.ToString().StartsWith(TEXT("Sys")));
+			if (bHere && OptSection != K) { SetOptSection(K); }
 		}
-		const FIntPoint Res = PendingResolution.X > 0 ? PendingResolution : GUS->GetScreenResolution();
-		if (const int32 D = OptionRow(TEXT("OptRes"), X, RY, W, RH, TEXT("Resolution"), FString::Printf(TEXT("%d x %d"), Res.X, Res.Y)))
+	}
+
+	// Heading.
+	Kit->Text(FString(OptSectionNames[OptSection]).ToUpper(), RX, Y + 6.f * S, Kit->FontPx(3.5f), Fade(UCMUIKit::Accent));
+	const float CY = Y + 56.f * S, CH = H - 56.f * S;
+
+	if (OptSection == SecControls && bShowControls) { DrawControls(RX, CY, RW, CH); }
+	else if (OptSection == SecFiles)
+	{
+		// Centred in the panel (Matt): the three cards at their natural height.
+		const float CardH = FMath::Min(140.f * S, (CH - 40.f * S - 2.f * 18.f * S) / 3.f);
+		const float BlockH = 40.f * S + 3.f * CardH + 2.f * 18.f * S;
+		DrawFiles(RX, CY + FMath::Max(0.f, (CH - BlockH) * 0.5f), RW, BlockH, false);
+	}
+	else if (OptSection == SecSystem) { if (bShowCredits) { DrawCredits(RX, CY, RW, CH); } else { DrawSystem(RX, CY, RW, CH); } }
+	else
+	{
+		TArray<FOptRow>& Rows = Secs[OptSection];
+		const bool bCtlButton = OptSection == SecControls || OptSection == SecDisplay || OptSection == SecGraphics;
+		const float ViewH = CH - 50.f * S - (bCtlButton ? RH * 0.85f + 14.f * S : 0.f);
+		// Scroll whole rows so the focused one is in view.
+		const float Pitch = RH + RG;
+		const int32 Fit = FMath::Max(1, FMath::FloorToInt((ViewH + RG) / Pitch));
+		const int32 FocusRow = Rows.IndexOfByPredicate([this](const FOptRow& R) { return R.Id == Focus; });
+		if (FocusRow != INDEX_NONE)
 		{
-			if (Resolutions.Num())
+			if (FocusRow < OptFirstRow) { OptFirstRow = FocusRow; }
+			if (FocusRow >= OptFirstRow + Fit) { OptFirstRow = FocusRow - Fit + 1; }
+		}
+		OptFirstRow = FMath::Clamp(OptFirstRow, 0, FMath::Max(0, Rows.Num() - Fit));
+		// Matt: a list that fits is centred up and down in the panel (rows, hint and button together);
+		// one that scrolls stays at the top.
+		const float BlockH = Rows.Num() * Pitch + 50.f * S + (bCtlButton ? RH * 0.85f : 0.f);
+		const float Y0 = Rows.Num() <= Fit ? CY + FMath::Max(0.f, (CH - BlockH) * 0.5f) : CY;
+		for (int32 I = 0; I < Rows.Num(); ++I)
+		{
+			const float RY = Y0 + (I - OptFirstRow) * Pitch;
+			if (I >= OptFirstRow && I < OptFirstRow + Fit) { Rows[I].Draw(RY); }
+			else { Register(Rows[I].Id, RX, RY, RW, RH, true); } // out of view: still reachable by the pad and keys
+		}
+		// Little arrows at the right when there is more above or below.
+		{
+			FLinearColor More = UCMUIKit::Accent; More.A = 0.8f * Appear;
+			const float AX = RX + RW + 20.f * S;
+			if (OptFirstRow > 0) { Kit->Diamond(AX, Y0 + 10.f * S + FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+			if (OptFirstRow + Fit < Rows.Num()) { Kit->Diamond(AX, Y0 + FMath::Min(Fit, Rows.Num()) * Pitch - RG - 10.f * S - FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
+		}
+		float RY = Y0 + FMath::Min(Fit, Rows.Num()) * Pitch;
+		const FOptRow* FocusDef = Rows.FindByPredicate([this](const FOptRow& R) { return R.Id == Focus; });
+		const FString Hint = FocusDef ? FocusDef->Hint
+			: Focus == TEXT("OptControls") ? FString(TEXT("Every action's keys and buttons, and the controller picture."))
+			: Focus == TEXT("OptApply") || Focus == TEXT("OptRevert") ? FString(TEXT("Display and graphics changes take effect when you press Apply."))
+			: Focus.ToString().StartsWith(TEXT("OptSec")) ? FString(TEXT("Enter / (A) or Right to go in. Esc / (B) steps back."))
+			: OptSection == SecDisplay || OptSection == SecGraphics ? FString(TEXT("Changes here take effect when you press Apply."))
+			: FString(TEXT("Changes apply right away and are remembered next time."));
+		{
+			const float HW = Kit->TextWithButtons(Hint, 0, 0, Kit->FontPx(2.f), FLinearColor::White, false);
+			Kit->TextWithButtons(Hint, RX + FMath::Max(0.f, (RW - HW) * 0.5f), RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+		}
+		RY += 50.f * S;
+		if (OptSection == SecDisplay || OptSection == SecGraphics)
+		{
+			const float BW2 = FMath::Min(300.f * S, RW * 0.5f - 12.f * S), BG2 = 24.f * S;
+			const float BX0 = RX + (RW - 2.f * BW2 - BG2) * 0.5f;
+			if (Button(TEXT("OptApply"), BX0, RY, BW2, RH * 0.85f, TEXT("Apply"), bGfxDirty)) { ApplyGfx(); return; }
+			if (Button(TEXT("OptRevert"), BX0 + BW2 + BG2, RY, BW2, RH * 0.85f, TEXT("Revert"), bGfxDirty)) { DiscardGfx(); }
+		}
+		else if (bCtlButton)
+		{
+			const float BW2 = FMath::Min(420.f * S, RW);
+			if (Button(TEXT("OptControls"), RX + (RW - BW2) * 0.5f, RY, BW2, RH * 0.85f, TEXT("View Controls")))
 			{
-				int32 Idx = Resolutions.IndexOfByKey(Res);
-				Idx = Idx == INDEX_NONE ? 0 : (Idx + D + Resolutions.Num()) % Resolutions.Num();
-				PendingResolution = Resolutions[Idx]; QueueDisplayApply();
+				bShowControls = true;
+				Focus = TEXT("CtlBack");
+				return;
 			}
-		} } });
-	// Scroll whole rows so the focused one is in view.
-	const float Pitch = RH + RG;
-	const int32 Fit = FMath::Max(1, FMath::FloorToInt((ViewH + RG) / Pitch));
-	const int32 FocusRow = Rows.IndexOfByPredicate([this](const FOptRow& R) { return R.Id == Focus; });
-	if (FocusRow != INDEX_NONE)
-	{
-		if (FocusRow < OptFirstRow) { OptFirstRow = FocusRow; }
-		if (FocusRow >= OptFirstRow + Fit) { OptFirstRow = FocusRow - Fit + 1; }
+		}
 	}
-	OptFirstRow = FMath::Clamp(OptFirstRow, 0, FMath::Max(0, Rows.Num() - Fit));
-	for (int32 I = 0; I < Rows.Num(); ++I)
-	{
-		const float RY = Y + (I - OptFirstRow) * Pitch;
-		if (I >= OptFirstRow && I < OptFirstRow + Fit) { Rows[I].Draw(RY); }
-		else { Register(Rows[I].Id, X, RY, W, RH, true); } // out of view: still reachable by the pad and keys
-	}
-	// Little arrows at the right when there is more above or below.
-	{
-		FLinearColor More = UCMUIKit::Accent; More.A = 0.8f * Appear;
-		const float AX = X + W + 22.f * S;
-		if (OptFirstRow > 0) { Kit->Diamond(AX, Y + 10.f * S + FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
-		if (OptFirstRow + Fit < Rows.Num()) { Kit->Diamond(AX, Y + Fit * Pitch - RG - 10.f * S - FMath::Sin(Now * 4.f) * 2.f * S, 7.f * S, More); }
-	}
-	float RY = Y + Fit * Pitch;
-	const TCHAR* Hint = Focus == TEXT("OptBgPad") ? TEXT("A gamepad still plays the game while another window is in front.")
-		: Focus == TEXT("OptLockOn") ? (GI->LockOnMode == 2 ? TEXT("Shots lock on only while you hold {LB} or Left Alt.") : GI->LockOnMode == 1 ? TEXT("Arrows and fire aim at the nearest enemy ahead.") : TEXT("Arrows and fire fly straight where he faces."))
-		: Focus == TEXT("OptHud") ? (GI->HudMode == 2 ? TEXT("The HUD fades away when nothing is happening and comes back when it matters.") : GI->HudMode == 1 ? TEXT("No HUD in play. Prompts, messages and menus still show.") : TEXT("The HUD is always on screen."))
-		: Focus == TEXT("OptPrompts") ? TEXT("Which controller's buttons the game shows: {A} {B} {X} {Y}")
-		: Focus == TEXT("OptRumble") ? TEXT("Controller vibration on hits, slams and roars.")
-		: Focus == TEXT("OptBgAudio") ? TEXT("Music and sounds keep playing while another window is in front.")
-		: TEXT("Changes apply right away and are remembered next time.");
-	{
-		const float HW = Kit->TextWithButtons(Hint, 0, 0, Kit->FontPx(2.f), FLinearColor::White, false);
-		Kit->TextWithButtons(Hint, X + (W - HW) * 0.5f, RY + 10.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
-	}
-	RY += 50.f * S;
-	const float BW2 = 400.f * S, BG2 = 24.f * S;
+	if (bJumpIn && Items.Num() > PanelStart) { Focus = Items[PanelStart].Id; }
+	if (Popup.bOpen) { DrawPopup(); }
+}
+
+void UCMMenu::DrawSystem(float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
 	const bool bPause = Screen == ECMScreen::Pause;
-	const float BX0 = bPause ? X + W * 0.5f - BW2 - BG2 * 0.5f : X + W * 0.5f - BW2 * 0.5f;
-	if (Button(TEXT("OptControls"), BX0, RY, BW2, RH * 0.85f, TEXT("Controls")))
+	const float BW = FMath::Min(520.f * S, W), BH = 64.f * S, Gap = 16.f * S;
+	const float BX = X + (W - BW) * 0.5f;
+	const int32 NB = bPause ? 4 : 3;
+	const float BlockH = NB * BH + (NB - 1) * Gap + Gap * 2.f + 24.f * S;
+	float BY = Y + FMath::Max(10.f * S, (H - BlockH) * 0.5f); // centred in the panel
+	if (bPause)
 	{
-		bShowControls = true;
-		Focus = TEXT("CtlBack");
+		if (Button(TEXT("SysReturn"), BX, BY, BW, BH, TEXT("Return to Title"))) { ReturnToTitle(); return; }
+		BY += BH + Gap;
+	}
+	if (Button(TEXT("SysQuit"), BX, BY, BW, BH, TEXT("Quit Game")))
+	{
+		TWeakObjectPtr<ACMHUD> WeakHUD = HUD;
+		Ask(bPause ? TEXT("Quit the game? Unsaved progress since your last crystal save will be lost.") : TEXT("Quit the game?"), [WeakHUD](bool bYes)
+		{
+			if (bYes && WeakHUD.IsValid()) { UKismetSystemLibrary::QuitGame(WeakHUD.Get(), WeakHUD->GetOwningPlayerController(), EQuitPreference::Quit, false); }
+		});
 		return;
 	}
-	if (bPause && Button(TEXT("OptReturnTitle"), BX0 + BW2 + BG2, RY, BW2, RH * 0.85f, TEXT("Return to Title"))) { ReturnToTitle(); }
+	BY += BH + Gap;
+	if (Button(TEXT("SysUpdate"), BX, BY, BW, BH, TEXT("Check for Updates"))) { StartUpdateCheck(); return; }
+	BY += BH + Gap;
+	if (Button(TEXT("SysCredits"), BX, BY, BW, BH, TEXT("About / Credits")))
+	{
+		bShowCredits = true;
+		Focus = TEXT("CredBack");
+		return;
+	}
+	BY += BH + Gap * 2.f;
+	const FString Version = FString(TEXT("Crystal Memoria v")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion;
+	Kit->TextCentered(Version, X + W * 0.5f, BY, Kit->FontPx(2.f), Fade(UCMUIKit::TextDim));
+}
+
+void UCMMenu::DrawCredits(float X, float Y, float W, float H)
+{
+	const float S = Kit->Scale();
+	const float Small = Kit->FontPx(2.f), Mid = Kit->FontPx(3.f);
+	const float CX = X + W * 0.5f;
+	// Centred in the panel: measure the whole page first.
+	const int32 NL = (int32)UE_ARRAY_COUNT(CreditLinks);
+	const float LinkBH = 56.f * S, LinkG = 14.f * S;
+	const float LogoH = 170.f * S;
+	const float PageH = 6.f * S + (Logo ? LogoH + 8.f * S : 48.f * S) + 44.f * S + 40.f * S + (FCString::Strlen(CreditsEmail) > 0 ? 34.f * S : 0.f) + 30.f * S + 46.f * S
+		+ ((NL + 1) / 2) * (LinkBH + LinkG) + 20.f * S + LinkBH;
+	float TY = Y + FMath::Max(0.f, (H - PageH) * 0.5f) + 6.f * S;
+	if (Logo)
+	{
+		// Matt's painted logo (/Game/UI/T_Logo); the name in pixel letters when it isn't imported.
+		const float LW = LogoH * Logo->GetSizeX() / FMath::Max(1, Logo->GetSizeY());
+		MenuDrawTexture(Kit->GetCanvas(), Logo, CX - LW * 0.5f, TY, LW, LogoH, FLinearColor(1.f, 1.f, 1.f, Appear), FVector2D(0, 0), FVector2D(1, 1), SE_BLEND_Translucent);
+		TY += LogoH + 8.f * S;
+	}
+	else
+	{
+		Kit->TextCentered(TEXT("CRYSTAL MEMORIA"), CX, TY, Kit->FontPx(4.f), Fade(FLinearColor(0.88f, 0.98f, 1.f, 1.f)));
+		TY += 48.f * S;
+	}
+	Kit->TextCentered(FString(TEXT("Version ")) + GetDefault<UGeneralProjectSettings>()->ProjectVersion, CX, TY, Small, Fade(UCMUIKit::TextDim));
+	TY += 44.f * S;
+	Kit->TextCentered(CreditsAuthor, CX, TY, Mid, Fade(UCMUIKit::TextColor));
+	TY += 40.f * S;
+	if (FCString::Strlen(CreditsEmail) > 0)
+	{
+		Kit->TextCentered(CreditsEmail, CX, TY, Small, Fade(UCMUIKit::TextDim));
+		TY += 34.f * S;
+	}
+	Kit->TextCentered(TEXT("Made with Claude, Anthropic's AI"), CX, TY, Small, Fade(UCMUIKit::TextDim));
+	TY += 30.f * S;
+	Kit->TextCentered(TEXT("Powered by Unreal Engine 5.9"), CX, TY, Small, Fade(UCMUIKit::TextDim));
+	TY += 46.f * S;
+	// Links: two columns of buttons; ones without a page yet are greyed.
+	const int32 N = (int32)UE_ARRAY_COUNT(CreditLinks);
+	const float BW = FMath::Min(380.f * S, (W - 24.f * S) * 0.5f), BH = 56.f * S, G = 14.f * S;
+	for (int32 I = 0; I < N; ++I)
+	{
+		const FCreditLink& L = CreditLinks[I];
+		const bool bLive = FCString::Strlen(L.Url) > 0;
+		const float BX = CX + (I % 2 == 0 ? -BW - G * 0.5f : G * 0.5f);
+		const float BY = TY + (I / 2) * (BH + G);
+		if (Button(L.Id, BX, BY, BW, BH, bLive ? FString(L.Label) : FString(L.Label) + TEXT(" (soon)"), bLive))
+		{
+			FPlatformProcess::LaunchURL(L.Url, nullptr, nullptr);
+		}
+	}
+	const float BackY = FMath::Min(Y + H - BH, TY + ((N + 1) / 2) * (BH + G) + 20.f * S);
+	if (Button(TEXT("CredBack"), CX - 150.f * S, BackY, 300.f * S, BH, TEXT("Back")))
+	{
+		bShowCredits = false;
+		Focus = TEXT("SysCredits");
+	}
+}
+
+void UCMMenu::DrawFps()
+{
+	const float D = FMath::Max((float)FApp::GetDeltaTime(), 0.0001f);
+	FpsSmooth = FpsSmooth <= 0.f ? 1.f / D : FMath::Lerp(FpsSmooth, 1.f / D, 0.05f);
+	const float S = Kit->Scale();
+	const FString T = FString::Printf(TEXT("%d FPS  %.1f ms"), FMath::RoundToInt(FpsSmooth), 1000.f / FMath::Max(FpsSmooth, 1.f));
+	const FLinearColor C = FpsSmooth >= 55.f ? FLinearColor(0.6f, 1.f, 0.7f) : FpsSmooth >= 30.f ? FLinearColor(1.f, 0.9f, 0.5f) : FLinearColor(1.f, 0.5f, 0.45f);
+	Kit->TextRight(T, Kit->GetCanvas()->ClipX - 20.f * S, 14.f * S, Kit->FontPx(2.f), C);
 }
 
 void UCMMenu::DrawControls(float X, float Y, float W, float H)
@@ -2507,14 +3084,20 @@ void UCMMenu::DrawConfirm()
 	UCanvas* C = Kit->GetCanvas();
 	const float S = Kit->Scale();
 	Kit->Rect(0, 0, C->ClipX, C->ClipY, FLinearColor(0.01f, 0.03f, 0.06f, 0.55f));
-	const float PW = 780.f * S, PH = 300.f * S;
+	const float PW = 920.f * S, PH = 300.f * S;
 	const float PX = (C->ClipX - PW) * 0.5f, PY = (C->ClipY - PH) * 0.5f;
 	// A solid backing so the cards behind do not show through the glass.
 	Kit->RoundRect(PX, PY, PW, PH, 14.f * S, FLinearColor(0.04f, 0.09f, 0.15f, 0.92f), FLinearColor(0.02f, 0.05f, 0.09f, 0.95f));
 	Kit->Glass(PX, PY, PW, PH, 1.f, 0.2f);
 	const float Px3 = Kit->FontPx(3.f);
 	float TY = PY + 40.f * S;
-	for (const FString& L : Kit->Wrap(Confirm.Text, Px3, PW - 80.f * S))
+	FString Shown = Confirm.Text;
+	if (Confirm.Deadline >= 0.f)
+	{
+		const int32 Left = FMath::Max(0, FMath::CeilToInt(Confirm.Deadline - Now));
+		Shown += FString::Printf(TEXT(" Going back in %d s."), Left);
+	}
+	for (const FString& L : Kit->Wrap(Shown, Px3, PW - 80.f * S))
 	{
 		Kit->TextCentered(L, PX + PW * 0.5f, TY, Px3, UCMUIKit::TextColor);
 		TY += 40.f * S;
@@ -2523,8 +3106,9 @@ void UCMMenu::DrawConfirm()
 	const float SaveAppear = Appear;
 	Appear = 1.f;
 	bool bResult = false, bDone = false;
-	if (Button(TEXT("ConfirmYes"), PX + PW * 0.5f - BW - 20.f * S, BY, BW, BH, TEXT("Yes"))) { bResult = true; bDone = true; }
-	if (Button(TEXT("ConfirmNo"), PX + PW * 0.5f + 20.f * S, BY, BW, BH, TEXT("No"))) { bDone = true; }
+	if (Button(TEXT("ConfirmYes"), PX + PW * 0.5f - BW - 20.f * S, BY, BW, BH, Confirm.YesLabel.IsEmpty() ? FString(TEXT("Yes")) : Confirm.YesLabel)) { bResult = true; bDone = true; }
+	if (Button(TEXT("ConfirmNo"), PX + PW * 0.5f + 20.f * S, BY, BW, BH, Confirm.NoLabel.IsEmpty() ? FString(TEXT("No")) : Confirm.NoLabel)) { bDone = true; }
+	if (!bDone && Confirm.Deadline >= 0.f && Now >= Confirm.Deadline) { bDone = true; } // timed out: No
 	Appear = SaveAppear;
 	if (bDone)
 	{
