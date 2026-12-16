@@ -589,9 +589,58 @@
     return safe;
   }
 
+  // Keyframe channels, as the Animation Studio exports them (cm-anim v1; same maths as its anim-core.js).
+  function ease(name, u) {
+    switch (name) {
+      case 'linear': return u;
+      case 'smooth': return u * u * (3 - 2 * u);
+      case 'in': return u * u;
+      case 'out': return 1 - (1 - u) * (1 - u);
+      case 'back': { const c1 = 1.70158, c3 = c1 + 1, v = u - 1; return 1 + c3 * v * v * v + c1 * v * v; }
+      case 'step': return 0;
+      default: return u;
+    }
+  }
+  // keys: [[t, v, ease?], ...] sorted by t. Returns the channel value at time t (already wrapped for loops).
+  function evalKeys(keys, t, dur, loop) {
+    const n = keys.length;
+    if (!n) return 0;
+    if (n === 1) return +keys[0][1];
+    const T = i => +keys[i][0], Vv = i => +keys[i][1];
+    let i = -1;
+    for (let k = 0; k < n; k++) if (T(k) <= t) i = k;
+    let a, b, ta, tb, ia, ib;
+    if (i === -1) {
+      if (!loop) return Vv(0);
+      ia = n - 1; ib = 0; ta = T(n - 1) - dur; tb = T(0);
+    } else if (i === n - 1) {
+      if (!loop) return Vv(n - 1);
+      ia = n - 1; ib = 0; ta = T(n - 1); tb = T(0) + dur;
+    } else { ia = i; ib = i + 1; ta = T(ia); tb = T(ib); }
+    a = Vv(ia); b = Vv(ib);
+    const span = tb - ta;
+    if (span <= 1e-6) return b;
+    const u = Math.max(0, Math.min(1, (t - ta) / span));
+    const e = keys[ia][2] || 'auto';
+    if (e !== 'auto') return a + (b - a) * ease(e, u);
+    // Catmull-Rom tangents (time-aware), wrapping for loops, one-sided at the ends otherwise.
+    const tan = k => {
+      let pk, nk, tp, tn;
+      // A looping clip often repeats its first key at t = duration; skip that twin when wrapping.
+      const dup = loop && n >= 3 && T(n - 1) >= dur - 1e-4 && T(0) <= 1e-4;
+      if (k > 0) { pk = k - 1; tp = T(pk); } else if (loop) { pk = dup ? n - 2 : n - 1; tp = T(pk) - dur; } else { pk = k; tp = T(k); }
+      if (k < n - 1) { nk = k + 1; tn = T(nk); } else if (loop) { nk = dup ? 1 : 0; tn = T(nk) + dur; } else { nk = k; tn = T(k); }
+      if (tn - tp <= 1e-6) return 0;
+      return (Vv(nk) - Vv(pk)) / (tn - tp);
+    };
+    const m0 = tan(ia) * span, m1 = tan(ib) * span;
+    const u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * b + (u3 - u2) * m1;
+  }
   // Pose of every part (and _root) at time t of a clip: {pitch,yaw,roll,x,y,z,sx,sy,sz,show}.
+  // clipName is one of the model's clips, or a clip object (e.g. a Studio .cmanim.json).
   function pose(m, clipName, t) {
-    const a = clipName && m.animations[clipName];
+    const a = clipName && (typeof clipName === 'object' ? clipName : m.animations[clipName]);
     const out = {};
     const names = ['_root'].concat(m.parts.map(p => p.name));
     const dur = a ? Math.max(0.01, a.duration || 1) : 1;
@@ -602,7 +651,8 @@
       const base = p ? p.scale : [1, 1, 1];
       const r = { pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0, sx: base[0], sy: base[1], sz: base[2], show: p && p.hidden ? 0 : 1 };
       const tr = a && a.tracks[n];
-      if (tr) for (const [c, f] of Object.entries(tr)) { try { r[c] = compile(String(f))(s); } catch (e) { /* bad formula: keep rest */ } }
+      if (tr) for (const [c, f] of Object.entries(tr)) { if (!(c in r)) continue; try { r[c] = Array.isArray(f) ? evalKeys(f, tt, dur, a.loop !== false) : typeof f === 'number' ? f : compile(String(f))(s); } catch (e) { /* bad formula: keep rest */ } }
+      if (tr && tr.show !== undefined) r.show = r.show > 0.5 ? 1 : 0;
       out[n] = r;
     }
     return out;
