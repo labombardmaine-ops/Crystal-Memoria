@@ -26,7 +26,7 @@ enum class ECMScreen : uint8 { None, Title, TitleLoad, TitleOptions, Pause, Save
  * between those rectangles and activate them.
  *
  * Screens: the title screen (New Game, Continue, Load, Options, Quit), the pause menu (tabs
- * Equipment, Map, Files, Options), the crystal's save-file picker, confirm boxes and the
+ * Equipment, Items, Map, Options; Options has submenus down the left, Save/Load among them), the crystal's save-file picker, confirm boxes and the
  * NPC dialogue box. The game behind full menus is blurred (and paused, except on the title).
  */
 UCLASS()
@@ -82,7 +82,12 @@ public:
 	bool IsTransitioning() const { return TransOut >= 0.f || TransIn >= 0.f; }
 	static constexpr float TransTime = 0.6f;
 
-	enum ETab { TabEquipment, TabItems, TabMap, TabFiles, TabOptions, TabCount };
+	enum ETab { TabEquipment, TabItems, TabMap, TabOptions, TabCount };
+	/** v0.8.0 (Matt): the Options submenus, in the order they are listed down the left. */
+	enum EOptSection { SecGame, SecDisplay, SecGraphics, SecAudio, SecControls, SecAccess, SecFiles, SecSystem, OptSectionCount };
+	int32 DevGetOptSection() const { return OptSection; }
+	/** Options is showing (on the title screen, or the pause menu's Options tab). */
+	bool IsOptionsOpen() const { return Screen == ECMScreen::TitleOptions || (Screen == ECMScreen::Pause && Tab == TabOptions); }
 
 private:
 	enum class EAction : uint8 { None, Up, Down, Left, Right, Confirm, Back, PrevTab, NextTab, Menu, MapKey };
@@ -152,6 +157,20 @@ private:
 	void DrawMap(float X, float Y, float W, float H);
 	void DrawFiles(float X, float Y, float W, float H, bool bSave);
 	void DrawOptions(float X, float Y, float W, float H);
+	/** The open Options submenu (EOptSection). */
+	int32 OptSection = 0;
+	void SetOptSection(int32 Section);
+	/** System > About / Credits is showing in the Options panel. */
+	bool bShowCredits = false;
+	void DrawSystem(float X, float Y, float W, float H);
+	void DrawCredits(float X, float Y, float W, float H);
+	/** Starts Check for Updates and shows its panel (title screen corner button, or Options > System). */
+	void StartUpdateCheck();
+	bool IsUpdateOpen() const { return UpdateView != EUpdateView::None && (Screen == ECMScreen::Title || IsOptionsOpen()); }
+	FName UpdateReturnFocus() const { return Screen == ECMScreen::Title ? FName(TEXT("TUpdate")) : FName(TEXT("SysUpdate")); }
+	/** The FPS counter (Options > Display), drawn over everything. */
+	void DrawFps();
+	float FpsSmooth = 0.f;
 	/** The full list of keyboard / mouse and gamepad bindings (Options > Controls). */
 	void DrawControls(float X, float Y, float W, float H);
 	bool bShowControls = false;
@@ -214,6 +233,8 @@ private:
 
 	TArray<FItem> Items, LastItems;
 	FName Focus, Activated, Hovered, Dragging, DefaultFocus;
+	FName RestoreFocus;
+	float RestoreFocusTime = 0.f;
 	int32 Adjust = 0;
 	bool bBlockWidgets = false;
 	TMap<FName, float> FocusAnims;
@@ -241,5 +262,7 @@ private:
 	int32 PendingWindowMode = -1;
 	FIntPoint PendingResolution = FIntPoint(0, 0);
 	bool bDisplayApplyQueued = false;
+	/** Scalability, VSync, frame cap or resolution scale changed: applied and saved on the next tick. */
+	bool bGraphicsPending = false;
 	void QueueDisplayApply();
 };

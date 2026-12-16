@@ -201,6 +201,9 @@ void ACMHero::ApplyDepthOfField()
 	const bool bOn = !GI || GI->bDepthOfField;
 	// A focal distance of 0 turns depth of field off.
 	Camera->PostProcessSettings.DepthOfFieldFocalDistance = bOn ? CameraArm->TargetArmLength : 0.f;
+	// v0.8.0: Options > Graphics > Motion blur (off by default; the project's default amount is 0).
+	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+	Camera->PostProcessSettings.MotionBlurAmount = GI && GI->bMotionBlur ? 0.5f : 0.f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2379,7 +2382,8 @@ void ACMHero::Tick(float DeltaSeconds)
 	if (ShakeTime > 0.f)
 	{
 		ShakeTime = FMath::Max(0.f, ShakeTime - FApp::GetDeltaTime());
-		const float A = ShakeStrength * 35.f * (ShakeTime / ShakeDuration);
+		const UCMGameInstance* ShakeGI = GetGameInstance<UCMGameInstance>();
+		const float A = ShakeStrength * 35.f * (ShakeTime / ShakeDuration) * (ShakeGI ? ShakeGI->CameraShakeScale() : 1.f); // Options > Accessibility
 		CameraArm->SocketOffset = FVector(0, FMath::FRandRange(-A, A), FMath::FRandRange(-A, A));
 		if (ShakeTime <= 0.f) { CameraArm->SocketOffset = FVector::ZeroVector; ShakeStrength = 0.f; }
 	}
