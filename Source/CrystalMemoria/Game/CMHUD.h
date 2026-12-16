@@ -62,6 +62,11 @@ private:
 	void DrawOutline(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness);
 	void DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 32);
 	void DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments = 48);
+	/** HUD glass redesign: the Options menu's frosted glass on any convex shape, and its parts. */
+	void DrawGlassPoly(const TArray<FVector2D>& Pts, float UI, float Alpha = 1.f, float Highlight = 0.f, bool bEdge = true);
+	void DrawGlassEdge(const TArray<FVector2D>& Pts, float UI, float Alpha = 1.f, float Highlight = 0.f);
+	void DrawGradPoly(const TArray<FVector2D>& Pts, const FLinearColor& Top, const FLinearColor& Bottom);
+	void DrawBand(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness);
 	void DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray);
 	void DrawPanel(float X, float Y, float W, float H);
 	void DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull);
@@ -88,7 +93,8 @@ private:
 	float VialSlosh[3] = { 0.f, 0.f, 0.f };
 	/** The D-pad under the action wheel, with the items put on its four directions. */
 	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
-	void DrawClock(float UI);
+	/** The time of day on a small glass tab with its top-left at X, Y; returns its height. */
+	float DrawClock(float X, float Y, float UI);
 	/** v0.8.0: the area intro's big title (ACMCinematic). */
 	void DrawCineTitle(class UCMUIKit* Kit, float UI);
 	/** v0.8.0 targeting: a ground ring under the locked enemy, and stagger arcs over big ones. */

@@ -2312,6 +2312,9 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 	Choice(SecGame, TEXT("OptHud"), TEXT("HUD display"), { TEXT("On"), TEXT("Off"), TEXT("Dynamic") },
 		[GI]() { return FMath::Clamp(GI->HudMode, 0, 2); }, [GI, Save](int32 V) { GI->HudMode = V; Save(); },
 		GI->HudMode == 2 ? TEXT("The HUD fades away when nothing is happening and comes back when it matters.") : GI->HudMode == 1 ? TEXT("No HUD in play. Prompts, messages and menus still show.") : TEXT("The HUD is always on screen."));
+	Choice(SecGame, TEXT("OptMinimap"), TEXT("Minimap"), { TEXT("Small"), TEXT("Large"), TEXT("Off") },
+		[GI]() { return FMath::Clamp(GI->MinimapSize, 0, 2); }, [GI, Save](int32 V) { GI->MinimapSize = V; Save(); },
+		GI->MinimapSize == 2 ? TEXT("No minimap on the HUD.") : GI->MinimapSize == 0 ? TEXT("A smaller minimap in the corner.") : TEXT("The full-size minimap in the corner."));
 	Choice(SecGame, TEXT("OptTextSpeed"), TEXT("Text speed"), { TEXT("Slow"), TEXT("Normal"), TEXT("Fast"), TEXT("Instant") },
 		[GI]() { return FMath::Clamp(GI->TextSpeed, 0, 3); }, [GI, Save](int32 V) { GI->TextSpeed = V; GI->ApplyGraphics(); Save(); },
 		TEXT("How fast dialogue letters appear."));

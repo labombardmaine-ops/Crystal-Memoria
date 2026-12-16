@@ -147,6 +147,7 @@ void UCMGameInstance::LoadSettings()
 		PromptStyle = FMath::Clamp(S->PromptStyle, 0, 1);
 		bRumble = S->bRumble;
 		HudMode = FMath::Clamp(S->HudMode, 0, 2);
+		MinimapSize = FMath::Clamp(S->MinimapSize, 0, 2);
 		bBackgroundPad = S->bBackgroundPad;
 		bBackgroundAudio = S->bBackgroundAudio;
 		MusicVolume = S->MusicVolume;
@@ -174,6 +175,7 @@ void UCMGameInstance::SaveSettings()
 	S->PromptStyle = PromptStyle;
 	S->bRumble = bRumble;
 	S->HudMode = HudMode;
+	S->MinimapSize = MinimapSize;
 	S->bBackgroundPad = bBackgroundPad;
 	S->bBackgroundAudio = bBackgroundAudio;
 	S->MusicVolume = MusicVolume;

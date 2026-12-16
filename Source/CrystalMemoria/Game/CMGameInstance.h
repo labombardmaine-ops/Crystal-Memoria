@@ -92,6 +92,8 @@ public:
 	UPROPERTY(SaveGame) bool bRumble = true;
 	/** v0.7.8: HUD display, 0 on, 1 off, 2 dynamic (fades when nothing is happening). */
 	UPROPERTY(SaveGame) int32 HudMode = 0;
+	/** HUD glass redesign: the minimap, 0 small, 1 large (the default), 2 off. */
+	UPROPERTY(SaveGame) int32 MinimapSize = 1;
 	/** v0.8.0: a gamepad still plays the game while another window has focus (off by default). */
 	UPROPERTY(SaveGame) bool bBackgroundPad = false;
 	/** v0.8.0: music and sounds keep playing while another window has focus (off by default). */
@@ -199,6 +201,8 @@ public:
 	int32 PromptStyle = 0;
 	bool bRumble = true;
 	int32 HudMode = 0;
+	/** The minimap: 0 small, 1 large, 2 off. */
+	int32 MinimapSize = 1;
 	/** Puts the button prompt style into effect everywhere (the UI kit draws every prompt). */
 	void ApplyPromptStyle();
 	bool bBackgroundPad = false;

@@ -1976,6 +1976,23 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(1.6f));
 		T->Steps.Add([this, T, HudOf](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 0 && !Hd->IsCoinHopping(), FString::Printf(TEXT("coin pickup: it settles and fades, and spending shows nothing (+%d, hop %d)"), Hd ? Hd->GetCoinPopAmount() : -1, Hd && Hd->IsCoinHopping() ? 1 : 0)); Gold -= 1; return true; });
 		T->Steps.Add(Wait(0.3f));
+		// HUD glass redesign: Options > Game > Minimap (Small / Large / Off), saved with the settings.
+		TSharedRef<int32> MapWas = MakeShared<int32>(GI->MinimapSize);
+		T->Steps.Add([GI, Shot15](float) { GI->MinimapSize = 1; Shot15(TEXT("hud_glass_large")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([GI](float) { GI->MinimapSize = 0; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot15](float) { Shot15(TEXT("hud_minimap_small")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([GI](float) { GI->MinimapSize = 2; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, Shot15, MapWas](float) {
+			Shot15(TEXT("hud_minimap_off"));
+			GI->SaveSettings(); GI->MinimapSize = 1; GI->LoadSettings();
+			T->Check(GI->MinimapSize == 2, FString::Printf(TEXT("minimap Off is saved in the settings (%d)"), GI->MinimapSize));
+			GI->MinimapSize = *MapWas; GI->SaveSettings();
+			return true; });
+		T->Steps.Add(Wait(0.3f));
 		// All four are saved.
 		T->Steps.Add([T, GI](float) {
 			GI->LockOnMode = 2; GI->HudMode = 1; GI->PromptStyle = 1; GI->bRumble = false; GI->SaveSettings();
