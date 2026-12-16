@@ -38,7 +38,7 @@ void UCMGameInstance::ResetJourney()
 	CameFromArea = NAME_None;
 	CrystalArea.Reset();
 	CrystalRespawn = FVector::ZeroVector;
-	RevealedRegions = { TEXT("Tidewell"), TEXT("Meadow") };
+	RevealedRegions = { TEXT("Tidewell") }; // v0.8.0: the Meadow is drawn on the map from the start (World.txt), but its first visit still plays the area intro
 	DefeatedBosses.Reset();
 	OpenedChests.Reset();
 	PlayTime = 0.f;
