@@ -10,8 +10,5 @@ Tidewell   18   29  1   Tidewell
 Meadow     118  50  1   Brackenfold Meadow
 [carve]
 # v0.7.9, the open world: ways opened between regions. x0 y0 x1 y1 terrain height (world tiles,
-# inclusive). Here: the East Gate tunnel runs on through the town's rock, a path crosses the strip
-# outside the wall, and Brackenfold's tunnel runs on west to meet it.
-97   89  99   91  N  0
-100  89  108  91  D  0
-109  89  118  91  N  0
+# inclusive). v0.8.0: none needed any more. The East Gate is an open, guarded stone gate and the
+# way to Brackenfold Meadow goes over a small hill between tree lines (drawn in both region maps).
