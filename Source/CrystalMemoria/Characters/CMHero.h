@@ -417,7 +417,6 @@ private:
 	/** Turns screen-relative stick input into a world direction for the current camera yaw. */
 	FVector CameraRelative(float Right, float Up) const;
 	void OnInteract(const FInputActionValue& V);
-	bool IsInDialogue() const;
 	AActor* FindInteractTarget() const;
 
 	void StartSwing();
@@ -657,6 +656,7 @@ public:
 	/** Seconds in the sleeping loop (0 when awake or dozing off). */
 	float AsleepFor() const { return SleepStage == 2 ? SleepingTime : 0.f; }
 	float SleepingTime = 0.f;
+	bool IsInDialogue() const; // public for the puppy (v0.8.0 swims)
 	int32 SleepStageForTest() const { return SleepStage; }
 	/** Pets the puppy: with the PetaDog clip he kneels to it at the clip's reach; false when there is no clip. */
 	bool PetWithClip(class ACMPuppy* Pup);
