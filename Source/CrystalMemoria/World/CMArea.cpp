@@ -17,6 +17,7 @@ static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEX
 #include "Characters/CMNPC.h"
 #include "World/CMDayNight.h"
 #include "World/CMMemoryCrystal.h"
+#include "World/CMRest.h"
 #include "World/CMChest.h"
 #include "World/CMProps.h"
 #include "World/CMShardCluster.h"
@@ -3821,23 +3822,55 @@ FIntPoint ACMArea::WorldToTile(const FVector& World) const
 	return FIntPoint(FMath::FloorToInt(L.X / TileSize), FMath::FloorToInt(L.Y / TileSize));
 }
 
+bool ACMArea::GetHeroBed(FVector& OutCenter, FVector& OutWake, float& OutWakeYaw) const
+{
+	const FHouse* Hs = Houses.FindByPredicate([](const FHouse& H) { return H.Interior == InteriorHero; });
+	if (!Hs) return false;
+	// Matches DecorateInteriorPieces: a bed 7 x 13 voxels, its head against the north wall, in the
+	// west corner (the east one when the layout is mirrored).
+	const int32 IX0 = Hs->Min.X * TileVoxels + 2, IX1 = (Hs->Max.X + 1) * TileVoxels - 3, IY0 = Hs->Min.Y * TileVoxels + 2;
+	const bool bMirror = HouseMirror(*Hs);
+	const int32 BedX = bMirror ? IX1 - 6 : IX0;
+	const float FloorZ = (Hs->GroundZ + 1 - BaseZ) * VoxelSize;
+	OutCenter = GetActorLocation() + FVector((BedX + 3.5f) * VoxelSize, (IY0 + 6.5f) * VoxelSize, FloorZ + 3.5f * VoxelSize);
+	// He wakes standing on the open side of the bed, by its middle, facing into the room.
+	const float WakeVX = bMirror ? BedX - 4.f : BedX + 11.f;
+	OutWake = GetActorLocation() + FVector(WakeVX * VoxelSize, (IY0 + 8.f) * VoxelSize, FloorZ + 100.f);
+	OutWakeYaw = bMirror ? 180.f : 0.f;
+	return true;
+}
+
+TArray<FVector> ACMArea::GetRestSpots() const
+{
+	TArray<FVector> Spots;
+	for (int32 Y = 0; Y < Map.Height; ++Y)
+		for (int32 X = 0; X < Map.Width; ++X)
+		{
+			// Matches ACMMemoryCrystal::GetRespawnLocation for a crystal spawned on this tile.
+			if (Map.TerrainAt(X, Y) == 'Y') { Spots.Add(TileToWorld(FIntPoint(X, Y)) + ACMMemoryCrystal::RespawnOffset(false)); }
+		}
+	for (const FCMSpawnEntry& E : Map.Spawns)
+	{
+		if (E.Type == TEXT("Waystation")) { Spots.Add(TileToWorld(E.Tile) + ACMMemoryCrystal::RespawnOffset(true)); }
+	}
+	FVector Bed, Wake; float Yaw;
+	if (GetHeroBed(Bed, Wake, Yaw)) { Spots.Add(Wake); }
+	return Spots;
+}
+
 FVector ACMArea::SnapToCrystal(const FVector& Respawn) const
 {
 	FVector Best = Respawn;
 	float BestD = TNumericLimits<float>::Max();
-	for (int32 Y = 0; Y < Map.Height; ++Y)
-		for (int32 X = 0; X < Map.Width; ++X)
-		{
-			if (Map.TerrainAt(X, Y) != 'Y') continue;
-			// Matches ACMMemoryCrystal::GetRespawnLocation for a crystal spawned on this tile.
-			const FVector R = TileToWorld(FIntPoint(X, Y)) + FVector(0, 220.f, 100.f);
-			const float D = FVector::Dist2D(R, Respawn);
-			if (D < 300.f) return Respawn; // saved at a crystal of this layout
-			if (D < BestD) { BestD = D; Best = R; }
-		}
+	for (const FVector& R : GetRestSpots())
+	{
+		const float D = FVector::Dist2D(R, Respawn);
+		if (D < 300.f) return Respawn; // saved at a rest spot of this layout
+		if (D < BestD) { BestD = D; Best = R; }
+	}
 	if (BestD < TNumericLimits<float>::Max())
 	{
-		UE_LOG(LogCrystal, Log, TEXT("SnapToCrystal: %s respawn %s is by no crystal (older layout); moved to %s"), *MapName, *Respawn.ToString(), *Best.ToString());
+		UE_LOG(LogCrystal, Log, TEXT("SnapToCrystal: %s respawn %s is by no rest spot (older layout); moved to %s"), *MapName, *Respawn.ToString(), *Best.ToString());
 	}
 	return Best;
 }
@@ -3992,6 +4025,18 @@ void ACMArea::SpawnTownFolk()
 				for (const FString& P : Pages) { Sign->Lines.Add(FText::FromString(P)); }
 				Sign->ArrowYaw = Yaw;
 				Sign->FinishSpawning(T);
+			}
+			continue;
+		}
+		if (Type == TEXT("Waystation"))
+		{
+			// v0.8.0 (Matt): a small save crystal out in the wild, dim until the hero first touches it.
+			const FTransform T(FRotator::ZeroRotator, TileToWorld(E.Tile));
+			if (ACMMemoryCrystal* WS = World->SpawnActorDeferred<ACMMemoryCrystal>(ACMMemoryCrystal::StaticClass(), T, this, nullptr, Params.SpawnCollisionHandlingOverride))
+			{
+				WS->bWaystation = true;
+				WS->Flag = FName(*FString::Printf(TEXT("Waystation_%s_%d_%d"), *MapName, E.Tile.X, E.Tile.Y));
+				WS->FinishSpawning(T);
 			}
 			continue;
 		}
@@ -4327,6 +4372,18 @@ void ACMArea::SpawnTownFolk()
 				World->SpawnActor<ACMMemoryCrystal>(ACMMemoryCrystal::StaticClass(), TileToWorld(FIntPoint(X, Y)), FRotator::ZeroRotator, Params);
 			}
 		}
+	// v0.8.0 (Matt): the hero can sleep in his own bed: a rest spot (full HP and MP, the respawn point).
+	FVector BedAt, WakeAt; float WakeYaw = 0.f;
+	if (GetHeroBed(BedAt, WakeAt, WakeYaw))
+	{
+		const FTransform T(FRotator::ZeroRotator, BedAt);
+		if (ACMBed* Bed = World->SpawnActorDeferred<ACMBed>(ACMBed::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Bed->WakeSpot = WakeAt;
+			Bed->WakeYaw = WakeYaw;
+			Bed->FinishSpawning(T);
+		}
+	}
 }
 
 void ACMArea::SpawnAll()

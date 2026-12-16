@@ -389,8 +389,10 @@ TArray<FText> ACMNPC::GetLines() const
 	if (NPCRole == TEXT("Innkeeper"))
 	{
 		return {
-			NSLOCTEXT("CM", "Inn1", "We're airing out the beds and patching the roof. The inn opens soon!"),
-			NSLOCTEXT("CM", "Inn2", "Until then, the Memory Crystal in the plaza will mend your wounds for free."),
+			// v0.8.0 (Matt): no resting here for now; inns in other towns will take guests.
+			NSLOCTEXT("CM", "Inn1", "Sorry, dear, we're closed for renovations! The roof leaks and every bed is being restuffed."),
+			NSLOCTEXT("CM", "Inn2", "You've a perfectly good bed at home, haven't you? Sleep there and you'll wake up good as new."),
+			NSLOCTEXT("CM", "Inn3", "Out on the road, the inns in other towns will put you up for the night."),
 		};
 	}
 	if (NPCRole == TEXT("Fisher") && Variant == 1)

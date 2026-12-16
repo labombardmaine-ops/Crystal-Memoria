@@ -9,6 +9,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 Polish for 0.8.0 (Matt's list).
 
 ### Added
+- **Waystation crystals:** small save crystals out in the wild, one just east of Brackenfold Bridge
+  and one on the forest path right before the Giant Crystal Snapper. They stand dim and still until
+  you first touch one; then it lights up and spins like the town's Memory Crystal, and stays lit on
+  that journey (kept in the save). Touching one fills HP and MP, makes it your respawn point and
+  offers to save. More can be placed with a `Waystation X Y` line in a map's spawns.
+- **Sleep in your own bed:** the bed in the Hero's House says "Sleep". The screen goes dark behind
+  the letterbox bars, a night passes (to morning), and you wake beside the bed with HP and MP full;
+  it becomes your respawn point. The Tidewell Inn is closed for renovations (a sign by its door, and
+  the innkeeper says so); inns in other towns will use the same rest later.
 - **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
   the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.
 - **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and
