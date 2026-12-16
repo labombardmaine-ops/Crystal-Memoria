@@ -86,7 +86,7 @@ void ACMHero::BuildBow()
 	BowStringB = MakeString(TEXT("BowStringB"));
 
 	// The nocked arrow, the same model as the one that flies, at the same world size.
-	NockArrow = NewObject<UProceduralMeshComponent>(this, TEXT("Arrow"));
+	NockArrow = NewObject<UProceduralMeshComponent>(this, TEXT("NockArrow")); // v0.8.0: not "Arrow", which clashes with ACharacter's editor-only arrow (PIE crash)
 	NockArrow->SetupAttachment(BowPart);
 	NockArrow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	NockArrow->SetCastShadow(true);
