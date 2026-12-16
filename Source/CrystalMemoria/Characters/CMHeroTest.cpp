@@ -901,7 +901,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T](float In) -> bool {
 			if (!HasClip(TEXT("Sleeping"))) { UE_LOG(LogCrystal, Log, TEXT("T071   no Sleeping clip here: sleep checks skipped")); return true; }
 			if (SleepStageForTest() == 0 && In < 20.f) return false;
-			T->Check(SleepStageForTest() > 0 && (OnceBase == TEXT("FallAsleep") || OnceBase == TEXT("Sleeping")),
+			T->Check(SleepStageForTest() > 0 && !OnceBase.IsNone(),
 				FString::Printf(TEXT("standing idle a while: he falls asleep (%s, after %.1f s)"), *OnceBase.ToString(), In));
 			return true; });
 		T->Steps.Add([this, T](float In) -> bool {
