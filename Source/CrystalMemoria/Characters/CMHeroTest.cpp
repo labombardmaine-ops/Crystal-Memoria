@@ -2888,9 +2888,13 @@ void ACMHero::CMTest071(int32 Which)
 				if (In > 20.f) { T->Check(false, TEXT("comes back after dying")); return true; }
 				return false; });
 			// The bed: the prompt, then sleeping (the fade and the letterbox), then up beside it rested.
-			T->Steps.Add([this, T, WB, Hurt](float) {
+			T->Steps.Add([this, WB](float) {
 				SetActorLocation(WB->WakeSpot, false, nullptr, ETeleportType::TeleportPhysics);
 				SetFacingYaw(WB->WakeYaw + 180.f);
+				return true; });
+			// The prompt follows the interact focus on the next ticks (and the house's ground streams in).
+			T->Steps.Add(Wait(0.5f));
+			T->Steps.Add([this, T, WB, Hurt](float) {
 				T->Check(FindInteractTarget() == WB.Get() && GetInteractPrompt().ToString() == TEXT("Sleep"), FString::Printf(TEXT("beside the bed the prompt says Sleep (\"%s\")"), *GetInteractPrompt().ToString()));
 				Hurt();
 				WB->Sleep(this);
