@@ -1,4 +1,7 @@
 #include "Characters/CMCombatCharacter.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonReader.h"
+#include "Dom/JsonObject.h"
 #include "Game/CMSfx.h"
 #include "Effects/CMVoxelFX.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -142,6 +145,31 @@ TMap<FName, UProceduralMeshComponent*> ACMCombatCharacter::LoadVoxelModel(const 
 		for (int32 I = Skip; I < T.Num(); ++I) { V.Add(FCString::Atof(*T[I])); }
 		return V;
 	};
+	// v0.8.0: the model's own voxel size wins over the class default, so a model the Lab re-cuts to
+	// another density keeps its real size: a "voxelsize <cm>" header line in the .cmvox, else
+	// "voxelSize" in a <Name>.cmmodel.json next to it.
+	{
+		float Vox = 0.f;
+		for (int32 I = 1; I < FMath::Min(Lines.Num(), 6); ++I)
+		{
+			if (Lines[I].StartsWith(TEXT("voxelsize"), ESearchCase::IgnoreCase)) { Vox = FCString::Atof(*Lines[I].RightChop(9).TrimStartAndEnd()); Lines.RemoveAt(I); break; }
+		}
+		if (Vox <= 0.f)
+		{
+			FString Js;
+			const FString JPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), Name + TEXT(".cmmodel.json"));
+			if (FFileHelper::LoadFileToString(Js, *JPath))
+			{
+				TSharedPtr<FJsonObject> J;
+				if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Js), J) && J.IsValid() && J->HasField(TEXT("voxelSize"))) { Vox = (float)J->GetNumberField(TEXT("voxelSize")); }
+			}
+		}
+		if (Vox > 0.1f && Vox < 50.f && !FMath::IsNearlyEqual(Vox, BodyVoxelSize, 0.001f))
+		{
+			UE_LOG(LogTemp, Log, TEXT("LoadVoxelModel %s: voxel size %.2f cm from the model (class default %.2f)"), *Name, Vox, BodyVoxelSize);
+			BodyVoxelSize = Vox;
+		}
+	}
 	int32 Line = 1;
 	TArray<float> O = Nums(Lines[Line++], 1);
 	const FVector Origin(O[0], O[1], O[2]);
