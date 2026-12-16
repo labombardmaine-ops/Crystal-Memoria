@@ -1590,7 +1590,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			if ((int32)D.Slot == Slot && (D.Id == Worn || Inv.Contains(D.Id))) { Out.Add({ D.Id, Slot == 0 ? FName(TEXT("Sword")) : NAME_None }); }
 		}
 	}
-	for (const FName Ab : { FName(TEXT("Bow")), FName(TEXT("Fire")), FName(TEXT("Boots")) }) { if (Hero->OwnsAbility(Ab)) { Tools.Add({ NAME_None, Ab }); } }
+	for (const FName Ab : { FName(TEXT("Bow")), FName(TEXT("Fire")), FName(TEXT("Boots")), FName(TEXT("CallPup")) }) { if (Hero->OwnsAbility(Ab)) { Tools.Add({ NAME_None, Ab }); } }
 	Consumables.Add({ NAME_None, TEXT("Potion") });
 	Consumables.Add({ NAME_None, TEXT("Herb") });
 	if (Hero->HasLantern()) { KeyItems.Add({ NAME_None, TEXT("Lantern") }); }
@@ -1648,6 +1648,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			{ TEXT("Shard"), { TEXT("Crystal Shards"), TEXT("Broken off the little crystal clusters in the meadow. They hum faintly in your pack.") } },
 			{ TEXT("Bone"), { TEXT("Bone"), TEXT("A meaty treat. Give it to your puppy (Interact by the puppy) and it shows you a trick first. Sold at the item shop; meadow monsters sometimes drop one.") } },
 			{ TEXT("PuppyFood"), { TEXT("Puppy Food"), TEXT("A tin of puppy food. Feed your puppy from its wheel (Interact by the puppy). Sold at the item shop.") } },
+			{ TEXT("CallPup"), { TEXT("Call Puppy"), TEXT("A whistle: your puppy comes running, from home, from where you told it to stay, or from wherever it has wandered. Not while it is resting after wearing itself out, or during a fight.") } },
 			{ TEXT("Boots"), { TEXT("Jumping Boots"), TEXT("Lets you jump up ledges. Equip to a button. With a keyboard, Space jumps whenever you own them.") } },
 		};
 		if (const TPair<FString, FString>* T = SkillText.Find(Sk)) { Title = T->Key; Desc = T->Value; }

@@ -1121,6 +1121,7 @@ void ACMHero::CMUse(FName Ability, float Yaw)
 	else if (Ability == TEXT("Fire")) { OnFireSpell(V); }
 	else if (Ability == TEXT("Potion")) { OnPotion(V); }
 	else if (Ability == TEXT("Herb")) { OnHerb(V); }
+	else if (Ability == TEXT("CallPup")) { CallPuppy(); }
 	else if (Ability == TEXT("Sword")) { if (SwingTime < 0.f) { StartSwing(); } }
 }
 
@@ -1197,6 +1198,8 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	bHasBoots = In.bHasBoots;
 	if (In.Binds.Num() == NumBinds) { for (int32 I = 0; I < NumBinds; ++I) { Binds[I] = In.Binds[I]; } }
 	else { SetDefaultBinds(); }
+	// v0.8.0 (Matt): older saves get the call-the-puppy button on D-pad down if that button is free.
+	if (FindBinding(TEXT("CallPup")) < 0 && Binds[BindDDown].IsNone()) { Binds[BindDDown] = TEXT("CallPup"); }
 }
 
 void ACMHero::OnAttackPressed(const FInputActionValue& V)
@@ -2073,6 +2076,13 @@ ACMHero::FAbilityStatus ACMHero::GetAbilityStatus(FName Ability) const
 		S.Count = Herbs;
 		S.bUsable = bFree && Herbs > 0 && MP < MaxMP;
 	}
+	else if (Ability == TEXT("CallPup"))
+	{
+		// v0.8.0 (Matt): whistle the puppy back from home, a Stay, or wherever it has got to.
+		const ACMPuppy* Pup = ACMPuppy::Get(GetWorld());
+		S.bKnown = true;
+		S.bUsable = bFree && Pup && !Pup->IsFightNear() && Pup->CallBlocked(this).IsEmpty();
+	}
 	else if (Ability == TEXT("Boots"))
 	{
 		S.bKnown = bHasBoots;
@@ -2117,7 +2127,7 @@ void ACMHero::ApplyLevelChoice(int32 Choice)
 
 const TArray<FName>& ACMHero::BindableAbilities()
 {
-	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Herb"), TEXT("Boots") };
+	static const TArray<FName> L = { TEXT("Sword"), TEXT("Bow"), TEXT("Fire"), TEXT("Potion"), TEXT("Herb"), TEXT("Boots"), TEXT("CallPup") };
 	return L;
 }
 
@@ -2234,6 +2244,7 @@ void ACMHero::SetDefaultBinds()
 	Binds[BindB] = TEXT("Fire");
 	Binds[BindDUp] = TEXT("Potion");
 	Binds[BindDRight] = TEXT("Herb");
+	Binds[BindDDown] = TEXT("CallPup"); // v0.8.0 (Matt): call the puppy
 }
 
 void ACMHero::GiveBoots()
@@ -2257,6 +2268,22 @@ void ACMHero::OnSlot(int32 Slot, bool bPressed)
 	else if (A == TEXT("Potion")) { OnPotion(V); }
 	else if (A == TEXT("Herb")) { OnHerb(V); }
 	else if (A == TEXT("Boots")) { OnJumpPressed(V); }
+	else if (A == TEXT("CallPup")) { CallPuppy(); }
+}
+
+void ACMHero::CallPuppy()
+{
+	if (bDead || IsInDialogue()) return;
+	ACMPuppy* Pup = ACMPuppy::Get(GetWorld());
+	if (!Pup) return;
+	const FString Why = Pup->CallBlocked(this);
+	if (!Why.IsEmpty())
+	{
+		CMSfx::Play(this, TEXT("UIError"), 0.4f, 1.f, 0.f);
+		if (ACMGameMode* GM = GetWorld()->GetAuthGameMode<ACMGameMode>()) { GM->ShowMessage(FText::FromString(FString::Printf(TEXT("Puppy: %s"), *Why)), 2.5f); }
+		return;
+	}
+	Pup->Call(this);
 }
 
 void ACMHero::AddXP(int32 Amount)

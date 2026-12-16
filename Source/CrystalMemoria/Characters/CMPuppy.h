@@ -93,9 +93,9 @@ public:
 	bool IsAtHomeSpot() const;
 	/** Curled up asleep against him (he has slept 10 s or more). */
 	// --- v0.8.0 (Matt): its needs and level (kept on the hero, ACMHero::PupStats; CMPuppyCare.cpp) ---
-	/** Why the character window's Call is greyed (empty when it can be called back from home). */
+	/** Why Call is refused (the character window's button, the D-pad call): a fight, or resting after wearing itself out. */
 	FString CallBlocked(const ACMHero* H) const;
-	/** Call from the character window: home (or resting there), it comes back to him. */
+	/** Call: from home, a Stay, or wherever it has got to, it comes back to him (a whistle and Follow). */
 	void Call(ACMHero* H);
 	/** Experience for the puppy (a fight he won, a game, a trick, a coin brought back). */
 	void GainXP(ACMHero* H, int32 Amount, const TCHAR* Why);

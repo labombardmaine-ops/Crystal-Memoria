@@ -41,6 +41,9 @@ on the pedestal; on its own page the camera comes down close to it.
   home bring Energy back. A bone helps a bit with all three.
 - **Worn out**: under 15 % Energy it heads home to rest on its own. While it is home the puppy
   page shows **Call**; after going home worn out, Call waits until it is back to 40 % Energy.
+- **Call Puppy button**: D-pad down (3 on the keyboard) shows the puppy's head on the HUD and
+  whistles it back from home, from a Stay, or from wherever it has wandered. It can be moved to
+  another button in Menu > Equipment like any tool.
 - **After a fight**: once it stops hiding, it runs about bringing him the coins left lying around
   (and hearts, while he is hurt).
 - Saved with the hero; older saves start with the defaults. Needs live in one table

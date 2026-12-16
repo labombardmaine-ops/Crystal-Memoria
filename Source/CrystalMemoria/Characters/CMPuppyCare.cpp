@@ -144,13 +144,13 @@ void ACMPuppy::GoHomeTired(ACMHero* H)
 
 FString ACMPuppy::CallBlocked(const ACMHero* H) const
 {
+	// Home, staying put, or off somewhere (a game, gathering, too far behind): a whistle brings it.
 	if (!H || H->IsDead()) return TEXT("Not now");
-	if (Order != EOrder::Home) return TEXT("He's with you");
-	if (H->PupStats.bTiredHome && H->PupStats.Need(ECMPupNeed::Energy) < CMPup::CallFromEnergy)
+	if (bFightNear) return TEXT("Not during a fight");
+	if (Order == EOrder::Home && H->PupStats.bTiredHome && H->PupStats.Need(ECMPupNeed::Energy) < CMPup::CallFromEnergy)
 	{
 		return FString::Printf(TEXT("Resting - back at %d%% Energy"), FMath::RoundToInt(CMPup::CallFromEnergy));
 	}
-	if (bFightNear) return TEXT("Not during a fight");
 	return FString();
 }
 
@@ -158,7 +158,7 @@ void ACMPuppy::Call(ACMHero* H)
 {
 	const FString Why = CallBlocked(H);
 	if (!Why.IsEmpty()) { UE_LOG(LogCrystal, Log, TEXT("Puppy: Call refused (%s)"), *Why); return; }
-	UE_LOG(LogCrystal, Log, TEXT("Puppy: called back from home"));
+	UE_LOG(LogCrystal, Log, TEXT("Puppy: called back (%s)"), Order == EOrder::Home ? TEXT("from home") : Order == EOrder::Stay ? TEXT("from a Stay") : *ActivityName().ToString());
 	Command(H, ECmd::Follow);
 }
 

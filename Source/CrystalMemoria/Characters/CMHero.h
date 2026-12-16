@@ -97,6 +97,8 @@ public:
 	void PupGesture(FName Clip);
 	/** Pet from the wheel: the PetaDog kneel if the clip exists, else the quick reach. */
 	void PetPuppy(class ACMPuppy* Pup);
+	/** v0.8.0 (Matt): the call-the-puppy button (D-pad down by default): back from home, a Stay, or wherever it is. */
+	void CallPuppy();
 	/** Fetch: turns to the spot and throws (ThrowBall's Release event, or a timer). */
 	void ThrowBallFor(class ACMPuppy* Pup, const FVector& Spot);
 	bool IsThrowingBallFor(const class ACMPuppy* Pup) const { return BallPup.Get() == Pup && BallThrowAt >= 0.f; }

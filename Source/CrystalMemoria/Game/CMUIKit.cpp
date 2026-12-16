@@ -191,8 +191,16 @@ namespace
 		TEXT(".KRRRRRRRRK."), TEXT("..KKRRRRKK.."), TEXT("....KKKK...."), TEXT("............"),
 	};
 
+	// v0.8.0 (Matt): the puppy's head, for the call-the-puppy button (D-pad down by default).
+	const TCHAR* const KitPupHeadIcon[12] = {
+		TEXT(".K........K."), TEXT("KOK......KOK"), TEXT("KOOK....KOOK"), TEXT("KOOOKKKKOOOK"),
+		TEXT("KOOOOOOOOOOK"), TEXT("KOKOOWWOOKOK"), TEXT("KOOOWWWWOOOK"), TEXT(".KOWWKKWWOK."),
+		TEXT(".KOWWWWWWOK."), TEXT("..KWWPPWWK.."), TEXT("...KKWWKK..."), TEXT(".....KK....."),
+	};
+
 	const TCHAR* const* KitIconRows(FName Icon)
 	{
+		if (Icon == TEXT("CallPup")) return KitPupHeadIcon;
 		if (Icon == TEXT("Bone")) return KitBoneIcon;
 		if (Icon == TEXT("PuppyFood")) return KitFoodIcon;
 		if (Icon == TEXT("Paw")) return KitPawIcon;

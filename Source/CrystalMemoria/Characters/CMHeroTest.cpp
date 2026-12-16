@@ -2498,6 +2498,21 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([Pup, Shot](float In) { const ACMPuppy* P = Pup(); if (FMath::IsNearlyEqual(In, 1.f, 0.03f)) { Shot(TEXT("gathering")); } return !P || (!P->IsGathering() && In > 0.5f) || In > 18.f; });
 		T->Steps.Add([this, T, Pup, GoldBefore, GatheredBefore](float) { const ACMPuppy* P = Pup(); const int32 N = P ? P->GatheredForTest - *GatheredBefore : -1;
 			T->Check(N >= 4 && Gold >= *GoldBefore + 15, FString::Printf(TEXT("it brought %d of 4 (gold +%d, health %.0f / %.0f)"), N, Gold - *GoldBefore, Health, MaxHealth)); return true; });
+		// The puppy-head button (D-pad down / 3): a whistle from a Stay, and from home.
+		T->Steps.Add([this, T, Pup](float) { Health = MaxHealth; T->Check(GetBinding(BindDDown) == TEXT("CallPup"), FString::Printf(TEXT("D-pad down holds the puppy call (%s)"), *GetBinding(BindDDown).ToString()));
+			if (FindBinding(TEXT("CallPup")) < 0) { BindAbility(TEXT("CallPup"), BindDDown); }
+			if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Stay); } return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this](float) { OnSlot(FindBinding(TEXT("CallPup")), true); OnSlot(FindBinding(TEXT("CallPup")), false); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow, TEXT("the puppy button calls it out of a Stay")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 6.f; });
+		T->Steps.Add([this, Pup](float) { if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Home); } return true; });
+		T->Steps.Add(Wait(2.f));
+		T->Steps.Add([this](float) { OnSlot(FindBinding(TEXT("CallPup")), true); OnSlot(FindBinding(TEXT("CallPup")), false); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow && !P->IsAway(), TEXT("the puppy button calls it back from home")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 10.f; });
 		T->Steps.Add([this](float) { Health = MaxHealth; PupStats = FCMPupState(); return true; });
 	}
 	else if (Which == 31)
