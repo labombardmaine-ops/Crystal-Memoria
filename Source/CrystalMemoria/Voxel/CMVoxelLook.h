@@ -9,6 +9,7 @@
  *   cm.VoxelDetail  subtle blocky noise that breaks up big flat faces
  *   cm.VoxelGlow    crystals, fire, lamps and windows glow (with bloom, a real glow)
  * They reach the materials through MPC_World, so changing one takes effect at once.
+ * The Options > Graphics "Voxel material detail" row (cm.VoxelMaterialQuality 0..2) drives all three.
  */
 namespace CMVoxelLook
 {

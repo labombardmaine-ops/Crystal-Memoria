@@ -39,6 +39,16 @@ namespace CMVoxelLook
 
 	void Apply(UObject* WorldContext)
 	{
+		// The Options > Graphics "Voxel material detail" row (Low / Medium / High) sets
+		// cm.VoxelMaterialQuality 0..2; follow it whenever it changes. (Registered by the menu code.)
+		static IConsoleVariable* MenuQuality = nullptr;
+		static int32 LastMenuQuality = -1;
+		if (!MenuQuality) { MenuQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.VoxelMaterialQuality")); }
+		if (MenuQuality)
+		{
+			const int32 Level = MenuQuality->GetInt();
+			if (Level != LastMenuQuality) { LastMenuQuality = Level; SetQuality(Level); }
+		}
 		UMaterialParameterCollection* MPC = WorldMPC();
 		if (!MPC || !WorldContext) { return; }
 		// An MPC_World from before the voxel look has no such parameters: the materials then use their defaults.
