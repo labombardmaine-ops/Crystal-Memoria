@@ -2444,6 +2444,17 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
 		T->Steps.Add(Wait(0.5f));
+		// Display / Graphics wait for Apply, then ask to keep them.
+		T->Steps.Add([T](float) {
+			const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"));
+			T->Check(V && V->GetInt() != 0, FString::Printf(TEXT("preset Low waits for Apply (sg.ShadowQuality still %d)"), V ? V->GetInt() : -1)); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptApply")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Menu, Shot](float) { T->Check(Menu->DevGetFocus() == TEXT("ConfirmYes"), FString::Printf(TEXT("Apply asks to keep the settings, Keep focused (%s)"), *Menu->DevGetFocus().ToString())); Shot(TEXT("keep_prompt")); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.5f));
 		T->Steps.Add([T, GUS, Shot](float) {
 			const bool bAllLow = GUS->GetShadowQuality() == 0 && GUS->GetGlobalIlluminationQuality() == 0 && GUS->GetReflectionQuality() == 0 && GUS->GetViewDistanceQuality() == 0 && GUS->GetFoliageQuality() == 0 && GUS->GetTextureQuality() == 0 && GUS->GetPostProcessingQuality() == 0 && GUS->GetShadingQuality() == 0;
 			T->Check(bAllLow, FString::Printf(TEXT("preset Low sets every group (shadows %d, GI %d, shading %d)"), GUS->GetShadowQuality(), GUS->GetGlobalIlluminationQuality(), GUS->GetShadingQuality()));
@@ -2460,6 +2471,34 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptPreset")); return true; });
 		T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([T, Shot](float) { Shot(TEXT("preset_row_low")); T->Check(true, TEXT("preset row picture (should read Low)")); return true; });
+		// Not answering the keep question puts the old settings back.
+		T->Steps.Add([OPC, GI, Menu](float) { Menu->DevDiscardGfx(); GI->bVirtualShadows = true; GI->ApplyGraphics(); OPC->CMOptions(TEXT("OptShadowType")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptApply")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(1.f));
+		T->Steps.Add([T, GI](float) {
+			const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable"));
+			T->Check(!GI->bVirtualShadows && V && V->GetInt() == 0, FString::Printf(TEXT("Classic shadows applied (cvar %d)"), V ? V->GetInt() : -1)); return true; });
+		T->Steps.Add(Wait(15.5f));
+		T->Steps.Add([T, GI](float) {
+			const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable"));
+			T->Check(GI->bVirtualShadows && V && V->GetInt() == 1, FString::Printf(TEXT("no answer in 15 s: back to Virtual shadows (cvar %d)"), V ? V->GetInt() : -1)); return true; });
+		// A setting with three or more choices opens its pop-up list on Confirm.
+		TSharedRef<int32> HudWas = MakeShared<int32>(GI->HudMode);
+		T->Steps.Add([OPC, GI](float) { GI->HudMode = 0; OPC->CMOptions(TEXT("OptHud")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([T, Menu, GI, Shot](float) { T->Check(Menu->DevPopupOpen() && GI->HudMode == 0, TEXT("Confirm on HUD display opens its list (nothing changed yet)")); Shot(TEXT("popup")); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Down")); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu, GI, HudWas](float) { T->Check(!Menu->DevPopupOpen() && GI->HudMode == 1, FString::Printf(TEXT("Down, Confirm picks Off from the list (%d)"), GI->HudMode)); GI->HudMode = *HudWas; GI->SaveSettings(); return true; });
 		// Camera shake off, text speed, FPS counter, brightness: in effect and saved.
 		T->Steps.Add([OPC, GI](float) { GI->CameraShake = 0; GI->bShowFps = false; OPC->CMOptions(TEXT("OptShake")); return true; });
 		T->Steps.Add(Wait(0.6f));
@@ -2490,11 +2529,11 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetFocus() == TEXT("SysCredits") && Menu->IsOptionsOpen(), FString::Printf(TEXT("Esc closes the credits (focus %s)"), *Menu->DevGetFocus().ToString())); return true; });
 		// Put everything back.
 		T->Steps.Add([GI, GUS, Was, Menu](float) {
+			Menu->Close(); // first: closing drops any unapplied change
 			GUS->ScalabilityQuality = Was->Q; // every group as it was
 			GUS->ApplyNonResolutionSettings(); GUS->SaveSettings();
 			GI->CameraShake = Was->Shake; GI->TextSpeed = Was->Text; GI->bShowFps = Was->bFps; GI->bMotionBlur = Was->bMBlur; GI->Brightness = Was->Bright; GI->MasterVolume = Was->Master;
 			GI->ApplyGraphics(); GI->SaveSettings();
-			Menu->Close();
 			return true; });
 	}
 	else if (Which == 30)

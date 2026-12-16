@@ -25,3 +25,9 @@ Files tab moved into Options > Save / Load.
 In menus: Up / Down on the left list opens each submenu, Right or Enter goes into its panel, and
 Esc / (B) steps back to the list. On the title screen Q / E (LB / RB) flip between submenus.
 Test 31 (`CMTest071 31`) walks through it.
+
+Display and Graphics changes now wait for **Apply**, then ask "Keep these settings?" and go back
+to the old ones after 15 seconds without an answer (Revert drops unapplied changes; leaving Options
+with some asks first). Resolution offers a fixed list of standard sizes (16:9, 16:10, 21:9, 32:9,
+4:3) up to the desktop's size. Settings with three or more choices open a pop-up list on Enter / (A)
+or a click; Left / Right still step through them.
