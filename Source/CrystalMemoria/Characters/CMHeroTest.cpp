@@ -2401,7 +2401,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
 	}
-	else if (Which == 31)
+	else if (Which == 34)
 	{
 		// --- v0.8.0 Snapper rework: three times the size in a clearing four times the area; its
 		// crystals are weak points the lock-on picks and arrows reach; the beam charges, fires and
