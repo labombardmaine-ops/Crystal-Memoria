@@ -1,4 +1,4 @@
-// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Camera/CameraActor.h"
 #include "Characters/CMSkelBody.h"
@@ -1962,6 +1962,18 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([this, T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() > 0.9f, FString::Printf(TEXT("HUD Dynamic: back when the arrows change (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_dynamic_back")); Arrows += 1; return true; });
 		T->Steps.Add(Wait(0.5f));
+		// HUD touch-ups: a gold pickup spins and hops the HUD coin and floats a green "+N" up from the
+		// count; quick pickups merge into one total, and it all settles and fades.
+		T->Steps.Add([GI](float) { GI->HudMode = 0; return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this](float) { Gold += 3; return true; });
+		T->Steps.Add(Wait(0.12f));
+		T->Steps.Add([this, T, HudOf](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 3 && Hd->IsCoinHopping(), FString::Printf(TEXT("coin pickup: the coin hops and \"+3\" shows (+%d, hop %d)"), Hd ? Hd->GetCoinPopAmount() : -1, Hd && Hd->IsCoinHopping() ? 1 : 0)); Gold += 2; return true; });
+		T->Steps.Add(Wait(0.15f));
+		T->Steps.Add([this, T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 5, FString::Printf(TEXT("coin pickup: a quick second pickup merges into one total (+%d, want +5)"), Hd ? Hd->GetCoinPopAmount() : -1)); Shot15(TEXT("hud_coin_pop")); Gold -= 4; return true; });
+		T->Steps.Add(Wait(1.6f));
+		T->Steps.Add([this, T, HudOf](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 0 && !Hd->IsCoinHopping(), FString::Printf(TEXT("coin pickup: it settles and fades, and spending shows nothing (+%d, hop %d)"), Hd ? Hd->GetCoinPopAmount() : -1, Hd && Hd->IsCoinHopping() ? 1 : 0)); Gold -= 1; return true; });
+		T->Steps.Add(Wait(0.3f));
 		// All four are saved.
 		T->Steps.Add([T, GI](float) {
 			GI->LockOnMode = 2; GI->HudMode = 1; GI->PromptStyle = 1; GI->bRumble = false; GI->SaveSettings();

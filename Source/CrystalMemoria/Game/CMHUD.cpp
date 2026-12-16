@@ -1,4 +1,4 @@
-#include "Game/CMHUD.h"
+﻿#include "Game/CMHUD.h"
 #include "Game/CMCinematic.h"
 #include "Game/CMBossCard.h"
 #include "Game/CMAnimStage.h"
@@ -302,6 +302,17 @@ void ACMHUD::DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, in
 	DrawPoly(Pts, Color);
 }
 
+void ACMHUD::DrawEllipse(const FVector2D& C, float RX, float RY, const FLinearColor& Color, int32 Segments)
+{
+	TArray<FVector2D> Pts;
+	for (int32 I = 0; I < Segments; ++I)
+	{
+		const float A = I * 2.f * PI / Segments;
+		Pts.Add(C + FVector2D(FMath::Cos(A) * RX, FMath::Sin(A) * RY));
+	}
+	DrawPoly(Pts, Color);
+}
+
 void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments)
 {
 	TArray<FCanvasUVTri> Tris;
@@ -522,15 +533,60 @@ void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 	// Gold: a coin and a 4-digit count.
 	const FVector2D Coin(X + 16.f * UI, Bottom - 62.f * UI);
 	const float R = 15.f * UI;
-	DrawDisc(Coin + FVector2D(2.f, 2.f), R, FLinearColor(0, 0, 0, 0.5f));
-	DrawDisc(Coin, R, FLinearColor(0.62f, 0.4f, 0.06f));
-	DrawDisc(Coin, R * 0.8f, FLinearColor(1.f, 0.78f, 0.2f));
-	HRect(FLinearColor(0.72f, 0.48f, 0.08f), Coin.X - R * 0.16f, Coin.Y - R * 0.45f, R * 0.32f, R * 0.9f);
-	DrawDisc(Coin + FVector2D(-R * 0.38f, -R * 0.38f), R * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12);
+	// HUD touch-ups: on a pickup the coin hops up spinning one turn about its upright axis, then
+	// lands with a little squash. Its shadow stays put and shrinks while it is up.
+	float Lift = 0.f, SX = 1.f, SY = 1.f;
+	bool bBack = false;
+	if (IsCoinHopping())
+	{
+		const float T = CoinHopT / CoinHopTime;
+		if (T < 0.78f)
+		{
+			const float U = T / 0.78f;
+			Lift = FMath::Sin(PI * U) * 16.f * UI;
+			const float Spin = 2.f * PI * FMath::InterpEaseInOut(0.f, 1.f, U, 2.f);
+			const float Cs = FMath::Cos(Spin);
+			SX = FMath::Max(0.12f, FMath::Abs(Cs));
+			bBack = Cs < 0.f;
+		}
+		else
+		{
+			const float Sq = FMath::Sin(PI * (T - 0.78f) / 0.22f) * 0.16f;
+			SY = 1.f - Sq; SX = 1.f + Sq * 0.6f;
+		}
+	}
+	const float RX = R * SX, RY = R * SY;
+	const FVector2D CC = Coin + FVector2D(0.f, -Lift + R * (1.f - SY));
+	const float ShadowK = 1.f - 0.35f * Lift / (16.f * UI);
+	DrawEllipse(Coin + FVector2D(2.f, 2.f), R * FMath::Max(SX, 0.5f) * ShadowK, R * ShadowK, FLinearColor(0, 0, 0, 0.5f * ShadowK));
+	DrawEllipse(CC, RX, RY, FLinearColor(0.62f, 0.4f, 0.06f));
+	if (SX > 0.2f)
+	{
+		DrawEllipse(CC, RX * 0.8f, RY * 0.8f, bBack ? FLinearColor(0.93f, 0.68f, 0.16f) : FLinearColor(1.f, 0.78f, 0.2f));
+		HRect(FLinearColor(0.72f, 0.48f, 0.08f), CC.X - RX * 0.16f, CC.Y - RY * 0.45f, RX * 0.32f, RY * 0.9f);
+		if (!bBack) { DrawEllipse(CC + FVector2D(-RX * 0.38f, -RY * 0.38f), RX * 0.18f, RY * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12); }
+	}
 	const FString GoldText = FString::Printf(TEXT("%04d"), FMath::Clamp(Hero->Gold, 0, 9999));
 	float TW = 0.f, TH = 0.f;
 	GetTextSize(GoldText, TW, TH, Font, UI * 1.7f);
-	DrawTextBold(GoldText, X + 40.f * UI, Coin.Y - TH * 0.5f, FLinearColor(1.f, 0.92f, 0.6f), Font, UI * 1.7f);
+	const float GX = X + 40.f * UI, GY = Coin.Y - TH * 0.5f;
+	DrawTextBold(GoldText, GX, GY, FLinearColor(1.f, 0.92f, 0.6f), Font, UI * 1.7f);
+
+	// The "+N": small, bold and green, rising out of the count's top-right corner and fading out.
+	if (const int32 Pop = GetCoinPopAmount())
+	{
+		const float PA = FMath::Clamp(CoinPopT / 0.12f, 0.f, 1.f) * (1.f - FMath::SmoothStep(0.75f, CoinPopLife, CoinPopT));
+		if (PA > 0.01f)
+		{
+			const FString PopText = FString::Printf(TEXT("+%d"), Pop);
+			const float PS = UI * 1.2f * (1.f + 0.25f * CoinPopBump);
+			float PW = 0.f, PH = 0.f;
+			GetTextSize(PopText, PW, PH, Font, PS);
+			const float PX = GX + TW - PW * 0.3f;
+			const float PY = GY - PH * 0.55f - CoinPopRise * 22.f * UI;
+			DrawTextBold(PopText, PX, PY, FLinearColor(0.38f, 1.f, 0.3f, PA), Font, PS);
+		}
+	}
 
 	// Experience: "EXP" in blue and a 6-digit total.
 	const float EY = Bottom - 30.f * UI;
@@ -970,7 +1026,11 @@ void ACMHUD::DrawHUD()
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 
 	ACMHero* MenuHero = Cast<ACMHero>(GetOwningPawn());
-	if (MenuHero) { TickAssignments(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f)); }
+	if (MenuHero)
+	{
+		TickAssignments(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f));
+		TickCoin(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f));
+	}
 	// Full menus draw over the game. v0.7.8: the HUD stays on screen behind them (not on the title
 	// screens), a little dimmed, so assignments can be seen landing in their slots.
 	if (Menu && Menu->IsOpen())
@@ -1160,6 +1220,47 @@ void ACMHUD::TickAssignments(const ACMHero* Hero, float Dt)
 			if (Before < AssignTime && Assign[I].T >= AssignTime) { CMSfx::Play(this, TEXT("UIConfirm"), 0.3f, 1.6f, 0.03f); } // a soft click as it lands
 			if (Assign[I].T > AssignTime + 0.3f) { Assign[I].T = -1.f; }
 		}
+	}
+}
+
+void ACMHUD::TickCoin(const ACMHero* Hero, float Dt)
+{
+	// A new hero (a load, a respawn) or the title screen just takes the count as it is: no "+N".
+	if (CoinHero.Get() != Hero || (Menu && Menu->IsTitle()))
+	{
+		CoinHero = Hero;
+		CoinSeen = Hero->Gold;
+		CoinHopT = CoinPopT = -1.f;
+		return;
+	}
+	const int32 Gained = Hero->Gold - CoinSeen;
+	CoinSeen = Hero->Gold;
+	if (Gained > 0)
+	{
+		if (GetCoinPopAmount() > 0)
+		{
+			// Still up: add to it, keep it full and rising from where it is, and give it a kick.
+			CoinPopAmount += Gained;
+			CoinPopT = FMath::Min(CoinPopT, 0.12f);
+			CoinPopBump = 1.f;
+		}
+		else
+		{
+			CoinPopAmount = Gained;
+			CoinPopT = 0.f;
+			CoinPopRise = 0.f;
+			CoinPopBump = 0.f;
+		}
+		// Hop again unless it is still on the way up from the last one.
+		if (CoinHopT < 0.f || CoinHopT > CoinHopTime * 0.45f) { CoinHopT = 0.f; }
+	}
+	if (CoinHopT >= 0.f) { CoinHopT += Dt; if (CoinHopT >= CoinHopTime) { CoinHopT = -1.f; } }
+	if (CoinPopT >= 0.f)
+	{
+		CoinPopT += Dt;
+		CoinPopRise = FMath::FInterpTo(CoinPopRise, 1.f, Dt, 3.5f);
+		CoinPopBump = FMath::Max(0.f, CoinPopBump - Dt * 5.f);
+		if (CoinPopT >= CoinPopLife) { CoinPopT = -1.f; CoinPopAmount = 0; }
 	}
 }
 

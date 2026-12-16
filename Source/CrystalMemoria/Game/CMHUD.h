@@ -129,7 +129,27 @@ private:
 	static constexpr float AssignTime = 0.34f;
 	void TickAssignments(const ACMHero* Hero, float Dt);
 	void DrawAssignments(float UI);
+
+	// HUD touch-ups (Matt): when gold is picked up the HUD coin does a spin-hop and settles, and a
+	// small bold green "+N" fades up out of the gold count's top-right corner. Pickups that land
+	// while the "+N" is still up merge into one rising total instead of stacking.
+	void TickCoin(const ACMHero* Hero, float Dt);
+	void DrawEllipse(const FVector2D& C, float RX, float RY, const FLinearColor& Color, int32 Segments = 32);
+	TWeakObjectPtr<const ACMHero> CoinHero;
+	int32 CoinSeen = -1;
+	/** Seconds since the coin's spin-hop started (< 0: resting). */
+	float CoinHopT = -1.f;
+	/** The "+N" total, seconds since it last (re)started, how far it has risen (0..1) and a kick when a pickup merges in. */
+	int32 CoinPopAmount = 0;
+	float CoinPopT = -1.f;
+	float CoinPopRise = 0.f;
+	float CoinPopBump = 0.f;
+	static constexpr float CoinHopTime = 0.55f;
+	static constexpr float CoinPopLife = 1.25f;
 public:
+	/** For tests: the "+N" total on screen (0 when none) and whether the coin is mid spin-hop. */
+	int32 GetCoinPopAmount() const { return CoinPopT >= 0.f && CoinPopT < CoinPopLife ? CoinPopAmount : 0; }
+	bool IsCoinHopping() const { return CoinHopT >= 0.f && CoinHopT < CoinHopTime; }
 	/** For tests: how many assignment animations are running, and the HUD's current alpha in play. */
 	int32 NumAssigning() const { int32 N = 0; for (int32 I = 0; I < 8; ++I) { N += IsAssigning(I) ? 1 : 0; } return N; }
 	float GetHudShown() const { return HudShown; }
