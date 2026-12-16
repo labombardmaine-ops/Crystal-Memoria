@@ -736,6 +736,8 @@ function partsPanel() {
   const none = document.createElement('button'); none.textContent = 'Hide all'; none.onclick = () => { S.model.parts.forEach(p => S.partHide.add(p.name)); applyPartVis(); partsPanel(); };
   const np = document.createElement('button'); np.textContent = '+ New part'; np.title = 'Make a new part from the voxels you have highlighted (Edit on, drag over them)';
   np.onclick = () => partForm(top, 'new');
+  const lock = partsLocked();
+  if (lock) { np.disabled = true; np.title = lock; }
   top.append(all, none, np); lg.append(top);
   S.model.parts.forEach((p, i) => {
     const c = partHue(i).convertLinearToSRGB(), row = document.createElement('label'), sw = document.createElement('span'), cb = document.createElement('input');
@@ -751,6 +753,7 @@ function partsPanel() {
     const rn = document.createElement('button'); rn.className = 'only'; rn.textContent = '✎'; rn.title = 'Rename ' + p.name; rn.onclick = ev => { ev.preventDefault(); partForm(row, 'rename', p.name); };
     const dl = document.createElement('button'); dl.className = 'only'; dl.textContent = '✕'; dl.title = 'Delete ' + p.name; dl.style.marginLeft = '0'; dl.onclick = ev => { ev.preventDefault(); partForm(row, 'delete', p.name); };
     if (!p.parent) dl.disabled = true;
+    if (lock) { rn.disabled = dl.disabled = true; rn.title = dl.title = lock; }
     row.append(cb, sw, nm, only, rn, dl); lg.append(row);
   });
 }
@@ -953,8 +956,17 @@ function glbBox() {
   };
   return box;
 }
+// Parts can be added, renamed and deleted only on a model that has never gone to the game: the game finds parts
+// by name, so changing them on a model it already uses could break its moves. Models pulled in from the game count as sent.
+function partsLocked() {
+  const meta = S.metas.get(S.cur) || {}, m = S.model || {};
+  if (meta.exportRequested != null) return 'Locked: this model has been sent to the game, which finds its parts by name. Move to part, painting and joints still work.';
+  if (!/imported in the Lab/.test(m.source || meta.source || '')) return 'Locked: this model is already in the game, which finds its parts by name. Move to part, painting and joints still work.';
+  return '';
+}
 // Making, renaming and deleting parts (from the parts list).
 function partForm(anchor, mode, name) {
+  if (partsLocked()) { toast(partsLocked()); return; }
   const old = document.getElementById('partForm'); if (old) old.remove();
   const f = document.createElement('div'); f.id = 'partForm';
   f.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:6px;margin:4px 0;border:1px solid var(--accent);border-radius:8px;white-space:normal;max-width:260px';
@@ -1723,6 +1735,7 @@ $('sendBtn').onclick = async () => {
   const meta = S.metas.get(S.cur); if (!meta) return;
   if (S.viewN !== meta.head) { toast('Revert to this version first, or go back to the latest one, then send it.'); return; }
   await saveMeta(S.cur, { exportRequested: meta.head, exportRequestedAt: new Date().toISOString() });
+  if (S.partsMode) partsPanel();
   renderTitle();
   addMsg('sys', `Version ${meta.head} is marked for the game. Ask Claude in the project to “export my Model Workshop changes” and it will put this version into the game and open a pull request.`);
 };
