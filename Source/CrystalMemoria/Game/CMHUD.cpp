@@ -21,6 +21,8 @@
 #include "Game/CMSfx.h"
 #include "Game/CMGameInstance.h"
 #include "Misc/App.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
 
 namespace
 {
@@ -986,37 +988,11 @@ void ACMHUD::DrawHUD()
 	}
 
 	ACMHero* Hero = Cast<ACMHero>(GetOwningPawn());
-	// v0.8.0 lock-on: four corner ticks round the enemy that arrows and fire will aim at.
+	// v0.8.0 lock-on: a gold ring on the ground round the locked enemy, and stagger arcs over big ones.
 	if (Hero && !Hero->bCutsceneLock)
 	{
-		if (const AActor* T = Hero->GetLockTarget())
-		{
-			FVector Origin, Extent;
-			T->GetActorBounds(true, Origin, Extent);
-			const FVector C = Project(Origin, true);
-			if (C.Z > 0.f)
-			{
-				const float Now = GetWorld()->GetRealTimeSeconds();
-				const float R = FMath::Clamp(Extent.Size() * 0.6f, 60.f, 170.f) * Canvas->ClipY / 1080.f * (1.f + 0.08f * FMath::Sin(Now * 6.f));
-				const float L = R * 0.45f, Th = FMath::Max(3.f, 5.f * Canvas->ClipY / 1080.f);
-				const FLinearColor Col(1.f, 0.72f, 0.12f, 0.95f);
-				// A dark outline first so the gold reads on grass and sand alike.
-				for (int32 SX = -1; SX <= 1; SX += 2)
-					for (int32 SY = -1; SY <= 1; SY += 2)
-					{
-						const FVector2D P(C.X + SX * R, C.Y + SY * R);
-						DrawLine(P.X + SX, P.Y + SY, P.X - SX * L, P.Y + SY, FLinearColor(0.f, 0.f, 0.f, 0.6f), Th + 3.f);
-						DrawLine(P.X + SX, P.Y + SY, P.X + SX, P.Y - SY * L, FLinearColor(0.f, 0.f, 0.f, 0.6f), Th + 3.f);
-					}
-				for (int32 SX = -1; SX <= 1; SX += 2)
-					for (int32 SY = -1; SY <= 1; SY += 2)
-					{
-						const FVector2D P(C.X + SX * R, C.Y + SY * R);
-						DrawLine(P.X, P.Y, P.X - SX * L, P.Y, Col, Th);
-						DrawLine(P.X, P.Y, P.X, P.Y - SY * L, Col, Th);
-					}
-			}
-		}
+		DrawLockRing(Hero);
+		DrawStaggerArcs(Hero);
 	}
 	// Scripted scenes: black bars slide in top and bottom and the HUD steps aside.
 	{
@@ -1346,5 +1322,101 @@ void ACMHUD::DrawDialogue(const ACMGameMode* GM, float UI)
 		float NW = 0.f, NH = 0.f;
 		GetTextSize(Next, NW, NH, Font, UI * 1.1f);
 		DrawTextShadow(Next, X + W - NW - 24.f * UI, Y + H - NH - 14.f * UI, TextColor * FLinearColor(1, 1, 1, A), Font, UI * 1.1f);
+	}
+}
+
+void ACMHUD::DrawLockRing(const ACMHero* Hero)
+{
+	const AActor* T = Hero->GetLockTarget();
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	if (T != RingTarget.Get()) { RingTarget = T; RingLockedAt = Now; }
+	if (!T) return;
+
+	// Ring at the feet, sized from the body; it lands wide and snaps in tight, then breathes.
+	float Radius = 60.f, FeetZ = T->GetActorLocation().Z;
+	if (const ACharacter* Ch = Cast<ACharacter>(T))
+	{
+		Radius = Ch->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		FeetZ -= Ch->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	}
+	else
+	{
+		FVector O, E; T->GetActorBounds(true, O, E);
+		Radius = FMath::Max(E.X, E.Y); FeetZ = O.Z - E.Z;
+	}
+	const float Age = Now - RingLockedAt;
+	const float Land = FMath::Clamp(Age / 0.22f, 0.f, 1.f);
+	const float Snap = 1.f - FMath::Pow(1.f - Land, 3.f);
+	const float R = FMath::Max(Radius * 1.5f, 45.f) * FMath::Lerp(2.1f, 1.f, Snap) * (1.f + 0.05f * FMath::Sin(Now * 5.f) * Snap);
+	const FVector C(T->GetActorLocation().X, T->GetActorLocation().Y, FeetZ + 4.f);
+	const float Scale = Canvas->ClipY / 1080.f;
+	const float Th = FMath::Max(2.5f, 4.f * Scale);
+	const float A = FMath::Lerp(0.35f, 0.95f, Snap);
+	const FLinearColor Gold(1.f, 0.72f, 0.12f, A), Shade(0.f, 0.f, 0.f, 0.55f * A);
+	constexpr int32 N = 40;
+	FVector2D Pts[N + 1];
+	bool bOk[N + 1];
+	for (int32 I = 0; I <= N; ++I)
+	{
+		const float Ang = 2.f * PI * I / N + Now * 0.6f;
+		const FVector P = Project(C + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * R, true);
+		Pts[I] = FVector2D(P.X, P.Y); bOk[I] = P.Z > 0.f;
+	}
+	// Four gaps make it read as a reticle rather than a shadow.
+	auto Gap = [](int32 I) { return (I % (N / 4)) == 0; };
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+		for (int32 I = 0; I < N; ++I)
+		{
+			if (!bOk[I] || !bOk[I + 1] || Gap(I)) continue;
+			if (Pass == 0) DrawLine(Pts[I].X, Pts[I].Y + 2.f, Pts[I + 1].X, Pts[I + 1].Y + 2.f, Shade, Th + 3.f);
+			else DrawLine(Pts[I].X, Pts[I].Y, Pts[I + 1].X, Pts[I + 1].Y, Gold, Th);
+		}
+	// A small chevron over the head while the ring is landing, so the switch is easy to follow.
+	if (Age < 0.6f)
+	{
+		FVector O, E; T->GetActorBounds(true, O, E);
+		const FVector H = Project(FVector(O.X, O.Y, O.Z + E.Z + 30.f), true);
+		if (H.Z > 0.f)
+		{
+			const float S = 14.f * Scale, Fade = 1.f - Age / 0.6f, Drop = (1.f - Snap) * 30.f * Scale;
+			const FLinearColor Ch(1.f, 0.8f, 0.2f, Fade);
+			DrawLine(H.X - S, H.Y - S + -Drop, H.X, H.Y - Drop, Ch, Th);
+			DrawLine(H.X + S, H.Y - S + -Drop, H.X, H.Y - Drop, Ch, Th);
+		}
+	}
+}
+
+void ACMHUD::DrawStaggerArcs(const ACMHero* Hero)
+{
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const float Scale = Canvas->ClipY / 1080.f;
+	const AActor* Lock = Hero->GetLockTarget();
+	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
+	{
+		const ACMEnemy* E = *It;
+		if (!E->ShowsStaggerGauge()) continue;
+		const bool bStag = E->IsStaggered();
+		const float F = bStag ? 1.f - E->GetStaggerProgress() : E->GetStaggerFraction();
+		if (F <= 0.01f && E != Lock) continue;
+		if (FVector::DistSquared(E->GetActorLocation(), Hero->GetActorLocation()) > FMath::Square(2200.f)) continue;
+		FVector O, Ext; E->GetActorBounds(true, O, Ext);
+		const FVector H = Project(FVector(O.X, O.Y, O.Z + Ext.Z + 55.f), true);
+		if (H.Z <= 0.f) continue;
+		// Faint while empty, solid as it fills (per Matt); bright and pulsing while the enemy reels.
+		const float Alpha = bStag ? 0.75f + 0.25f * FMath::Sin(Now * 14.f) : FMath::Lerp(0.18f, 1.f, F);
+		const float R = 34.f * Scale, Th = FMath::Max(3.f, 6.f * Scale);
+		const float Start = PI * 1.1f, Sweep = PI * 0.8f; // a shallow arch, open at the bottom
+		const FLinearColor Track(0.f, 0.f, 0.f, 0.35f * Alpha);
+		const FLinearColor Fill = bStag ? FLinearColor(1.f, 0.95f, 0.6f, Alpha) : FLinearColor(1.f, FMath::Lerp(0.75f, 0.45f, F), 0.15f, Alpha);
+		constexpr int32 N = 20;
+		for (int32 I = 0; I < N; ++I)
+		{
+			const float T0 = (float)I / N, T1 = (float)(I + 1) / N;
+			const float A0 = Start + Sweep * T0, A1 = Start + Sweep * T1;
+			const FVector2D P0(H.X + FMath::Cos(A0) * R, H.Y + FMath::Sin(A0) * R * 0.55f);
+			const FVector2D P1(H.X + FMath::Cos(A1) * R, H.Y + FMath::Sin(A1) * R * 0.55f);
+			DrawLine(P0.X, P0.Y, P1.X, P1.Y, Track, Th + 3.f);
+			if (T1 <= F + 0.001f) DrawLine(P0.X, P0.Y, P1.X, P1.Y, Fill, Th);
+		}
 	}
 }

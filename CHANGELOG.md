@@ -39,6 +39,12 @@ Polish for 0.8.0 (Matt's list).
 - **Signpost lanterns** sit on top of the post, above the sign.
 - **Auto lock-on reaches further:** about 18 m instead of 13 (`cm.Lock.Range`), so it picks enemies
   up earlier; how it chooses is unchanged.
+- **Ground Ring Lock:** the lock-on marker is now a gold ring on the ground round the target's feet.
+  It lands wide and snaps tight when the lock changes (with a brief chevron over the head), then
+  slowly turns and breathes. Replaces the corner brackets.
+- **Stagger gauge:** big enemies (Tuskboar, Crystal Snapper) fill a stagger gauge as you hit them,
+  faster with charged waves and heavy blows. Full, they reel helplessly for 2-3 s and the gauge resets;
+  it drains if you back off. An arc over their heads shows it, faint when empty and solid as it fills.
 - **HUD drop shadow** much stronger (`cm.HUD.ShadowOpacity` 0.8, offset 3.5 px, three passes).
 - **The hero's stance** is narrower again: legs turned about 5 degrees further in at the hip in Idle,
   Walk, Run and the 43 other moves that share the standing stance (feet kept flat, no sliding).

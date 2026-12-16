@@ -34,7 +34,26 @@ public:
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 
+	/** v0.8.0 stagger: hits fill a gauge (charged waves and heavy blows more); when it fills the
+	 *  enemy reels for StaggerTime and the gauge resets. StaggerMax 0 = this enemy can't be staggered. */
+	UPROPERTY(EditAnywhere, Category = "Enemy") float StaggerMax = 0.f;
+	UPROPERTY(EditAnywhere, Category = "Enemy") float StaggerTime = 2.5f;
+	/** Gauge drain per second (as a fraction of StaggerMax) once StaggerDecayDelay passes without a hit. */
+	UPROPERTY(EditAnywhere, Category = "Enemy") float StaggerDecay = 0.08f;
+	UPROPERTY(EditAnywhere, Category = "Enemy") float StaggerDecayDelay = 2.f;
+	bool ShowsStaggerGauge() const { return StaggerMax > 0.f && !bDead; }
+	float GetStaggerFraction() const { return StaggerMax > 0.f ? FMath::Clamp(Stagger / StaggerMax, 0.f, 1.f) : 0.f; }
+	bool IsStaggered() const { return Now() < StaggerUntil; }
+	/** 0..1 through the current stagger (0 when not staggered). */
+	float GetStaggerProgress() const { return IsStaggered() ? 1.f - (StaggerUntil - Now()) / FMath::Max(0.01f, StaggerTime) : 0.f; }
+
 protected:
+	/** Called when the gauge fills; the default reels the body. Bosses can override to add their own reaction. */
+	virtual void OnStaggered();
+	float Stagger = 0.f;
+	float StaggerUntil = -1.f;
+	float LastStaggerHit = -100.f;
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Die(const FCMHit& Hit) override;

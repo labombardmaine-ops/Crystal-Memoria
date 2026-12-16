@@ -319,6 +319,7 @@ ACMTuskboar::ACMTuskboar()
 	MaxHealth = 44.f; ContactDamage = 9.f; MoveSpeed = 200.f; XPReward = 16; GoldMin = 5; GoldMax = 10;
 	AggroRadius = 850.f; WanderRadius = 300.f; HeartChance = 0.3f;
 	BodyVoxelSize = 8.f;
+	StaggerMax = 24.f; StaggerTime = 2.f; // v0.8.0: big beasts show the stagger gauge
 }
 
 void ACMTuskboar::BuildBody()
@@ -846,6 +847,7 @@ ACMCrystalSnapper::ACMCrystalSnapper()
 	AggroRadius = 1000.f; ContactRadius = 110.f; HeartChance = 1.f; PotionChance = 1.f;
 	BodyVoxelSize = 9.f;
 	HitInvulnerability = 0.25f;
+	StaggerMax = 70.f; StaggerTime = 3.f; // v0.8.0 stagger gauge (the boss-rework thread tunes this)
 }
 
 static TAutoConsoleVariable<int32> CVarSnapperModel(TEXT("cm.Snapper.Model"), 1,

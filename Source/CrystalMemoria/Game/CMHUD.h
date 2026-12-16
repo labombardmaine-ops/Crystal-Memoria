@@ -91,6 +91,11 @@ private:
 	void DrawClock(float UI);
 	/** v0.8.0: the area intro's big title (ACMCinematic). */
 	void DrawCineTitle(class UCMUIKit* Kit, float UI);
+	/** v0.8.0 targeting: a ground ring under the locked enemy, and stagger arcs over big ones. */
+	void DrawLockRing(const class ACMHero* Hero);
+	void DrawStaggerArcs(const class ACMHero* Hero);
+	TWeakObjectPtr<const AActor> RingTarget;
+	float RingLockedAt = -10.f;
 	void DrawTitleCard(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
 	void DrawBubbles(const class ACMGameMode* GM, class UCMUIKit* Kit, float UI);
 	float Letterbox = 0.f;

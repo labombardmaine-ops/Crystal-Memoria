@@ -37,7 +37,25 @@ ECMHitResult ACMEnemy::ReceiveHit(const FCMHit& Hit)
 		const float K = R == ECMHitResult::Damaged ? 1.f : 0.5f;
 		SpringKick(-4.5f * K, FVector2D(-Local.X, Local.Y) * 260.f * K);
 	}
+	if (StaggerMax > 0.f && R == ECMHitResult::Damaged && !IsStaggered())
+	{
+		const float Build = Hit.Damage * (1.f + 0.6f * Hit.ChargeLevel) * (Hit.bHeavy ? 1.5f : 1.f);
+		Stagger += Build;
+		LastStaggerHit = Now();
+		if (Stagger >= StaggerMax)
+		{
+			Stagger = 0.f;
+			StaggerUntil = Now() + StaggerTime;
+			OnStaggered();
+		}
+	}
 	return R;
+}
+
+void ACMEnemy::OnStaggered()
+{
+	SpringKick(-7.f, FVector2D(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 320.f);
+	GetCharacterMovement()->StopMovementImmediately();
 }
 
 void ACMEnemy::TickSpring(float Dt)
@@ -157,8 +175,18 @@ void ACMEnemy::Tick(float DeltaSeconds)
 	StateTime += DeltaSeconds;
 	TickSpring(DeltaSeconds);
 
+	// The stagger gauge drains once the hero stops landing hits.
+	if (Stagger > 0.f && Now() - LastStaggerHit > StaggerDecayDelay)
+	{
+		Stagger = FMath::Max(0.f, Stagger - StaggerMax * StaggerDecay * DeltaSeconds);
+	}
+	// Staggered: reel in place, wobbling, until it wears off.
+	if (IsStaggered())
+	{
+		if (FMath::Fmod(AnimTime, 0.45f) < DeltaSeconds) { SpringKick(-1.6f, FVector2D(FMath::Sin(AnimTime * 7.f), FMath::Cos(AnimTime * 5.f)) * 90.f); }
+	}
 	// Stunned briefly after taking a hit.
-	if (Now() - LastHitTime > 0.25f)
+	else if (Now() - LastHitTime > 0.25f)
 	{
 		UpdateAI(DeltaSeconds);
 	}
