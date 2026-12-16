@@ -893,6 +893,7 @@ bool ACMCrystalSnapper::BuildBehemoth()
 {
 	const double T0 = FPlatformTime::Seconds();
 	BodyVoxelSize = 2.8f * BossScale; // the higher-density model, three times the size
+	ModelVoxelScale = BossScale; // a voxel size from the model file is scaled up the same way
 	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("BehemothSnapper"), CrystalMaterial);
 	auto Get = [&M](const TCHAR* N) { return M.FindRef(FName(N)); };
 	static const TCHAR* Need[] = { TEXT("Body"), TEXT("Neck1"), TEXT("Neck2"), TEXT("Neck3"), TEXT("Neck4"), TEXT("Head"), TEXT("Jaw"), TEXT("Tail1"),
@@ -975,6 +976,7 @@ void ACMCrystalSnapper::BuildBody()
 	}
 	if (CVarSnapperModel.GetValueOnGameThread() == 1 && BuildBehemoth()) { SpawnWeakPoints(); return; }
 	BodyVoxelSize = 7.f * BossScale;
+	ModelVoxelScale = BossScale;
 	AnimUnit = 7.f * BossScale;
 	ON_SCOPE_EXIT { SpawnWeakPoints(); };
 	const TMap<FName, UProceduralMeshComponent*> M = LoadVoxelModel(TEXT("Snapper"), CrystalMaterial);
