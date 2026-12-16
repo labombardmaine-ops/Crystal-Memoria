@@ -294,8 +294,13 @@ def make_audio():
 
 
 def import_logo():
-    """The game logo, cut out of its background by Tools/make_title_logo.py, as the title screen texture."""
-    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_title.png"])
+    """The game logo with a transparent background as /Game/UI/T_Logo (title fallback, About / Credits).
+
+    Docs/Images/logo_transparent.tga (Matt's painted logo) when it exists, otherwise the logo cut out of
+    its background by Tools/make_title_logo.py."""
+    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_transparent.tga"])
+    if not unreal.Paths.file_exists(src):
+        src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/logo_title.png"])
     if not unreal.Paths.file_exists(src):
         log("no Docs/Images/logo_title.png yet, title shows the pixel-font name")
         return
@@ -315,6 +320,33 @@ def import_logo():
         tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
         assets.save_asset(UI_DIR + "/T_Logo", only_if_is_dirty=False)
         log("imported " + UI_DIR + "/T_Logo")
+
+
+def import_title_art():
+    """The start screen painting (the logo, the world map, the hero, two empty flags) as /Game/UI/T_TitleArt.
+
+    When it exists the title screen draws it full screen, the version in the top flag and the menu
+    in the bottom flag, in place of the logo texture and the title video."""
+    src = unreal.Paths.combine([unreal.Paths.project_dir(), "Docs/Images/title_screen.jpg"])
+    if not unreal.Paths.file_exists(src):
+        log("no Docs/Images/title_screen.jpg, the title shows the logo over the town")
+        return
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", src)
+    task.set_editor_property("destination_path", UI_DIR)
+    task.set_editor_property("destination_name", "T_TitleArt")
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("save", False)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    tex = unreal.load_asset(UI_DIR + "/T_TitleArt")
+    if tex:
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        tex.set_editor_property("never_stream", True)
+        assets.save_asset(UI_DIR + "/T_TitleArt", only_if_is_dirty=False)
+        log("imported " + UI_DIR + "/T_TitleArt")
 
 
 def make_title_video():
@@ -350,6 +382,7 @@ cm_materials.make_all()
 make_menu_blur()
 make_audio()
 import_logo()
+import_title_art()
 make_title_video()
 for path, map_name, display in MAPS:
     make_level(path, map_name, display)

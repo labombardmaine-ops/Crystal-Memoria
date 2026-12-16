@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- **New start screen.** The title screen is Matt's painting of the hero, the puppy and the world
+  map (`Docs/Images/title_screen.jpg`, imported by `cm_setup.py` as `/Game/UI/T_TitleArt`). The
+  version is written in the flag under the logo and the menu lives in the bottom-right flag, one
+  option at a time: left / right (or up / down, or the arrows with the mouse) to choose, Enter / (A)
+  or a click to pick. Check for Updates is one of the options. Screens that aren't 16:9 show the
+  whole painting with darkened bars. Without the painting imported the title looks as before.
+- The painted logo with a transparent background (`Docs/Images/logo_transparent.tga`) is now
+  `/Game/UI/T_Logo`, used by the About / Credits page and the title fallback.
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.

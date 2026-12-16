@@ -37,6 +37,7 @@ You play a young swordsman who wakes in the seaside village of Tidewell with no 
 3. Open the project in the editor, then Tools > Execute Python Script > `Content/Python/cm_setup.py`.
    This creates the voxel materials (`/Game/Voxel/M_Voxel`, `/Game/Voxel/M_VoxelDebris`), the menu blur (`/Game/UI/M_MenuBlur`),
    the volume sound classes (`/Game/Audio`) and the levels `/Game/Maps/L_Tidewell` and `/Game/Maps/L_Meadow`.
+   It imports the start screen painting `Docs/Images/title_screen.jpg` as `/Game/UI/T_TitleArt`.
    If `Docs/Images/logo_title.png` (made from the logo by `Tools/make_title_logo.py`) or `Content/Movies/title_loop.mp4` exist it also imports the title logo and the looping title video.
 4. Press Play.
 
