@@ -25,6 +25,27 @@ Polish for 0.8.0 (Matt's list).
   puppy or a creature passes and stir in a light breeze (new material `M_VoxelSway`, made by
   `cm_setup.py`).
 
+- **The Giant Crystal Snapper, reworked (Matt's design):**
+  - Three times its size (`cm.Snapper.Scale`, 3), built from the higher-density Behemoth model, and
+    slow: it lumbers, turns slowly and only walks the way it faces, so you can circle it.
+  - Come near its mouth and it snaps, fast. Stand beside or behind it too long and it rears up and
+    stomps: a shockwave ring to jump.
+  - **The crystal beam** replaces its charge. It plants itself, its crystals glow brighter and
+    brighter and pull blue motes in out of the air, light gathers in its mouth, then it blasts a
+    huge beam of crystal energy. It turns to face you while it charges, then locks its aim just
+    before it fires (a glint and a click): the beam holds that line and doesn't follow you, so
+    step out of it to dodge. Boulders block it for about a second, then shatter.
+  - **Its crystals are weak points.** Lock-on picks the crystal cluster most in front of you (turn
+    to pick another), marked by a turning crystal-coloured reticle. Arrows and fire aim up at it.
+    Hits there fill the stagger gauge fast, and twice as fast while the crystals glow during a charge.
+  - **Stagger:** when the gauge fills it collapses for 6 s, crystals dark, head on the ground. Sword
+    blows do about double. Filling it during a charge breaks the beam.
+  - **At 30% health, its rage scene:** the camera on its face, it shudders, then rears and roars as its
+    crystals burn red. From then on it charges red and blasts red beams, which leave lines of
+    erupting red shards, and its stomps send out red shard lines too.
+  - **Its clearing is about four times the area** (about 35 x 40 m), with three more boulders for
+    cover. The camera pulls back during the fight, and the puppy waits outside the whole clearing.
+
 ### Changed
 - **The East Gate and the way to Brackenfold Meadow:** no more tunnel. The East Gate is a guarded
   stone gate with a tower each side, walls along the road and two guards; the road then crosses a

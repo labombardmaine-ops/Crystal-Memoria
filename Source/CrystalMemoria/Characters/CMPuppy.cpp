@@ -782,6 +782,9 @@ void ACMPuppy::ScanSurroundings(ACMHero* H)
 			HoldRadius = FMath::Max(1450.f, TreeDist + 220.f);
 			UE_LOG(LogCrystal, Log, TEXT("Puppy: the Snapper's clearing at %s, waiting %.0f cm out"), *SnapperHome.ToString(), HoldRadius);
 		}
+		// v0.8.0: the clearing is four times bigger than its bed's surroundings: wait outside all of it.
+		FVector HoldC; float HoldR;
+		if (S->GetPuppyHold(HoldC, HoldR) && !SnapperHome.Equals(HoldC, 1.f)) { SnapperHome = HoldC; HoldRadius = FMath::Max(HoldRadius, HoldR); UE_LOG(LogCrystal, Log, TEXT("Puppy: waiting outside the whole clearing, %.0f cm from its middle"), HoldRadius); }
 		bHoldActive = true;
 	}
 	else

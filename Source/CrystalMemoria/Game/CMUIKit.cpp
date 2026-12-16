@@ -13,7 +13,7 @@ const FLinearColor UCMUIKit::GoldText(1.f, 0.86f, 0.42f, 1.f);
 
 namespace
 {
-	constexpr int32 AtlasW = 128, AtlasH = 48, Cell = 8;
+	constexpr int32 AtlasW = 128, AtlasH = 48, GlyphCell = 8;
 
 	/** 12x12 pixel-art icons. Each character picks a color from KitIconColor. */
 	const TCHAR* const KitSwordIcon[12] = {
@@ -236,7 +236,7 @@ void UCMUIKit::EnsureFont()
 	for (int32 I = 0; I < AtlasW * AtlasH; ++I) { Pixels[I] = FColor(255, 255, 255, 0); }
 	for (int32 G = 0; G < 95; ++G)
 	{
-		const int32 CX = (G % 16) * Cell, CY = (G / 16) * Cell;
+		const int32 CX = (G % 16) * GlyphCell, CY = (G / 16) * GlyphCell;
 		for (int32 Row = 0; Row < 8; ++Row)
 			for (int32 Col = 0; Col < 5; ++Col)
 			{
@@ -282,7 +282,7 @@ void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinea
 			if (C != ' ')
 			{
 				const int32 First = CMPixelFontData::FirstCol[G];
-				const float U0 = ((G % 16) * Cell + First) / float(AtlasW), V0 = ((G / 16) * Cell) / float(AtlasH);
+				const float U0 = ((G % 16) * GlyphCell + First) / float(AtlasW), V0 = ((G / 16) * GlyphCell) / float(AtlasH);
 				const float U1 = U0 + (Adv - 1) / float(AtlasW), V1 = V0 + 8.f / AtlasH;
 				FCanvasTileItem Item(FVector2D(CX, Y + OY), Res, FVector2D((Adv - 1) * Px, 8.f * Px), FVector2D(U0, V0), FVector2D(U1, V1), Col);
 				Item.BlendMode = SE_BLEND_Translucent;

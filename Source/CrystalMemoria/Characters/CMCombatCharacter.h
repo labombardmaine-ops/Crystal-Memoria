@@ -55,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float BodyVoxelSize = 7.5f;
 
+	/** Multiplies a voxel size read from the model file (.cmvox / .cmmodel.json), so a scaled-up
+	 *  character (the 3x Snapper) keeps its scale when the model names its own density. */
+	float ModelVoxelScale = 1.f;
+
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit);
 
 	bool IsDead() const { return bDead; }

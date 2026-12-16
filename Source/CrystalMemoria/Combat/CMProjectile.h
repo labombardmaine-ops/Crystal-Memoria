@@ -34,6 +34,10 @@ protected:
 
 private:
 	void HitEnemy(class ACMEnemy* Enemy);
+	/** v0.8.0: a shot reaching a weak point (a Snapper crystal) at At. */
+	void HitWeakPoint(class ACMWeakPoint* WP, const FVector& At);
+	/** The fireball's blast skips this enemy (its weak point already took the hit). */
+	TWeakObjectPtr<class ACMEnemy> BlastSkip;
 	void Explode(const FVector& At);
 	void BuildArrow();
 	/** Arrows stay where they land for 15-30 s (the hero can pick them up), then shrink away. */

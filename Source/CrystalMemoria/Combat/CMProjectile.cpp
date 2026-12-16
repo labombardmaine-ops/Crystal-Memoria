@@ -2,6 +2,7 @@
 #include "Game/CMSfx.h"
 #include "CrystalMemoria.h"
 #include "Characters/CMEnemy.h"
+#include "Characters/CMWeakPoint.h"
 #include "World/CMArea.h"
 #include "EngineUtils.h"
 #include "Voxel/CMVoxelMesher.h"
@@ -194,7 +195,8 @@ void ACMProjectile::Tick(float DeltaSeconds)
 		if (const AActor* T = HomingTarget.Get())
 		{
 			const ACMEnemy* E = Cast<ACMEnemy>(T);
-			if (E && !E->IsDead())
+			const ACMWeakPoint* W = Cast<ACMWeakPoint>(T);
+			if ((E && !E->IsDead()) || (W && W->IsTargetable()))
 			{
 				const FVector Want = (T->GetActorLocation() - GetActorLocation()).GetSafeNormal();
 				const FQuat Q = FQuat::FindBetweenNormals(GetActorForwardVector(), Want);
@@ -202,6 +204,22 @@ void ACMProjectile::Tick(float DeltaSeconds)
 				FVector Axis; float Ang; Q.ToAxisAndAngle(Axis, Ang);
 				if (Ang > 1e-3f) { SetActorRotation((FQuat(Axis, FMath::Min(Ang, Max)) * GetActorQuat()).Rotator()); }
 			}
+		}
+	}
+	// v0.8.0: an arrow loosed at a weak point (a Snapper crystal) curves a little toward it, and
+	// flies far enough to reach it.
+	ACMWeakPoint* AimWP = Cast<ACMWeakPoint>(HomingTarget.Get());
+	if (AimWP && !AimWP->IsTargetable()) { AimWP = nullptr; }
+	if (AimWP && Kind == ECMProjectileKind::Arrow)
+	{
+		Range = FMath::Max(Range, 2400.f);
+		const FVector Want = (AimWP->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+		if (FVector::DotProduct(Want, GetActorForwardVector()) > 0.5f)
+		{
+			const FQuat Q = FQuat::FindBetweenNormals(GetActorForwardVector(), Want);
+			const float Max = FMath::DegreesToRadians(90.f) * DeltaSeconds;
+			FVector Axis; float Ang; Q.ToAxisAndAngle(Axis, Ang);
+			if (Ang > 1e-3f) { SetActorRotation((FQuat(Axis, FMath::Min(Ang, Max)) * GetActorQuat()).Rotator()); }
 		}
 	}
 	const FVector Fwd = GetActorForwardVector();
@@ -227,12 +245,23 @@ void ACMProjectile::Tick(float DeltaSeconds)
 	const float HalfLen = Step * 0.5f + (Kind == ECMProjectileKind::Arrow ? 30.f : 40.f);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Mid, GetActorQuat(), FCollisionObjectQueryParams(ECC_Pawn),
 		FCollisionShape::MakeBox(FVector(HalfLen, 30.f, 70.f)), Params);
+	// Weak points first: they sit on (inside) their enemy's big capsule.
+	{
+		FVector At;
+		if (ACMWeakPoint* WP = ACMWeakPoint::FirstOnPath(GetWorld(), From, To, Kind == ECMProjectileKind::Arrow ? 12.f : 30.f, At))
+		{
+			if (!bWall || FVector::Dist(From, At) <= WallDist + 40.f) { HitWeakPoint(WP, At); return; }
+		}
+	}
+	// Flying at a weak point, the shot passes over its enemy's body until it is level with the point.
+	const ACMEnemy* PassOver = nullptr;
+	if (AimWP && FVector::DotProduct(AimWP->GetActorLocation() - From, Fwd) > AimWP->GetRadius()) { PassOver = AimWP->GetEnemy(); }
 	ACMEnemy* Target = nullptr;
 	float Best = TNumericLimits<float>::Max();
 	for (const FOverlapResult& O : Overlaps)
 	{
 		ACMEnemy* Enemy = Cast<ACMEnemy>(O.GetActor());
-		if (!Enemy || Enemy->IsDead()) continue;
+		if (!Enemy || Enemy->IsDead() || Enemy == PassOver) continue;
 		const float D = FVector::Dist(From, Enemy->GetActorLocation());
 		if (D < Best) { Best = D; Target = Enemy; }
 	}
@@ -318,6 +347,56 @@ void ACMProjectile::HitEnemy(ACMEnemy* Enemy)
 	Stick(Enemy->GetActorLocation() - ToE * R * 0.7f + FVector(0, 0, FMath::FRandRange(-10.f, 20.f)), Enemy);
 }
 
+void ACMProjectile::HitWeakPoint(ACMWeakPoint* WP, const FVector& At)
+{
+	ACMEnemy* Enemy = WP->GetEnemy();
+	if (Kind == ECMProjectileKind::Fireball)
+	{
+		FCMHit Hit;
+		Hit.Damage = AttackPower * 1.6f;
+		Hit.Source = GetOwner();
+		Hit.Direction = GetActorForwardVector();
+		Hit.Knockback = 0.f;
+		Hit.ChargeLevel = 2;
+		Hit.bFire = true;
+		WP->ReceiveHit(Hit);
+		UE_LOG(LogCrystal, Log, TEXT("Fireball hit weak point %d of %s for %.1f"), WP->GetIndex(), Enemy ? *Enemy->GetName() : TEXT("-"), Hit.Damage);
+		LastFireEnd = TEXT("weakpoint");
+		BlastSkip = Enemy;
+		Explode(At);
+		return;
+	}
+	FCMHit Hit;
+	Hit.Damage = AttackPower * 0.6f;
+	Hit.Source = GetOwner();
+	Hit.Direction = GetActorForwardVector();
+	Hit.Knockback = 0.f;
+	WP->ReceiveHit(Hit);
+	CMSfx::PlayAt(this, TEXT("ArrowHit"), At, 0.6f, 1.25f);
+	UE_LOG(LogCrystal, Log, TEXT("Arrow hit weak point %d of %s for %.1f"), WP->GetIndex(), Enemy ? *Enemy->GetName() : TEXT("-"), Hit.Damage);
+	if (UCMVoxelFX* FX = UCMVoxelFX::Get(this))
+	{
+		// Crystal chips off the point.
+		for (int32 I = 0; I < 10; ++I)
+		{
+			FCMVoxelParticle P;
+			P.Location = At;
+			P.Velocity = (FMath::VRand() - GetActorForwardVector()).GetSafeNormal() * FMath::FRandRange(200.f, 520.f);
+			P.Color = WP->Color;
+			P.Size = FMath::FRandRange(5.f, 9.f); P.Life = 0.5f; P.Gravity = 900.f; P.Glow = 2.f; P.GlowDecay = 3.f;
+			FX->Add(P);
+		}
+	}
+	if (!Enemy || Enemy->IsDead()) { Stick(At, nullptr); DropToGround(); return; }
+	// Stuck in the crystal: it rides on the part the weak point rides on.
+	SetActorLocation(At);
+	StuckTime = 0.f;
+	StuckLife = FMath::FRandRange(15.f, 30.f);
+	if (USceneComponent* Part = WP->GetRootComponent()->GetAttachParent()) { AttachToComponent(Part, FAttachmentTransformRules::KeepWorldTransform); }
+	else { AttachToActor(Enemy, FAttachmentTransformRules::KeepWorldTransform); }
+	bStuckToActor = true;
+}
+
 void ACMProjectile::Stick(const FVector& At, AActor* Into)
 {
 	SetActorLocation(At);
@@ -366,7 +445,7 @@ void ACMProjectile::Explode(const FVector& At)
 	for (const FOverlapResult& O : Overlaps)
 	{
 		ACMEnemy* Enemy = Cast<ACMEnemy>(O.GetActor());
-		if (!Enemy || Enemy->IsDead() || Done.Contains(Enemy)) continue;
+		if (!Enemy || Enemy->IsDead() || Done.Contains(Enemy) || Enemy == BlastSkip.Get()) continue;
 		Done.Add(Enemy);
 		FCMHit Hit;
 		Hit.Damage = AttackPower * 1.6f;

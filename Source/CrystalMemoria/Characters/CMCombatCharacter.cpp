@@ -164,10 +164,10 @@ TMap<FName, UProceduralMeshComponent*> ACMCombatCharacter::LoadVoxelModel(const 
 				if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Js), J) && J.IsValid() && J->HasField(TEXT("voxelSize"))) { Vox = (float)J->GetNumberField(TEXT("voxelSize")); }
 			}
 		}
-		if (Vox > 0.1f && Vox < 50.f && !FMath::IsNearlyEqual(Vox, BodyVoxelSize, 0.001f))
+		if (Vox > 0.1f && Vox < 50.f && !FMath::IsNearlyEqual(Vox * ModelVoxelScale, BodyVoxelSize, 0.001f))
 		{
-			UE_LOG(LogTemp, Log, TEXT("LoadVoxelModel %s: voxel size %.2f cm from the model (class default %.2f)"), *Name, Vox, BodyVoxelSize);
-			BodyVoxelSize = Vox;
+			UE_LOG(LogTemp, Log, TEXT("LoadVoxelModel %s: voxel size %.2f cm from the model x%.2f (class default %.2f)"), *Name, Vox, ModelVoxelScale, BodyVoxelSize);
+			BodyVoxelSize = Vox * ModelVoxelScale;
 		}
 	}
 	int32 Line = 1;

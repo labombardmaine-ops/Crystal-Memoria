@@ -186,13 +186,13 @@ void ACMEnemy::Tick(float DeltaSeconds)
 		if (FMath::Fmod(AnimTime, 0.45f) < DeltaSeconds) { SpringKick(-1.6f, FVector2D(FMath::Sin(AnimTime * 7.f), FMath::Cos(AnimTime * 5.f)) * 90.f); }
 	}
 	// Stunned briefly after taking a hit.
-	else if (Now() - LastHitTime > 0.25f)
+	else if (bNoHitStun || Now() - LastHitTime > 0.25f)
 	{
 		UpdateAI(DeltaSeconds);
 	}
 
 	const FVector Vel = GetVelocity();
-	if (Vel.Size2D() > 20.f) { FaceYaw(Vel.Rotation().Yaw, DeltaSeconds, 540.f, false); }
+	if (Vel.Size2D() > 20.f) { FaceYaw(Vel.Rotation().Yaw, DeltaSeconds, TurnRate, false); }
 
 	// Contact damage.
 	if (IsContactDangerous() && !Hero->IsDead())

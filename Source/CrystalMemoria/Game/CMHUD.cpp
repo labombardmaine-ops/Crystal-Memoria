@@ -6,6 +6,8 @@
 #include "Game/CMGameMode.h"
 #include "Characters/CMHero.h"
 #include "Characters/CMEnemy.h"
+#include "Characters/CMWeakPoint.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Characters/CMNPC.h"
 #include "World/CMDayNight.h"
 #include "Engine/Canvas.h"
@@ -1331,6 +1333,7 @@ void ACMHUD::DrawLockRing(const ACMHero* Hero)
 	const float Now = GetWorld()->GetRealTimeSeconds();
 	if (T != RingTarget.Get()) { RingTarget = T; RingLockedAt = Now; }
 	if (!T) return;
+	if (const ACMWeakPoint* WP = Cast<ACMWeakPoint>(T)) { DrawWeakPointCore(WP, RingLockedAt); return; }
 
 	// Ring at the feet, sized from the body; it lands wide and snaps in tight, then breathes.
 	float Radius = 60.f, FeetZ = T->GetActorLocation().Z;
@@ -1419,4 +1422,49 @@ void ACMHUD::DrawStaggerArcs(const ACMHero* Hero)
 			if (T1 <= F + 0.001f) DrawLine(P0.X, P0.Y, P1.X, P1.Y, Fill, Th);
 		}
 	}
+}
+
+void ACMHUD::DrawWeakPointCore(const ACMWeakPoint* WP, float LockedAt)
+{
+	// A diamond reticle in the crystal's colour round the weak point, turning slowly, with a bright
+	// core inside that swells as the crystal glows (charging a beam: shoot it now).
+	const FVector C = Project(WP->GetActorLocation(), true);
+	if (C.Z <= 0.f) return;
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const float Scale = Canvas->ClipY / 1080.f;
+	float Px = 40.f * Scale;
+	if (const APlayerController* PC = GetOwningPlayerController())
+	{
+		if (PC->PlayerCameraManager)
+		{
+			// Its real size on screen, from a point Radius to the camera's right.
+			const FVector Right = PC->PlayerCameraManager->GetCameraRotation().RotateVector(FVector(0, 1, 0));
+			const FVector E = Project(WP->GetActorLocation() + Right * WP->GetRadius(), true);
+			if (E.Z > 0.f) { Px = FMath::Clamp(FVector2D::Distance(FVector2D(E.X, E.Y), FVector2D(C.X, C.Y)), 22.f * Scale, 90.f * Scale); }
+		}
+	}
+	const float Land = FMath::Clamp((Now - LockedAt) / 0.22f, 0.f, 1.f);
+	const float Snap = 1.f - FMath::Pow(1.f - Land, 3.f);
+	const float R = Px * FMath::Lerp(2.f, 1.15f, Snap) * (1.f + 0.06f * FMath::Sin(Now * 6.f) * Snap);
+	const float Th = FMath::Max(2.5f, 4.f * Scale);
+	const float A = FMath::Lerp(0.35f, 1.f, Snap);
+	const FLinearColor Col(WP->Color.R, WP->Color.G, WP->Color.B, A);
+	const FLinearColor White(1.f, 1.f, 1.f, A), Shade(0.f, 0.f, 0.f, 0.55f * A);
+	const float Spin = Now * 1.4f;
+	FVector2D P[4];
+	for (int32 I = 0; I < 4; ++I) { const float Ang = Spin + I * PI * 0.5f; P[I] = FVector2D(C.X + FMath::Cos(Ang) * R, C.Y + FMath::Sin(Ang) * R); }
+	for (int32 I = 0; I < 4; ++I)
+	{
+		// Each side drawn as two strokes with a gap in the middle, so it reads as a reticle.
+		const FVector2D A0 = P[I], A1 = P[(I + 1) % 4];
+		const FVector2D M0 = FMath::Lerp(A0, A1, 0.38f), M1 = FMath::Lerp(A0, A1, 0.62f);
+		DrawLine(A0.X, A0.Y, M0.X, M0.Y, Shade, Th + 3.f); DrawLine(M1.X, M1.Y, A1.X, A1.Y, Shade, Th + 3.f);
+		DrawLine(A0.X, A0.Y, M0.X, M0.Y, Col, Th); DrawLine(M1.X, M1.Y, A1.X, A1.Y, Col, Th);
+	}
+	// The core: a small diamond turning the other way, bigger and whiter the more the crystal glows.
+	const float Cr = (5.f + 7.f * WP->Glow) * Scale * (1.f + 0.2f * FMath::Sin(Now * 10.f) * WP->Glow);
+	FVector2D Q[4];
+	for (int32 I = 0; I < 4; ++I) { const float Ang = -Spin * 1.6f + I * PI * 0.5f; Q[I] = FVector2D(C.X + FMath::Cos(Ang) * Cr, C.Y + FMath::Sin(Ang) * Cr); }
+	const FLinearColor CoreCol = FMath::Lerp(Col, White, 0.4f + 0.5f * WP->Glow);
+	for (int32 I = 0; I < 4; ++I) { DrawLine(Q[I].X, Q[I].Y, Q[(I + 1) % 4].X, Q[(I + 1) % 4].Y, CoreCol, Th); }
 }

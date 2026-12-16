@@ -115,9 +115,14 @@ struct FCMSnapperShard { FVector Location; float Time; bool bDone; };
 
 /**
  * Mini-boss: the Giant Crystal Snapper, a huge snapping turtle with crystals growing from its shell.
- * Stomps toward the hero and bites up close. Signature attack: rears up (telegraph), lunges,
- * slams the ground (shockwave ring to jump over, and a line of crystal shards), then recovers
- * exposed and panting. Its front deflects hits while it rears and lunges.
+ * v0.8.0 rework (Matt's design): three times its old size (cm.Snapper.Scale) and slow. Come near
+ * its mouth and it snaps, fast. Its main attack: it plants itself, its crystals glow and pull blue
+ * motes in out of the air, then it blasts a huge beam of crystal energy that sweeps after the hero
+ * (boulders block it, for a while). Its crystal clusters are weak points the lock-on picks: shots
+ * there fill its stagger gauge, twice as fast while they glow; full, it collapses and the hero can
+ * wail on it with the sword. Stand beside it and it rears and stomps (a shockwave to jump). At 30%
+ * health a short scene: it rages, the crystals turn red, and from then on it charges red and
+ * blasts red beams that leave lines of erupting red shards.
  */
 UCLASS()
 class CRYSTALMEMORIA_API ACMCrystalSnapper : public ACMEnemy
@@ -127,17 +132,21 @@ public:
 	ACMCrystalSnapper();
 	/** Save flag for a defeated Snapper (older saves used "Mossback"). */
 	static const FName BossFlag;
+	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
+	virtual ECMHitResult ReceiveWeakPointHit(int32 Index, const FCMHit& Hit) override;
 protected:
-	enum class EState : uint8 { Sleep, Walk, Bite, Rear, Lunge, Impact, Recover, Strike };
+	enum class EState : uint8 { Sleep, Walk, Bite, Rear, Impact, Recover, BeamCharge, BeamFire, Enrage };
 	virtual void BuildBody() override;
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual bool CanBeHurtBy(const FCMHit& Hit) const override;
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
-	virtual bool IsContactDangerous() const override { return State != EState::Sleep && State != EState::Recover; }
-	virtual float CurrentContactDamage() const override { return State == EState::Lunge ? 18.f : ContactDamage; }
+	/** Only its front feet coming down from a rear hurt by touch (beside it is where the sword works). */
+	virtual bool IsContactDangerous() const override { return State == EState::Rear && StateTime > 0.5f; }
 	virtual void Die(const FCMHit& Hit) override;
 	virtual void DeathBurst(const FCMHit& Hit) override;
+	virtual void OnStaggered() override;
 	void SetState(EState S);
 	bool IsEnraged() const { return Health < MaxHealth * 0.5f; }
 	bool IsFromFront(const FCMHit& Hit) const;
@@ -151,6 +160,26 @@ public:
 	class USceneComponent* KneeForTest(int32 I) const;
 	class USceneComponent* NeckForTest(int32 I) const;
 	float JawForTest() const;
+	/** Tests (v0.8.0 rework). */
+	float ScaleForTest() const { return BossScale; }
+	int32 WeakPointCountForTest() const { return WeakPoints.Num(); }
+	class ACMWeakPoint* WeakPointForTest(int32 I) const { return WeakPoints.IsValidIndex(I) ? WeakPoints[I].Get() : nullptr; }
+	FName StateNameForTest() const;
+	bool IsRedForTest() const { return bPhase3Started; }
+	bool IsBeamOnForTest() const { return State == EState::BeamFire && BeamOn > 0.5f; }
+	int32 BeamHitsForTest() const { return BeamHits; }
+	/** Tests: start the beam now (from its charge). */
+	void ForceBeamForTest() { if (State == EState::Walk || State == EState::Recover) { SetState(EState::BeamCharge); } }
+	/** Tests: the point the arena keeps it inside, and its radii. */
+	FVector ArenaCenterForTest() const { return ArenaCenter(); }
+	FVector2D ArenaRadiiForTest() const;
+	/** v0.8.0, for the puppy: the circle it waits outside of (the whole, bigger clearing). False until known. */
+	bool GetPuppyHold(FVector& OutCenter, float& OutRadius) const
+	{
+		if (!bArenaFound) return false;
+		OutCenter = ArenaMid; OutRadius = FMath::Max(ArenaR.X, ArenaR.Y) + 600.f;
+		return true;
+	}
 protected:
 	void StartImpact();
 	void TickEffects(float DeltaSeconds);
@@ -177,19 +206,69 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SnoreSound;
 
 	EState State = EState::Sleep;
+	/** Which way the stomp's shockwave and shards run. */
 	FVector LungeDir = FVector::ForwardVector;
-	FVector LungeTarget = FVector::ZeroVector;
 	float NextSignature = 0.f;
 	float NextBite = 0.f;
+	float NextStomp = 0.f;
+	/** How long the hero has stood beside or behind it, away from the mouth (it stomps). */
+	float FlankTime = 0.f;
 	bool bBiteHit = false;
 	float StepPhase = 0.f;
-	/** Phase 3 (a third of its health left): red crystals and the neck-stretch bite. */
-	bool IsPhase3() const { return Health < MaxHealth / 3.f; }
+	/** Phase 3 (30% of its health left, after its rage scene): red crystals, red charge, red beams. */
+	bool IsPhase3() const { return Health < MaxHealth * 0.3f; }
 	bool bPhase3Started = false;
-	float NextStrike = 0.f;
-	bool bStrikeHit = false, bStrikeClack = false;
 	/** How far the neck is stretched (1 = rest). */
 	float NeckStretch = 1.f;
+
+	// --- v0.8.0 rework: size, mouth, weak points, the beam, the stagger and the rage scene ---
+	/** How much bigger than the old Snapper (cm.Snapper.Scale, read when it spawns). */
+	float BossScale = 1.f;
+	/** The middle of its mouth (between head and jaw), and that point on the ground. */
+	FVector MouthPoint() const;
+	FVector MouthGround() const;
+	/** One weak point per crystal cluster, found from the crystal voxels. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class ACMWeakPoint>> WeakPoints;
+	void SpawnWeakPoints();
+	/** Fills the stagger gauge by Amount (a share of StaggerMax is StaggerMax * x). */
+	void AddStagger(float Amount);
+	/** The crystals are lit up (charging): weak-point hits count double. */
+	bool CrystalsCharged() const { return State == EState::BeamCharge && StateTime > 0.4f; }
+	float ChargeTime() const;
+	float BeamTime() const { return bPhase3Started ? 3.0f : 2.6f; }
+	/** The beam: where it points (yaw), how far it reaches this frame, on/off fade. */
+	float BeamYaw = 0.f;
+	/** The aim locks this long before the beam fires (red: a little later); the beam then holds that line. */
+	float BeamLockLead() const { return bPhase3Started ? 0.45f : 0.6f; }
+	bool bBeamAimLocked = false;
+	float BeamAimDist = 1500.f;
+	float BeamOn = 0.f;
+	float BeamLen = 0.f;
+	FVector BeamFrom = FVector::ZeroVector, BeamTo = FVector::ZeroVector;
+	float NextBeamHurt = 0.f;
+	int32 BeamHits = 0;
+	float BeamRockTime = 0.f;
+	float ShardDropAcc = 0.f;
+	float ChargeMoteAcc = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BeamCore;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> BeamCoreMat;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> BeamLight;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> BeamEndLight;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> ChargeSound;
+	void BuildBeam();
+	void TickBeamCharge(float DeltaSeconds);
+	void TickBeamFire(float DeltaSeconds);
+	void UpdateBeamVisual(float DeltaSeconds);
+	FLinearColor BeamColor() const { return bPhase3Started ? FLinearColor(1.f, 0.12f, 0.06f) : FLinearColor(0.1f, 0.7f, 1.f); }
+	/** The rage scene at 30%: camera on its face, it shakes, roars, the crystals burn red. */
+	float RageTime = -1.f;
+	bool bRageRoared = false;
+	UPROPERTY(Transient) TObjectPtr<class ACameraActor> RageCam;
+	void StartRage();
+	void TickRage(float DeltaSeconds);
+	void TurnCrystalsRed();
+	/** The middle of the clearing and the oval it keeps inside (cm). */
+	FVector ArenaCenter() const;
 	TArray<FVector> LegRest;
 	float RedShift = 0.f;
 	FLinearColor CrystalColor() const { return FMath::Lerp(FLinearColor(0.08f, 0.62f, 1.f), FLinearColor(1.f, 0.08f, 0.06f), RedShift); }
@@ -254,8 +333,11 @@ protected:
 	class ACMArenaRock* RockAhead(float Reach, float HalfWidth) const;
 	/** Smash a rock with the body and reel from it. */
 	void SmashRock(class ACMArenaRock* Rock);
-	/** Keeps a point inside the clearing. */
-	FVector ClampToArena(const FVector& P) const;
+	/** Keeps a point inside the clearing (Margin cm in from its edge). */
+	FVector ClampToArena(const FVector& P, float Margin = 0.f) const;
+	/** v0.8.0: the clearing's middle and radii, from the map's SnapperArena spot (4x the old area). */
+	FVector ArenaMid = FVector::ZeroVector;
+	FVector2D ArenaR = FVector2D(880.f, 700.f);
 	void ResetFight();
 };
 

@@ -160,6 +160,8 @@ public:
 	float LevelUpHoldUntil = 0.f;
 	/** Scripted scenes pull the hero's own camera in: distance multiplier and pitch (0 = none). */
 	float CineDistMul = 1.f, CinePitch = 0.f;
+	/** v0.8.0: a big boss fight pulls the camera back (the Snapper, three times its old size). */
+	float BossDistMul = 1.f;
 
 	/** HUD view of one ability: whether it can be used now, its cooldown and a count (-1 = none). */
 	struct FAbilityStatus

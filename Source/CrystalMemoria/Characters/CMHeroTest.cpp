@@ -20,6 +20,7 @@
 #include "Game/CMPlayerController.h"
 #include "World/CMArea.h"
 #include "Characters/CMEnemyTypes.h"
+#include "Characters/CMWeakPoint.h"
 #include "Characters/CMPuppy.h"
 #include "World/CMChest.h"
 #include "Characters/CMEnemy.h"
@@ -2399,6 +2400,169 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
+	}
+	else if (Which == 34)
+	{
+		// --- v0.8.0 Snapper rework: three times the size in a clearing four times the area; its
+		// crystals are weak points the lock-on picks and arrows reach; the beam charges, fires and
+		// hits him; lit crystals fill the gauge and break the charge; the sword punish; the rage
+		// scene at 30% and red beams; everything cleared away when it dies. ---
+		TSharedRef<TWeakObjectPtr<ACMCrystalSnapper>> Boss = MakeShared<TWeakObjectPtr<ACMCrystalSnapper>>();
+		auto B = [Boss]() { return Boss->Get(); };
+		// Keep him alive and in front of it, Dist cm out from its middle. Always on the clearing side
+		// (the way to the clearing's middle, fixed at the first call): whichever way it happens to
+		// face, out past its back or side he would stand in the trees and banks round the edge.
+		TSharedRef<FVector> FrontDir = MakeShared<FVector>(FVector::ZeroVector);
+		auto Front = [this, B, FrontDir](float Dist) {
+			Health = MaxHealth;
+			if (ACMCrystalSnapper* S = B())
+			{
+				if (FrontDir->IsZero())
+				{
+					*FrontDir = (S->ArenaCenterForTest() - S->GetActorLocation()).GetSafeNormal2D();
+					if (FrontDir->IsZero()) { *FrontDir = FRotator(0, S->GetFacingYawForTest(), 0).Vector(); }
+				}
+				const FVector F = *FrontDir;
+				const FVector To = S->GetActorLocation() + F * Dist;
+				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+				BodyYaw = (-F).Rotation().Yaw; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0)); LastMoveDir = -F;
+			}
+		};
+		T->Steps.Add([this, T, Boss](float) {
+			for (TActorIterator<ACMCrystalSnapper> It(GetWorld()); It; ++It) { *Boss = *It; }
+			T->Check(Boss->IsValid(), TEXT("the Snapper is asleep in its clearing"));
+			Health = MaxHealth = FMath::Max(MaxHealth, 1000.f); LevelUpHoldUntil = 1e9f;
+			if (UCMGameInstance* GI = GetGameInstance<UCMGameInstance>()) { GI->LockOnMode = 1; }
+			CMGoto(128, 31); return true; });
+		T->Steps.Add([this, T, B](float In) {
+			// The wake-up scene (skipped along), then the fight.
+			bSkipCutscene = true; Health = MaxHealth;
+			const ACMCrystalSnapper* S = B();
+			return !S || S->StateNameForTest() == FName(TEXT("Walk")) || In > 20.f; });
+		T->Steps.Add([this, T, B](float) {
+			const ACMCrystalSnapper* S = B();
+			if (!S) { T->Check(false, TEXT("the Snapper woke")); return true; }
+			T->Check(S->StateNameForTest() == FName(TEXT("Walk")), FString::Printf(TEXT("it wakes and the fight starts (%s)"), *S->StateNameForTest().ToString()));
+			const float R = S->GetCapsuleComponent()->GetScaledCapsuleRadius();
+			T->Check(S->ScaleForTest() >= 2.9f && R >= 340.f, FString::Printf(TEXT("three times the size (scale %.1f, capsule radius %.0f cm)"), S->ScaleForTest(), R));
+			const FVector2D AR = S->ArenaRadiiForTest();
+			T->Check(AR.X * AR.Y >= 3.5f * 880.f * 700.f, FString::Printf(TEXT("its clearing is about four times the old area (%.0f x %.0f cm radii, %.1fx)"), AR.X, AR.Y, AR.X * AR.Y / (880.f * 700.f)));
+			T->Check(S->WeakPointCountForTest() >= 3, FString::Printf(TEXT("its crystals are weak points (%d)"), S->WeakPointCountForTest()));
+			T->Check(BossDistMul > 1.1f, FString::Printf(TEXT("the camera pulls back for the fight (x%.2f)"), BossDistMul));
+			return true; });
+		// Lock-on picks a crystal, not the body.
+		T->Steps.Add([Front](float In) { Front(1300.f); return In > 0.4f; });
+		T->Steps.Add([this, T](float) {
+			const AActor* L = GetLockTarget();
+			T->Check(L && L->IsA<ACMWeakPoint>(), FString::Printf(TEXT("lock-on picks a crystal weak point (%s)"), L ? *L->GetClass()->GetName() : TEXT("nothing")));
+			return true; });
+		// A real arrow at the locked crystal reaches it and fills the gauge.
+		TSharedRef<float> Gauge0 = MakeShared<float>(0.f);
+		TSharedRef<float> Hp0 = MakeShared<float>(0.f);
+		T->Steps.Add([this, B, Gauge0, Hp0](float) {
+			ACMCrystalSnapper* S = B();
+			ACMWeakPoint* WP = Cast<ACMWeakPoint>(GetLockTarget());
+			if (!S || !WP) return true;
+			*Gauge0 = S->GetStaggerFraction(); *Hp0 = S->Health;
+			const FVector From = GetActorLocation() + FVector(0, 0, 60.f);
+			const FTransform Tr((WP->GetActorLocation() - From).Rotation(), From);
+			if (ACMProjectile* P = GetWorld()->SpawnActorDeferred<ACMProjectile>(ACMProjectile::StaticClass(), Tr, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				P->Setup(ECMProjectileKind::Arrow, GetAttackPower());
+				P->SetHoming(WP);
+				UGameplayStatics::FinishSpawningActor(P, Tr);
+			}
+			return true; });
+		T->Steps.Add([this, B, Front, Hp0](float In) { Front(1300.f); const ACMCrystalSnapper* S = B(); return !S || S->Health < *Hp0 || In > 2.5f; });
+		T->Steps.Add([this, T, B, Gauge0, Hp0](float) {
+			const ACMCrystalSnapper* S = B();
+			T->Check(S && S->Health < *Hp0 && S->GetStaggerFraction() > *Gauge0, FString::Printf(TEXT("an arrow reaches the crystal: it is hurt (%.0f -> %.0f) and the gauge fills (%.0f%% -> %.0f%%)"), *Hp0, S ? S->Health : 0.f, *Gauge0 * 100.f, S ? S->GetStaggerFraction() * 100.f : 0.f));
+			return true; });
+		// The beam: charge, fire, and it hits him standing in front.
+		T->Steps.Add([this, B](float In) { Health = MaxHealth; ACMCrystalSnapper* S = B(); if (S) { S->ForceBeamForTest(); } return !S || S->StateNameForTest() == FName(TEXT("BeamCharge")) || In > 6.f; });
+		T->Steps.Add([this, T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->StateNameForTest() == FName(TEXT("BeamCharge")), TEXT("it plants itself and charges the beam")); return true; });
+		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->IsBeamOnForTest() || In > 5.f; });
+		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->IsBeamOnForTest(), TEXT("then fires the crystal beam")); return true; });
+		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->BeamHitsForTest() > 0 || In > 3.5f; });
+		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->BeamHitsForTest() > 0, FString::Printf(TEXT("the beam hits him standing in it (%d)"), S ? S->BeamHitsForTest() : 0)); return true; });
+		// It does not follow: stepping well to the side of its line, the hits stop.
+		TSharedRef<int32> HitsAtDodge = MakeShared<int32>(0);
+		T->Steps.Add([this, B, FrontDir, HitsAtDodge](float In) {
+			Health = MaxHealth;
+			if (ACMCrystalSnapper* S = B())
+			{
+				const FVector Side = FrontDir->RotateAngleAxis(40.f, FVector::UpVector);
+				const FVector To = S->GetActorLocation() + Side * 1500.f;
+				SetActorLocation(FVector(To.X, To.Y, GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+				if (In < 0.3f) { *HitsAtDodge = S->BeamHitsForTest(); }
+			}
+			return In > 0.9f; });
+		T->Steps.Add([T, B, HitsAtDodge](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->IsBeamOnForTest() && S->BeamHitsForTest() == *HitsAtDodge, FString::Printf(TEXT("the beam holds its line: out of it he is not hit (%d -> %d)"), *HitsAtDodge, S ? S->BeamHitsForTest() : 0)); return true; });
+		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->StateNameForTest() == FName(TEXT("Walk")) || In > 6.f; });
+		// Lit crystals: hits during the charge stagger it and break the beam.
+		T->Steps.Add([this, B](float In) { Health = MaxHealth; ACMCrystalSnapper* S = B(); if (S) { S->ForceBeamForTest(); } return !S || S->StateNameForTest() == FName(TEXT("BeamCharge")) || In > 6.f; });
+		TSharedRef<int32> Hits = MakeShared<int32>(0);
+		T->Steps.Add([this, B, Hits, Front](float In) {
+			Front(1300.f);
+			ACMCrystalSnapper* S = B();
+			if (!S) return true;
+			// The runner steps In by 0.05: offset it so float drift can't skip a 0.3 s mark.
+			if (In > 0.55f && FMath::Fmod(In + 0.01f, 0.3f) < 0.05f)
+			{
+				if (ACMWeakPoint* WP = S->WeakPointForTest((*Hits) % FMath::Max(1, S->WeakPointCountForTest())))
+				{
+					FCMHit H; H.Damage = 6.f; H.Source = this; H.Direction = (WP->GetActorLocation() - GetActorLocation()).GetSafeNormal(); H.Knockback = 0.f;
+					if (WP->ReceiveHit(H) == ECMHitResult::Damaged) { (*Hits)++; }
+				}
+			}
+			return S->IsStaggered() || S->StateNameForTest() == FName(TEXT("BeamFire")) || In > 6.f; });
+		T->Steps.Add([T, B, Hits](float) {
+			const ACMCrystalSnapper* S = B();
+			T->Check(S && S->IsStaggered(), FString::Printf(TEXT("shots at its lit crystals stagger it before it fires (%d hits, %s)"), *Hits, S ? *S->StateNameForTest().ToString() : TEXT("-")));
+			T->Check(S && !S->IsBeamOnForTest(), TEXT("the beam is broken"));
+			return true; });
+		// The punish: a sword blow while it's down does about double (after the last shot's 0.2 s of
+		// hit immunity has passed).
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, B](float) {
+			ACMCrystalSnapper* S = B();
+			if (!S) return true;
+			const float H0 = S->Health;
+			FCMHit H; H.Damage = 10.f; H.Source = this; H.Direction = (S->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(); H.Knockback = 650.f;
+			S->ReceiveHit(H);
+			T->Check(H0 - S->Health >= 18.f, FString::Printf(TEXT("a sword blow while it is down: %.0f damage from 10"), H0 - S->Health));
+			return true; });
+		T->Steps.Add([B](float In) { const ACMCrystalSnapper* S = B(); return !S || !S->IsStaggered() || In > 8.f; });
+		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && !S->IsStaggered(), TEXT("it gets up again after the stagger")); return true; });
+		// The rage scene at 30%.
+		T->Steps.Add([this, B](float) {
+			ACMCrystalSnapper* S = B();
+			if (!S) return true;
+			S->Health = S->MaxHealth * 0.31f;
+			FCMHit H; H.Damage = S->MaxHealth * 0.03f; H.Source = this; H.Direction = (S->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(); H.Knockback = 0.f;
+			S->ReceiveHit(H);
+			return true; });
+		T->Steps.Add([B](float In) { const ACMCrystalSnapper* S = B(); return !S || S->StateNameForTest() == FName(TEXT("Enrage")) || In > 3.f; });
+		T->Steps.Add([this, T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->StateNameForTest() == FName(TEXT("Enrage")) && bCutsceneLock, TEXT("below 30%: its rage scene plays (he is held, the camera on it)")); return true; });
+		T->Steps.Add([this, B](float In) { Health = MaxHealth; const ACMCrystalSnapper* S = B(); return !S || (!bCutsceneLock && S->IsRedForTest()) || In > 8.f; });
+		T->Steps.Add([this, T, B](float) {
+			const ACMCrystalSnapper* S = B();
+			T->Check(S && S->IsRedForTest() && !bCutsceneLock, TEXT("its crystals burn red and the fight goes on"));
+			T->Check(S && S->StateNameForTest() == FName(TEXT("BeamCharge")), FString::Printf(TEXT("straight into a red charge (%s)"), S ? *S->StateNameForTest().ToString() : TEXT("-")));
+			return true; });
+		T->Steps.Add([B, Front](float In) { Front(1500.f); const ACMCrystalSnapper* S = B(); return !S || S->IsBeamOnForTest() || In > 5.f; });
+		T->Steps.Add([T, B](float) { const ACMCrystalSnapper* S = B(); T->Check(S && S->IsBeamOnForTest() && S->IsRedForTest(), TEXT("and blasts a red beam")); return true; });
+		// Beaten: weak points gone, camera back.
+		T->Steps.Add([this](float) { CMKillNear(5000.f, 99999.f); return true; });
+		T->Steps.Add([B](float In) { const ACMCrystalSnapper* S = B(); return !S || S->IsDead() || In > 5.f; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([this, T, B](float) {
+			int32 N = 0; for (TActorIterator<ACMWeakPoint> It(GetWorld()); It; ++It) { ++N; }
+			const ACMCrystalSnapper* S = B();
+			T->Check(!S || S->IsDead(), TEXT("beat the Snapper"));
+			T->Check(N == 0, FString::Printf(TEXT("its weak points are gone (%d left)"), N));
+			T->Check(FMath::IsNearlyEqual(BossDistMul, 1.f) && !bCutsceneLock, TEXT("the camera comes back in"));
+			return true; });
 	}
 	else if (Which == 30)
 	{
