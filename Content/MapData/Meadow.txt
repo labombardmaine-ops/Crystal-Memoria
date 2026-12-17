@@ -239,3 +239,24 @@ S R 2
 W R 2
 [exits]
 X Tidewell
+[props]
+# v0.8 (Matt, Asset Extractor batch 1): a test garden of the new models by the west entry, south of
+# the road from Tidewell, with cattails and lily pads on the river bank and the wooden bridge as a
+# jetty out into the river. Model lines: see ACMArea::SpawnModelProps.
+Model 11 43 11 43 name=rock1 yaw=20
+Model 15 44 15 44 name=rock_bundle1 yaw=-30
+Model 19 43 19 43 name=bush1 yaw=10
+Model 22 44 22 44 name=flowers1
+Model 25 43 25 43 name=single_grass_blade1 yaw=60
+Model 8 42 31 46 name=rock1 count=3 yaw=random scale=0.8-1.2 seed=5
+Model 8 42 31 46 name=rock_bundle1 count=2 yaw=random scale=0.9-1.1 seed=6
+Model 8 42 31 46 name=bush1 count=5 yaw=random scale=0.9-1.1 seed=3
+Model 12 42 28 46 name=flowers1 count=14 yaw=random scale=0.9-1.1 seed=7
+Model 8 42 31 46 name=single_grass_blade1 count=45 yaw=random scale=0.8-1.2 seed=9
+Model 33 41 36 48 name=brown_cat_tail count=8 on=any tiles=wS yaw=random scale=0.8-1.1 seed=11
+Model 38 41 42 48 name=brown_cat_tail count=6 on=any tiles=wS yaw=random scale=0.8-1.1 seed=12
+Model 35 42 39 43 name=lilypad_large count=2 on=water tiles=W yaw=random scale=0.9-1.1 seed=13
+Model 35 46 39 48 name=lilypad_large count=2 on=water tiles=W yaw=random scale=0.9-1.1 seed=14
+Model 35 42 39 43 name=lilypad_small count=4 on=water tiles=W yaw=random scale=0.8-1.2 seed=15
+Model 35 46 39 48 name=lilypad_small count=4 on=water tiles=W yaw=random scale=0.8-1.2 seed=16
+Model 34 44 37 45 name=bridge_wooden_4_post deck=1

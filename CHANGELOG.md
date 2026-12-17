@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 Polish for 0.8.0 (Matt's list).
 
 ### Added
+- **Models from the Asset Extractor:** a new prop actor (`ACMModelProp`) puts the voxel models made
+  in the Asset Extractor into the world from the map's `[props] Model` lines, each part its own mesh
+  so plants sway with their baked "Sway" clip. Rocks block with a box, structures with their voxels.
+  First batch, as a test garden by Brackenfold Meadow's west entry: two rocks, bushes, daisy tufts,
+  tall grass blades, cattails and lily pads on the river bank, and the four-post wooden bridge as a
+  jetty into the river (`Tools/props/bake_props.js` turns the Extractor's files into game files).
 - **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
   the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.
 - **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and
