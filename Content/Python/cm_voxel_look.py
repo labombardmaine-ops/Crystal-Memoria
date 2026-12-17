@@ -7,6 +7,9 @@ The greedy mesher (CMVoxelMesher) writes per-voxel surface data into the mesh's 
               glow > 0 glows in the voxel's own colour; < 0 glows warm lamp light at night only
   TexCoord3 = (shine, metal)            shine 0 = matte (roughness 0.85) .. 1 = glossy (0.1)
 All zero (hand-built meshes, sea, sky) is the old matte vertex-colour look.
+The scalar VoxelData (default 1) gates all of it: meshes that don't come from the mesher and
+don't carry zeros in those channels (the skinned hero and villagers have only UV0, which the
+engine hands back for UV1..3) use an instance with VoxelData 0 for the plain vertex-colour look.
 
 From that the material draws:
   - a crisp highlight along outer cube edges (replaces the flat, edge-less look; no baked AO)
@@ -27,7 +30,7 @@ mel = unreal.MaterialEditingLibrary
 MPC_PATH = "/Game/Voxel/MPC_World"
 LOOK_PARAMS = (("Daylight", 1.0), ("VoxelEdges", 1.0), ("VoxelDetail", 1.0), ("VoxelGlow", 1.0))
 # Bump when the graph changes, so cm_setup rebuilds M_Voxel (it looks for this scalar's default).
-LOOK_VERSION = 1.0
+LOOK_VERSION = 2.0   # 2: VoxelData switch for the skinned bodies
 
 
 def log(msg):
@@ -100,7 +103,7 @@ def _wire(src, node, pin, src_pin=""):
 
 BASE_CODE = r"""
 // Outer cube edges: a thin bright line along each side of the quad flagged in UV2.x.
-float Bits = round(UV2.x);
+float Bits = round(UV2.x * VD);
 float2 Fw = max(FW, 0.0001);
 // Fade the line out once a voxel is only a few pixels across (it would turn to noise).
 float Near = saturate(2.0 - max(Fw.x, Fw.y) * 5.0);
@@ -113,7 +116,7 @@ float Hi = 0;
     float W = max(0.085, Px[i] * 1.5);   // about a twelfth of a voxel, never under 1.5 px
     Hi = max(Hi, On * (1.0 - smoothstep(W * 0.45, W, Dist[i])));
 }
-Hi *= Near * Edges;
+Hi *= Near * Edges * VD;
 float3 C = VC * (1.0 + Hi * 0.32) + Hi * 0.025;
 // Detail: blocky value noise in the mesh's own space (so it never swims on moving characters).
 // Offset by a fraction of a cell so face planes never sit exactly on a cell boundary.
@@ -124,12 +127,12 @@ float3 H2 = frac(Q2 * 0.1031 + 0.5); H2 += dot(H2, H2.yzx + 33.33);
 float N1 = frac((H1.x + H1.y) * H1.z) - 0.5;
 float N2 = frac((H2.x + H2.y) * H2.z) - 0.5;
 float Fine = saturate(1.5 - max(Fw.x, Fw.y) * 6.0);   // the fine grain only up close
-C *= 1.0 + Detail * (N1 * 0.06 * Fine + N2 * 0.07);
+C *= 1.0 + Detail * VD * (N1 * 0.06 * Fine + N2 * 0.07);
 return saturate(C);
 """
 
 EMISSIVE_CODE = r"""
-float G = UV2.y;
+float G = UV2.y * VD;
 float3 E = VC * max(G, 0.0);
 // Windows and lamps: warm light, faint by day, full at night.
 float Night = 1.0 - saturate(D);
@@ -166,8 +169,10 @@ def add_voxel_surface(mat, x=-1400, y=-300, flash=True):
         lp_cls = unreal.MaterialExpressionWorldPosition
     lp = mel.create_material_expression(mat, lp_cls, x, y + 620)
 
+    # 1 for mesher geometry; 0 turns off everything read from UV1..UV3 (see the module notes).
+    vd = _scalar(mat, "VoxelData", 1.0, x + 500, y + 620)
     base = _custom(mat, BASE_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                   ["VC", "UV0", "UV1", "UV2", "FW", "LP", "Edges", "Detail"], x + 800, y)
+                   ["VC", "UV0", "UV1", "UV2", "FW", "LP", "Edges", "Detail", "VD"], x + 800, y)
     _wire(vc, base, "VC")
     _wire(uv0, base, "UV0")
     _wire(uv1, base, "UV1")
@@ -176,11 +181,13 @@ def add_voxel_surface(mat, x=-1400, y=-300, flash=True):
     _wire(lp, base, "LP")
     _wire(_mpc_node(mat, mpc, "VoxelEdges", x + 500, y + 700), base, "Edges")
     _wire(_mpc_node(mat, mpc, "VoxelDetail", x + 500, y + 780), base, "Detail")
+    _wire(vd, base, "VD")
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     emis = _custom(mat, EMISSIVE_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-                   ["VC", "UV2", "D", "Glow", "FL", "FC", "BB", "GS"], x + 800, y + 400)
+                   ["VC", "UV2", "D", "Glow", "FL", "FC", "BB", "GS", "VD"], x + 800, y + 400)
     _wire(vc, emis, "VC")
+    _wire(vd, emis, "VD")
     _wire(uv2, emis, "UV2")
     _wire(_mpc_node(mat, mpc, "Daylight", x + 500, y + 860), emis, "D")
     _wire(_mpc_node(mat, mpc, "VoxelGlow", x + 500, y + 940), emis, "Glow")
@@ -201,14 +208,15 @@ def add_voxel_surface(mat, x=-1400, y=-300, flash=True):
             _wire(zero, emis, pin)
     mel.connect_material_property(emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
-    rough = _custom(mat, "return lerp(0.85, 0.1, saturate(S.x));", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                    ["S"], x + 800, y + 700)
-    spec = _custom(mat, "return 0.5 + 0.35 * saturate(S.x);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                   ["S"], x + 800, y + 800)
-    metal = _custom(mat, "return saturate(S.y);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                    ["S"], x + 800, y + 900)
+    rough = _custom(mat, "return lerp(0.85, 0.1, saturate(S.x * VD));", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                    ["S", "VD"], x + 800, y + 700)
+    spec = _custom(mat, "return 0.5 + 0.35 * saturate(S.x * VD);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                   ["S", "VD"], x + 800, y + 800)
+    metal = _custom(mat, "return saturate(S.y * VD);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                    ["S", "VD"], x + 800, y + 900)
     for node in (rough, spec, metal):
         _wire(uv3, node, "S")
+        _wire(vd, node, "VD")
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)

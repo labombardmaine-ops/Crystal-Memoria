@@ -50,7 +50,14 @@ public:
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	/** Puts the actor's body material on this mesh through an instance of its own with the voxel-look
+	 *  mesher data turned off (VoxelData 0), mirroring the actor's Flash / FlashColor / BodyBrightness. */
+	void SetBodyMaterial(UMaterialInterface* Material);
+
 private:
+	void CopyFlash();
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> Own;
+	TWeakObjectPtr<class UMaterialInstanceDynamic> Source;
 	struct FDriver { FName Bone; TWeakObjectPtr<USceneComponent> Part; };
 	TArray<FDriver> Drivers;
 	struct FSpring

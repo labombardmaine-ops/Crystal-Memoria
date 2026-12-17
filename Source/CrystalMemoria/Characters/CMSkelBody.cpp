@@ -2,6 +2,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 #include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 static TAutoConsoleVariable<int32> CVarSkelBodies(TEXT("cm.SkelBodies"), 1,
 	TEXT("1 = draw the hero and villagers with the rounded skinned bodies, 0 = the classic voxel parts."));
@@ -28,7 +29,7 @@ UCMSkelBody* UCMSkelBody::Create(AActor* Owner, USceneComponent* RigRoot, const 
 	Body->SetupAttachment(RigRoot);
 	Body->SetSkinnedAssetAndUpdate(Mesh);
 	Body->RegisterComponent();
-	if (Material) { Body->SetMaterial(0, Material); }
+	Body->SetBodyMaterial(Material);
 	// Tick after the owner so the parts are already posed for this frame.
 	Body->AddTickPrerequisiteActor(Owner);
 	Body->Root = RigRoot;
@@ -138,7 +139,7 @@ bool UCMSkelBody::SwapMesh(const TCHAR* MeshPath)
 	if (Mesh == GetSkinnedAsset()) { return true; }
 	UMaterialInterface* Mat = GetMaterial(0);
 	SetSkinnedAssetAndUpdate(Mesh);
-	if (Mat) { SetMaterial(0, Mat); }
+	if (Mat) { SetMaterial(0, Mat); }   // (our own instance, see SetBodyMaterial)
 	// The variants come from the same generator, so the bones and their order match; refresh
 	// the springs' rest poses from the new mesh all the same.
 	for (FSpring& S : Springs)
@@ -179,8 +180,48 @@ void UCMSkelBody::Sync()
 	}
 }
 
+void UCMSkelBody::SetBodyMaterial(UMaterialInterface* Material)
+{
+	Source = Cast<UMaterialInstanceDynamic>(Material);
+	Own = nullptr;
+	if (!Material) { return; }
+	// v0.8.0 voxel look: M_Voxel reads the greedy mesher's extra UV channels (quad size, edge bits,
+	// glow, shine, metal). This skinned mesh has only one UV channel, which the engine hands back for
+	// the missing ones, so the body came out as grey, metallic and gridded. Our own instance turns
+	// that data off (VoxelData 0: the plain vertex-colour look); the actor's flash and brightness
+	// parameters, set on its shared body material, are copied across every tick.
+	UMaterialInterface* Parent = Source ? Source->Parent.Get() : Material;
+	Own = UMaterialInstanceDynamic::Create(Parent ? Parent : Material, this);
+	if (!Own) { SetMaterial(0, Material); return; }
+	Own->SetScalarParameterValue(TEXT("VoxelData"), 0.f);
+	CopyFlash();
+	SetMaterial(0, Own);
+}
+
+void UCMSkelBody::CopyFlash()
+{
+	if (!Own || !Source.IsValid()) { return; }
+	static const FName Scalars[] = { TEXT("Flash"), TEXT("BodyBrightness"), TEXT("GlowShape") };
+	for (const FName& N : Scalars)
+	{
+		float V = 0.f;
+		if (Source->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V))
+		{
+			float Mine = 0.f;
+			if (!Own->GetScalarParameterValue(FHashedMaterialParameterInfo(N), Mine) || Mine != V) { Own->SetScalarParameterValue(N, V); }
+		}
+	}
+	FLinearColor C;
+	if (Source->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("FlashColor")), C))
+	{
+		FLinearColor Mine;
+		if (!Own->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("FlashColor")), Mine) || Mine != C) { Own->SetVectorParameterValue(TEXT("FlashColor"), C); }
+	}
+}
+
 void UCMSkelBody::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	CopyFlash();
 	Sync();
 	if (bShown) { StepSprings(DeltaTime); }
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);

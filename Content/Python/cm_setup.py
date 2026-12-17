@@ -29,6 +29,10 @@ def log(msg):
 
 def finish_material(mat):
     mat.set_editor_property("used_with_static_lighting", False)
+    # The hero and the villagers are skinned meshes drawn with M_Voxel. Without this flag a cooked
+    # game can't build the skinned shaders and falls back to the engine's grey default material.
+    # (It was ticked by hand in the editor in v0.7; a rebuilt M_Voxel lost it.)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
     assets.save_asset(MAT_PATH, only_if_is_dirty=False)
 
@@ -40,6 +44,11 @@ def make_voxel_material():
     if assets.does_asset_exist(MAT_PATH):
         old = assets.load_asset(MAT_PATH)
         if cm_voxel_look.is_current(old):
+            if not old.get_editor_property("used_with_skeletal_mesh"):
+                old.set_editor_property("used_with_skeletal_mesh", True)
+                mel.recompile_material(old)
+                assets.save_asset(MAT_PATH, only_if_is_dirty=False)
+                log(MAT_PATH + ": allowed on skeletal meshes again")
             log(MAT_PATH + " is up to date")
             return
         # Rebuilt from scratch the same way cm_materials rebuilds M_VoxelFade and M_VoxelSway.
