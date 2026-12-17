@@ -9,6 +9,8 @@ struct FCMSpawnEntry
 	FIntPoint Tile;
 	/** v0.7.8: extra turn in degrees, clockwise from above (only the Town Layout Editor sets it). */
 	float Turn = 0.f;
+	/** v0.8 (Map Painter): optional "r=<tiles>" after the tile: an enemy's wander radius (-1 = its own default). */
+	float Wander = -1.f;
 };
 
 /**
@@ -45,6 +47,23 @@ struct CRYSTALMEMORIA_API FCMTileMap
 	TMap<TCHAR, FName> Exits;
 	/** v0.8: [props] lines (buildings, scenery props, sign texts). Older maps have none. */
 	TArray<FCMPropEntry> Props;
+
+	/**
+	 * v0.8 (Map Painter): [paint <layer>] grids, one character per tile like [height]: '0'..'9' is a
+	 * painted density (0 none, 9 lots), '.' leaves the game's own rule. Layers the game reads:
+	 * flowers, grass, bushes, ferns, rocks, reeds, lilies (densities) and treekind (1 broadleaf,
+	 * 2 pine, '.' mixed as before). Maps without these sections build exactly as before.
+	 */
+	TMap<FName, TArray<uint8>> Paint;
+	static constexpr uint8 PaintDefault = 255;
+
+	/** Painted value of a layer at a tile, or PaintDefault (unpainted, outside the map, or no such layer). */
+	uint8 PaintAt(FName Layer, int32 X, int32 Y) const
+	{
+		if (!InBounds(X, Y)) return PaintDefault;
+		const TArray<uint8>* L = Paint.Find(Layer);
+		return L ? (*L)[Y * Width + X] : PaintDefault;
+	}
 
 	/** First prop of a type whose rectangle contains the tile, if any. */
 	const FCMPropEntry* FindPropAt(FName Type, FIntPoint Tile) const

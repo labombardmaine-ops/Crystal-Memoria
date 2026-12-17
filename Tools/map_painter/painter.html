@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal Memoria Map Painter</title>
+<meta name="claude:search" content="A tile map painter for a voxel adventure game's town and fields. Paint terrain, heights, rivers and ponds, brush on how dense flowers, grass, rocks, reeds and lily pads grow, place trees, enemies with their wander circles, buildings and props, pin reference pictures, and export the map file the game reads. Works like a level editor or RPG map maker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1a1d;--glass:rgba(20,44,48,.72);--glass2:rgba(28,60,64,.78);--edge:rgba(160,220,214,.18);--ink:#eaf4f0;--mute:#9cb6b0;--acc:#5ad1c8;--acc2:#ff7a59;--ok:#3fbf7f;--bad:#ff5d4d;--warn:#ffc35a;--rail:58px}
+:root[data-theme=light]{color-scheme:light;--bg:#dfe9e6;--glass:rgba(250,253,252,.82);--glass2:rgba(236,246,244,.9);--edge:rgba(20,70,70,.16);--ink:#14282a;--mute:#4f6764;--acc:#138f86}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "Nunito Sans",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--edge);background:var(--glass2);border-radius:9px;min-height:34px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--acc);color:#04211f;border-color:var(--acc);font-weight:800}
+button.pri{background:var(--acc2);color:#fff;border-color:transparent;font-weight:800}
+button.go{background:var(--ok);color:#03200f;border-color:transparent;font-weight:800}
+button.ghost{background:transparent}
+button.icon{width:34px;padding:0}
+button:disabled{opacity:.4;cursor:default}
+input[type=text],input[type=number],select,textarea{background:rgba(0,0,0,.22);border:1px solid var(--edge);border-radius:8px;padding:6px 8px;font-size:14px}
+:root[data-theme=light] input[type=text],:root[data-theme=light] input[type=number],:root[data-theme=light] select,:root[data-theme=light] textarea{background:#fff}
+input[type=range]{accent-color:var(--acc);width:100%}
+textarea{width:100%;resize:vertical;min-height:70px}
+header{display:flex;align-items:center;gap:8px;padding:7px 10px;background:linear-gradient(90deg,#0f3b3a,#12302f);color:#eaf4f0;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+header h1{font:600 20px/1 "Pixelify Sans",system-ui;margin:0 8px 0 2px;white-space:nowrap}
+header .sp{flex:1}
+header button{background:rgba(255,255,255,.07);color:#eaf4f0;border-color:rgba(255,255,255,.14)}
+header button.on{background:var(--acc);color:#04211f}
+header button.go{background:var(--ok);color:#03200f}
+#save{font-size:12px;opacity:.8;white-space:nowrap}
+main{flex:1;display:flex;min-height:0;position:relative}
+#rail{width:var(--rail);display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--glass);border-right:1px solid var(--edge);overflow-y:auto;backdrop-filter:blur(8px)}
+#rail button{width:100%;min-height:42px;padding:0;flex-direction:column;gap:0;font-size:10px;line-height:1.1}
+#rail button svg{width:20px;height:20px}
+#rail hr{border:0;border-top:1px solid var(--edge);margin:4px 0;width:100%}
+#stage{flex:1;position:relative;min-height:0;background:#0e2b3b;touch-action:none;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;left:10px;bottom:10px;background:var(--glass);backdrop-filter:blur(8px);border:1px solid var(--edge);border-radius:10px;padding:6px 10px;font-size:12.5px;pointer-events:none;max-width:calc(100% - 90px)}
+#zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+#zoom button{width:40px;min-height:40px;font-size:18px;background:var(--glass);backdrop-filter:blur(8px)}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--glass2);backdrop-filter:blur(10px);border:1px solid var(--edge);padding:8px 14px;border-radius:10px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center;z-index:5}
+#toast.show{opacity:1}
+#drop{position:absolute;inset:0;background:rgba(90,209,200,.18);border:3px dashed var(--acc);display:none;align-items:center;justify-content:center;font:600 22px "Pixelify Sans";z-index:6;pointer-events:none}
+#grip{width:7px;cursor:col-resize;background:transparent;border-left:1px solid var(--edge);flex:none}
+#grip:hover,#grip.drag{background:rgba(90,209,200,.25)}
+aside{width:360px;flex:none;background:var(--glass);backdrop-filter:blur(10px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:30px}
+details.sec{border-bottom:1px solid var(--edge)}
+details.sec>summary{list-style:none;cursor:pointer;padding:10px 12px;font-weight:800;display:flex;align-items:center;gap:8px;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;flex:none}
+details.sec[open]>summary::before{transform:rotate(45deg)}
+details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-size:12px}
+.body{padding:0 12px 12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row>label{display:flex;align-items:center;gap:6px}
+.mute{color:var(--mute)}
+.small{font-size:12px}
+.lbl{font-size:12px;color:var(--mute);margin:8px 0 3px;font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:5px}
+.it{position:relative;display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--edge);border-radius:8px;background:rgba(0,0,0,.12);cursor:pointer;font-size:12px;line-height:1.15;min-height:36px;text-align:left;justify-content:flex-start}
+:root[data-theme=light] .it{background:rgba(255,255,255,.6)}
+.it.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.it .sw{width:18px;height:18px;border-radius:4px;flex:none;border:1px solid rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:10px;color:#13201e}
+.it .st{position:absolute;right:2px;top:1px;font-size:12px;color:var(--mute);opacity:.0;padding:0 2px}
+.it:hover .st,.it .st.fav{opacity:1}
+.it .st.fav{color:var(--warn)}
+.it .tag{position:absolute;right:3px;bottom:1px;font-size:9px;color:var(--warn)}
+.grp{margin:10px 0 4px;font-size:12px;font-weight:800;color:var(--mute);display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.grp.shut+.pal{display:none}
+.grp::before{content:"▾";font-size:10px}
+.grp.shut::before{content:"▸"}
+.dens{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:3px}
+.dens button{min-height:30px;padding:0;font-size:12px}
+.list{display:flex;flex-direction:column;gap:4px}
+.li{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid var(--edge);border-radius:8px;background:rgba(0,0,0,.1);font-size:12.5px}
+.li .grow{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.li button{min-height:28px;height:28px;width:28px;padding:0}
+.kv{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr) 28px;gap:4px;align-items:center;margin-bottom:4px}
+.kv button{height:30px;min-height:30px;width:28px;padding:0}
+.ref{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:6px;border:1px solid var(--edge);border-radius:10px;margin-bottom:6px}
+.ref img{width:64px;height:64px;object-fit:cover;border-radius:6px;cursor:zoom-in;background:#000}
+.warn{font-size:12.5px;padding:5px 7px;border-left:3px solid var(--warn);background:rgba(255,195,90,.08);margin-bottom:4px;cursor:pointer;border-radius:0 6px 6px 0}
+.kbd{font-size:11px;border:1px solid var(--edge);border-radius:4px;padding:0 4px;color:var(--mute)}
+#dlg{position:fixed;inset:0;background:rgba(0,10,12,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+#dlgBox{background:var(--glass2);backdrop-filter:blur(14px);border:1px solid var(--edge);border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px}
+#dlgBox h2{margin:0 0 8px;font:600 22px "Pixelify Sans"}
+#dlgBox pre{background:rgba(0,0,0,.3);padding:10px;border-radius:8px;max-height:40vh;overflow:auto;font-size:11px}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:30;cursor:zoom-out}
+#viewer img{max-width:94vw;max-height:94vh}
+.spark{width:16px;height:16px;display:inline-block}
+.busy .spark{animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.busy .spark{animation:none}}
+@media (max-width:760px){aside{position:absolute;right:0;top:0;bottom:0;z-index:4;width:min(92vw,360px)!important;display:none}body.panel aside{display:block}#grip{display:none}header h1{font-size:16px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Map Painter</h1>
+  <div class="row" id="regions"></div>
+  <span class="sp"></span>
+  <button id="undoB" title="Undo (Ctrl+Z)">↶</button><button id="redoB" title="Redo (Ctrl+Y)">↷</button>
+  <button id="openB">Open</button>
+  <button id="exportB">Export</button>
+  <button class="go" id="sendB" title="Save this map and your notes where Claude can read them"><svg class="spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1l2.2 7.1L21 6l-4.6 5.4L23 15l-7.2.6L14 23l-2-7-2 7-1.8-7.4L1 15l6.6-3.6L3 6l6.8 2.1z"/></svg>Send to Claude</button>
+  <span id="save"></span>
+  <button class="icon" id="panelB" title="Show or hide the side panel">☰</button>
+</header>
+<main>
+  <nav id="rail"></nav>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hud">Loading…</div>
+    <div id="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit map (F)">⤢</button></div>
+    <div id="toast"></div>
+    <div id="drop">Drop a map file or a picture</div>
+  </div>
+  <div id="grip" title="Drag to resize"></div>
+  <aside id="side">
+    <details class="sec" open id="secTool"><summary>Brush<span class="n" id="toolName"></span></summary><div class="body" id="toolBody"></div></details>
+    <details class="sec" open id="secIns"><summary>Selected<span class="n" id="insN"></span></summary><div class="body" id="insBody"></div></details>
+    <details class="sec" open id="secPal"><summary>Assets<span class="n" id="palCount"></span></summary><div class="body">
+      <input type="text" id="palQ" placeholder="Search tiles, trees, enemies, props…" style="width:100%">
+      <div id="palFav"></div>
+      <div id="palList"></div>
+    </div></details>
+    <details class="sec" id="secLayers"><summary>Show</summary><div class="body" id="layersBody"></div></details>
+    <details class="sec" id="secRefs"><summary>Reference pictures &amp; notes<span class="n" id="refN"></span></summary><div class="body">
+      <div class="lbl">Notes for Claude about how this area should look</div>
+      <textarea id="notes" placeholder="e.g. Meadow north of the river should feel wild: lots of tall grass and wildflowers, birch-like broadleaf trees, no rocks near the path."></textarea>
+      <div class="row" style="margin:8px 0"><button id="refAdd">Add pictures</button><span class="mute small">or drop / paste them on the map</span></div>
+      <div id="refList"></div>
+    </div></details>
+    <details class="sec" id="secSnap"><summary>Versions<span class="n" id="snapN"></span></summary><div class="body">
+      <div class="row" style="margin-bottom:8px"><input type="text" id="snapName" placeholder="Name this version" style="flex:1"><button id="snapB">Save</button></div>
+      <div class="list" id="snapList"></div>
+    </div></details>
+    <details class="sec" id="secWarn"><summary>Checks<span class="n" id="warnN"></span></summary><div class="body" id="warnBody"></div></details>
+    <details class="sec" id="secHelp"><summary>Keys &amp; tips</summary><div class="body small" id="helpBody"></div></details>
+  </aside>
+</main>
+<div id="dlg"><div id="dlgBox"></div></div>
+<div id="viewer"><img alt="Reference picture"></div>
+<input type="file" id="fileIn" accept=".txt,text/plain" hidden>
+<input type="file" id="picIn" accept="image/*" multiple hidden>
+<script type="application/json" id="maps">/*__MAPS__*/</script>
+<script>
+{
+// ============================================================ data
+const TILES = [
+  ['G','Grass','#6fae4f','Ground','Plain grass. Bushes, ferns and blade tufts grow on it by the game\'s own rule unless you paint densities.'],
+  ['g','Grass + flowers','#7dba57','Ground','Grass with about 9x the wildflowers.'],
+  ['T','Tall grass','#4f8f3a','Ground','Swaying, cuttable tall grass (one clump per tile).'],
+  ['S','Sand','#e6d79e','Ground','Beach and sand banks.'],
+  ['V','Vegetable plot','#7a5a3a','Ground','Tilled dirt with crop rows.'],
+  ['D','Dirt path','#bf9a68','Paths','Worn dirt road.'],
+  ['P','Stone paving','#aaa59b','Paths','Cobbles and plaza slabs.'],
+  ['U','Dirt ramp','#b39466','Paths','A smooth slope between two heights. Paint a run of them between the low and high tiles.'],
+  ['Z','Wooden stairs','#a0763f','Paths','Stairs between two heights, like U.'],
+  ['B','Wooden bridge','#9c7040','Paths','Bridge planks over water.'],
+  ['K','Dock planks','#8f6a3a','Paths','Dock boards over water.'],
+  ['W','Deep water','#2b6f9e','Water','Swimmable water. Its surface is always at height 0.'],
+  ['w','Shallows','#4f97bf','Water','Wadeable water, at most two voxels deep.'],
+  ['R','Rock cliff','#8a8378','Rock','Cliff rock. Its height sets how tall it stands.'],
+  ['C','Cave mouth','#2d2a28','Rock','Dark cave opening with a rock lintel.'],
+  ['O','Boulder','#8c877e','Rock','One big boulder per tile (blocks movement).'],
+  ['E','Tree','#3f8a4a','Nature','One tree per tile. Use the tree assets to pick broadleaf or pine.'],
+  ['F','Fence','#7a5530','Built','Wooden fence that joins its neighbours.'],
+  ['Q','Stone wall','#7b7468','Built','1-tile masonry wall, about 2.5 m, joins its neighbours. Good for borders.'],
+  ['H','House footprint','#c7b894','Built','Each rectangle of H becomes one enterable house. Add a Building prop on it to name it.'],
+  ['M','Prop-building footprint','#b9ad92','Built','Blocks movement under a manor, tower or stable prop.'],
+  ['Y','Memory Crystal','#9be7ff','Built','The plaza crystal.'],
+  ['X','Exit','#d26b9a','Special','Exit to the next region (see [exits]).'],
+  ['N','Tunnel floor','#6e5a40','Special','Floor of a gate tunnel.'],
+];
+const TK = Object.fromEntries(TILES.map(t=>[t[0],t]));
+const DENS = [
+  {k:'flowers',label:'Wildflowers',col:'#ff8fc0',on:'grass',tip:'Pink, white, yellow and blue flowers on grass. 3 ≈ a flowery tile, 9 = a carpet.'},
+  {k:'grass',label:'Grass tufts',col:'#b6f27a',on:'grass',tip:'Little patches of grass blades. 6 and up adds tall blades.'},
+  {k:'bushes',label:'Bushes',col:'#2f7d3a',on:'grass',tip:'Round leafy bushes, some with berries. 9 ≈ one on every third tile.'},
+  {k:'ferns',label:'Ferns',col:'#59b36b',on:'grass',tip:'Arching ferns. 9 ≈ one on every third tile.'},
+  {k:'rocks',label:'Rocks & stones',col:'#c9c2b5',on:'ground',tip:'Small stones, some mossy; bigger ones from 7 up. Up to 3 a tile.'},
+  {k:'reeds',label:'Reeds & cattails',col:'#c7a35a',on:'bank',tip:'Reeds along banks. Higher values grow thicker and further up the bank.'},
+  {k:'lilies',label:'Lily pads',col:'#7fd36b',on:'water',tip:'Lily pads with flowers on fresh water (the fields; town water is the sea). Shallows work too.'},
+];
+const DK = Object.fromEntries(DENS.map(d=>[d.k,d]));
+// enemies: wander and aggro radius in tiles, from the game's code
+const ENEMY = {Capling:[3.5,6.5],Slime:[2.6,6.2],Tuskboar:[3,8.5],CrystalSnapper:[0,10]};
+const MODELS = ['rock1','rock_bundle1','bush1','flowers1','single_grass_blade1','single_grass_blade_high','brown_cat_tail','lilypad_small','lilypad_large','bridge_wooden_4_post','sword_ruby'];
+// asset palette. kind: tile | tree | spawn | prop | model
+const ASSETS = [];
+const A = (grp,kind,id,label,col,extra={}) => ASSETS.push({grp,kind,id,label,col,...extra});
+TILES.forEach(t=>A('Tiles: '+t[3],'tile',t[0],t[1],t[2],{tip:t[4]}));
+A('Trees','tree','tree0','Tree (mixed)','#3f8a4a',{kindv:255,tip:'The game picks broadleaf or pine (2 in 5 broadleaf).'});
+A('Trees','tree','tree1','Broadleaf tree','#4f9a3a',{kindv:1,tip:'Round rustling crown.'});
+A('Trees','tree','tree2','Pine tree','#2f6f40',{kindv:2,tip:'Tall evergreen.'});
+A('Trees','spawn','HideTree','Hiding tree','#2f6f40',{tip:'A tree that hides a secret.'});
+A('Trees','spawn','ArenaTree','Arena tree','#6b4a2a',{tip:'The tree that falls in the Snapper arena.'});
+Object.keys(ENEMY).forEach(e=>A('Enemies','spawn',e,e.replace(/([a-z])([A-Z])/g,'$1 $2'),'#e0473a',{enemy:1,tip:`Wanders ${ENEMY[e][0]} tiles from home, chases from ${ENEMY[e][1]} tiles.`}));
+['Lilytoad','Fish','Birds','Gulls','Cat','Chicken','Dog','Reedskitter'].forEach(e=>A('Animals','spawn',e,e,'#f3e2c0'));
+['Elder','Guard','Shopkeeper','Smith','Innkeeper','Villager','Fisher','Stablehand','Dockmaster','Trader'].forEach(e=>A('People','spawn','NPC_'+e,e,'#ff8f6b'));
+[['Chest','Chest'],['Chest50','Chest (50 coins)'],['ChestN','Chest facing north'],['ChestE','Chest facing east'],['ChestW','Chest facing west'],['ChestHidden','Hidden chest'],['BossChest','Boss chest'],['Crystal','Crystal cluster'],['Secret','Secret spot'],['GuardianStatue','Guardian statue'],['Ruin','Ruin'],['HideBush','Hiding bush'],['ArenaRock','Arena rock']].forEach(([i,l])=>A('Chests, secrets & ruins','spawn',i,l,'#d77fc6'));
+[['Lamp','Lamp post'],['Sign','Signpost'],['Waterfall','Waterfall'],['Tunnel','Tunnel end'],['BoatNS','Boat (N-S)'],['BoatEW','Boat (E-W)'],['CargoDeck','Cargo deck'],['DockCleatN','Dock cleat N'],['DockCleatE','Dock cleat E'],['DockCleatS','Dock cleat S'],['DockCleatW','Dock cleat W'],['DockBarrels','Dock barrels'],['DockCrates','Dock crates']].forEach(([i,l])=>A('Lamps, signs & docks','spawn',i,l,'#e8b730'));
+[['Start','Hero start'],['Entry_Meadow','Arrival from Meadow'],['Entry_Tidewell','Arrival from Tidewell']].forEach(([i,l])=>A('Markers','spawn',i,l,'#b05aa0'));
+const PROPS = {Building:[6,5,'#b5483f','House: name, kind, roof, shape'],Manor:[8,6,'#9c8fb5'],Watchtower:[4,4,'#9a8f80'],Stable:[5,3,'#9b6b3f'],GatehouseTower:[3,3,'#7f776a'],GateArch:[1,3,'#8d8577'],SideGate:[1,2,'#8d8577'],Wall:[1,6,'#6f675b'],
+  Stairs:[3,4,'#a89a86'],Footbridge:[3,3,'#9c7040'],ArchBridge:[3,3,'#a39c8f'],Rapids:[5,1,'#cfe8f5'],Well:[1,1,'#6f9fbf'],Trough:[2,1,'#7d8f9a'],MarketStall:[2,2,'#c9a26a'],Awning:[2,1,'#d9574a'],Crane:[1,1,'#6b5a45'],
+  Crates:[2,2,'#b07b45'],Barrels:[1,1,'#8b5a2b'],BarrelsCart:[4,2,'#9d6a3a'],OutdoorTables:[6,2,'#b58a5a'],Horse:[1,1,'#7a4a2a'],Hedge:[1,4,'#3f7a35'],FallenTree:[4,2,'#6b4a2a'],Rockslide:[4,2,'#7d776d'],Ship:[16,5,'#6b4a2a'],
+  SignText:[1,1,'#c79a5b'],Arrival:[1,1,'#b05aa0'],LegacySave:[1,1,'#b05aa0']};
+const PROPGRP = t => /Building|Manor|Watchtower|Stable/.test(t)?'Buildings':/Gate|Wall/.test(t)?'Walls & gates':/Stairs|bridge|Bridge|Rapids/.test(t)?'Stairs, bridges & rapids':/SignText|Arrival|LegacySave/.test(t)?'Markers':'Town props';
+Object.entries(PROPS).forEach(([t,v])=>A(PROPGRP(t),'prop',t,t.replace(/([a-z])([A-Z])/g,'$1 $2'),v[2],{w:v[0],h:v[1],tip:v[3]}));
+MODELS.forEach(m=>A('Model props (Asset Extractor)','model',m,m.replace(/_/g,' '),'#9ad0ff',{tip:'A model from the Asset Extractor. Click for one, drag a box to scatter several. Needs PR 14 in the game.',pr:'PR 14'}));
+
+const PROP_KEYS = {Building:{name:'New House',kind:'home',roof:'red',shape:'gable'},Model:{name:'rock1',yaw:'0'},SignText:{yaw:'0',text:'Line one|Line two'},Arrival:{from:'Meadow',yaw:'180'}};
+
+// ============================================================ helpers
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT; function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600);}
+const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}};
+const hash = (x,y,s) => {let n=(x*374761393+y*668265263+s*1274126177)|0;n=Math.imul(n^(n>>>13),1274126177);n^=n>>>16;return (n>>>0)/4294967296;};
+const nice = t => t.replace(/^NPC_/,'').replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2');
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const now = () => new Date().toISOString();
+const fmtTime = iso => {try{const d=new Date(iso);return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});}catch(e){return iso;}};
+
+// ============================================================ map model
+let uid=1;
+const sig=o=>'x0' in o?JSON.stringify([o.type,o.x0,o.y0,o.x1,o.y1,o.vals]):JSON.stringify([o.type,o.x,o.y,o.r,o.extra]);
+function parseMap(text){
+  const m={w:0,h:0,sections:[],head:[],terrain:null,height:null,paint:{},spawns:[],props:[]};
+  const lines=text.split(/\r?\n/);
+  let cur=null, pending=[];
+  const T=[],H=[],P={};
+  for(const raw of lines){
+    const line=raw.replace(/\s+$/,'');
+    const sm=line.match(/^\[([^\]]+)\]$/);
+    if(sm){cur={name:sm[1].trim().toLowerCase(),pre:pending,raw:[]};pending=[];m.sections.push(cur);continue;}
+    if(!cur){if(line)m.head.push(line);continue;}
+    if(!line){continue;}
+    if(line.startsWith('#')){
+      if(cur.name==='spawns') m.spawns.push({comment:line});
+      else if(cur.name==='props') m.props.push({comment:line});
+      else if(['size','terrain','height'].includes(cur.name)||cur.name.startsWith('paint ')) {/* regenerated */}
+      else pending.push(line); // likely a comment introducing the next section
+      continue;
+    }
+    if(pending.length){cur.raw.push(...pending);pending=[];}
+    const n=cur.name;
+    if(n==='size'){const [w,h]=line.trim().split(/\s+/).map(Number);m.w=w;m.h=h;}
+    else if(n==='terrain')T.push(line);
+    else if(n==='height')H.push(line);
+    else if(n.startsWith('paint ')){(P[n.slice(6).trim()]=P[n.slice(6).trim()]||[]).push(line.trim());}
+    else if(n==='spawns'){const p=line.trim().split(/\s+/);if(p.length>=3){const s={id:uid++,type:p[0],x:+p[1],y:+p[2],extra:[]};for(const t of p.slice(3)){if(/^r=/.test(t))s.r=parseFloat(t.slice(2));else s.extra.push(t);}s.raw=line;s.orig=sig(s);m.spawns.push(s);}}
+    else if(n==='props'){
+      const toks=[...line.matchAll(/(\w+)=("([^"]*)"|\S+)|(\S+)/g)];const pos=[],vals={};
+      for(const t of toks){if(t[1])vals[t[1]]=t[3]!==undefined?t[3]:t[2];else pos.push(t[4]);}
+      if(pos.length>=5){const o={id:uid++,type:pos[0],x0:+pos[1],y0:+pos[2],x1:+pos[3],y1:+pos[4],vals};o.raw=line;o.orig=sig(o);m.props.push(o);}
+    }
+    else cur.raw.push(line);
+  }
+  if(pending.length&&cur)cur.raw.push(...pending);
+  if(!m.h)m.h=T.length; if(!m.w)m.w=(T[0]||'').length;
+  if(!m.w||!m.h||T.length<m.h) throw new Error('This does not look like a Crystal Memoria map file (no [terrain] rows).');
+  const N=m.w*m.h;
+  m.terrain=new Uint8Array(N);m.height=new Uint8Array(N);
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(T[y]||'')[x]||'R';m.terrain[y*m.w+x]=c.charCodeAt(0);const hc=(H[y]||'')[x];m.height[y*m.w+x]=hc>='0'&&hc<='9'?+hc:0;}
+  for(const [k,rows] of Object.entries(P)){const a=new Uint8Array(N).fill(255);for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(rows[y]||'')[x];if(c>='0'&&c<='9')a[y*m.w+x]=+c;}m.paint[k]=a;}
+  return m;
+}
+const qv = v => (v===''||/[\s"]/.test(v))?'"'+String(v).replace(/"/g,"'")+'"':v;
+function serialize(m){
+  const out=[...m.head];
+  const has=n=>m.sections.some(s=>s.name===n);
+  const order=m.sections.map(s=>s.name).filter(n=>!n.startsWith('paint '));
+  for(const n of ['size','terrain','height']) if(!order.includes(n)) order.push(n);
+  if(!order.includes('spawns')&&m.spawns.some(x=>!x.comment))order.push('spawns');
+  if(!order.includes('props')&&m.props.some(x=>!x.comment))order.push('props');
+  const paintLayers=Object.keys(m.paint).filter(k=>m.paint[k].some(v=>v!==255));
+  const emitted=new Set();
+  for(const n of order){
+    if(emitted.has(n))continue;emitted.add(n);
+    const sec=m.sections.find(s=>s.name===n)||{pre:[],raw:[]};
+    out.push(...sec.pre);
+    out.push('['+n+']');
+    if(n==='size')out.push(m.w+' '+m.h);
+    else if(n==='terrain'){for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++)r+=String.fromCharCode(m.terrain[y*m.w+x]);out.push(r);}}
+    else if(n==='height'){
+      for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++)r+=m.height[y*m.w+x];out.push(r);}
+      for(const k of paintLayers){
+        out.push(`# Map Painter: ${DK[k]?DK[k].label:k}, 0 none to 9 lots; "." keeps the game's own rule`+(k==='treekind'?' (1 broadleaf, 2 pine)':''));
+        out.push('[paint '+k+']');
+        for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++){const v=m.paint[k][y*m.w+x];r+=v===255?'.':v;}out.push(r);}
+      }
+    }
+    else if(n==='spawns'){for(const s of m.spawns){if(s.comment){out.push(s.comment);continue;}if(s.raw&&s.orig===sig(s)){out.push(s.raw);continue;}out.push([s.type,s.x,s.y,...(s.r!=null&&!isNaN(s.r)?['r='+s.r]:[]),...s.extra].join(' '));}}
+    else if(n==='props'){for(const p of m.props){if(p.comment){out.push(p.comment);continue;}if(p.raw&&p.orig===sig(p)){out.push(p.raw);continue;}out.push([p.type,p.x0,p.y0,p.x1,p.y1,...Object.entries(p.vals).map(([k,v])=>k+'='+qv(v))].join(' '));}}
+    else out.push(...sec.raw);
+  }
+  return out.join('\n')+'\n';
+}
+
+// ============================================================ regions & state
+const EMBED = JSON.parse($('maps').textContent||'{}');
+const REGIONS = [{k:'Tidewell',label:'Tidewell'},{k:'Meadow',label:'Brackenfold Meadow'}];
+const R = {}; // region -> {map, base, undo, redo, dirty, savedAt, notes}
+let REG='Tidewell', M=null;
+function baseOf(k){return parseMap(EMBED[k]);}
+function regionState(k){
+  if(!R[k]){
+    const base=baseOf(k);
+    const saved=LS.get('cm-painter:'+k,null);
+    let map=baseOf(k);
+    if(saved&&saved.text){try{map=parseMap(saved.text);}catch(e){}}
+    R[k]={map,base,undo:[],redo:[],savedAt:saved?saved.savedAt:'',notes:saved?saved.notes||'':'',dirty:false};
+  }
+  return R[k];
+}
+
+// ============================================================ view
+const cv=$('cv'), ctx=cv.getContext('2d');
+let DPR=1, view={s:6,ox:0,oy:0};
+const PX=8; // pixels per tile in the baked layers
+let terrainCv=null, paintCv=null;
+const toW=(px,py)=>({x:(px-view.ox)/view.s,y:(py-view.oy)/view.s});
+const toS=(x,y)=>[x*view.s+view.ox,y*view.s+view.oy];
+
+// show toggles
+const SHOW = Object.assign({grid:true,height:true,heightNum:false,density:true,preview:true,objects:true,wander:true,aggro:false,labels:true,refs:true,changes:false,neighbours:true},LS.get('cm-painter:show',{}));
+
+function shade(hex,f){const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;return `rgb(${Math.min(255,r*f)|0},${Math.min(255,g*f)|0},${Math.min(255,b*f)|0})`;}
+const tAt=(x,y)=>x<0||y<0||x>=M.w||y>=M.h?0:M.terrain[y*M.w+x];
+const hAt=(x,y)=>x<0||y<0||x>=M.w||y>=M.h?-1:M.height[y*M.w+x];
+const chr=c=>String.fromCharCode(c);
+function bakeAll(){
+  terrainCv=document.createElement('canvas');terrainCv.width=M.w*PX;terrainCv.height=M.h*PX;
+  paintCv=document.createElement('canvas');paintCv.width=M.w*PX;paintCv.height=M.h*PX;
+  for(let y=0;y<M.h;y++)for(let x=0;x<M.w;x++){bakeTile(x,y);bakePaint(x,y);}
+}
+function bakeTile(x,y){
+  const g=terrainCv.getContext('2d'), P=PX, t=chr(tAt(x,y)), h=hAt(x,y), X=x*P, Y=y*P;
+  const base=(TK[t]||[0,0,'#8f9a8a'])[2];
+  g.fillStyle=SHOW.height?shade(base,0.82+h*0.045):base; g.fillRect(X,Y,P,P);
+  if(t==='g'){g.fillStyle='#ffe38a';g.fillRect(X+2,Y+2,1,1);g.fillStyle='#ff9fc0';g.fillRect(X+5,Y+5,1,1);}
+  if(t==='T'){g.fillStyle='#3e7a2e';for(let i=1;i<P;i+=3)g.fillRect(X+i,Y+2,1,4);}
+  if(t==='E'){const k=M.paint.treekind?M.paint.treekind[y*M.w+x]:255;const broad=k===1||(k===255&&((hash(x,y,53)*1e6|0)%5<2));
+    g.fillStyle=k===2?'#1d4d2c':broad&&k===1?'#3c7f2e':'#1f5a2c';g.beginPath();g.arc(X+4,Y+4,3.4,0,7);g.fill();
+    g.fillStyle=k===1?'#6cb04c':k===2?'#2f6f40':'#2f7a3c';g.beginPath();g.arc(X+3.3,Y+3.3,1.6,0,7);g.fill();
+    if(k===2){g.fillStyle='#14361f';g.fillRect(X+3,Y+1,2,1);}}
+  if(t==='O'){g.fillStyle='#bdb7ab';g.beginPath();g.arc(X+4,Y+4.5,2.8,0,7);g.fill();g.fillStyle='#6f6a62';g.fillRect(X+2,Y+6,4,1);}
+  if(t==='F'){g.fillStyle='#5a3c20';g.fillRect(X,Y+3,P,2);}
+  if(t==='Q'){g.fillStyle='rgba(0,0,0,.25)';g.fillRect(X,Y+P-2,P,2);g.fillStyle='rgba(255,255,255,.15)';g.fillRect(X,Y,P,1);g.fillRect(X+3,Y+3,1,2);}
+  if(t==='K'||t==='B'||t==='Z'){g.fillStyle='rgba(0,0,0,.2)';for(let i=0;i<P;i+=3)g.fillRect(X,Y+i,P,1);}
+  if(t==='P'){g.fillStyle='rgba(0,0,0,.08)';g.fillRect(X,Y,P,1);g.fillRect(X,Y,1,P);}
+  if(t==='V'){g.fillStyle='#5f9a3e';for(let i=1;i<P;i+=3)g.fillRect(X,Y+i,P,1);}
+  if(t==='Y'){g.fillStyle='#e8fbff';g.fillRect(X+2,Y+1,4,6);}
+  if(t==='W'){g.fillStyle='rgba(255,255,255,.08)';g.fillRect(X+1+((x+y)%3),Y+3,3,1);}
+  if(t==='X'){g.fillStyle='rgba(255,255,255,.5)';g.fillRect(X+3,Y+1,2,6);}
+  // cliff edges where a neighbour is 2+ levels lower
+  g.fillStyle='rgba(30,20,10,.55)';
+  if(y+1<M.h&&hAt(x,y+1)<=h-2)g.fillRect(X,Y+P-2,P,2);
+  if(x+1<M.w&&hAt(x+1,y)<=h-2)g.fillRect(X+P-1,Y,1,P);
+  if(x>0&&hAt(x-1,y)<=h-2)g.fillRect(X,Y,1,P);
+  if(y>0&&hAt(x,y-1)<=h-2)g.fillRect(X,Y,P,1);
+}
+function pv(k,x,y){const a=M.paint[k];return a?a[y*M.w+x]:255;}
+function bakePaint(x,y){
+  const g=paintCv.getContext('2d'), P=PX, X=x*P, Y=y*P;
+  g.clearRect(X,Y,P,P);
+  if(!SHOW.preview)return;
+  const t=chr(tAt(x,y)), grassy=t==='G'||t==='g', ground=grassy||t==='T'||t==='S'||t==='E', water=t==='W'||t==='w';
+  let v;
+  if(grassy&&(v=pv('grass',x,y))!==255){for(let i=0;i<3;i++)if(hash(x,y,11+i)<v*0.105){g.fillStyle=v>=6?'#2f6a24':'#a8e070';g.fillRect(X+1+(hash(x,y,30+i)*6|0),Y+1+(hash(x,y,40+i)*5|0),1,v>=6?3:2);}}
+  if(grassy&&(v=pv('flowers',x,y))!==255){const n=Math.round(v*0.9);const C=['#ff8fc0','#ffffff','#ffe066','#7fb2ff'];for(let i=0;i<n;i++){g.fillStyle=C[(hash(x,y,60+i)*4)|0];g.fillRect(X+(hash(x,y,70+i)*7|0),Y+(hash(x,y,80+i)*7|0),1,1);}}
+  if(grassy&&(v=pv('ferns',x,y))!==255&&hash(x,y,14)<v*0.04){g.fillStyle='#59b36b';g.beginPath();g.moveTo(X+4,Y+6);g.lineTo(X+1,Y+2);g.lineTo(X+4,Y+4);g.lineTo(X+7,Y+2);g.closePath();g.fill();}
+  if(grassy&&(v=pv('bushes',x,y))!==255&&hash(x,y,13)<v*0.04){g.fillStyle='#24602c';g.beginPath();g.arc(X+4,Y+4,3,0,7);g.fill();g.fillStyle='#3c8a45';g.beginPath();g.arc(X+3.4,Y+3.4,1.3,0,7);g.fill();}
+  if(ground&&(v=pv('rocks',x,y))!==255&&v>0){for(let i=0;i<3;i++)if(hash(x,y,20+i)<v*0.045){const big=v>=7&&hash(x,y,90+i)<.25;g.fillStyle=big?'#ddd6c8':'#bfb8ab';g.beginPath();g.arc(X+2+(hash(x,y,23+i)*4|0),Y+2+(hash(x,y,26+i)*4|0),big?2.2:1.2,0,7);g.fill();}}
+  if((t==='G'||t==='g'||t==='T'||t==='S')&&(v=pv('reeds',x,y))!==255&&v>0){const n=Math.round(v*0.6);for(let i=0;i<n;i++){g.fillStyle=hash(x,y,100+i)<.3?'#7a5030':'#c7a35a';g.fillRect(X+(hash(x,y,110+i)*7|0),Y+(hash(x,y,120+i)*5|0),1,3);}}
+  if(water&&(v=pv('lilies',x,y))!==255&&hash(x,y,7)<v*0.09){g.fillStyle='#5fb04f';g.beginPath();g.arc(X+4,Y+4,2.2,0.4,6.0);g.lineTo(X+4,Y+4);g.fill();if(hash(x,y,8)<.33){g.fillStyle='#ffc7e0';g.fillRect(X+3,Y+3,2,2);}}
+}
+function retile(x0,y0,x1,y1){
+  x0=Math.max(0,x0-1);y0=Math.max(0,y0-1);x1=Math.min(M.w-1,x1+1);y1=Math.min(M.h-1,y1+1);
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){bakeTile(x,y);bakePaint(x,y);}
+}
+
+// ============================================================ references (pictures)
+let refs=[]; // {id,region,name,note,url,assetId,data,pinned,x,y,w,op}
+const refImgs={};
+function refImg(r){if(!refImgs[r.id]){const im=new Image();im.onload=()=>draw();im.src=r.url||r.data;refImgs[r.id]=im;}return refImgs[r.id];}
+
+// ============================================================ draw
+let hover=null, sel=new Set(), drag=null, ghost=null;
+function regionRefs(){return refs.filter(r=>r.region===REG);}
+function draw(){
+  if(!M)return;
+  const w=cv.width/DPR,h=cv.height/DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle='#0e2b3b';ctx.fillRect(0,0,w,h);
+  ctx.imageSmoothingEnabled=false;
+  const s=view.s;
+  // margins: faint sea / rock beyond the edge
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(view.ox-6*s,view.oy-6*s,(M.w+12)*s,(M.h+12)*s);
+  ctx.drawImage(terrainCv,view.ox,view.oy,M.w*s,M.h*s);
+  if(SHOW.refs)for(const r of regionRefs()){if(!r.pinned)continue;const im=refImg(r);if(!im.complete||!im.naturalWidth)continue;const hh=r.w*im.naturalHeight/im.naturalWidth;ctx.globalAlpha=r.op;ctx.imageSmoothingEnabled=true;const [rx,ry]=toS(r.x,r.y);ctx.drawImage(im,rx,ry,r.w*s,hh*s);ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;if(selRef===r.id){ctx.strokeStyle='#5ad1c8';ctx.setLineDash([6,4]);ctx.lineWidth=2;ctx.strokeRect(rx,ry,r.w*s,hh*s);ctx.setLineDash([]);ctx.fillStyle='#5ad1c8';ctx.fillRect(rx+r.w*s-6,ry+hh*s-6,12,12);}}
+  if(SHOW.density&&activeLayer()){
+    const k=activeLayer(), a=M.paint[k], col=DK[k]?DK[k].col:'#fff';
+    if(a){const [x0,y0,x1,y1]=visRect();ctx.fillStyle=col;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=a[y*M.w+x];if(v===255)continue;ctx.globalAlpha=0.08+v*0.045;ctx.fillRect(view.ox+x*s,view.oy+y*s,s,s);}ctx.globalAlpha=1;}
+  }
+  ctx.drawImage(paintCv,view.ox,view.oy,M.w*s,M.h*s);
+  if(SHOW.changes)drawChanges();
+  if(SHOW.grid&&s>=7){
+    const [x0,y0,x1,y1]=visRect();ctx.strokeStyle='rgba(0,0,0,.14)';ctx.lineWidth=1;ctx.beginPath();
+    for(let x=x0;x<=x1+1;x++){const X=Math.round(view.ox+x*s)+.5;ctx.moveTo(X,view.oy+y0*s);ctx.lineTo(X,view.oy+(y1+1)*s);}
+    for(let y=y0;y<=y1+1;y++){const Y=Math.round(view.oy+y*s)+.5;ctx.moveTo(view.ox+x0*s,Y);ctx.lineTo(view.ox+(x1+1)*s,Y);}
+    ctx.stroke();
+    ctx.strokeStyle='rgba(0,0,0,.3)';ctx.beginPath();
+    for(let x=Math.ceil(x0/10)*10;x<=x1+1;x+=10){const X=Math.round(view.ox+x*s)+.5;ctx.moveTo(X,view.oy+y0*s);ctx.lineTo(X,view.oy+(y1+1)*s);}
+    for(let y=Math.ceil(y0/10)*10;y<=y1+1;y+=10){const Y=Math.round(view.oy+y*s)+.5;ctx.moveTo(view.ox+x0*s,Y);ctx.lineTo(view.ox+(x1+1)*s,Y);}
+    ctx.stroke();
+  }
+  if(SHOW.heightNum&&s>=12){const [x0,y0,x1,y1]=visRect();ctx.font=`700 ${Math.min(12,s*.5)|0}px Nunito Sans`;ctx.textAlign='center';ctx.textBaseline='middle';for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=M.height[y*M.w+x];if(!v)continue;ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillText(v,view.ox+(x+.5)*s,view.oy+(y+.5)*s);}}
+  ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=1.5;ctx.strokeRect(view.ox,view.oy,M.w*s,M.h*s);
+  if(SHOW.objects)drawObjects();
+  drawCursor();
+}
+function visRect(){const w=cv.width/DPR,h=cv.height/DPR;const a=toW(0,0),b=toW(w,h);return [clamp(Math.floor(a.x),0,M.w-1),clamp(Math.floor(a.y),0,M.h-1),clamp(Math.floor(b.x),0,M.w-1),clamp(Math.floor(b.y),0,M.h-1)];}
+let baseCache=null;
+function drawChanges(){
+  const B=R[REG].base;if(B.w!==M.w||B.h!==M.h)return;const s=view.s;ctx.fillStyle='rgba(255,93,77,.38)';
+  for(let i=0;i<M.w*M.h;i++){if(M.terrain[i]!==B.terrain[i]||M.height[i]!==B.height[i]){const x=i%M.w,y=i/M.w|0;ctx.fillRect(view.ox+x*s,view.oy+y*s,s,s);}}
+  ctx.fillStyle='rgba(90,209,200,.32)';
+  for(const k in M.paint){const a=M.paint[k],b=B.paint[k];for(let i=0;i<a.length;i++){if(a[i]!==(b?b[i]:255)){const x=i%M.w,y=i/M.w|0;ctx.fillRect(view.ox+x*s+s*.25,view.oy+y*s+s*.25,s*.5,s*.5);}}}
+}
+const isEnemy=t=>t in ENEMY;
+function assetOfSpawn(t){return ASSETS.find(a=>a.kind==='spawn'&&a.id===t);}
+function spawnColor(t){if(isEnemy(t))return '#ff5d4d';const a=assetOfSpawn(t);return a?a.col:(/^NPC_/.test(t)?'#ff8f6b':'#e0d2b0');}
+function propColor(p){if(p.type==='Building'){const R2={blue:'#4a78b5',red:'#b5483f',slate:'#5d6b78',orange:'#d9822b',dark:'#3d3a40',thatch:'#c9a650',wood:'#8a5a34',green:'#4f8a4a'};return R2[p.vals.roof]||'#b5483f';}if(p.type==='Model')return '#9ad0ff';return (PROPS[p.type]||[0,0,'#b07b45'])[2];}
+function glyph(t){if(t==='Lamp')return 'L';if(t==='Sign')return 'S';if(/^NPC_/.test(t))return t[4];if(isEnemy(t))return t[0];if(/^Chest|BossChest/.test(t))return '$';if(t==='Crystal')return '◆';if(/^Boat/.test(t))return 'B';if(t==='Fish')return 'f';if(/^Dock/.test(t))return 'd';if(t==='Waterfall')return '~';if(/^(Start|Entry_)/.test(t))return '★';return t[0];}
+function drawObjects(){
+  const s=view.s;
+  // props first (rectangles)
+  for(const p of M.props){if(p.comment)continue;
+    const [x,y]=toS(p.x0,p.y0),w=(p.x1-p.x0+1)*s,h=(p.y1-p.y0+1)*s, on=sel.has(p.id);
+    if(p.type==='Model'){
+      const many=+(p.vals.count||1)>1;
+      ctx.fillStyle='rgba(154,208,255,'+(many?.14:.55)+')';ctx.fillRect(x,y,w,h);
+      ctx.setLineDash(many?[5,3]:[]);ctx.strokeStyle=on?'#fff':'#9ad0ff';ctx.lineWidth=on?2.5:1.5;ctx.strokeRect(x+.5,y+.5,w-1,h-1);ctx.setLineDash([]);
+      if(SHOW.labels&&s>=5){ctx.font='700 10px Nunito Sans';ctx.fillStyle='#dff0ff';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText((p.vals.name||'?')+(many?' ×'+p.vals.count:''),x+3,y+2);}
+      continue;
+    }
+    ctx.globalAlpha=p.type==='SignText'||p.type==='Arrival'||p.type==='LegacySave'?.6:.88;
+    ctx.fillStyle=propColor(p);ctx.fillRect(x,y,w,h);ctx.globalAlpha=1;
+    ctx.strokeStyle=on?'#fff':'rgba(0,0,0,.55)';ctx.lineWidth=on?2.5:1.2;ctx.strokeRect(x+.5,y+.5,w-1,h-1);
+    if(SHOW.labels&&s>=4&&(p.vals.name||p.vals.gate)&&w>30){ctx.font='700 11px Nunito Sans';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=3;const t=p.vals.name||p.vals.gate;ctx.strokeText(t,x+w/2,y+h/2);ctx.fillText(t,x+w/2,y+h/2);}
+    if(on&&sel.size===1){ctx.fillStyle='#fff';ctx.fillRect(x+w-5,y+h-5,10,10);ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.strokeRect(x+w-5,y+h-5,10,10);}
+  }
+  // enemy circles
+  for(const sp of M.spawns){if(sp.comment||!isEnemy(sp.type))continue;const [cx,cy]=toS(sp.x+.5,sp.y+.5);const e=ENEMY[sp.type];const wr=(sp.r!=null&&!isNaN(sp.r)?sp.r:e[0]);
+    if(SHOW.wander&&wr>0){ctx.fillStyle='rgba(255,93,77,.13)';ctx.strokeStyle='rgba(255,93,77,.75)';ctx.lineWidth=1.3;ctx.beginPath();ctx.arc(cx,cy,wr*s,0,7);ctx.fill();ctx.stroke();}
+    if(SHOW.aggro){ctx.strokeStyle='rgba(255,195,90,.6)';ctx.setLineDash([4,4]);ctx.beginPath();ctx.arc(cx,cy,e[1]*s,0,7);ctx.stroke();ctx.setLineDash([]);}
+  }
+  const r=Math.max(3,s*.42);
+  for(const sp of M.spawns){if(sp.comment)continue;const [x,y]=toS(sp.x+.5,sp.y+.5), on=sel.has(sp.id);
+    ctx.fillStyle=spawnColor(sp.type);ctx.beginPath();
+    if(/^(Start|Entry_)/.test(sp.type)){ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();}
+    else if(sp.type==='Sign'||/^Chest|BossChest/.test(sp.type))ctx.rect(x-r,y-r*.8,r*2,r*1.6);
+    else ctx.arc(x,y,r,0,7);
+    ctx.fill();ctx.strokeStyle=on?'#fff':'rgba(0,0,0,.65)';ctx.lineWidth=on?2.5:1.2;ctx.stroke();
+    if(s>=7){ctx.fillStyle='#14201e';ctx.font=`800 ${Math.round(r*1.1)}px Nunito Sans`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(glyph(sp.type),x,y+.5);}
+  }
+  if(marquee){const a=toS(Math.min(marquee.x0,marquee.x1),Math.min(marquee.y0,marquee.y1)),b=toS(Math.max(marquee.x0,marquee.x1),Math.max(marquee.y0,marquee.y1));ctx.strokeStyle='#5ad1c8';ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);ctx.setLineDash([]);ctx.fillStyle='rgba(90,209,200,.1)';ctx.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);}
+}
+function drawCursor(){
+  if(!hover)return;const s=view.s;
+  if(shapeDrag){
+    const c=shapeCells(shapeDrag);ctx.fillStyle='rgba(255,255,255,.25)';ctx.strokeStyle='rgba(255,255,255,.8)';
+    for(const [x,y] of c){ctx.fillRect(view.ox+x*s,view.oy+y*s,s,s);}
+    return;
+  }
+  if(['paint','height','dens','scatter','erase'].includes(tool)){
+    const cells=brushCells(hover.tx,hover.ty);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1;ctx.fillStyle='rgba(255,255,255,.14)';
+    for(const [x,y] of cells)ctx.fillRect(view.ox+x*s,view.oy+y*s,s,s);
+    const r=brush.size/2;ctx.beginPath();if(brush.shape==='round')ctx.arc(view.ox+(hover.tx+.5)*s,view.oy+(hover.ty+.5)*s,r*s,0,7);else ctx.rect(view.ox+(hover.tx+.5-r)*s,view.oy+(hover.ty+.5-r)*s,brush.size*s,brush.size*s);ctx.stroke();
+  } else if(tool==='place'&&curAsset){
+    const a=curAsset;ctx.globalAlpha=.6;
+    if(a.kind==='prop'||(a.kind==='model'&&!placeDrag)){const w=a.kind==='prop'?a.w:1,h=a.kind==='prop'?a.h:1;ctx.fillStyle=a.col;ctx.fillRect(view.ox+hover.tx*s,view.oy+hover.ty*s,w*s,h*s);}
+    else if(placeDrag){const x0=Math.min(placeDrag.x0,hover.tx),y0=Math.min(placeDrag.y0,hover.ty),x1=Math.max(placeDrag.x0,hover.tx),y1=Math.max(placeDrag.y0,hover.ty);ctx.fillStyle=a.col;ctx.fillRect(view.ox+x0*s,view.oy+y0*s,(x1-x0+1)*s,(y1-y0+1)*s);}
+    else{ctx.fillStyle=a.col;ctx.beginPath();ctx.arc(view.ox+(hover.tx+.5)*s,view.oy+(hover.ty+.5)*s,Math.max(3,s*.42),0,7);ctx.fill();
+      if(a.enemy){const e=ENEMY[a.id];ctx.strokeStyle='#ff5d4d';ctx.beginPath();ctx.arc(view.ox+(hover.tx+.5)*s,view.oy+(hover.ty+.5)*s,e[0]*s,0,7);ctx.stroke();}}
+    ctx.globalAlpha=1;
+  }
+}
+
+// ============================================================ tools & brush
+let tool='paint', curAsset=null, curTile='G', placeDrag=null, shapeDrag=null, marquee=null, selRef=null;
+const brush=Object.assign({size:3,shape:'round',hmode:'raise',hval:2,dlayer:'flowers',dval:5,dmode:'set',soft:false,scatter:30,waterZero:true,banks:false,wfill:'W',edge:'w',lineW:3,shapeMode:'rect',fillShape:true,onlyOn:''},LS.get('cm-painter:brush',{}));
+const TOOLS=[
+  {k:'select',label:'Select',key:'V',icon:'<path d="M5 3l14 8-6 1.5L10 19z" fill="currentColor"/>'},
+  {k:'paint',label:'Paint',key:'B',icon:'<path d="M4 20c3 0 5-1 5-4l9-9-3-3-9 9c-3 0-4 2-2 7z" fill="currentColor"/>'},
+  {k:'line',label:'Line',key:'L',icon:'<path d="M4 20L20 4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'},
+  {k:'shape',label:'Shape',key:'U',icon:'<rect x="4" y="6" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2.2"/><ellipse cx="15" cy="14" rx="5" ry="5" fill="currentColor" opacity=".6"/>'},
+  {k:'fill',label:'Fill',key:'G',icon:'<path d="M5 12l7-7 7 7-7 7z" fill="currentColor"/><circle cx="20" cy="19" r="2" fill="currentColor"/>'},
+  {k:'height',label:'Height',key:'H',icon:'<path d="M3 20h18L14 7l-3 5-2-3z" fill="currentColor"/>'},
+  {k:'dens',label:'Density',key:'D',icon:'<g fill="currentColor"><circle cx="6" cy="7" r="2"/><circle cx="13" cy="5" r="2"/><circle cx="18" cy="11" r="2"/><circle cx="9" cy="13" r="2"/><circle cx="15" cy="17" r="2"/><circle cx="6" cy="19" r="2"/></g>'},
+  {k:'scatter',label:'Scatter',key:'S',icon:'<g fill="currentColor"><path d="M7 3l3 6H4z"/><path d="M16 9l3 6h-6z"/><path d="M8 14l3 6H5z"/></g>'},
+  {k:'place',label:'Place',key:'P',icon:'<path d="M12 2a6 6 0 016 6c0 5-6 13-6 13S6 13 6 8a6 6 0 016-6z" fill="currentColor"/><circle cx="12" cy="8" r="2.2" fill="#0b1a1d"/>'},
+  {k:'pick',label:'Pick',key:'I',icon:'<path d="M18 3l3 3-9 9-3 1 1-3z" fill="currentColor"/><path d="M4 20l5-5" stroke="currentColor" stroke-width="2"/>'},
+  {k:'refmove',label:'Picture',key:'M',icon:'<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 17l5-6 4 4 2-2 3 4z" fill="currentColor"/>'},
+];
+function setTool(k){tool=k;if(k!=='place')placeDrag=null;renderRail();renderToolBody();draw();}
+function renderRail(){
+  $('rail').innerHTML=TOOLS.map(t=>`<button data-t="${t.k}" class="${tool===t.k?'on':''}" title="${t.label} (${t.key})"><svg viewBox="0 0 24 24">${t.icon}</svg>${t.label}</button>`).join('')+'<hr><button id="railHelp" title="Keys and tips">?</button>';
+  $('rail').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+  $('railHelp').onclick=()=>{$('secHelp').open=true;$('secHelp').scrollIntoView({behavior:'smooth'});};
+}
+function activeLayer(){return tool==='dens'?brush.dlayer:(selLayerView||null);}
+let selLayerView=null;
+function saveBrush(){LS.set('cm-painter:brush',brush);}
+function sizeRow(){return `<div class="lbl">Size <b id="bsz">${brush.size}</b> <span class="kbd">[</span> <span class="kbd">]</span></div><div class="row"><input type="range" min="1" max="25" value="${brush.size}" id="bSize" style="flex:1"><button class="${brush.shape==='round'?'on':''}" data-shape="round">Round</button><button class="${brush.shape==='square'?'on':''}" data-shape="square">Square</button></div>`;}
+function tileChip(){const t=TK[curTile];return `<div class="row" style="margin-top:6px"><span class="it on" style="cursor:default"><span class="sw" style="background:${t[2]}">${esc(t[0])}</span>${esc(t[1])}</span><span class="mute small">Pick a tile in Assets</span></div>`;}
+function renderToolBody(){
+  const T=TOOLS.find(t=>t.k===tool);$('toolName').textContent=T?T.label:'';
+  let h='';
+  if(tool==='select') h=`<p class="small mute" style="margin-top:0">Click a thing to select it, drag to move, drag its corner square to resize. Shift-click or drag a box for several. <span class="kbd">Del</span> deletes, <span class="kbd">Ctrl+D</span> duplicates, arrows nudge, <span class="kbd">Ctrl+C</span>/<span class="kbd">Ctrl+V</span> copy and paste at the cursor.</p>`;
+  else if(tool==='paint') h=tileChip()+sizeRow()+waterOpts()+`<div class="lbl">Only paint over</div><div class="row"><select id="onlyOn"><option value="">Anything</option>${TILES.map(t=>`<option value="${t[0]}" ${brush.onlyOn===t[0]?'selected':''}>${esc(t[1])}</option>`).join('')}</select></div>`;
+  else if(tool==='line') h=tileChip()+`<div class="lbl">Width <b>${brush.lineW}</b></div><input type="range" min="1" max="9" value="${brush.lineW}" id="bLineW">`+waterOpts(true)+`<p class="small mute">Drag from start to end. Great for paths, stone walls, fences and streams.</p>`;
+  else if(tool==='shape') h=tileChip()+`<div class="lbl">Shape</div><div class="row"><button data-sm="rect" class="${brush.shapeMode==='rect'?'on':''}">Rectangle</button><button data-sm="ellipse" class="${brush.shapeMode==='ellipse'?'on':''}">Ellipse</button><label><input type="checkbox" id="bFillS" ${brush.fillShape?'checked':''}> Filled</label></div>`+waterOpts(true)+`<p class="small mute">Drag a box. An ellipse of deep water with shallows and banks on makes a pond in one go.</p>`;
+  else if(tool==='fill') h=tileChip()+`<p class="small mute">Click to fill all touching tiles of the same kind and height.</p>`;
+  else if(tool==='height') h=sizeRow()+`<div class="lbl">Mode</div><div class="grid4">${['raise','lower','set','smooth'].map(m=>`<button data-hm="${m}" class="${brush.hmode===m?'on':''}">${m[0].toUpperCase()+m.slice(1)}</button>`).join('')}</div>${brush.hmode==='set'?`<div class="lbl">Set to level <b>${brush.hval}</b> (0.5 m each)</div><div class="dens">${[0,1,2,3,4,5,6,7,8,9].map(v=>`<button data-hv="${v}" class="${brush.hval===v?'on':''}">${v}</button>`).join('')}</div>`:''}<p class="small mute">Raise and lower change one level per stroke, not per frame. Two levels or more between neighbours makes a cliff edge (dark line). Use ramps (U) or stairs (Z) to climb.</p>`;
+  else if(tool==='dens'){const d=DK[brush.dlayer];h=`<div class="lbl">Layer</div><div class="pal">${DENS.map(l=>`<button class="it ${brush.dlayer===l.k?'on':''}" data-dl="${l.k}"><span class="sw" style="background:${l.col}"></span>${esc(l.label)}</button>`).join('')}</div><p class="small mute">${esc(d.tip)}</p>`+sizeRow()+`<div class="lbl">Amount <b>${brush.dval}</b> <span class="mute">(keys 0–9, E = erase)</span></div><div class="dens">${[0,1,2,3,4,5,6,7,8,9].map(v=>`<button data-dv="${v}" class="${brush.dval===v&&brush.dmode==='set'?'on':''}">${v}</button>`).join('')}<button data-dv="erase" class="${brush.dmode==='erase'?'on':''}" title="Back to the game's own rule">✕</button></div><div class="row" style="margin-top:6px"><label><input type="checkbox" id="bSoft" ${brush.soft?'checked':''}> Soft edge (fades toward the rim)</label></div><p class="small mute">0 means none at all, even where the game would add some. ✕ hands the tile back to the game's own rule.</p>`;}
+  else if(tool==='scatter') h=`<p class="small mute" style="margin-top:0">Sprinkles the picked tile or tree at random over grass inside the brush, so a forest edge or a boulder field looks natural.</p>`+(curAsset&&(curAsset.kind==='tree'||curAsset.kind==='tile')?`<div class="row"><span class="it on" style="cursor:default"><span class="sw" style="background:${curAsset.col}"></span>${esc(curAsset.label)}</span></div>`:'<p class="small">Pick a tree, boulder, tall grass or any tile in Assets.</p>')+sizeRow()+`<div class="lbl">Amount <b>${brush.scatter}%</b> of the tiles under the brush</div><input type="range" min="2" max="100" value="${brush.scatter}" id="bScat"><p class="small mute">Only lands on plain grass, flowery grass and tall grass, never on paths, water or buildings. Ctrl-drag to remove what you scattered (back to grass).</p>`;
+  else if(tool==='place') h=curAsset?`<div class="row"><span class="it on" style="cursor:default"><span class="sw" style="background:${curAsset.col}"></span>${esc(curAsset.label)}</span></div><p class="small mute">${esc(curAsset.tip||'')}${curAsset.kind==='prop'?' Click to drop one at its usual size, or drag to draw its box.':''}${curAsset.kind==='model'?' Click for one, drag a box to scatter several.':''}${curAsset.kind==='tree'?' Click or drag to plant trees one tile at a time.':''}</p>`+(curAsset.kind==='model'?`<div class="lbl">Copies when you drag a box <b>${brush.mcount||8}</b></div><input type="range" min="2" max="80" value="${brush.mcount||8}" id="bMc">`:'' ):'<p class="small mute">Pick something in Assets: an enemy, tree, NPC, chest, building or prop.</p>';
+  else if(tool==='pick') h=`<p class="small mute" style="margin-top:0">Click a tile to pick up its kind and height, and select the density layer painted there.</p>`;
+  else if(tool==='refmove') h=`<p class="small mute" style="margin-top:0">Drag a pinned picture to move it, drag its corner square to resize. Pin pictures in Reference pictures below. Opacity is set per picture.</p>`;
+  $('toolBody').innerHTML=h;
+  const on=(sel,ev,f)=>$('toolBody').querySelectorAll(sel).forEach(e=>e.addEventListener(ev,f));
+  on('#bSize','input',e=>{brush.size=+e.target.value;$('bsz').textContent=brush.size;saveBrush();draw();});
+  on('[data-shape]','click',e=>{brush.shape=e.currentTarget.dataset.shape;saveBrush();renderToolBody();});
+  on('[data-hm]','click',e=>{brush.hmode=e.currentTarget.dataset.hm;saveBrush();renderToolBody();});
+  on('[data-hv]','click',e=>{brush.hval=+e.currentTarget.dataset.hv;saveBrush();renderToolBody();});
+  on('[data-dl]','click',e=>{brush.dlayer=e.currentTarget.dataset.dl;saveBrush();renderToolBody();draw();});
+  on('[data-dv]','click',e=>{const v=e.currentTarget.dataset.dv;if(v==='erase')brush.dmode='erase';else{brush.dmode='set';brush.dval=+v;}saveBrush();renderToolBody();});
+  on('#bSoft','change',e=>{brush.soft=e.target.checked;saveBrush();});
+  on('#bScat','input',e=>{brush.scatter=+e.target.value;e.target.previousElementSibling.querySelector('b').textContent=brush.scatter+'%';saveBrush();});
+  on('#bLineW','input',e=>{brush.lineW=+e.target.value;e.target.previousElementSibling.querySelector('b').textContent=brush.lineW;saveBrush();});
+  on('[data-sm]','click',e=>{brush.shapeMode=e.currentTarget.dataset.sm;saveBrush();renderToolBody();});
+  on('#bFillS','change',e=>{brush.fillShape=e.target.checked;saveBrush();});
+  on('#bWZ','change',e=>{brush.waterZero=e.target.checked;saveBrush();});
+  on('#bEdge','change',e=>{brush.edgeOn=e.target.checked;saveBrush();});
+  on('#bBank','change',e=>{brush.banks=e.target.checked;saveBrush();});
+  on('#onlyOn','change',e=>{brush.onlyOn=e.target.value;saveBrush();});
+  on('#bMc','input',e=>{brush.mcount=+e.target.value;e.target.previousElementSibling.querySelector('b').textContent=brush.mcount;saveBrush();});
+}
+function waterOpts(shapes){
+  if(curTile!=='W'&&curTile!=='w')return '';
+  return `<div class="lbl">Water</div><label class="small"><input type="checkbox" id="bWZ" ${brush.waterZero?'checked':''}> Dig the ground down to water level (height 0)</label>`+(shapes?`<br><label class="small"><input type="checkbox" id="bEdge" ${brush.edgeOn?'checked':''}> Shallows along the edges</label><br><label class="small"><input type="checkbox" id="bBank" ${brush.banks?'checked':''}> Grass banks with reeds around it</label>`:'');
+}
+
+// ============================================================ editing ops
+function snap(){return {t:M.terrain.slice(),h:M.height.slice(),p:Object.fromEntries(Object.entries(M.paint).map(([k,v])=>[k,v.slice()])),s:JSON.stringify(M.spawns),o:JSON.stringify(M.props)};}
+function restore(S){M.terrain=S.t;M.height=S.h;M.paint=S.p;M.spawns=JSON.parse(S.s);M.props=JSON.parse(S.o);}
+function begin(){const st=R[REG];st.undo.push(snap());if(st.undo.length>150)st.undo.shift();st.redo=[];}
+function undo(){const st=R[REG];if(!st.undo.length)return toast('Nothing to undo');st.redo.push(snap());restore(st.undo.pop());sel.clear();bakeAll();changed();}
+function redo(){const st=R[REG];if(!st.redo.length)return toast('Nothing to redo');st.undo.push(snap());restore(st.redo.pop());sel.clear();bakeAll();changed();}
+function layer(k){if(!M.paint[k])M.paint[k]=new Uint8Array(M.w*M.h).fill(255);return M.paint[k];}
+function inB(x,y){return x>=0&&y>=0&&x<M.w&&y<M.h;}
+function brushCells(cx,cy,size){
+  size=size||brush.size;const out=[],r=size/2;
+  const lo=Math.floor(-r+.5),hi=Math.floor(r-.5+.0001);
+  for(let dy=-Math.ceil(r);dy<=Math.ceil(r);dy++)for(let dx=-Math.ceil(r);dx<=Math.ceil(r);dx++){
+    let ok; if(brush.shape==='square'||size===1)ok=dx>=lo&&dx<=hi&&dy>=lo&&dy<=hi; else ok=(dx*dx+dy*dy)<=r*r+.01*size;
+    if(size===1)ok=dx===0&&dy===0;
+    if(ok&&inB(cx+dx,cy+dy))out.push([cx+dx,cy+dy,Math.sqrt(dx*dx+dy*dy)/Math.max(r,.5)]);
+  }
+  return out;
+}
+let strokeTouched=null, dirtyRect=null;
+function touch(x,y){if(!dirtyRect)dirtyRect=[x,y,x,y];else{dirtyRect[0]=Math.min(dirtyRect[0],x);dirtyRect[1]=Math.min(dirtyRect[1],y);dirtyRect[2]=Math.max(dirtyRect[2],x);dirtyRect[3]=Math.max(dirtyRect[3],y);}}
+function flush(){if(dirtyRect){retile(...dirtyRect);dirtyRect=null;}}
+function setTile(x,y,c){
+  const i=y*M.w+x;const code=c.charCodeAt(0);
+  if(M.terrain[i]===code&&!(c==='W'||c==='w'))return;
+  M.terrain[i]=code;
+  if((c==='W'||c==='w')&&brush.waterZero)M.height[i]=0;
+  if(c!=='E'&&M.paint.treekind)M.paint.treekind[i]=255;
+  touch(x,y);
+}
+function applyBrush(tx,ty){
+  const cells=brushCells(tx,ty);
+  if(tool==='paint'){for(const [x,y] of cells){if(brush.onlyOn&&chr(M.terrain[y*M.w+x])!==brush.onlyOn)continue;setTile(x,y,curTile);}}
+  else if(tool==='height'){
+    for(const [x,y] of cells){const i=y*M.w+x;const k=x+','+y;if(brush.hmode!=='set'&&brush.hmode!=='smooth'&&strokeTouched.has(k))continue;strokeTouched.add(k);
+      let v=M.height[i];
+      if(brush.hmode==='raise')v=Math.min(9,v+1);else if(brush.hmode==='lower')v=Math.max(0,v-1);else if(brush.hmode==='set')v=brush.hval;
+      else{let s=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(inB(x+dx,y+dy)){s+=M.height[(y+dy)*M.w+x+dx];n++;}v=Math.round(s/n);}
+      if(M.height[i]!==v){M.height[i]=v;touch(x,y);}}
+  }
+  else if(tool==='dens'){const a=layer(brush.dlayer);
+    for(const [x,y,d] of cells){const i=y*M.w+x;let v=brush.dmode==='erase'?255:brush.dval;
+      if(v!==255&&brush.soft&&brush.size>2){v=Math.round(v*clamp(1.25-d,0,1));const old=a[i]===255?0:a[i];if(strokeTouched.has(i))v=Math.max(v,old);}
+      strokeTouched.add(i);
+      if(a[i]!==v){a[i]=v;touch(x,y);}}
+  }
+  else if(tool==='scatter'){
+    if(!curAsset)return;
+    for(const [x,y] of cells){const i=y*M.w+x;if(strokeTouched.has(i))continue;strokeTouched.add(i);const t=chr(M.terrain[i]);
+      if(scatterErase){const c=scatterChar();if(t===c&&(curAsset.kind!=='tree'||treeMatch(i))){M.terrain[i]=71;if(M.paint.treekind)M.paint.treekind[i]=255;touch(x,y);}continue;}
+      if(!(t==='G'||t==='g'||t==='T'))continue;
+      if(Math.random()*100>=brush.scatter)continue;
+      placeTreeOrTile(x,y);}
+  }
+  flush();draw();
+}
+let scatterErase=false;
+function scatterChar(){return curAsset.kind==='tree'?'E':curAsset.id;}
+function treeMatch(i){if(curAsset.kindv===255)return true;return M.paint.treekind&&M.paint.treekind[i]===curAsset.kindv;}
+function placeTreeOrTile(x,y){
+  const i=y*M.w+x;
+  if(curAsset.kind==='tree'){M.terrain[i]=69;if(curAsset.kindv===255){if(M.paint.treekind)M.paint.treekind[i]=255;}else layer('treekind')[i]=curAsset.kindv;}
+  else {M.terrain[i]=curAsset.id.charCodeAt(0);if(M.paint.treekind)M.paint.treekind[i]=255;}
+  touch(x,y);
+}
+function lineCells(x0,y0,x1,y1,w){
+  const out=new Map();const dx=Math.abs(x1-x0),dy=Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let err=dx-dy,x=x0,y=y0;
+  const r=(w-1)/2;
+  for(;;){for(let oy=-Math.ceil(r);oy<=Math.ceil(r);oy++)for(let ox=-Math.ceil(r);ox<=Math.ceil(r);ox++){if(w>1&&ox*ox+oy*oy>r*r+.6)continue;if(w===1&&(ox||oy))continue;const X=x+ox,Y=y+oy;if(inB(X,Y))out.set(X+','+Y,[X,Y]);}
+    if(x===x1&&y===y1)break;const e2=2*err;if(e2>-dy){err-=dy;x+=sx;}if(e2<dx){err+=dx;y+=sy;}}
+  return [...out.values()];
+}
+function shapeCells(sd){
+  const x0=Math.min(sd.x0,sd.x1),x1=Math.max(sd.x0,sd.x1),y0=Math.min(sd.y0,sd.y1),y1=Math.max(sd.y0,sd.y1);
+  if(sd.line)return lineCells(sd.x0,sd.y0,sd.x1,sd.y1,brush.lineW);
+  const out=[];const cx=(x0+x1+1)/2,cy=(y0+y1+1)/2,rx=(x1-x0+1)/2,ry=(y1-y0+1)/2;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    if(!inB(x,y))continue;
+    if(brush.shapeMode==='ellipse'){const d=((x+.5-cx)/rx)**2+((y+.5-cy)/ry)**2;if(d>1)continue;if(!brush.fillShape){const di=((x+.5-cx)/Math.max(.5,rx-1))**2+((y+.5-cy)/Math.max(.5,ry-1))**2;if(di<=1)continue;}}
+    else if(!brush.fillShape&&x>x0&&x<x1&&y>y0&&y<y1)continue;
+    out.push([x,y]);
+  }
+  return out;
+}
+function commitShape(sd){
+  begin();
+  const cells=shapeCells(sd);const set=new Set(cells.map(([x,y])=>x+','+y));
+  for(const [x,y] of cells)setTile(x,y,curTile);
+  if((curTile==='W'||curTile==='w')&&(brush.edgeOn||brush.banks)){
+    const isIn=(x,y)=>set.has(x+','+y);
+    const edge=[],ring=[];
+    for(const [x,y] of cells){let e=false;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(!isIn(x+dx,y+dy))e=true;if(e)edge.push([x,y]);}
+    if(brush.edgeOn&&curTile==='W')for(const [x,y] of edge){const i=y*M.w+x;M.terrain[i]=119;touch(x,y);}
+    if(brush.banks){const rs=new Map();for(const [x,y] of cells)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){const X=x+dx,Y=y+dy;if(inB(X,Y)&&!isIn(X,Y))rs.set(X+','+Y,[X,Y]);}
+      const a=layer('reeds');for(const [x,y] of rs.values()){const i=y*M.w+x;const t=chr(M.terrain[i]);if(t==='W'||t==='w')continue;if(!'GgTS'.includes(t)){M.terrain[i]=71;}M.height[i]=0;a[i]=Math.max(a[i]===255?0:a[i],6);touch(x,y);}}
+  }
+  flush();changed();
+}
+function floodFill(tx,ty){
+  const t0=M.terrain[ty*M.w+tx],h0=M.height[ty*M.w+tx];if(chr(t0)===curTile)return;
+  begin();const st=[[tx,ty]],seen=new Uint8Array(M.w*M.h);let n=0;
+  while(st.length){const [x,y]=st.pop();if(!inB(x,y))continue;const i=y*M.w+x;if(seen[i]||M.terrain[i]!==t0||M.height[i]!==h0)continue;seen[i]=1;setTile(x,y,curTile);n++;st.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);}
+  flush();changed();toast(n+' tiles filled');
+}
+
+// ============================================================ objects
+function allObjs(){return [...M.spawns.filter(s=>!s.comment),...M.props.filter(p=>!p.comment)];}
+function objById(id){return M.spawns.find(s=>s.id===id)||M.props.find(p=>p.id===id);}
+const isSpawn=o=>'x' in o&&!('x0' in o);
+function hitTest(wx,wy){
+  const tx=Math.floor(wx),ty=Math.floor(wy);
+  const r=Math.max(.45,4/view.s);
+  let best=null,bd=1e9;
+  for(const s of M.spawns){if(s.comment)continue;const d=Math.hypot(s.x+.5-wx,s.y+.5-wy);if(d<r+.1&&d<bd){bd=d;best=s;}}
+  if(best)return best;
+  let area=1e9;
+  for(const p of M.props){if(p.comment)continue;if(tx>=p.x0&&tx<=p.x1&&ty>=p.y0&&ty<=p.y1){const a=(p.x1-p.x0+1)*(p.y1-p.y0+1);if(a<area){area=a;best=p;}}}
+  return best;
+}
+function addSpawn(type,x,y){const s={id:uid++,type,x,y,extra:[]};M.spawns.push(s);return s;}
+function addProp(type,x0,y0,x1,y1,vals){const p={id:uid++,type,x0,y0,x1,y1,vals:{...(vals||{})}};
+  // keep new props after the last of their type, or at the end
+  let at=-1;for(let i=M.props.length-1;i>=0;i--)if(M.props[i].type===type){at=i;break;}
+  if(at>=0)M.props.splice(at+1,0,p);else M.props.push(p);return p;}
+function deleteSel(){if(!sel.size)return;begin();const n=sel.size;M.spawns=M.spawns.filter(s=>!sel.has(s.id));M.props=M.props.filter(p=>!sel.has(p.id));sel.clear();changed();toast(n+' deleted');}
+function moveSel(dx,dy){for(const id of sel){const o=objById(id);if(!o)continue;if(isSpawn(o)){o.x+=dx;o.y+=dy;}else{o.x0+=dx;o.x1+=dx;o.y0+=dy;o.y1+=dy;}}}
+let clip=null;
+function copySel(){if(!sel.size)return;const os=[...sel].map(objById).filter(Boolean);const mx=Math.min(...os.map(o=>isSpawn(o)?o.x:o.x0)),my=Math.min(...os.map(o=>isSpawn(o)?o.y:o.y0));clip={mx,my,os:JSON.parse(JSON.stringify(os))};toast(os.length+' copied');}
+function paste(at){if(!clip)return;begin();sel.clear();const dx=(at?at.tx:clip.mx+2)-clip.mx,dy=(at?at.ty:clip.my+2)-clip.my;
+  for(const o of clip.os){if(isSpawn(o)){const s=addSpawn(o.type,o.x+dx,o.y+dy);s.extra=[...o.extra];if(o.r!=null)s.r=o.r;sel.add(s.id);}else{const p=addProp(o.type,o.x0+dx,o.y0+dy,o.x1+dx,o.y1+dy,o.vals);sel.add(p.id);}}
+  changed();}
+function placeAt(tx,ty,tx2,ty2){
+  const a=curAsset;if(!a)return;
+  if(a.kind==='spawn'){begin();const s=addSpawn(a.id,tx,ty);if(a.id==='Sign'){addProp('SignText',tx,ty,tx,ty,{yaw:'0',text:'Write the sign here'});}sel=new Set([s.id]);changed();bump(a);}
+  else if(a.kind==='prop'){begin();let x0=tx,y0=ty,x1,y1;if(tx2!=null&&(tx2!==tx||ty2!==ty)){x0=Math.min(tx,tx2);y0=Math.min(ty,ty2);x1=Math.max(tx,tx2);y1=Math.max(ty,ty2);}else{x1=tx+a.w-1;y1=ty+a.h-1;}
+    const vals=PROP_KEYS[a.id]?{...PROP_KEYS[a.id]}:{};const p=addProp(a.id,x0,y0,x1,y1,vals);sel=new Set([p.id]);changed();bump(a);}
+  else if(a.kind==='model'){begin();let p;if(tx2!=null&&(tx2!==tx||ty2!==ty)){p=addProp('Model',Math.min(tx,tx2),Math.min(ty,ty2),Math.max(tx,tx2),Math.max(ty,ty2),{name:a.id,count:String(brush.mcount||8),yaw:'random',scale:'0.85-1.15',seed:String(1+(Math.random()*99|0))});if(/lilypad/.test(a.id))p.vals.on='water';}
+    else{p=addProp('Model',tx,ty,tx,ty,{name:a.id,yaw:String(Math.random()*360|0)});if(/lilypad/.test(a.id))p.vals.on='water';}sel=new Set([p.id]);changed();bump(a);}
+}
+
+// ============================================================ pointer
+const ptrs=new Map();let pinch=null,spaceDown=false;
+function evPos(e){const r=cv.getBoundingClientRect();return {px:e.clientX-r.left,py:e.clientY-r.top};}
+function tileAt(px,py){const w=toW(px,py);return {wx:w.x,wy:w.y,tx:Math.floor(w.x),ty:Math.floor(w.y)};}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);const p=evPos(e);ptrs.set(e.pointerId,p);
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.px-b.px,a.py-b.py),s:view.s,cx:(a.px+b.px)/2,cy:(a.py+b.py)/2};drag=null;return;}
+  const t=tileAt(p.px,p.py);
+  if(e.button===1||e.button===2||spaceDown){drag={mode:'pan',px:p.px,py:p.py,ox:view.ox,oy:view.oy};return;}
+  if(e.button!==0)return;
+  if(tool==='select'){
+    const o=hitTest(t.wx,t.wy);
+    // resize handle
+    if(sel.size===1){const so=objById([...sel][0]);if(so&&!isSpawn(so)){const [hx,hy]=toS(so.x1+1,so.y1+1);if(Math.abs(p.px-hx)<9&&Math.abs(p.py-hy)<9){begin();drag={mode:'resize',o:so};return;}}}
+    if(o){if(e.shiftKey){sel.has(o.id)?sel.delete(o.id):sel.add(o.id);}else if(!sel.has(o.id))sel=new Set([o.id]);
+      begin();drag={mode:'move',tx:t.tx,ty:t.ty,moved:false};}
+    else{if(!e.shiftKey)sel.clear();marquee={x0:t.wx,y0:t.wy,x1:t.wx,y1:t.wy,add:e.shiftKey};drag={mode:'marquee'};}
+    renderInspector();draw();return;
+  }
+  if(tool==='refmove'){
+    const rs=regionRefs().filter(r=>r.pinned).reverse();
+    for(const r of rs){const im=refImg(r);if(!im.naturalWidth)continue;const hh=r.w*im.naturalHeight/im.naturalWidth;
+      const [bx,by]=toS(r.x+r.w,r.y+hh);if(Math.abs(p.px-bx)<10&&Math.abs(p.py-by)<10){selRef=r.id;drag={mode:'refsize',r,ar:hh/r.w};return;}
+      if(t.wx>=r.x&&t.wx<=r.x+r.w&&t.wy>=r.y&&t.wy<=r.y+hh){selRef=r.id;drag={mode:'refmove',r,dx:t.wx-r.x,dy:t.wy-r.y};draw();return;}}
+    selRef=null;draw();return;
+  }
+  if(!inB(t.tx,t.ty)&&tool!=='place')return;
+  if(tool==='paint'||tool==='height'||tool==='dens'||tool==='scatter'){
+    if(tool==='paint'&&(curTile==='W'||curTile==='w')&&!brush.waterZero){}
+    begin();strokeTouched=new Set();scatterErase=tool==='scatter'&&(e.ctrlKey||e.metaKey);drag={mode:'stroke',last:t};applyBrush(t.tx,t.ty);return;}
+  if(tool==='line'){shapeDrag={x0:t.tx,y0:t.ty,x1:t.tx,y1:t.ty,line:true};drag={mode:'shape'};draw();return;}
+  if(tool==='shape'){shapeDrag={x0:t.tx,y0:t.ty,x1:t.tx,y1:t.ty};drag={mode:'shape'};draw();return;}
+  if(tool==='fill'){floodFill(t.tx,t.ty);return;}
+  if(tool==='pick'){const i=t.ty*M.w+t.tx;const c=chr(M.terrain[i]);curTile=c;curAsset=ASSETS.find(a=>a.kind==='tile'&&a.id===c);brush.hval=M.height[i];
+    const painted=DENS.find(d=>M.paint[d.k]&&M.paint[d.k][i]!==255);if(painted){brush.dlayer=painted.k;brush.dval=M.paint[painted.k][i];brush.dmode='set';}
+    toast(`Picked ${TK[c]?TK[c][1]:c}, height ${M.height[i]}`+(painted?`, ${painted.label} ${M.paint[painted.k][i]}`:''));setTool(painted&&e.altKey?'dens':'paint');renderPalette();return;}
+  if(tool==='place'){
+    if(!curAsset){toast('Pick something to place in Assets');return;}
+    if(curAsset.kind==='tree'){begin();strokeTouched=new Set();drag={mode:'plant'};if(inB(t.tx,t.ty)){placeTreeOrTile(t.tx,t.ty);flush();draw();}return;}
+    if(curAsset.kind==='tile'){setTool('paint');return;}
+    placeDrag={x0:t.tx,y0:t.ty};drag={mode:'place'};draw();return;
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  const p=evPos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,p);
+  if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()];const d=Math.hypot(a.px-b.px,a.py-b.py);const cx=(a.px+b.px)/2,cy=(a.py+b.py)/2;const w=toW(pinch.cx,pinch.cy);view.s=clamp(pinch.s*d/pinch.d,1.5,90);view.ox=cx-w.x*view.s;view.oy=cy-w.y*view.s;pinch.cx=cx;pinch.cy=cy;pinch.s=view.s;pinch.d=d;draw();return;}
+  const t=tileAt(p.px,p.py);hover=t;
+  if(drag){
+    if(drag.mode==='pan'){view.ox=drag.ox+p.px-drag.px;view.oy=drag.oy+p.py-drag.py;}
+    else if(drag.mode==='stroke'){for(const [x,y] of lineCells(drag.last.tx,drag.last.ty,t.tx,t.ty,1))applyBrush(x,y);drag.last=t;}
+    else if(drag.mode==='plant'){if(inB(t.tx,t.ty)&&!strokeTouched.has(t.tx+','+t.ty)){strokeTouched.add(t.tx+','+t.ty);placeTreeOrTile(t.tx,t.ty);flush();}}
+    else if(drag.mode==='shape'){shapeDrag.x1=t.tx;shapeDrag.y1=t.ty;}
+    else if(drag.mode==='move'){const dx=t.tx-drag.tx,dy=t.ty-drag.ty;if(dx||dy){moveSel(dx,dy);drag.tx=t.tx;drag.ty=t.ty;drag.moved=true;renderInspector(true);}}
+    else if(drag.mode==='resize'){const o=drag.o;o.x1=Math.max(o.x0,t.tx);o.y1=Math.max(o.y0,t.ty);renderInspector(true);}
+    else if(drag.mode==='marquee'){marquee.x1=t.wx;marquee.y1=t.wy;}
+    else if(drag.mode==='refmove'){drag.r.x=Math.round((t.wx-drag.dx)*4)/4;drag.r.y=Math.round((t.wy-drag.dy)*4)/4;}
+    else if(drag.mode==='refsize'){drag.r.w=Math.max(4,Math.round((t.wx-drag.r.x)*4)/4);}
+  }
+  updateHud();draw();
+});
+function endPtr(e){
+  ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;
+  if(!drag)return;const d=drag;drag=null;
+  if(d.mode==='stroke'||d.mode==='plant'){strokeTouched=null;changed();}
+  else if(d.mode==='shape'){commitShape(shapeDrag);shapeDrag=null;}
+  else if(d.mode==='move'){if(!d.moved)R[REG].undo.pop();else changed();}
+  else if(d.mode==='resize'){changed();}
+  else if(d.mode==='marquee'){const x0=Math.min(marquee.x0,marquee.x1),x1=Math.max(marquee.x0,marquee.x1),y0=Math.min(marquee.y0,marquee.y1),y1=Math.max(marquee.y0,marquee.y1);
+    if(x1-x0>.2||y1-y0>.2){for(const s of M.spawns)if(!s.comment&&s.x+.5>=x0&&s.x+.5<=x1&&s.y+.5>=y0&&s.y+.5<=y1)sel.add(s.id);for(const p of M.props)if(!p.comment&&p.x0>=x0-.01&&p.x1+1<=x1+.01&&p.y0>=y0-.01&&p.y1+1<=y1+.01)sel.add(p.id);}
+    marquee=null;renderInspector();}
+  else if(d.mode==='place'){const t=hover||{tx:placeDrag.x0,ty:placeDrag.y0};placeAt(placeDrag.x0,placeDrag.y0,t.tx,t.ty);placeDrag=null;}
+  else if(d.mode==='refmove'||d.mode==='refsize'){saveRef(d.r);}
+  draw();
+}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+cv.addEventListener('pointerleave',()=>{if(!drag){hover=null;draw();}});
+cv.addEventListener('wheel',e=>{e.preventDefault();const p=evPos(e);
+  if(e.altKey&&['paint','height','dens','scatter'].includes(tool)){brush.size=clamp(brush.size+(e.deltaY<0?1:-1),1,25);saveBrush();renderToolBody();draw();return;}
+  zoomAt(Math.pow(1.0015,-e.deltaY),p.px,p.py);},{passive:false});
+function zoomAt(f,px,py){const w=toW(px,py);view.s=clamp(view.s*f,1.5,90);view.ox=px-w.x*view.s;view.oy=py-w.y*view.s;draw();}
+function fit(){const r=$('stage').getBoundingClientRect();view.s=Math.max(1.5,Math.min(r.width/(M.w+4),r.height/(M.h+4)));view.ox=(r.width-M.w*view.s)/2;view.oy=(r.height-M.h*view.s)/2;draw();}
+function resize(){const r=$('stage').getBoundingClientRect();DPR=window.devicePixelRatio||1;cv.width=Math.max(1,r.width*DPR);cv.height=Math.max(1,r.height*DPR);draw();}
+new ResizeObserver(resize).observe($('stage'));
+$('zin').onclick=()=>{const r=$('stage').getBoundingClientRect();zoomAt(1.25,r.width/2,r.height/2);};
+$('zout').onclick=()=>{const r=$('stage').getBoundingClientRect();zoomAt(0.8,r.width/2,r.height/2);};
+$('zfit').onclick=fit;
+
+function updateHud(){
+  if(!hover||!inB(hover.tx,hover.ty)){$('hud').textContent=`${REGIONS.find(r=>r.k===REG).label} · ${M.w}×${M.h} tiles · scroll to zoom, right-drag or Space-drag to pan`;return;}
+  const i=hover.ty*M.w+hover.tx,c=chr(M.terrain[i]);
+  const dens=DENS.filter(d=>M.paint[d.k]&&M.paint[d.k][i]!==255).map(d=>d.label+' '+M.paint[d.k][i]);
+  const tk=M.paint.treekind&&c==='E'?M.paint.treekind[i]:255;
+  const o=hitTest(hover.wx,hover.wy);
+  $('hud').innerHTML=`<b>${hover.tx}, ${hover.ty}</b> · ${esc(TK[c]?TK[c][1]:c)}${c==='E'?(tk===1?' (broadleaf)':tk===2?' (pine)':' (mixed)'):''} · height ${M.height[i]}${dens.length?' · '+esc(dens.join(', ')):''}${o?' · <b>'+esc(objLabel(o))+'</b>':''}`;
+}
+function objLabel(o){if(isSpawn(o))return nice(o.type)+(isEnemy(o.type)?' (wanders '+(o.r!=null?o.r:ENEMY[o.type][0])+' tiles)':'');if(o.type==='Model')return 'Model: '+(o.vals.name||'?')+(+(o.vals.count||1)>1?' ×'+o.vals.count:'');return (o.vals.name||o.vals.gate||nice(o.type))+(o.type==='SignText'?': '+String(o.vals.text||'').split('|')[0]:'');}
+
+// ============================================================ keyboard
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea,select'))return;
+  if($('dlg').style.display==='flex'){if(e.key==='Escape')closeDlg();return;}
+  const k=e.key, ctrl=e.ctrlKey||e.metaKey;
+  if(k===' '){spaceDown=true;cv.style.cursor='grab';e.preventDefault();return;}
+  if(ctrl&&k.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
+  if(ctrl&&k.toLowerCase()==='y'){e.preventDefault();redo();return;}
+  if(ctrl&&k.toLowerCase()==='s'){e.preventDefault();saveAll(true);return;}
+  if(ctrl&&k.toLowerCase()==='c'){copySel();return;}
+  if(ctrl&&k.toLowerCase()==='v'){paste(hover&&inB(hover.tx,hover.ty)?hover:null);return;}
+  if(ctrl&&k.toLowerCase()==='d'){e.preventDefault();copySel();paste(null);return;}
+  if(ctrl)return;
+  if(k==='Delete'||k==='Backspace'){if(selRef&&tool==='refmove'){return;}deleteSel();return;}
+  if(k==='Escape'){sel.clear();shapeDrag=null;placeDrag=null;drag=null;marquee=null;renderInspector();draw();return;}
+  if(k.startsWith('Arrow')&&sel.size){e.preventDefault();begin();moveSel(k==='ArrowLeft'?-1:k==='ArrowRight'?1:0,k==='ArrowUp'?-1:k==='ArrowDown'?1:0);changed();return;}
+  if(k==='['){brush.size=Math.max(1,brush.size-1);saveBrush();renderToolBody();draw();return;}
+  if(k===']'){brush.size=Math.min(25,brush.size+1);saveBrush();renderToolBody();draw();return;}
+  if(k==='f'||k==='F'){fit();return;}
+  if(tool==='dens'&&/^[0-9]$/.test(k)){brush.dval=+k;brush.dmode='set';saveBrush();renderToolBody();return;}
+  if(tool==='dens'&&(k==='e'||k==='E')){brush.dmode='erase';saveBrush();renderToolBody();return;}
+  if(tool==='height'&&/^[0-9]$/.test(k)){brush.hval=+k;brush.hmode='set';saveBrush();renderToolBody();return;}
+  const T=TOOLS.find(t=>t.key.toLowerCase()===k.toLowerCase());if(T){setTool(T.k);return;}
+});
+document.addEventListener('keyup',e=>{if(e.key===' '){spaceDown=false;cv.style.cursor='';}});
+
+// ============================================================ palette
+let favs=LS.get('cm-painter:favs',['G','D','W','E','tree1','tree2','Capling']), recent=LS.get('cm-painter:recent',[]);
+const shutGroups=new Set(LS.get('cm-painter:shut',[]));
+function bump(a){recent=[a.kind+':'+a.id,...recent.filter(r=>r!==a.kind+':'+a.id)].slice(0,10);LS.set('cm-painter:recent',recent);renderFav();}
+const akey=a=>a.kind+':'+a.id;
+function itemHtml(a,dragable){const on=curAsset&&akey(curAsset)===akey(a);const fav=favs.includes(a.id)||favs.includes(akey(a));
+  const sw=a.kind==='tile'?`<span class="sw" style="background:${a.col}">${esc(a.id)}</span>`:`<span class="sw" style="background:${a.col}${a.kind==='spawn'?';border-radius:50%':''}">${a.kind==='spawn'?esc(glyph(a.id)):''}</span>`;
+  return `<button class="it ${on?'on':''}" data-a="${esc(akey(a))}" title="${esc(a.tip||a.label)}" ${dragable?'draggable="true"':''}>${sw}<span>${esc(a.label)}</span><span class="st ${fav?'fav':''}" data-fav="${esc(akey(a))}" title="${fav?'Remove from favourites':'Add to favourites'}">★</span>${a.pr?`<span class="tag">${esc(a.pr)}</span>`:''}</button>`;}
+function findAsset(key){const [k,...r]=key.split(':');const id=r.join(':');return ASSETS.find(a=>a.kind===k&&a.id===id)||ASSETS.find(a=>a.id===key);}
+function renderFav(){
+  const fa=favs.map(findAsset).filter(Boolean), ra=recent.map(findAsset).filter(Boolean);
+  $('palFav').innerHTML=(fa.length?`<div class="grp" style="cursor:default">Favourites <span class="mute small" style="font-weight:400">drag to reorder</span></div><div class="pal" id="favPal">${fa.map(a=>itemHtml(a,true)).join('')}</div>`:'')+(ra.length?`<div class="grp" style="cursor:default">Recent</div><div class="pal">${ra.map(a=>itemHtml(a)).join('')}</div>`:'');
+  wirePal($('palFav'));
+  const fp=$('favPal');if(fp){let dragKey=null;fp.querySelectorAll('[draggable]').forEach(b=>{b.addEventListener('dragstart',e=>{dragKey=b.dataset.a;e.dataTransfer.effectAllowed='move';});b.addEventListener('dragover',e=>e.preventDefault());b.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();const to=b.dataset.a;if(!dragKey||dragKey===to)return;const keys=favs.map(f=>findAsset(f)).filter(Boolean).map(akey);const fi=keys.indexOf(dragKey),ti=keys.indexOf(to);keys.splice(ti,0,keys.splice(fi,1)[0]);favs=keys;LS.set('cm-painter:favs',favs);renderFav();});});}
+}
+function renderPalette(){
+  const q=$('palQ').value.trim().toLowerCase();
+  const list=ASSETS.filter(a=>!q||(a.label+' '+a.id+' '+a.grp+' '+(a.tip||'')).toLowerCase().includes(q));
+  const groups=[...new Set(list.map(a=>a.grp))];
+  $('palList').innerHTML=groups.map(g=>`<div class="grp ${shutGroups.has(g)&&!q?'shut':''}" data-g="${esc(g)}">${esc(g)} <span class="mute small" style="font-weight:400">${list.filter(a=>a.grp===g).length}</span></div><div class="pal">${list.filter(a=>a.grp===g).map(a=>itemHtml(a)).join('')}</div>`).join('')||'<p class="mute small">Nothing matches.</p>';
+  $('palCount').textContent=ASSETS.length+' assets';
+  $('palList').querySelectorAll('.grp').forEach(el=>el.onclick=()=>{const g=el.dataset.g;el.classList.toggle('shut');el.classList.contains('shut')?shutGroups.add(g):shutGroups.delete(g);LS.set('cm-painter:shut',[...shutGroups]);});
+  wirePal($('palList'));renderFav();
+}
+function wirePal(root){
+  root.querySelectorAll('[data-fav]').forEach(s=>s.onclick=e=>{e.stopPropagation();const k=s.dataset.fav;const a=findAsset(k);const keys=favs.map(f=>findAsset(f)).filter(Boolean).map(akey);const i=keys.indexOf(akey(a));if(i>=0)keys.splice(i,1);else keys.push(akey(a));favs=keys;LS.set('cm-painter:favs',favs);renderPalette();});
+  root.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>pickAsset(findAsset(b.dataset.a)));
+}
+function pickAsset(a){
+  if(!a)return;curAsset=a;
+  if(a.kind==='tile'){curTile=a.id;if(!['paint','line','shape','fill','scatter'].includes(tool))setTool('paint');}
+  else if(a.kind==='tree'){if(tool!=='scatter')setTool('place');}
+  else setTool('place');
+  bump(a);renderPalette();renderToolBody();
+}
+$('palQ').addEventListener('input',renderPalette);
+
+// ============================================================ inspector
+function renderInspector(soft){
+  const os=[...sel].map(objById).filter(Boolean);
+  $('insN').textContent=os.length?os.length+' selected':'';
+  if(soft&&os.length===1){const o=os[0];const f=$('insBody').querySelector('[data-pos]');if(f){f.textContent=isSpawn(o)?`${o.x}, ${o.y}`:`${o.x0}, ${o.y0} → ${o.x1}, ${o.y1}`;return;}}
+  if(!os.length){$('insBody').innerHTML='<p class="mute small" style="margin:0">Nothing selected. Use Select (V) and click a thing on the map.</p>';return;}
+  if(os.length>1){$('insBody').innerHTML=`<p class="small" style="margin-top:0">${os.length} things: ${esc([...new Set(os.map(o=>nice(o.type)))].slice(0,6).join(', '))}</p><div class="row"><button id="iCopy">Copy</button><button id="iDup">Duplicate</button><button id="iDel" title="Delete">🗑 Delete</button></div>`;
+    $('iDel').onclick=deleteSel;$('iCopy').onclick=copySel;$('iDup').onclick=()=>{copySel();paste(null);};return;}
+  const o=os[0];let h=`<div class="row" style="justify-content:space-between"><b>${esc(objLabel(o))}</b><button class="icon" id="iDel" title="Delete">🗑</button></div><div class="small mute">at <span data-pos>${isSpawn(o)?`${o.x}, ${o.y}`:`${o.x0}, ${o.y0} → ${o.x1}, ${o.y1}`}</span></div>`;
+  if(isSpawn(o)){
+    h+=`<div class="lbl">Type</div><input type="text" id="iType" value="${esc(o.type)}" list="spawnTypes" style="width:100%"><datalist id="spawnTypes">${ASSETS.filter(a=>a.kind==='spawn').map(a=>`<option value="${esc(a.id)}">`).join('')}</datalist>`;
+    if(isEnemy(o.type)){const e=ENEMY[o.type];h+=`<div class="lbl">Wander radius <b id="iRv">${o.r!=null?o.r:e[0]+' (default)'}</b> tiles</div><input type="range" min="0" max="15" step="0.5" value="${o.r!=null?o.r:e[0]}" id="iR"><div class="row small"><button id="iRd" class="ghost">Use default (${e[0]})</button><span class="mute">Chases the hero from ${e[1]} tiles (Show → aggro).</span></div>`;}
+    const sign=o.type==='Sign'?M.props.find(p=>p.type==='SignText'&&p.x0===o.x&&p.y0===o.y):null;
+    if(o.type==='Sign')h+=sign?`<div class="lbl">Sign text (one line per row)</div><textarea id="iSign">${esc(String(sign.vals.text||'').split('|').join('\n'))}</textarea>`:`<p class="small mute">No SignText on this tile. <button id="iAddSign">Add text</button></p>`;
+    h+=`<div class="lbl">Turn</div><p class="small mute" style="margin:0">Spawn points have no turn in the map file yet. Use the Town Layout Editor for that.</p>`;
+  } else {
+    h+=`<div class="lbl">Type</div><input type="text" id="iType" value="${esc(o.type)}" list="propTypes" style="width:100%"><datalist id="propTypes">${Object.keys(PROPS).concat('Model').map(t=>`<option value="${esc(t)}">`).join('')}</datalist>`;
+    if(o.type==='Model')h+=`<div class="lbl">Model</div><select id="iModel" style="width:100%">${MODELS.map(m=>`<option ${o.vals.name===m?'selected':''}>${m}</option>`).join('')}</select>`;
+    h+=`<div class="lbl">Settings</div><div id="kvs">${Object.entries(o.vals).map(([k,v],i)=>`<div class="kv"><input type="text" value="${esc(k)}" data-kk="${i}"><input type="text" value="${esc(v)}" data-kv="${i}"><button data-kd="${i}" title="Remove">🗑</button></div>`).join('')}</div><button id="kvAdd" class="ghost">+ Add setting</button>`;
+    if(o.type==='Model')h+=`<p class="small mute">count, yaw (degrees or random), scale (0.8-1.2), on (ground, water, any), tiles (letters it may land on), seed, collision (auto, none, box, voxel), z (cm), deck=1 for bridges.</p>`;
+    if(o.type==='Building')h+=`<p class="small mute">Paint H tiles under it: the house is built from the H footprint. kind: home, shop_item, shop_weapon, tavern, inn. roof: blue, red, slate, orange, dark, thatch, wood. shape: gable, hip, cross, wings.</p>`;
+  }
+  $('insBody').innerHTML=h;
+  $('iDel').onclick=deleteSel;
+  const ch=(f)=>{begin();f();changed(true);};
+  $('iType').onchange=e=>ch(()=>{o.type=e.target.value.trim()||o.type;});
+  if($('iR')){$('iR').oninput=e=>{o.r=+e.target.value;$('iRv').textContent=o.r;draw();};$('iR').onchange=()=>{changed(true);};$('iR').onpointerdown=()=>begin();$('iRd').onclick=()=>ch(()=>{delete o.r;renderInspector();});}
+  if($('iSign')){const sg=M.props.find(p=>p.type==='SignText'&&p.x0===o.x&&p.y0===o.y);$('iSign').onchange=e=>ch(()=>{sg.vals.text=e.target.value.split(/\n/).map(s=>s.trim()).filter(Boolean).join('|');});}
+  if($('iAddSign'))$('iAddSign').onclick=()=>ch(()=>{addProp('SignText',o.x,o.y,o.x,o.y,{yaw:'0',text:'Write the sign here'});renderInspector();});
+  if($('iModel'))$('iModel').onchange=e=>ch(()=>{o.vals.name=e.target.value;renderInspector();});
+  $('insBody').querySelectorAll('[data-kv]').forEach(inp=>inp.onchange=()=>ch(()=>{const k=Object.keys(o.vals)[+inp.dataset.kv];o.vals[k]=inp.value;}));
+  $('insBody').querySelectorAll('[data-kk]').forEach(inp=>inp.onchange=()=>ch(()=>{const ents=Object.entries(o.vals);ents[+inp.dataset.kk][0]=inp.value.trim().replace(/\W/g,'')||ents[+inp.dataset.kk][0];o.vals=Object.fromEntries(ents);renderInspector();}));
+  $('insBody').querySelectorAll('[data-kd]').forEach(b=>b.onclick=()=>ch(()=>{const ents=Object.entries(o.vals);ents.splice(+b.dataset.kd,1);o.vals=Object.fromEntries(ents);renderInspector();}));
+  if($('kvAdd'))$('kvAdd').onclick=()=>ch(()=>{let k='key',n=1;while(o.vals[k])k='key'+(++n);o.vals[k]='';renderInspector();});
+}
+
+// ============================================================ layers panel
+function renderLayers(){
+  const items=[['grid','Grid'],['height','Height shading'],['heightNum','Height numbers (zoom in)'],['preview','Density preview (flowers, rocks…)'],['density','Tint the density layer being painted'],['objects','Things (spawns and props)'],['labels','Labels'],['wander','Enemy wander circles'],['aggro','Enemy chase range'],['refs','Pinned pictures'],['changes','Changes since the game version']];
+  $('layersBody').innerHTML=items.map(([k,l])=>`<label class="row small" style="margin:4px 0"><input type="checkbox" data-show="${k}" ${SHOW[k]?'checked':''}> ${l}</label>`).join('')+`<div class="lbl">Tint a density layer while using other tools</div><select id="layView" style="width:100%"><option value="">None</option>${DENS.map(d=>`<option value="${d.k}" ${selLayerView===d.k?'selected':''}>${d.label}</option>`).join('')}</select>`;
+  $('layersBody').querySelectorAll('[data-show]').forEach(c=>c.onchange=()=>{SHOW[c.dataset.show]=c.checked;LS.set('cm-painter:show',SHOW);if(c.dataset.show==='height'||c.dataset.show==='preview')bakeAll();draw();});
+  $('layView').onchange=e=>{selLayerView=e.target.value||null;draw();};
+}
+
+// ============================================================ checks
+function computeWarnings(){
+  const W=[];const at=(x,y)=>chr(M.terrain[y*M.w+x]);
+  let wh=0,wt=null;for(let i=0;i<M.w*M.h;i++){const c=chr(M.terrain[i]);if((c==='W'||c==='w')&&M.height[i]>0){wh++;if(!wt)wt=[i%M.w,i/M.w|0];}}
+  if(wh)W.push({t:`${wh} water tile${wh>1?'s':''} above height 0. Water's surface is always at height 0, so these become holes.`,at:wt});
+  for(const s of M.spawns){if(s.comment||!inB(s.x,s.y))continue;const c=at(s.x,s.y);if(isEnemy(s.type)&&s.type!=='CrystalSnapper'&&'WRQHMOEFC'.includes(c))W.push({t:`${nice(s.type)} at ${s.x}, ${s.y} starts on ${TK[c]?TK[c][1].toLowerCase():c}.`,at:[s.x,s.y]});}
+  for(const s of M.spawns){if(!s.comment&&!inB(s.x,s.y))W.push({t:`${nice(s.type)} at ${s.x}, ${s.y} is outside the map.`,at:null});}
+  for(const p of M.props){if(p.comment)continue;if(p.type==='Building'){let bad=0;for(let y=p.y0;y<=p.y1;y++)for(let x=p.x0;x<=p.x1;x++)if(inB(x,y)&&at(x,y)!=='H')bad++;if(bad)W.push({t:`${p.vals.name||'Building'}: ${bad} tile${bad>1?'s':''} under it aren't house footprint (H).`,at:[p.x0,p.y0]});}}
+  if(!M.spawns.some(s=>s.type==='Start'))W.push({t:'No hero start (Start) on this map.',at:null});
+  const tk=M.paint.treekind;if(tk){let n=0;for(let i=0;i<tk.length;i++)if(tk[i]!==255&&M.terrain[i]!==69){tk[i]=255;n++;}}
+  return W;
+}
+function renderWarnings(){const W=computeWarnings();$('warnN').textContent=W.length?W.length+' to check':'all good';
+  $('warnBody').innerHTML=W.length?W.slice(0,60).map((w,i)=>`<div class="warn" data-w="${i}">${esc(w.t)}</div>`).join(''):'<p class="small mute" style="margin:0">Nothing to flag.</p>';
+  $('warnBody').querySelectorAll('[data-w]').forEach(el=>el.onclick=()=>{const w=W[+el.dataset.w];if(w.at)focusOn(w.at[0],w.at[1]);});}
+function focusOn(x,y){const r=$('stage').getBoundingClientRect();view.s=Math.max(view.s,16);view.ox=r.width/2-(x+.5)*view.s;view.oy=r.height/2-(y+.5)*view.s;hover={tx:x,ty:y,wx:x+.5,wy:y+.5};draw();}
+
+// ============================================================ save / load
+let db=null, dl=null, files=null, assets=null, saveT=null;
+function changed(soft){
+  const st=R[REG];st.dirty=true;
+  $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
+  if(!soft)renderInspector();renderWarnings();updateHud();draw();
+  clearTimeout(saveT);$('save').textContent='Unsaved changes';saveT=setTimeout(()=>saveAll(false),1500);
+}
+async function saveAll(loud){
+  const st=R[REG];const text=serialize(M);st.savedAt=now();
+  const ok=LS.set('cm-painter:'+REG,{text,savedAt:st.savedAt,notes:st.notes});
+  if(db){try{await db.doc('maps/'+REG).set({text,notes:st.notes,savedAt:st.savedAt});st.dirty=false;$('save').textContent='Saved to your account '+fmtTime(st.savedAt).split(' ').slice(-2).join(' ');if(loud)toast('Saved');return;}catch(e){}}
+  st.dirty=false;$('save').textContent=ok?'Saved in this browser':'Could not save (storage full?)';if(loud)toast($('save').textContent);
+}
+async function loadFromDb(k){
+  if(!db)return;
+  try{const snap=await Promise.race([db.doc('maps/'+k).get(),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),10000))]);
+    if(snap.exists){const d=snap.data();const st=regionState(k);if(d.text&&(d.savedAt||'')>(st.savedAt||'')&&!st.undo.length){st.map=parseMap(d.text);st.savedAt=d.savedAt;st.notes=d.notes||'';if(k===REG){M=st.map;bakeAll();$('notes').value=st.notes;draw();renderWarnings();toast('Loaded your latest '+k+' from your account');}}}
+  }catch(e){}
+}
+function switchRegion(k){
+  if(M&&R[REG].dirty)saveAll(false);
+  REG=k;const st=regionState(k);M=st.map;sel.clear();selRef=null;
+  $('notes').value=st.notes||'';
+  bakeAll();fit();renderRegions();renderInspector();renderWarnings();renderRefs();renderSnaps();updateHud();
+  $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
+  LS.set('cm-painter:region',k);
+}
+function renderRegions(){$('regions').innerHTML=REGIONS.map(r=>`<button data-r="${r.k}" class="${REG===r.k?'on':''}">${esc(r.label)}</button>`).join('');$('regions').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>switchRegion(b.dataset.r));}
+$('notes').addEventListener('input',e=>{R[REG].notes=e.target.value;clearTimeout(saveT);$('save').textContent='Unsaved changes';saveT=setTimeout(()=>saveAll(false),1500);});
+$('undoB').onclick=undo;$('redoB').onclick=redo;
+
+// ============================================================ dialogs
+function dialog(html){$('dlgBox').innerHTML=html;$('dlg').style.display='flex';}
+function closeDlg(){$('dlg').style.display='none';}
+$('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeDlg();});
+function diffSummary(){
+  const B=R[REG].base;let t=0,h=0,p=0;
+  if(B.w===M.w&&B.h===M.h){for(let i=0;i<M.w*M.h;i++){if(M.terrain[i]!==B.terrain[i])t++;if(M.height[i]!==B.height[i])h++;}for(const k in M.paint)for(let i=0;i<M.paint[k].length;i++)if(M.paint[k][i]!==(B.paint[k]?B.paint[k][i]:255))p++;}
+  const key=o=>isSpawn(o)?`s|${o.type}|${o.x}|${o.y}|${o.r}`:`p|${o.type}|${o.x0}|${o.y0}|${o.x1}|${o.y1}|${JSON.stringify(o.vals)}`;
+  const a=new Set(allObjs().map(key)),b=new Set([...B.spawns.filter(s=>!s.comment),...B.props.filter(q=>!q.comment)].map(key));
+  let add=0,rem=0;for(const k of a)if(!b.has(k))add++;for(const k of b)if(!a.has(k))rem++;
+  const en=M.spawns.filter(s=>isEnemy(s.type)).length;
+  return {t,h,p,add,rem,en};
+}
+$('exportB').onclick=()=>{
+  const text=serialize(M),fn=REG+'.txt',d=diffSummary();
+  dialog(`<h2>Export ${esc(REGIONS.find(r=>r.k===REG).label)}</h2>
+  <p>Changed since the game version: <b>${d.t}</b> tiles, <b>${d.h}</b> heights, <b>${d.p}</b> density cells, <b>${d.add}</b> things added or changed, <b>${d.rem}</b> removed or changed. ${d.en} enemies on the map.</p>
+  <p>This is the whole map file. Put it in <b>Content/MapData/${esc(fn)}</b> (replacing the old one), or press <b>Send to Claude</b> and Claude will commit it for you. Density layers need the Map Painter update in the game (they're ignored by older builds).</p>
+  <div class="row" style="margin-bottom:10px">${dl?`<button class="pri" id="dSave">Download ${esc(fn)}</button>`:''}<button id="dCopy">Copy map text</button><button class="ghost" id="dClose">Close</button></div>
+  <pre>${esc(text.length>60000?text.slice(0,60000)+'\n…':text)}</pre>`);
+  $('dClose').onclick=closeDlg;
+  $('dCopy').onclick=async()=>{try{await navigator.clipboard.writeText(text);toast('Copied');}catch(e){toast('Copy was blocked: select the text below');}};
+  if($('dSave'))$('dSave').onclick=async()=>{try{await dl.save({filename:fn,data:text});toast('Saved '+fn);}catch(e){toast('The download was not saved');}};
+};
+$('openB').onclick=()=>{
+  dialog(`<h2>Open</h2><p class="mute">Start from a map file, the latest copy in the project, or the game's own version.</p>
+  <div class="row" style="margin-bottom:10px"><button id="oFile">Open a map file (.txt)…</button>${files?'<button id="oProj">Latest from the project</button>':''}<button id="oBase">Reset to the game version</button><button class="ghost" id="dClose">Close</button></div>
+  <p class="small mute">Your current map is saved as a version first, so nothing is lost. You can also drop a .txt map on the canvas.</p><div id="oMsg" class="small"></div>`);
+  $('dClose').onclick=closeDlg;$('oFile').onclick=()=>$('fileIn').click();
+  $('oBase').onclick=()=>{loadText(EMBED[REG],'the game version');closeDlg();};
+  if($('oProj'))$('oProj').onclick=async()=>{try{$('oMsg').textContent='Reading…';const f=await files.read('crystal-memoria/map-painter/maps/'+REG+'.txt');loadText(new TextDecoder().decode(f.bytes),'the project copy');closeDlg();}catch(e){$('oMsg').textContent='Could not read the project copy ('+(e.code||e.message)+').';}};
+};
+async function loadText(text,what){
+  let m;try{m=parseMap(text);}catch(e){toast(e.message);return;}
+  await snapshotNow('Before opening '+what,true);
+  begin();R[REG].map=m;M=m;sel.clear();bakeAll();fit();changed();toast('Opened '+what);
+}
+$('fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const txt=await f.text();const guess=REGIONS.find(r=>f.name.toLowerCase().startsWith(r.k.toLowerCase()));if(guess&&guess.k!==REG)switchRegion(guess.k);loadText(txt,f.name);closeDlg();};
+
+// send to Claude
+$('sendB').onclick=async()=>{
+  const b=$('sendB');if(b.classList.contains('busy'))return;b.classList.add('busy');
+  const st=R[REG];const text=serialize(M);const d=diffSummary();const at=now();
+  const rs=regionRefs().map(r=>({name:r.name,note:r.note,url:r.url||null,pinned:r.pinned,x:r.x,y:r.y,w:r.w}));
+  let where='';
+  try{
+    await saveAll(false);
+    if(db){await db.doc('handoff/'+REG).set({region:REG,text,notes:st.notes,refs:JSON.stringify(rs),summary:JSON.stringify(d),sentAt:at});where='account';}
+  }catch(e){where='';}
+  b.classList.remove('busy');
+  const msg=`Claude, grab my ${REGIONS.find(r=>r.k===REG).label} map from the Map Painter (sent ${fmtTime(at)}) and put it in the game.`;
+  dialog(`<h2>${where?'Sent to Claude':'Ready for Claude'}</h2>
+  <p>${where?`Your ${esc(REG)} map, your notes and ${rs.length} reference picture${rs.length===1?'':'s'} are saved where Claude can read them.`:'This view can\'t reach your account, so copy the map text from Export and paste it to Claude.'}</p>
+  <p>Tell Claude in the project:</p><pre id="sMsg" style="white-space:pre-wrap;font-size:13px">${esc(msg)}</pre>
+  <div class="row"><button class="go" id="sCopy">Copy message</button><button class="ghost" id="dClose">Close</button></div>`);
+  $('dClose').onclick=closeDlg;$('sCopy').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Copied');}catch(e){toast('Copy was blocked');}};
+};
+
+// ============================================================ versions (snapshots)
+let snaps=[];
+async function loadSnaps(){
+  snaps=LS.get('cm-painter:snaps',[]);
+  if(db){try{const q=await db.collection('snapshots').get();const remote=q.docs.map(d=>({id:d.id,...d.data()}));const ids=new Set(snaps.map(s=>s.id));for(const r of remote)if(!ids.has(r.id))snaps.push(r);}catch(e){}}
+  renderSnaps();
+}
+async function snapshotNow(name,auto){
+  const s={id:'v'+Date.now().toString(36),region:REG,name:name||'Version '+fmtTime(now()),auto:!!auto,savedAt:now(),text:serialize(M)};
+  snaps.push(s);
+  const local=snaps.filter(x=>!x.remote).slice(-25);LS.set('cm-painter:snaps',local);
+  if(db){try{await db.doc('snapshots/'+s.id).set(s);}catch(e){}}
+  renderSnaps();
+}
+function renderSnaps(){
+  const list=snaps.filter(s=>s.region===REG).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
+  $('snapN').textContent=list.length||'';
+  $('snapList').innerHTML=list.length?list.map(s=>`<div class="li"><span class="grow" data-sv="${esc(s.id)}" title="Open this version">${esc(s.name)}<br><span class="mute small">${esc(fmtTime(s.savedAt))}</span></span><button data-so="${esc(s.id)}" title="Open">↺</button><button data-sd="${esc(s.id)}" title="Delete">🗑</button></div>`).join(''):'<p class="small mute" style="margin:0">Save a version before big changes. Opening a version keeps the current map as a version too.</p>';
+  const open=id=>{const s=snaps.find(x=>x.id===id);if(s)loadText(s.text,'“'+s.name+'”');};
+  $('snapList').querySelectorAll('[data-so],[data-sv]').forEach(b=>b.onclick=()=>open(b.dataset.so||b.dataset.sv));
+  $('snapList').querySelectorAll('[data-sd]').forEach(b=>b.onclick=async()=>{const id=b.dataset.sd;snaps=snaps.filter(x=>x.id!==id);LS.set('cm-painter:snaps',snaps.slice(-25));if(db){try{await db.doc('snapshots/'+id).delete();}catch(e){}}renderSnaps();});
+}
+$('snapB').onclick=()=>{snapshotNow($('snapName').value.trim());$('snapName').value='';toast('Version saved');};
+
+// ============================================================ reference pictures
+async function loadRefs(){
+  refs=LS.get('cm-painter:refs',[]);
+  if(db){try{const q=await db.collection('refs').get();const remote=q.docs.map(d=>({id:d.id,...d.data()}));const ids=new Set(refs.map(r=>r.id));for(const r of remote){if(!ids.has(r.id))refs.push(r);else Object.assign(refs.find(x=>x.id===r.id),r);}}catch(e){}}
+  renderRefs();draw();
+}
+function persistRefsLocal(){LS.set('cm-painter:refs',refs.filter(r=>!r.url||r.data).map(r=>r));}
+async function saveRef(r){persistRefsLocal();if(db&&r.url){try{const {data,...rest}=r;await db.doc('refs/'+r.id).set(rest);}catch(e){}}renderRefs();}
+async function addPictures(list){
+  for(const f of list){if(!/^image\//.test(f.type))continue;
+    const r={id:'r'+Date.now().toString(36)+(Math.random()*1e4|0),region:REG,name:f.name||'Picture',note:'',pinned:false,x:2,y:2,w:Math.round(M.w*0.4),op:0.5,savedAt:now()};
+    let up=null;if(assets){try{up=await assets.upload(f);}catch(e){up=null;}}
+    if(up){r.url=up.url;r.assetId=up.id;}else{r.data=await shrink(f);}
+    refs.push(r);await saveRef(r);
+  }
+  $('secRefs').open=true;renderRefs();toast('Picture added. Pin it to lay it over the map.');
+}
+function shrink(f){return new Promise(res=>{const im=new Image();im.onload=()=>{const s=Math.min(1,1400/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82));URL.revokeObjectURL(im.src);};im.src=URL.createObjectURL(f);});}
+function renderRefs(){
+  const list=regionRefs();$('refN').textContent=list.length||'';
+  $('refList').innerHTML=list.map(r=>`<div class="ref"><img src="${esc(r.url||r.data)}" data-view="${esc(r.id)}" alt="${esc(r.name)}"><div>
+    <div class="row" style="justify-content:space-between"><b class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px">${esc(r.name)}</b><button class="icon" data-rd="${esc(r.id)}" title="Delete">🗑</button></div>
+    <input type="text" data-rn="${esc(r.id)}" value="${esc(r.note)}" placeholder="What to take from it" style="width:100%;margin:4px 0">
+    <div class="row small"><label><input type="checkbox" data-rp="${esc(r.id)}" ${r.pinned?'checked':''}> Pin on map</label><input type="range" min="0.1" max="1" step="0.05" value="${r.op}" data-ro="${esc(r.id)}" title="Opacity" style="flex:1"></div></div></div>`).join('')||'<p class="small mute" style="margin:0">No pictures yet. Add screenshots, concept art or a sketch of the layout. Pinned pictures lie under the map so you can trace them.</p>';
+  const get=id=>refs.find(r=>r.id===id);
+  $('refList').querySelectorAll('[data-view]').forEach(im=>im.onclick=()=>{$('viewer').querySelector('img').src=im.src;$('viewer').style.display='flex';});
+  $('refList').querySelectorAll('[data-rd]').forEach(b=>b.onclick=async()=>{const r=get(b.dataset.rd);refs=refs.filter(x=>x!==r);persistRefsLocal();if(db){try{await db.doc('refs/'+r.id).delete();}catch(e){}}if(assets&&r.assetId){try{await assets.delete(r.assetId);}catch(e){}}renderRefs();draw();});
+  $('refList').querySelectorAll('[data-rn]').forEach(i=>i.onchange=()=>{const r=get(i.dataset.rn);r.note=i.value;saveRef(r);});
+  $('refList').querySelectorAll('[data-rp]').forEach(i=>i.onchange=()=>{const r=get(i.dataset.rp);r.pinned=i.checked;if(r.pinned){setTool('refmove');selRef=r.id;}saveRef(r);draw();});
+  $('refList').querySelectorAll('[data-ro]').forEach(i=>{i.oninput=()=>{get(i.dataset.ro).op=+i.value;draw();};i.onchange=()=>saveRef(get(i.dataset.ro));});
+}
+$('viewer').onclick=()=>$('viewer').style.display='none';
+$('refAdd').onclick=()=>$('picIn').click();
+$('picIn').onchange=e=>{addPictures([...e.target.files]);e.target.value='';};
+document.addEventListener('paste',e=>{if(e.target.matches('input,textarea'))return;const fs=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(fs.length){e.preventDefault();addPictures(fs);}});
+const stage=$('stage');let dragDepth=0;
+stage.addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){dragDepth++;$('drop').style.display='flex';}});
+stage.addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('drop').style.display='none';}});
+stage.addEventListener('dragover',e=>e.preventDefault());
+stage.addEventListener('drop',async e=>{e.preventDefault();dragDepth=0;$('drop').style.display='none';const fs=[...e.dataTransfer.files];const pics=fs.filter(f=>/^image\//.test(f.type));if(pics.length)addPictures(pics);const t=fs.find(f=>/\.txt$/i.test(f.name));if(t){const guess=REGIONS.find(r=>t.name.toLowerCase().startsWith(r.k.toLowerCase()));if(guess&&guess.k!==REG)switchRegion(guess.k);loadText(await t.text(),t.name);}});
+
+// ============================================================ side panel resize & help
+{const g=$('grip'),side=$('side');const w0=LS.get('cm-painter:side',360);side.style.width=w0+'px';
+  g.addEventListener('pointerdown',e=>{g.setPointerCapture(e.pointerId);g.classList.add('drag');const x0=e.clientX,sw=side.offsetWidth;const mv=ev=>{side.style.width=clamp(sw-(ev.clientX-x0),260,720)+'px';};const up=()=>{g.classList.remove('drag');g.removeEventListener('pointermove',mv);LS.set('cm-painter:side',side.offsetWidth);};g.addEventListener('pointermove',mv);g.addEventListener('pointerup',up,{once:true});});}
+$('panelB').onclick=()=>{if(window.innerWidth<=760)document.body.classList.toggle('panel');else{const s=$('side');const hid=s.style.display==='none';s.style.display=hid?'':'none';$('grip').style.display=hid?'':'none';}};
+document.querySelectorAll('details.sec').forEach(d=>{const k='cm-painter:sec:'+d.id;const v=LS.get(k,null);if(v!=null)d.open=v;d.addEventListener('toggle',()=>LS.set(k,d.open));});
+$('helpBody').innerHTML=`<p style="margin-top:0"><b>Tools:</b> ${TOOLS.map(t=>`<span class="kbd">${t.key}</span> ${t.label}`).join(' · ')}</p>
+<p><b>Everywhere:</b> scroll to zoom, right-drag or Space-drag to pan, two fingers to pinch, <span class="kbd">F</span> fit, <span class="kbd">[</span> <span class="kbd">]</span> or Alt+scroll brush size, <span class="kbd">Ctrl+Z</span> / <span class="kbd">Ctrl+Y</span> undo and redo, <span class="kbd">Ctrl+S</span> save now.</p>
+<p><b>Streams:</b> pick Deep water or Shallows and drag a Line, 2 to 4 wide. <b>Ponds:</b> Shape → Ellipse with Deep water, tick shallows and banks. Water always sits at height 0, so the brush digs the ground down unless you untick it.</p>
+<p><b>Density:</b> paint how much of each thing grows, 0 (none) to 9 (lots). ✕ hands tiles back to the game's own rule. The dots you see are a preview of where things will land.</p>
+<p><b>Trees:</b> Place plants one per tile, Scatter sprinkles them like a forest edge. Broadleaf or pine is kept per tile.</p>
+<p><b>Enemies:</b> the red circle is how far each one wanders from where you put it. Drag the slider in Selected to change it for that one.</p>
+<p><b>Saving:</b> everything saves itself to your account (and this browser). Versions keep named copies. Send to Claude hands Claude the map, your notes and your pictures.</p>`;
+
+// ============================================================ boot
+renderRail();renderPalette();renderLayers();
+curAsset=ASSETS.find(a=>a.kind==='tile'&&a.id==='G');
+switchRegion(LS.get('cm-painter:region','Tidewell'));
+renderToolBody();
+loadRefs();loadSnaps();
+if(window.claude&&claude.use){
+  claude.use('downloads').then(d=>{dl=d;}).catch(()=>{});
+  claude.use('files').then(f=>{files=f;}).catch(()=>{});
+  claude.use('assets').then(a=>{assets=a;}).catch(()=>{});
+  claude.use('db').then(async d=>{db=d;if(!d)return;$('save').textContent='Connected to your account';for(const r of REGIONS)await loadFromDb(r.k);loadRefs();loadSnaps();}).catch(()=>{});
+}
+window.addEventListener('beforeunload',()=>{if(M&&R[REG].dirty){LS.set('cm-painter:'+REG,{text:serialize(M),savedAt:now(),notes:R[REG].notes});}});
+}
+</script>
+</body>
+</html>
