@@ -238,6 +238,8 @@ public:
 	// --- Developer console commands (also usable via -ExecCmds="...") ---
 	/** Teleports to a tile of the current area. */
 	UFUNCTION(Exec) void CMGoto(int32 TileX, int32 TileY);
+	/** v0.8.0 dev: logs what the scene draws (components, mesh sections, triangles, shadow casters) by owner class. */
+	UFUNCTION(Exec) void CMRenderStats();
 	void TripTestStep();
 	/** Interacts with whatever is in reach (or advances the dialogue). */
 	UFUNCTION(Exec) void CMInteract();

@@ -132,6 +132,10 @@ public:
 	/** v0.7.8: the Town Layout Editor's suggestion boxes for this area (dev and test builds). */
 	TArray<CMLayout::FSuggestion> LayoutSuggestions;
 	const TArray<CMWorld::FHouse>& GetHouses() const { return Houses; }
+	/** v0.8.0: triangles in the terrain chunks built so far (ground, decoration and water), for the stream log and tests. */
+	int32 TerrainTriangles(TArray<int32>* PerSection = nullptr) const;
+	/** v0.8.0: whether the ground under a world point is built right now (always, when the area is not streamed). Scenery there is drawn only then. */
+	bool IsGroundShownAt(const FVector& World) const;
 	/** For tests: how far piece P (0 roof and gables, 1-4 upper walls N S E W) of house I has faded. */
 	float GetHousePieceFade(int32 I, int32 P) const { const int32 K = I * 6 + P; return PieceFade.IsValidIndex(K) ? PieceFade[K] : -1.f; }
 

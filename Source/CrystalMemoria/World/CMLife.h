@@ -226,6 +226,9 @@ private:
 	};
 	void DropLeaves(const FTree& T, int32 Count, const FVector2D& Push);
 	TArray<FTree> Trees;
+	/** v0.8.0: crowns over ground that is not built (out of the streaming range) are not drawn; checked a few times a second. */
+	void UpdateShown();
+	float ShownCheck = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> Meshes;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	float Time = 0.f;

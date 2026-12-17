@@ -53,6 +53,7 @@ static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEX
 
 using namespace CMWorld;
 
+static TAutoConsoleVariable<int32> CVarCullHidden(TEXT("cm.Mesh.CullHidden"), 1, TEXT("v0.8.0: leave out terrain faces nobody can see (the walls at the seams between chunks and the chunks' undersides). 0 builds them as before; takes effect on chunks built afterwards."));
 static TAutoConsoleVariable<int32> CVarStreamRadius(TEXT("cm.Stream.Radius"), 4, TEXT("v0.7.9: terrain chunks (16 m each) kept built around the hero, in every direction."));
 static TAutoConsoleVariable<float> CVarStreamBudget(TEXT("cm.Stream.BudgetMs"), 2.f, TEXT("v0.7.9: game-thread milliseconds a frame spent putting newly built chunks into the world."));
 static TAutoConsoleVariable<int32> CVarStreamLog(TEXT("cm.Stream.Log"), 0, TEXT("v0.7.9: 1 logs the chunk streaming totals every few seconds."));
@@ -1349,7 +1350,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 	{
 		FIntPoint ChunkTile;            // first tile of the chunk
 		FCMVoxelGrid Solid, Decor, Block, Water, Sway;
-		FCMMeshData SolidMesh, DecorMesh, BlockMesh, WaterMesh, SwayMesh;
+		FCMMeshData SolidMesh, DecorMesh, WaterMesh, SwayMesh;
 		/** v0.8.0: tiny flowers (finer than a voxel): chunk voxel position of the stem's foot, and the petal colour. */
 		struct FFlower { FIntVector V; uint8 Petal; uint8 Kind; };
 		TArray<FFlower> Flowers;
@@ -2977,6 +2978,43 @@ namespace
 		}
 	}
 
+	/**
+	 * v0.8.0: how many voxels up from Z 0 the ground of world voxel column (WX, WY) is certainly
+	 * solid, whichever chunk (or neighbouring region) builds it. Every column is filled from Z 0:
+	 * water beds sit at least BaseZ - 17 high (the deepest shelf), and land never drops more than
+	 * a level below the lowest tile around it (cliff slopes, ramps and banks only blend between
+	 * neighbouring heights). Water nearby, or anything else in doubt, gives the bed's floor.
+	 */
+	int32 SolidFloorAt(const FCMTileMap& Map, int32 WX, int32 WY)
+	{
+		const int32 TX = FMath::FloorToInt((float)WX / TileVoxels), TY = FMath::FloorToInt((float)WY / TileVoxels);
+		constexpr int32 BedFloor = BaseZ - 17;
+		int32 MinH = MAX_int32;
+		for (int32 DY = -1; DY <= 1; ++DY)
+			for (int32 DX = -1; DX <= 1; ++DX)
+			{
+				if (IsWaterish(Map.TerrainAt(TX + DX, TY + DY))) return BedFloor;
+				MinH = FMath::Min(MinH, Map.HeightAt(TX + DX, TY + DY));
+			}
+		return FMath::Max(BedFloor, BaseZ + (MinH - 1) * LevelVoxels);
+	}
+
+	/** The faces of chunk B's Solid grid hidden by the neighbouring chunks' ground and by the earth below. */
+	void HiddenBoundsFor(const FCMTileMap& Map, const FChunkBuild& B, CMVoxelMesher::FHiddenBounds& Out)
+	{
+		const int32 N = ChunkTiles * TileVoxels;
+		const int32 OX = B.ChunkTile.X * TileVoxels, OY = B.ChunkTile.Y * TileVoxels;
+		Out.bBottom = true;
+		for (TArray<int16>& A : Out.Side) { A.SetNumUninitialized(N); }
+		for (int32 I = 0; I < N; ++I)
+		{
+			Out.Side[0][I] = (int16)SolidFloorAt(Map, OX - 1, OY + I);
+			Out.Side[1][I] = (int16)SolidFloorAt(Map, OX + N, OY + I);
+			Out.Side[2][I] = (int16)SolidFloorAt(Map, OX + I, OY - 1);
+			Out.Side[3][I] = (int16)SolidFloorAt(Map, OX + I, OY + N);
+		}
+	}
+
 	void BuildChunkData(const FCMTileMap& Map, const TArray<FHouse>& Houses, FChunkBuild& B, bool bFreshwater, const TArray<bool>* Mask)
 	{
 		BuildChunkGrids(Map, Houses, B, bFreshwater);
@@ -3000,9 +3038,13 @@ namespace
 				}
 		}
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
-		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh, false);
+		// v0.8.0: the seam walls and the underside are never seen; leave them out of the Solid mesh.
+		// (Block is only for collision: it is never drawn, so it is not meshed.)
+		CMVoxelMesher::FHiddenBounds Hidden;
+		const bool bCull = CVarCullHidden.GetValueOnAnyThread() != 0;
+		if (bCull) { HiddenBoundsFor(Map, B, Hidden); }
+		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh, false, bCull ? &Hidden : nullptr);
 		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh, false);
-		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh, false);
 		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh, false);
 		CMVoxelMesher::Build(B.Sway, VoxelSize, Origin, B.SwayMesh, false);
 		AddTinyFlowers(B, Origin);
@@ -3152,7 +3194,33 @@ void ACMArea::PrimeStreaming(const FVector& FocusLoc)
 		while (S.Step != FStreamState::Done && S.Step != FStreamState::Cooking) { StepChunk(C, true); }
 		if (S.Step == FStreamState::Cooking) { S.bReady = true; S.Step = FStreamState::Done; S.Build.Reset(); }
 	}
-	UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' built %d chunks at once around chunk %d,%d in %.2fs"), *MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0);
+	TArray<int32> Tris;
+	const int32 AllTris = TerrainTriangles(&Tris);
+	UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' built %d chunks at once around chunk %d,%d in %.2fs (%d terrain triangles: ground %d, decor %d, plants %d, water %d)"),
+		*MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0, AllTris, Tris[SecSolid], Tris[SecDecor], Tris[SecSway], Tris[SecWater]);
+}
+
+bool ACMArea::IsGroundShownAt(const FVector& World) const
+{
+	if (!Stream.IsValid() || Stream->bAll) return true;
+	const FIntPoint T = WorldToTile(World);
+	const FStreamState::FSlot* S = Stream->Slots.Find(FIntPoint(FMath::FloorToInt((float)T.X / ChunkTiles), FMath::FloorToInt((float)T.Y / ChunkTiles)));
+	return S && S->Mesh != nullptr;
+}
+
+int32 ACMArea::TerrainTriangles(TArray<int32>* PerSection) const
+{
+	int32 N = 0;
+	if (PerSection) { PerSection->Init(0, 5); }
+	for (const UProceduralMeshComponent* M : ChunkMeshes)
+	{
+		if (!M) continue;
+		for (int32 I = 0; I < M->GetNumSections(); ++I)
+		{
+			if (const FProcMeshSection* Sec = const_cast<UProceduralMeshComponent*>(M)->GetProcMeshSection(I)) { N += Sec->ProcIndexBuffer.Num() / 3; if (PerSection && PerSection->IsValidIndex(I)) { (*PerSection)[I] += Sec->ProcIndexBuffer.Num() / 3; } }
+		}
+	}
+	return N;
 }
 
 void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
@@ -3215,6 +3283,7 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 			S.Extra[1] = NewMesh(false);
 			CMVoxelMesher::CreateSection(S.Extra[1], SecWater, B.WaterMesh, false);
 			S.Extra[1]->SetMaterial(SecWater, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
+			S.Extra[1]->SetCastShadow(false); // v0.8.0: the see-through surface casts none anyway; skip it in the shadow passes
 			// v0.8.0 voxel look: the water surface sorts first among see-through things, so slimes,
 			// sword swooshes and spray in it draw on top instead of flickering behind it.
 			S.Extra[1]->SetTranslucentSortPriority(-1);
@@ -4716,15 +4785,56 @@ void ACMArea::BuildSea()
 		Col.Add(C);
 		return I;
 	};
-	for (int32 GY = 0; GY < GH - 1; ++GY)
-		for (int32 GX = 0; GX < GW - 1; ++GX)
+	// v0.8.0: out at sea, six tiles or more from any shore, the swell is long and low (about seven
+	// tiles from crest to crest), so one quad per tile shows it as well as nine. Those tiles take a
+	// single polygon whose edges keep the in-between vertices wherever a finer tile meets them, so
+	// the sheet has no cracks. This roughly halves Tidewell's sea.
+	constexpr float CoarseFrom = 6.f;
+	TArray<uint8> Kind; Kind.Init(0, DW * DH); // 0 left out, 1 fine, 2 coarse
+	for (int32 Y = 0; Y < DH; ++Y)
+		for (int32 X = 0; X < DW; ++X)
 		{
-			const int32 MX = TX0 + GX / Sub, MY = TY0 + GY / Sub;
+			const int32 MX = TX0 + X, MY = TY0 + Y;
 			if (!Included(MX, MY)) continue;
-			const int32 A = Vert(GX, GY), B = Vert(GX + 1, GY), C = Vert(GX + 1, GY + 1), D = Vert(GX, GY + 1);
-			Tri.Append({ A, C, B, A, D, C });
+			const bool bFar = DistAt(MX, MY) >= CoarseFrom && DistAt(MX + 1, MY) >= CoarseFrom && DistAt(MX, MY + 1) >= CoarseFrom && DistAt(MX + 1, MY + 1) >= CoarseFrom
+				&& X > 2 && Y > 2 && X < DW - 3 && Y < DH - 3; // the faded rim stays fine
+			Kind[Y * DW + X] = bFar ? 2 : 1;
 		}
-	FActorSpawnParameters P; P.Owner = this;
+	auto KindAt = [&](int32 X, int32 Y) -> uint8 { return (X >= 0 && Y >= 0 && X < DW && Y < DH) ? Kind[Y * DW + X] : 0; };
+	TArray<int32> Ring;
+	for (int32 Y = 0; Y < DH; ++Y)
+		for (int32 X = 0; X < DW; ++X)
+		{
+			const uint8 K = Kind[Y * DW + X];
+			if (K == 0) continue;
+			const int32 GX0 = X * Sub, GY0 = Y * Sub;
+			if (K == 1)
+			{
+				for (int32 SY = 0; SY < Sub; ++SY)
+					for (int32 SX = 0; SX < Sub; ++SX)
+					{
+						const int32 GX = GX0 + SX, GY = GY0 + SY;
+						const int32 A = Vert(GX, GY), B = Vert(GX + 1, GY), C = Vert(GX + 1, GY + 1), D = Vert(GX, GY + 1);
+						Tri.Append({ A, C, B, A, D, C });
+					}
+				continue;
+			}
+			// Coarse: walk the tile's edge (as A, B, C, D go), adding the in-between vertices on a side
+			// shared with a fine tile, then fan from the first corner (same winding as the quads).
+			Ring.Reset();
+			const bool bFine[4] = { KindAt(X, Y - 1) == 1, KindAt(X + 1, Y) == 1, KindAt(X, Y + 1) == 1, KindAt(X - 1, Y) == 1 };
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[0]) Ring.Add(Vert(GX0 + I, GY0)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[1]) Ring.Add(Vert(GX0 + Sub, GY0 + I)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[2]) Ring.Add(Vert(GX0 + Sub - I, GY0 + Sub)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[3]) Ring.Add(Vert(GX0, GY0 + Sub - I)); }
+			for (int32 I = 1; I + 1 < Ring.Num(); ++I) { Tri.Append({ Ring[0], Ring[I + 1], Ring[I] }); }
+		}
+	// v0.8.0: one sea only. The sea used to be saved into the level each time the editor (or
+	// cm_setup.py) built the area, and was never taken away: L_Tidewell had piled up nine old sheets
+	// under the live one, each drawn every frame. Clear any old ones, and keep this one out of the
+	// saved level.
+	for (TActorIterator<ACMSea> It(World); It; ++It) { It->Destroy(); }
+	FActorSpawnParameters P; P.Owner = this; P.ObjectFlags |= RF_Transient;
 	ACMSea* Sea = World->SpawnActor<ACMSea>(ACMSea::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
 	if (!Sea) return;
 	Sea->Sheet->CreateMeshSection_LinearColor(0, V, Tri, N, UV, Col, Tan, false);
