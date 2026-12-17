@@ -18,7 +18,8 @@
 namespace
 {
 	/** Pets in the back stand in the shade: the voxel material's BodyBrightness there (0.1 is normal). */
-	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), -0.55f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit)."));
+	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), 0.f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit). Their shade comes from lighting channel 1: no sun, the sky and a dim fill only."));
+	TAutoConsoleVariable<float> CVarStageShadeLight(TEXT("cm.Menu.PetShadeLight"), 6.f, TEXT("Character window: candelas of the dim fill on the pets waiting in the back."));
 	/** Where Hiro stands: the left of the frame (screen right is +Y, the camera looks along +X). */
 	const FVector StageHeroSpot(0.f, -62.f, 0.f);
 	/** Facings (180 faces the camera): the front pet turned in toward him, the back row toward the camera. */
@@ -76,6 +77,19 @@ ACMPreviewStage::ACMPreviewStage()
 	RimLight->SetLightColor(FLinearColor(0.45f, 0.88f, 1.f));
 	RimLight->SetAttenuationRadius(700.f);
 	RimLight->SetCastShadows(false);
+
+	// v0.8.0 (Matt): the back row stands out of the sun (lighting channel 1 only); this cool, dim
+	// fill keeps them readable in the shade.
+	ShadeLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ShadeLight"));
+	ShadeLight->SetupAttachment(Root);
+	ShadeLight->SetRelativeLocation(FVector(40.f, 40.f, 220.f));
+	ShadeLight->SetIntensityUnits(ELightUnits::Candelas);
+	ShadeLight->SetIntensity(6.f);
+	ShadeLight->SetLightColor(FLinearColor(0.6f, 0.75f, 1.f));
+	ShadeLight->SetAttenuationRadius(700.f);
+	ShadeLight->SetCastShadows(false);
+	ShadeLight->LightingChannels.bChannel0 = false;
+	ShadeLight->LightingChannels.bChannel1 = true;
 }
 
 void ACMPreviewStage::BeginPlay()
@@ -84,7 +98,7 @@ void ACMPreviewStage::BeginPlay()
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel"));
 
 	// v0.8.0 (Matt): a full floor of worn flagstones from under the camera to the back wall (the
-	// round crystal pedestal is gone). 60 cm slabs with dark grout; the back right, where the
+	// round crystal pedestal is gone): uneven grey slabs in staggered rows; the back right, where the
 	// waiting pets sit, is darker, as if in the shade.
 	using namespace CMPal;
 	const float VS = 10.f;
@@ -94,18 +108,29 @@ void ACMPreviewStage::BeginPlay()
 		for (int32 Y = 0; Y < FY; ++Y)
 			for (int32 X = 0; X < FX; ++X)
 			{
-				const int32 WX = X - 43, WY = Y - 50; // stage voxels (10 cm), slab grid of 6
-				const int32 SX = FMath::FloorToInt(WX / 6.f), SY = FMath::FloorToInt((WY + ((SX & 1) ? 3 : 0)) / 6.f);
-				const bool bGrout = (WX - SX * 6) == 0 || ((WY + ((SX & 1) ? 3 : 0)) - SY * 6) == 0;
-				const uint32 H = ((uint32)SX * 73856093u) ^ ((uint32)SY * 19349663u);
+				const int32 WX = X - 43, WY = Y - 50; // stage voxels (10 cm)
+				// Flagstones: rows of 9 voxels (90 cm), each row cut into slabs of 7 to 12 by a hash, so
+				// the joints never line up into a grid.
+				const int32 Row = FMath::FloorToInt(WX / 9.f);
+				const bool bRowJoint = (WX - Row * 9) == 0;
+				const uint32 RowSeed = (uint32)Row * 2654435761u;
+				int32 Cut = -60 - (int32)(RowSeed % 7u), Slab = 0;
+				while (true)
+				{
+					const int32 Len = 7 + (int32)(((RowSeed ^ ((uint32)(Slab + 101) * 40503u)) >> 7) % 6u);
+					if (Cut + Len > WY) break;
+					Cut += Len; ++Slab;
+				}
+				const bool bJoint = bRowJoint || WY == Cut;
+				const uint32 H = (RowSeed ^ ((uint32)(Slab + 7) * 19349663u)) >> 5;
 				const uint32 V = ((uint32)WX * 83492791u) ^ ((uint32)WY * 2971215073u);
-				uint8 C = (H % 3 == 0) ? Stone0 : (H % 3 == 1 ? Stone1 : Stone2);
-				if (V % 23 == 0) { C = Rock1; }
+				uint8 C = (H % 4 == 0) ? Rock0 : (H % 4 == 1 ? Rock1 : (H % 4 == 2 ? Stone1 : Rock2));
+				if (V % 17 == 0) { C = Stone2; }
 				// The shade at the back right (around the back row).
 				const float Shade = FMath::Clamp((WX * VS - 90.f) / 120.f, 0.f, 1.f) * FMath::Clamp((WY * VS + 60.f) / 120.f, 0.f, 1.f);
 				if (Shade > 0.55f || (Shade > 0.25f && V % 3 == 0)) { C = (H % 2) ? RockDark : Rock3; }
-				if (bGrout) { C = RockDark; }
-				if (V % 211 == 0 && !bGrout) { C = CrystalGlow; }
+				if (bJoint) { C = Shade > 0.4f ? RockDark : Rock3; }
+				if (V % 211 == 0 && !bJoint) { C = CrystalGlow; }
 				Floor.Set(X, Y, 1, C);
 				Floor.Set(X, Y, 0, RockDark);
 			}
@@ -132,7 +157,7 @@ void ACMPreviewStage::BeginPlay()
 		Model->bPreviewModel = true;
 		Model->AutoPossessPlayer = EAutoReceiveInput::Disabled;
 		Model->AutoPossessAI = EAutoPossessAI::Disabled;
-		UGameplayStatics::FinishSpawning(Model, T);
+		UGameplayStatics::FinishSpawningActor(Model, T);
 		// v0.8.0 (Matt): feet on the floor (he stood about 19 cm up: the old fixed 113 cm was not his capsule's half height).
 		Model->SetActorLocation(GetActorLocation() + StageHeroSpot + FVector(0, 0, Model->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 1.f));
 	}
@@ -240,6 +265,7 @@ void ACMPreviewStage::TickPets(float Dt)
 {
 	CMAnim::FLibrary& Lib = CMAnim::FLibrary::Get();
 	const float Shade = CVarStagePetShade.GetValueOnGameThread();
+	if (ShadeLight) { const float SL = CVarStageShadeLight.GetValueOnGameThread(); if (!FMath::IsNearlyEqual(ShadeLight->Intensity, SL)) { ShadeLight->SetIntensity(SL); } }
 	for (int32 I = 0; I < Pets.Num(); ++I)
 	{
 		ACMPuppy* Pet = PetModels.IsValidIndex(I) ? PetModels[I].Get() : nullptr;
@@ -282,6 +308,9 @@ void ACMPreviewStage::TickPets(float Dt)
 		const float Back01 = FMath::Clamp((P.Pos.X - FrontSpot().X) / (BackSpot(0).X - FrontSpot().X), 0.f, 1.f);
 		const float B = FMath::Lerp(StagePetLit, Shade, FMath::SmoothStep(0.f, 1.f, Back01));
 		if (!FMath::IsNearlyEqual(B, P.Bright, 0.002f) || bFirstFrame) { P.Bright = B; Pet->SetBodyBrightness(B); }
+		// Past halfway back it steps out of the sun (the PC showed BodyBrightness alone can't darken).
+		const int32 WantShade = Back01 > 0.5f ? 1 : 0;
+		if (WantShade != P.Shaded) { P.Shaded = WantShade; Pet->SetShaded(WantShade == 1); }
 	}
 }
 

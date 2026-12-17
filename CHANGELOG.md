@@ -14,7 +14,7 @@ Polish for 0.8.0 (Matt's list).
   walks off to its left and round to the back, and the next one walks forward. Each pet keeps its own
   level and needs (saved), the one in the world becomes the new pet where it stands, and D-pad down
   calls whichever pet is with you. Felix plays the puppy's moves (same bones), barks lower and gets
-  the quick pet instead of being picked up (`cm.Pet.FelixScale` sets his size).
+  the quick pet instead of being picked up (`cm.Pet.FelixScale` sets his size). The call button on the HUD shows his head while he is along.
 - **Character window stage (Matt):** a full stone floor instead of the round pedestal; Hiro stands on
   the left turned toward the camera and his pet, the active pet beside him, the others sitting in the
   shade at the back (`cm.Menu.PetShade`). Everyone plays their idle. Pages flip with Z / C, LT / RT or

@@ -158,6 +158,7 @@ namespace
 		switch (C)
 		{
 		case 'K': Out = FLinearColor(0.05f, 0.06f, 0.09f); return true;   // outline
+		case 'm': Out = FLinearColor(0.2f, 0.2f, 0.22f); return true;      // Felix's dark fur
 		case 'H': Out = FLinearColor(0.32f, 0.58f, 1.f); return true;      // herb blue
 		case 'h': Out = FLinearColor(0.16f, 0.32f, 0.72f); return true;    // herb shade
 		case 'J': Out = FLinearColor(0.3f, 0.6f, 0.3f); return true;       // stem
@@ -228,9 +229,17 @@ namespace
 		TEXT(".KOWWWWWWOK."), TEXT("..KWWPPWWK.."), TEXT("...KKWWKK..."), TEXT(".....KK....."),
 	};
 
+	// v0.8.0 (Matt): Felix's head (dark fur, white muzzle, his blue bandana) when he is the pet along.
+	const TCHAR* const HUDFelixHeadIcon[12] = {
+		TEXT(".K........K."), TEXT("KmK......KmK"), TEXT("KmmK....KmmK"), TEXT("KmmmKKKKmmmK"),
+		TEXT("KmmmmmmmmmmK"), TEXT("KmWmmmmmmWmK"), TEXT("KmmmWWWWmmmK"), TEXT(".KmWWKKWWmK."),
+		TEXT(".KmWWWWWWmK."), TEXT(".KhhhhhhhhK."), TEXT("..KhhhhhhK.."), TEXT("....KhhK...."),
+	};
+
 	const TCHAR* const* IconRows(FName Icon)
 	{
 		if (Icon == TEXT("CallPup")) return HUDPupHeadIcon;
+		if (Icon == TEXT("CallFelix")) return HUDFelixHeadIcon;
 		if (Icon == TEXT("Herb")) return HUDHerbIcon;
 		if (Icon == TEXT("Shard")) return HUDShardIcon;
 		if (Icon == TEXT("Lantern")) return HUDLanternIcon;
@@ -329,6 +338,12 @@ void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor
 
 void ACMHUD::DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray)
 {
+	// The call button shows the head of whichever pet is along.
+	if (Icon == TEXT("CallPup"))
+	{
+		const ACMHero* H = GetOwningPlayerController() ? Cast<ACMHero>(GetOwningPlayerController()->GetPawn()) : nullptr;
+		if (H && H->ActivePet == (int32)ECMPet::Felix) { Icon = TEXT("CallFelix"); }
+	}
 	const TCHAR* const* Rows = IconRows(Icon);
 	if (!Rows) return;
 	for (int32 R = 0; R < 12; ++R)

@@ -55,6 +55,8 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneCaptureComponent2D> Capture;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> KeyLight;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> RimLight;
+	/** v0.8.0 (Matt): the only light the back row gets besides the sky (lighting channel 1: no sun). */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> ShadeLight;
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> Target;
 	UPROPERTY(Transient) TObjectPtr<ACMHero> Model;
 	/** One copy of every pet, by ECMPet. */
@@ -67,6 +69,7 @@ private:
 		TArray<FVector> Path;                // waypoints still to walk
 		FName Clip;                          // what it plays now
 		float Bright = 0.1f;
+		int32 Shaded = -1;                   // -1 not set yet, 0 lit, 1 in the shade
 	};
 	TArray<FStagePet> Pets;
 	int32 ActivePet = -1;
@@ -77,8 +80,10 @@ private:
 	static FVector BackSpot(int32 Slot);
 	void TickPets(float Dt);
 
-	/** Hiro's facing (180 faces the camera): turned in toward his pet on his left of the frame. */
-	float Yaw = 158.f;
+	/** Hiro's actor yaw. His body is turned by his BodyYaw (90) and his model faces back along it, so
+	 *  he looks along Yaw - 90: 270 would face the camera; 235 is three-quarters toward it, turned
+	 *  in toward his pet on the right (the PC's pictures: 158 showed his back, 200 his side). */
+	float Yaw = 235.f;
 	int32 Subject = 0;
 	/** 0 framing the hero .. 1 framing the pets (eased). */
 	float Blend = 0.f;

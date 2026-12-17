@@ -4,12 +4,13 @@
 namespace CMPet
 {
 	// Felix (Matt's Model Lab dog, v31) is about 1.5 m tall in his 2 cm voxels: 0.4 brings him to the
-	// puppy's height in rig units, and 1.35 makes him a big dog beside Hiro (about 80 cm to the ears).
+	// puppy's height in rig units, and 1.6 makes him a big dog beside Hiro (about 95 cm to the ears;
+	// at 1.35 the PC's pictures showed him barely bigger than the puppy).
 	static const FDef Table[(int32)ECMPet::Count] = {
 		{ TEXT("Puppy"), TEXT("Puppy.cmmodel.json"), 1.f,  0.85f, true },
-		{ TEXT("Felix"), TEXT("Felix.cmmodel.json"), 0.4f, 1.35f, false },
+		{ TEXT("Felix"), TEXT("Felix.cmmodel.json"), 0.4f, 1.6f, false },
 	};
-	static TAutoConsoleVariable<float> CVarFelixScale(TEXT("cm.Pet.FelixScale"), 1.35f, TEXT("Felix's size in the world (the puppy is 0.85). Takes effect when he is next built (switch pets)."));
+	static TAutoConsoleVariable<float> CVarFelixScale(TEXT("cm.Pet.FelixScale"), 1.6f, TEXT("Felix's size in the world (the puppy is 0.85). Takes effect when he is next built (switch pets)."));
 
 	const FDef& Def(int32 Pet) { return Table[FMath::Clamp(Pet, 0, (int32)ECMPet::Count - 1)]; }
 	float BodyScaleOf(int32 Pet)

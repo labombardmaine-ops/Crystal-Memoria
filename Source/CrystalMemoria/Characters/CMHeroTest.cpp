@@ -2486,7 +2486,7 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this, T, Pup, PupLevel, OPC, Key](float) { const ACMPuppy* P = Pup();
 			T->Check(ActivePet == 0 && P && P->GetPetKind() == 0 && PupStats.Level == *PupLevel,
 				FString::Printf(TEXT("the left arrow brings the puppy back with its own level (%d, want %d)"), PupStats.Level, *PupLevel));
-			Key(EKeys::Z); OPC->CMMenuKey(TEXT("Escape")); return true; });
+			OPC->CMMenuKey(TEXT("Escape")); return true; }); // the card stays on the pet's page, where Call shows next
 		T->Steps.Add(Wait(0.4f));
 		// Worn out: home it goes, and Call waits until it has rested.
 		T->Steps.Add([this, Place](float) { Place(); PupStats.SetNeed(ECMPupNeed::Energy, CMPup::TiredBelow - 1.f); return true; });

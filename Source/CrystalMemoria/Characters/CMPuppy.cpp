@@ -216,6 +216,12 @@ void ACMPuppy::SetBodyBrightness(float B)
 	if (Material) { Material->SetScalarParameterValue(TEXT("BodyBrightness"), B); }
 }
 
+void ACMPuppy::SetShaded(bool bShaded)
+{
+	bShadedLight = bShaded;
+	for (const auto& It : Parts) { if (It.Value) { It.Value->SetLightingChannels(!bShaded, bShaded, false); } }
+}
+
 bool ACMPuppy::BuildBody()
 {
 	const CMPet::FDef& Def = CMPet::Def(PetKind);
@@ -292,6 +298,7 @@ bool ACMPuppy::BuildBody()
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCanEverAffectNavigation(false);
 		Part->SetCastShadow(true);
+		if (bShadedLight) { Part->SetLightingChannels(false, true, false); }
 		Part->RegisterComponent();
 		CMVoxelMesher::BuildSection(Part, 0, G, Vox, -Pivot * Vox, false, Material);
 		Parts.Add(Name, Part);

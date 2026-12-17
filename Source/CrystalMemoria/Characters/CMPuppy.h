@@ -62,6 +62,8 @@ public:
 	bool CanBeHeld() const { return CMPet::Def(PetKind).bCanBeHeld; }
 	/** The character window: below 0 it stands in shade (the voxel material's BodyBrightness; 0.1 normally). */
 	void SetBodyBrightness(float B);
+	/** The character window's back row: lit by lighting channel 1 only (no sun), else channel 0 as normal. */
+	void SetShaded(bool bShaded);
 
 	// --- ICMInteractable: "Pet", the lowest priority (the hero only offers it when nothing else is in reach) ---
 	virtual FText GetInteractVerb() const override;
@@ -296,6 +298,7 @@ private:
 
 	// --- Stage ---
 	bool bStaged = false;
+	bool bShadedLight = false;
 
 	// --- v0.8.0: orders, games, treats, home and taking cover (CMPuppyPlay.cpp) ---
 	EOrder Order = EOrder::Follow;
