@@ -190,7 +190,7 @@ void UCMSkelBody::SetBodyMaterial(UMaterialInterface* Material)
 	// the missing ones, so the body came out as grey, metallic and gridded. Our own instance turns
 	// that data off (VoxelData 0: the plain vertex-colour look); the actor's flash and brightness
 	// parameters, set on its shared body material, are copied across every tick.
-	UMaterialInterface* Parent = Source ? Source->Parent.Get() : Material;
+	UMaterialInterface* Parent = Source.IsValid() ? Source->Parent.Get() : Material;
 	Own = UMaterialInstanceDynamic::Create(Parent ? Parent : Material, this);
 	if (!Own) { SetMaterial(0, Material); return; }
 	Own->SetScalarParameterValue(TEXT("VoxelData"), 0.f);
