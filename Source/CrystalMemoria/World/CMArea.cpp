@@ -4829,7 +4829,12 @@ void ACMArea::BuildSea()
 			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[3]) Ring.Add(Vert(GX0, GY0 + Sub - I)); }
 			for (int32 I = 1; I + 1 < Ring.Num(); ++I) { Tri.Append({ Ring[0], Ring[I + 1], Ring[I] }); }
 		}
-	FActorSpawnParameters P; P.Owner = this;
+	// v0.8.0: one sea only. The sea used to be saved into the level each time the editor (or
+	// cm_setup.py) built the area, and was never taken away: L_Tidewell had piled up nine old sheets
+	// under the live one, each drawn every frame. Clear any old ones, and keep this one out of the
+	// saved level.
+	for (TActorIterator<ACMSea> It(World); It; ++It) { It->Destroy(); }
+	FActorSpawnParameters P; P.Owner = this; P.ObjectFlags |= RF_Transient;
 	ACMSea* Sea = World->SpawnActor<ACMSea>(ACMSea::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);
 	if (!Sea) return;
 	Sea->Sheet->CreateMeshSection_LinearColor(0, V, Tri, N, UV, Col, Tan, false);

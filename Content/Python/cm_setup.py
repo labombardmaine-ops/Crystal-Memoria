@@ -135,7 +135,9 @@ def make_level(path, map_name, display):
     if assets.does_asset_exist(path):
         levels.load_level(path)
         for a in actors.get_all_level_actors():
-            if a.get_class().get_name() == "CMArea":
+            # The area and what it built in the editor: old sea sheets were being saved with the
+            # level on every run and piled up (v0.8.0); the game makes a fresh one at start.
+            if a.get_class().get_name() in ("CMArea", "CMSea", "CMWaterfalls"):
                 actors.destroy_actor(a)
         log("updating " + path)
     else:
