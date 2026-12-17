@@ -3000,11 +3000,11 @@ namespace
 				}
 		}
 		const FVector Origin(0, 0, -BaseZ * VoxelSize);
-		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh);
-		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh);
-		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh);
-		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh);
-		CMVoxelMesher::Build(B.Sway, VoxelSize, Origin, B.SwayMesh);
+		CMVoxelMesher::Build(B.Solid, VoxelSize, Origin, B.SolidMesh, false);
+		CMVoxelMesher::Build(B.Decor, VoxelSize, Origin, B.DecorMesh, false);
+		CMVoxelMesher::Build(B.Block, VoxelSize, Origin, B.BlockMesh, false);
+		CMVoxelMesher::Build(B.Water, VoxelSize, Origin, B.WaterMesh, false);
+		CMVoxelMesher::Build(B.Sway, VoxelSize, Origin, B.SwayMesh, false);
 		AddTinyFlowers(B, Origin);
 		SetSwayWeights(Map, B);
 		CollisionBoxesFor(B.Solid, B.Block, VoxelSize, Origin, B.CollisionBoxes);
@@ -3160,7 +3160,6 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 	FStreamState::FSlot& S = Stream->Slots.FindChecked(C);
 	if (!S.Build.IsValid()) { S.Step = FStreamState::Done; return; }
 	FChunkBuild& B = *S.Build;
-	static const TArray<FProcMeshTangent> NoTangents;
 	auto NewMesh = [this, &B](bool bCollide)
 	{
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
@@ -3184,8 +3183,7 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 		S.Mesh->bUseAsyncCooking = !bSyncCook;
 		if (!B.SolidMesh.IsEmpty())
 		{
-			S.Mesh->CreateMeshSection_LinearColor(SecSolid, B.SolidMesh.Vertices, B.SolidMesh.Triangles, B.SolidMesh.Normals,
-				B.SolidMesh.UVs, B.SolidMesh.Colors, NoTangents, false);
+			CMVoxelMesher::CreateSection(S.Mesh, SecSolid, B.SolidMesh, false);
 			if (VoxelMaterial) { S.Mesh->SetMaterial(SecSolid, VoxelMaterial); }
 		}
 		S.Step = FStreamState::SectionsDecor;
@@ -3197,15 +3195,13 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 			S.Extra[0] = NewMesh(false);
 			if (!B.DecorMesh.IsEmpty())
 			{
-				S.Extra[0]->CreateMeshSection_LinearColor(SecDecor, B.DecorMesh.Vertices, B.DecorMesh.Triangles, B.DecorMesh.Normals,
-					B.DecorMesh.UVs, B.DecorMesh.Colors, NoTangents, false);
+				CMVoxelMesher::CreateSection(S.Extra[0], SecDecor, B.DecorMesh, false);
 				if (VoxelMaterial) { S.Extra[0]->SetMaterial(SecDecor, VoxelMaterial); }
 			}
 			if (!B.SwayMesh.IsEmpty())
 			{
 				// v0.8.0: plants that lean away from the hero and the puppy as they brush by (M_VoxelSway).
-				S.Extra[0]->CreateMeshSection_LinearColor(SecSway, B.SwayMesh.Vertices, B.SwayMesh.Triangles, B.SwayMesh.Normals,
-					B.SwayMesh.UVs, B.SwayMesh.Colors, NoTangents, false);
+				CMVoxelMesher::CreateSection(S.Extra[0], SecSway, B.SwayMesh, false);
 				UMaterialInterface* SM = SwayMID ? (UMaterialInterface*)SwayMID.Get() : VoxelMaterial.Get();
 				if (SM) { S.Extra[0]->SetMaterial(SecSway, SM); }
 			}
@@ -3217,9 +3213,11 @@ void ACMArea::StepChunk(FIntPoint C, bool bSyncCook)
 		if (!B.WaterMesh.IsEmpty())
 		{
 			S.Extra[1] = NewMesh(false);
-			S.Extra[1]->CreateMeshSection_LinearColor(SecWater, B.WaterMesh.Vertices, B.WaterMesh.Triangles, B.WaterMesh.Normals,
-				B.WaterMesh.UVs, B.WaterMesh.Colors, NoTangents, false);
+			CMVoxelMesher::CreateSection(S.Extra[1], SecWater, B.WaterMesh, false);
 			S.Extra[1]->SetMaterial(SecWater, WaterMaterial ? WaterMaterial.Get() : VoxelMaterial.Get());
+			// v0.8.0 voxel look: the water surface sorts first among see-through things, so slimes,
+			// sword swooshes and spray in it draw on top instead of flickering behind it.
+			S.Extra[1]->SetTranslucentSortPriority(-1);
 		}
 		S.Step = FStreamState::Collision;
 	}
@@ -3385,7 +3383,6 @@ void ACMArea::BuildHouseMeshes()
 	const TArray<FHouse>& HousesRef = Houses;
 	ParallelFor(Builds.Num(), [&Builds, &HousesRef](int32 I) { MeshHouse(HousesRef[I], Builds[I]); });
 
-	TArray<FProcMeshTangent> NoTangents;
 	auto MakeMesh = [&](const FHouse& Hs, const FCMMeshData& Data, const TArray<TArray<FVector>>* Boxes)
 	{
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
@@ -3397,7 +3394,7 @@ void ACMArea::BuildHouseMeshes()
 		Mesh->SetCollisionProfileName(Boxes ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		if (!Data.IsEmpty())
 		{
-			Mesh->CreateMeshSection_LinearColor(0, Data.Vertices, Data.Triangles, Data.Normals, Data.UVs, Data.Colors, NoTangents, false);
+			CMVoxelMesher::CreateSection(Mesh, 0, Data, false);
 			if (VoxelMaterial) { Mesh->SetMaterial(0, VoxelMaterial); }
 			if (Boxes) { Mesh->SetCollisionConvexMeshes(*Boxes); }
 		}
@@ -3417,7 +3414,7 @@ void ACMArea::BuildHouseMeshes()
 		{
 			const FCMMeshData& D = Builds[I].Pieces[P];
 			if (D.IsEmpty()) { continue; }
-			Up->CreateMeshSection_LinearColor(P, D.Vertices, D.Triangles, D.Normals, D.UVs, D.Colors, NoTangents, false);
+			CMVoxelMesher::CreateSection(Up, P, D, false);
 			if (VoxelMaterial) { Up->SetMaterial(P, VoxelMaterial); }
 		}
 		HouseRoofs.Add(Up);
@@ -4494,12 +4491,27 @@ void ACMArea::BuildUnderlay()
 		{
 			const TCHAR T = Map.TerrainAt(TX, TY);
 			if (T == 'W' || T == 'w' || T == 'K' || T == 'B') continue; // water shows its own bed
-			// The lowest ground in the tile (ramps and berms slope), one voxel under it.
-			int32 Lo = MAX_int32;
-			for (const FIntPoint L : { FIntPoint(0, 0), FIntPoint(Last, 0), FIntPoint(0, Last), FIntPoint(Last, Last), FIntPoint(Last / 2, Last / 2) })
+			if (T == 'R')
 			{
-				Lo = FMath::Min(Lo, GroundTop(Map, TX, TY, L.X, L.Y));
+				// Waterfalls hollow their cliffs and the ponds above them sink into the rock top,
+				// below anything sampled here: no skin there.
+				FFallPlan F;
+				bool bFall = IsWaterfallSource(Map, TX, TY) || FallPlanAt(Map, TX, TY, F);
+				for (int32 D = -1; D <= 1 && !bFall; ++D) { bFall = FallPlanAt(Map, TX + D, TY + 1, F); }
+				if (bFall) continue;
 			}
+			// The lowest ground in the tile, one voxel under it. Sampled along all four borders (cliff
+			// faces slope down there: their real top is CliffSlopeTop, under GroundTop) and on a grid
+			// inside (ramps, banks and the uneven cliff tops). Corners and the middle alone missed the
+			// sloped cliff faces, and the skin stuck out over them as flat grey slabs.
+			int32 Lo = MAX_int32;
+			auto Sample = [&](int32 LX, int32 LY)
+			{
+				const int32 Full = GroundTop(Map, TX, TY, LX, LY);
+				Lo = FMath::Min(Lo, T == 'R' ? CliffSlopeTop(Map, TX, TY, LX, LY, Full) : Full);
+			};
+			for (int32 K = 0; K <= Last; ++K) { Sample(K, 0); Sample(K, Last); Sample(0, K); Sample(Last, K); }
+			for (int32 LY = 2; LY < Last; LY += 3) { for (int32 LX = 2; LX < Last; LX += 3) { Sample(LX, LY); } }
 			const float Z = (Lo - BaseZ - 1) * VoxelSize - 0.5f;
 			const uint8 C = (T == 'G' || T == 'g' || T == 'E' || T == 'O' || T == 'T') ? CMPal::GrassDark1
 				: (T == 'S') ? CMPal::Sand1 : (T == 'R' || T == 'M' || T == 'Q' || T == 'H') ? CMPal::Stone1 : CMPal::Dirt1;

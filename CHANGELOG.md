@@ -64,6 +64,16 @@ Polish for 0.8.0 (Matt's list).
   Walk, Run and the 43 other moves that share the standing stance (feet kept flat, no sliding).
 
 ### Fixed
+- **Grey hero and villagers:** the rebuilt `M_Voxel` had lost "Used with Skeletal Mesh" (it was
+  ticked by hand in the editor back in v0.7, and `cm_setup.py` never set it), so a cooked game drew
+  every skinned body with the engine's grey default material. `cm_setup.py` now sets it, also on an
+  `M_Voxel` that is otherwise up to date. The skinned bodies also get their own instance with the
+  new voxel look's mesher data off (`VoxelData` 0): they have one UV channel, which the engine hands
+  back for the look's extra ones and would feed them wrong edge, shine and metal values.
+- **Grey slabs over cliffs:** the ground skin under the land only sampled a tile's corners and
+  middle, so on cliff tiles it sat above the sloped faces and showed as flat grey slabs. It now
+  follows the lowest real ground along the tile's borders and inside, and leaves waterfall cliffs out.
+- **"Preparing shaders" panel** builds on UE 5.9 (`PipelineStateCache::NumActivePrecacheRequests`).
 - Play in the editor no longer crashes on the hero's nocked arrow (its name clashed with an
   editor-only part).
 - The editor starts with full ray tracing (`r.SkinCache.CompileShaders` is on).

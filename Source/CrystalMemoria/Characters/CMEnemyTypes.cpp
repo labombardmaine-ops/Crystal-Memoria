@@ -939,6 +939,8 @@ void ACMCrystalSnapper::BuildBody()
 	FCMBossCard::Find(TEXT("BehemothSnapper"));
 	// Voxelized from Matt's 3D model (Tools/voxelize_model.py); the hand-built body below is the fallback.
 	if (BodyMaterial) { CrystalMaterial = UMaterialInstanceDynamic::Create(BodyMaterial->Parent.Get(), this); }
+	// v0.8.0 voxel look: the crystals' glow follows their voxels (lighter facets burn brighter) in the charge colour.
+	if (CrystalMaterial) { CrystalMaterial->SetScalarParameterValue(TEXT("GlowShape"), 1.f); }
 	// v0.7.8: its sounds and the boss music load now, while the area builds, not the moment the
 	// fight starts (each first play loaded from disk and the frame the roar hit took 120-150 ms).
 	if (CVarSnapperPreload.GetValueOnGameThread())
