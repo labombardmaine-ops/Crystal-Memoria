@@ -1398,19 +1398,35 @@ void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float
 		if (Pup->GetOrder() == ACMPuppy::EOrder::Home)
 		{
 			const FString Why = Pup->CallBlocked(Hero);
-			const float CW = 150.f * S, CH = 46.f * S;
-			const float CX = IX + IW - CW - 16.f * S, CY = IY + 64.f * S; // under the pet's name
-			if (Button(TEXT("PupCall"), CX, CY, CW, CH, TEXT("Call"), Why.IsEmpty()))
+			// v0.8.0 (Matt): a small pill of its own under the pet's name (the menu's big Button crowded
+			// the name and didn't read as greyed): clear gap, a smaller label, and a dark, dim look
+			// with "Resting" when it can't be called.
+			const bool bCan = Why.IsEmpty();
+			const float CW = 124.f * S, CH = 40.f * S;
+			const float CX = IX + IW - CW - 16.f * S, CY = IY + 80.f * S;
+			const FName CallId(TEXT("PupCall"));
+			Register(CallId, CX, CY, CW, CH);
+			const float F = FocusAnim(CallId);
+			const FLinearColor Fill = bCan ? FLinearColor(0.08f, 0.22f, 0.32f, 0.85f) : FLinearColor(0.04f, 0.05f, 0.07f, 0.7f);
+			const FLinearColor Edge = bCan ? FMath::Lerp(FLinearColor(0.62f, 0.94f, 1.f, 0.7f), FLinearColor::White, F) : FLinearColor(0.5f, 0.52f, 0.56f, 0.45f + 0.3f * F);
+			Kit->RoundRect(CX, CY, CW, CH, CH * 0.5f, Fade(Fill), Fade(Fill));
+			Kit->RoundOutline(CX, CY, CW, CH, CH * 0.5f, Fade(Edge), FMath::Max(1.f, (1.f + F) * S));
+			const float CPx = Kit->FontPx(2.1f);
+			const FLinearColor LCol = bCan ? FMath::Lerp(UCMUIKit::TextColor, FLinearColor::White, F) : FLinearColor(0.55f, 0.57f, 0.6f, 0.8f);
+			Kit->TextCentered(bCan ? TEXT("Call") : TEXT("Resting"), CX + CW * 0.5f, CY + (CH - 8.f * CPx) * 0.5f, CPx, Fade(LCol));
+			if (!bBlockWidgets && Activated == CallId)
 			{
-				Pup->Call(Hero);
-				PupNote = TEXT("He's on his way!");
+				Activated = NAME_None;
+				if (bCan) { Pup->Call(Hero); PupNote = TEXT("On the way!"); }
+				else { PupNote = Why; }
 				PupNoteTime = Now;
 			}
-			else if (IsFocused(TEXT("PupCall")) && !Why.IsEmpty()) { PupNote = Why; PupNoteTime = Now; }
+			else if (IsFocused(CallId) && !bCan) { PupNote = Why; PupNoteTime = Now; }
 		}
+		// The note sits low in the middle, just above its status line (clear of the pets' heads).
 		if (!PupNote.IsEmpty() && Now - PupNoteTime < 2.5f)
 		{
-			Kit->TextRight(PupNote, IX + IW - 16.f * S, IY + 118.f * S, PxS, Fade(UCMUIKit::GoldText));
+			Kit->TextCentered(PupNote, IX + IW * 0.5f, IY + IH - 70.f * S, PxS, Fade(UCMUIKit::GoldText));
 		}
 	}
 
