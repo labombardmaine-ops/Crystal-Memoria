@@ -773,7 +773,7 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(R * 0.075f));
 		if (!Ability.IsNone() && !IsAssigning(Binds[I]))
 		{
-			const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
+			const FVector2D IconPos = S + Dirs[I] * R * 0.05f - FVector2D(6.f * Pixel, 6.f * Pixel);
 			DrawPixelIcon(Ability, IconPos.X, IconPos.Y, Pixel, bGray);
 		}
 		if (St.Cooldown > 0.f)
@@ -786,7 +786,9 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 			const FString N = FString::Printf(TEXT("%d"), St.Count);
 			float TW = 0.f, TH = 0.f;
 			GetTextSize(N, TW, TH, Font, UI * 1.2f);
-			const FVector2D B = S + FVector2D(R * 0.42f, R * 0.12f);
+			// Matt: the count sits in the slot's outer corner (away from the wheel's center), where the
+			// button badge toward the center can't cover it: up in the top slot, left in X, right in B.
+			const FVector2D B = S + Dirs[I] * R * 0.7f - FVector2D(TW * 0.5f, TH * 0.5f);
 			DrawDisc(B + FVector2D(TW * 0.5f, TH * 0.5f), FMath::Max(TW, TH) * 0.62f, FLinearColor(0.04f, 0.09f, 0.15f, 0.85f), 16);
 			DrawTextBold(N, B.X, B.Y, St.Count > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.2f);
 		}
