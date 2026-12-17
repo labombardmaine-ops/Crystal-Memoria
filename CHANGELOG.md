@@ -9,6 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 Polish for 0.8.0 (Matt's list).
 
 ### Added
+- **Felix, a second pet (Matt):** the big dog from the Model Lab joins the puppy. Pick who comes
+  along with the two arrows in the bottom-right corner of the character window: the pet beside Hiro
+  walks off to its left and round to the back, and the next one walks forward. Each pet keeps its own
+  level and needs (saved), the one in the world becomes the new pet where it stands, and D-pad down
+  calls whichever pet is with you. Felix plays the puppy's moves (same bones), barks lower and gets
+  the quick pet instead of being picked up (`cm.Pet.FelixScale` sets his size).
+- **Character window stage (Matt):** a full stone floor instead of the round pedestal; Hiro stands on
+  the left turned toward the camera and his pet, the active pet beside him, the others sitting in the
+  shade at the back (`cm.Menu.PetShade`). Everyone plays their idle. Pages flip with Z / C, LT / RT or
+  the page dots.
 - **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
   the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.
 - **Area intros:** the first time you walk into a region the bars slide in, the camera lifts up and

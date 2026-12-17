@@ -1249,6 +1249,16 @@ void UCMMenu::FlipCharPage(int32 Dir)
 	UE_LOG(LogCrystal, Log, TEXT("Character card: page %d"), CharPage);
 }
 
+void UCMMenu::CyclePet(ACMHero* Hero, int32 Dir)
+{
+	if (!Hero) return;
+	const int32 N = CMPet::Count();
+	Hero->SetActivePet((Hero->ActivePet + Dir + N * 2) % N);
+	PupNote.Reset();
+	PlayUI(TEXT("UIMove"));
+	UE_LOG(LogCrystal, Log, TEXT("Character card: pet %s"), CMPet::Def(Hero->ActivePet).Name);
+}
+
 void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 {
 	const float S = Kit->Scale();
@@ -1272,6 +1282,7 @@ void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 	{
 		Preview->SetSubject(bPupPage ? 1 : 0);
 		Preview->SetPuppyShown(Pup != nullptr);
+		Preview->SetActivePet(Hero->ActivePet);
 		if (Preview->GetTarget())
 		{
 			Preview->CaptureFrame(Dt);
@@ -1282,27 +1293,38 @@ void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 		}
 	}
 	// The name, top left on the portrait (the hero's name from Matt's mock-up; the puppy has none yet).
-	static const TCHAR* PageNames[CharPageCount] = { TEXT("Hiro"), TEXT("Puppy") };
-	Kit->Text(PageNames[CharPage], IX + 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(UCMUIKit::GoldText));
-	// One dot per page, bottom centre.
+	// v0.8.0 (Matt): the pet's page is named for the pet with him.
+	const FString PageName = bPupPage ? FString(CMPet::Def(Hero->ActivePet).Name) : FString(TEXT("Hiro"));
+	Kit->Text(PageName, IX + 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(UCMUIKit::GoldText));
+	// One dot per page, bottom centre (Z / C or LT / RT flip pages; a click on a dot too).
 	for (int32 I = 0; I < CharPageCount; ++I)
 	{
 		const float DX = IX + IW * 0.5f + (I - (CharPageCount - 1) * 0.5f) * 18.f * S;
-		Kit->Diamond(DX, IY + IH - 14.f * S, (I == CharPage ? 5.f : 3.5f) * S, Fade(I == CharPage ? FLinearColor::White : FLinearColor(1, 1, 1, 0.45f)));
+		const float DY = IY + IH - 14.f * S;
+		Kit->Diamond(DX, DY, (I == CharPage ? 5.f : 3.5f) * S, Fade(I == CharPage ? FLinearColor::White : FLinearColor(1, 1, 1, 0.45f)));
+		const FName DotId(*FString::Printf(TEXT("CharDot%d"), I));
+		Register(DotId, DX - 9.f * S, DY - 12.f * S, 18.f * S, 24.f * S);
+		if (IsFocused(DotId)) { Kit->RoundOutline(DX - 9.f * S, DY - 12.f * S, 18.f * S, 24.f * S, 4.f * S, Fade(FLinearColor(1, 1, 1, 0.6f)), FMath::Max(1.f, S)); }
+		if (!bBlockWidgets && Activated == DotId) { Activated = NAME_None; if (I != CharPage) { FlipCharPage(I - CharPage); } }
 	}
 
-	// --- The two white arrows, either side of the portrait ---
+	// --- v0.8.0 (Matt): the two white arrows, bottom right of the portrait: they pick the pet with him.
+	// The one beside him walks off and round to the back; the next one walks forward. ---
+	const float ArW = 40.f * S, ArH = 46.f * S, ArGap = 6.f * S;
+	const float ArY = IY + IH - ArH - 10.f * S;
+	const float ArX0 = IX + IW - 14.f * S - 2.f * ArW - ArGap;
+	Kit->TextRight(FString::Printf(TEXT("Pet: %s"), CMPet::Def(Hero->ActivePet).Name), IX + IW - 16.f * S, ArY - 22.f * S, Kit->FontPx(1.8f), Fade(UCMUIKit::TextColor));
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const FName Id = Side == 0 ? FName(TEXT("CharPrev")) : FName(TEXT("CharNext"));
-		const float BW = 44.f * S, BH = 72.f * S;
-		const float BX = Side == 0 ? IX + 6.f * S : IX + IW - 6.f * S - BW;
-		const float BY = IY + (IH - BH) * 0.5f;
+		const float BW = ArW, BH = ArH;
+		const float BX = ArX0 + Side * (ArW + ArGap);
+		const float BY = ArY;
 		Register(Id, BX, BY, BW, BH);
 		const float F = FocusAnim(Id);
 		const float CX = BX + BW * 0.5f, CY = BY + BH * 0.5f;
 		const float Dir = Side == 0 ? -1.f : 1.f;
-		const float R = (13.f + 3.f * F) * S;
+		const float R = (10.f + 2.5f * F) * S;
 		auto Tri = [&](float OX, float OY, const FLinearColor& C)
 		{
 			TArray<FVector2D> T;
@@ -1313,7 +1335,7 @@ void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 		};
 		Tri(2.f * S, 3.f * S, Fade(FLinearColor(0.f, 0.02f, 0.06f, 0.55f)));        // drop shadow
 		Tri(0.f, 0.f, Fade(FLinearColor(1.f, 1.f, 1.f, 0.82f + 0.18f * F)));
-		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; FlipCharPage(Side == 0 ? -1 : 1); }
+		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; CyclePet(Hero, Side == 0 ? -1 : 1); }
 	}
 
 	// --- Level and EXP (both pages) ---

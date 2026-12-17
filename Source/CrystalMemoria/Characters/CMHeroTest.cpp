@@ -2424,6 +2424,7 @@ void ACMHero::CMTest071(int32 Which)
 			Health = MaxHealth;
 			CMGoto(38, 60); BodyYaw = 60.f; BodyRoot->SetRelativeRotation(FRotator(0, BodyYaw, 0));
 			PuppyOrder = 0; PuppyFood = 3; if (GI) { GI->PupFedUntil = -1.f; }
+			SetActivePet(0);
 			PupStats = FCMPupState();
 			return true; });
 		T->Steps.Add(Wait(1.f));
@@ -2460,11 +2461,32 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([T, Menu, Key](float) { T->Check(Menu->DevGetCharPage() == 1, TEXT("C flips to the puppy page")); Key(EKeys::Z); return true; });
 		T->Steps.Add(Wait(0.3f));
-		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetCharPage() == 0, TEXT("Z flips back to the hero")); Menu->DevFocus = TEXT("CharNext"); return true; });
+		// v0.8.0 (Matt): the arrows, bottom right, pick the pet: the puppy walks off and round to the back,
+		// Felix walks forward to Hiro's side; Felix's stats come out and the pet in the world becomes him.
+		TSharedRef<int32> PupLevel = MakeShared<int32>(0);
+		T->Steps.Add([this, T, Menu, PupLevel](float) { T->Check(Menu->DevGetCharPage() == 0, TEXT("Z flips back to the hero")); PupStats.Level = 3; *PupLevel = 3; Menu->DevFocus = TEXT("CharNext"); return true; });
 		T->Steps.Add(Wait(0.2f));
 		T->Steps.Add([Key](float) { Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(0.9f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("pet_swap_walk")); return true; });
+		T->Steps.Add(Wait(2.4f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("felix_hero_page")); return true; });
 		T->Steps.Add(Wait(0.3f));
-		T->Steps.Add([T, Menu, OPC](float) { T->Check(Menu->DevGetCharPage() == 1, TEXT("the right arrow flips to the puppy too")); OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add([this, T, Menu, Key, Pup](float) { const ACMPuppy* P = Pup();
+			T->Check(ActivePet == 1 && Menu->DevGetCharPage() == 0 && P && P->GetPetKind() == 1 && PupStats.Level == 1,
+				FString::Printf(TEXT("the right arrow picks Felix: active %d, page %d, world pet %s, his level %d"), ActivePet, Menu->DevGetCharPage(), P ? P->PetName() : TEXT("-"), PupStats.Level));
+			Key(EKeys::C); return true; });
+		T->Steps.Add(Wait(1.2f));
+		T->Steps.Add([Shot](float) { Shot(TEXT("felix_page")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("CharPrev"); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([Key](float) { Key(EKeys::Enter); return true; });
+		T->Steps.Add(Wait(3.5f));
+		T->Steps.Add([this, T, Pup, PupLevel, OPC, Key](float) { const ACMPuppy* P = Pup();
+			T->Check(ActivePet == 0 && P && P->GetPetKind() == 0 && PupStats.Level == *PupLevel,
+				FString::Printf(TEXT("the left arrow brings the puppy back with its own level (%d, want %d)"), PupStats.Level, *PupLevel));
+			Key(EKeys::Z); OPC->CMMenuKey(TEXT("Escape")); return true; });
 		T->Steps.Add(Wait(0.4f));
 		// Worn out: home it goes, and Call waits until it has rested.
 		T->Steps.Add([this, Place](float) { Place(); PupStats.SetNeed(ECMPupNeed::Energy, CMPup::TiredBelow - 1.f); return true; });
@@ -2519,7 +2541,16 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetOrder() == ACMPuppy::EOrder::Follow && !P->IsAway(), TEXT("the puppy button calls it back from home")); return true; });
 		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 10.f; });
-		T->Steps.Add([this](float) { Health = MaxHealth; PupStats = FCMPupState(); return true; });
+		// With Felix along, the same button whistles him back.
+		T->Steps.Add([this, Pup](float) { SetActivePet(1); if (ACMPuppy* P = Pup()) { P->Command(this, ACMPuppy::ECmd::Stay); } return true; });
+		T->Steps.Add(Wait(1.5f));
+		T->Steps.Add([this](float) { OnSlot(FindBinding(TEXT("CallPup")), true); OnSlot(FindBinding(TEXT("CallPup")), false); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this, T, Pup](float) { const ACMPuppy* P = Pup(); T->Check(P && P->GetPetKind() == 1 && P->GetOrder() == ACMPuppy::EOrder::Follow, TEXT("D-pad down calls Felix out of a Stay")); return true; });
+		T->Steps.Add([this, Pup](float In) { const ACMPuppy* P = Pup(); return !P || (In > 1.f && P->ActivityName() == TEXT("None")) || In > 6.f; });
+		T->Steps.Add([Shot](float) { Shot(TEXT("felix_in_world")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([this](float) { SetActivePet(0); Health = MaxHealth; PupStats = FCMPupState(); return true; });
 	}
 	else if (Which == 31)
 	{

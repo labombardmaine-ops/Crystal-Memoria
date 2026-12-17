@@ -40,6 +40,35 @@ struct FCMPupState
 	int32 AddXP(int32 Amount);
 };
 
+/**
+ * v0.8.0 (Matt): the pets the hero can take along, chosen with the arrows in the character window.
+ * Only the active one is in the world (one ACMPuppy, rebuilt as that pet); the others wait at home
+ * with their own stats (ACMHero::PetStash). A new pet is one more ECMPet entry and one more row in
+ * CMPet::Table (CMPup.cpp), plus its Content/Models file on the puppy's bone layout.
+ */
+enum class ECMPet : uint8 { Puppy, Felix, Count };
+
+namespace CMPet
+{
+	struct FDef
+	{
+		/** Shown in the character window and on the Pet prompt. */
+		const TCHAR* Name;
+		/** Content/Models/<Model>: rigid parts with the puppy's bone names (Puppy clips play on it). */
+		const TCHAR* Model;
+		/** Its model is brought to the puppy's size in rig units (so Puppy clips' steps and hops fit)... */
+		float RigScale;
+		/** ...and then scaled as a whole to its size in the world (the puppy: 0.85). */
+		float BodyScale;
+		/** Small enough for PetaDog's pick-up and snuggle (else the quick pet). */
+		bool bCanBeHeld;
+	};
+	CRYSTALMEMORIA_API const FDef& Def(int32 Pet);
+	inline int32 Count() { return (int32)ECMPet::Count; }
+	/** Felix's world scale, from cm.Pet.FelixScale (tunable without a build). */
+	CRYSTALMEMORIA_API float BodyScaleOf(int32 Pet);
+}
+
 namespace CMPup
 {
 	struct FNeedDef

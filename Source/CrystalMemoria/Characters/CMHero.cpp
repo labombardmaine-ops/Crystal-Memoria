@@ -1169,6 +1169,21 @@ void ACMHero::SaveState(FCMHeroState& Out) const
 	Out.Arrows = Arrows;
 	Out.Bones = Bones; Out.PuppyFood = PuppyFood; Out.bPupTreatsGiven = true; Out.PuppyOrder = PuppyOrder;
 	Out.Pup = PupStats;
+	Out.ActivePet = ActivePet;
+	Out.PetStash = PetStash;
+}
+
+void ACMHero::SetActivePet(int32 Pet)
+{
+	Pet = FMath::Clamp(Pet, 0, CMPet::Count() - 1);
+	if (Pet == ActivePet) return;
+	while (PetStash.Num() < CMPet::Count()) { PetStash.AddDefaulted(); }
+	PetStash[ActivePet] = PupStats;
+	PupStats = PetStash[Pet];
+	PupStats.Level = FMath::Max(1, PupStats.Level);
+	UE_LOG(LogCrystal, Log, TEXT("Pet: %s -> %s"), CMPet::Def(ActivePet).Name, CMPet::Def(Pet).Name);
+	ActivePet = Pet;
+	if (ACMPuppy* Pup = ACMPuppy::Get(GetWorld())) { Pup->SetPetKind(Pet); }
 }
 
 void ACMHero::LoadState(const FCMHeroState& In)
@@ -1188,6 +1203,11 @@ void ACMHero::LoadState(const FCMHeroState& In)
 	PuppyOrder = In.PuppyOrder == 2 ? 2 : 0;
 	PupStats = In.Pup;
 	PupStats.Level = FMath::Max(1, PupStats.Level);
+	// v0.8.0 (Matt): older saves have the puppy and Felix's fresh stats waiting at home.
+	ActivePet = FMath::Clamp(In.ActivePet, 0, CMPet::Count() - 1);
+	PetStash = In.PetStash;
+	while (PetStash.Num() < CMPet::Count()) { PetStash.AddDefaulted(); }
+	if (ACMPuppy* Pup = ACMPuppy::Get(GetWorld())) { Pup->SetPetKind(ActivePet); }
 	Inventory = In.Inventory;
 	Equipped[0] = In.Weapon; Equipped[1] = In.Armor; Equipped[2] = In.Shield;
 	// v0.6 fields; saves from older versions keep their stats and get the default buttons.

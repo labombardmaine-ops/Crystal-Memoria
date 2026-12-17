@@ -1259,7 +1259,7 @@ void ACMPuppy::OnPupEvent(FName Event)
 	}
 	else if (Event == TEXT("Bark"))
 	{
-		if (CanMakeSound(Hero.Get())) { CMSfx::PlayAt(this, TEXT("PupYip"), GetActorLocation() + FVector(0, 0, 40.f), 0.34f, FMath::FRandRange(0.96f, 1.1f), 0.04f); }
+		if (CanMakeSound(Hero.Get())) { CMSfx::PlayAt(this, TEXT("PupYip"), GetActorLocation() + FVector(0, 0, 40.f), 0.34f, FMath::FRandRange(0.96f, 1.1f) * (CanBeHeld() ? 1.f : 0.72f), 0.04f); } // a big dog barks lower
 	}
 }
 

@@ -158,7 +158,7 @@ ACMPuppy* ACMPuppy::SpawnFor(ACMHero* InHero)
 {
 	if (!InHero || !InHero->GetWorld()) return nullptr;
 	UWorld* W = InHero->GetWorld();
-	if (ACMPuppy* Existing = Get(W)) { Existing->Hero = InHero; return Existing; }
+	if (ACMPuppy* Existing = Get(W)) { Existing->Hero = InHero; Existing->SetPetKind(InHero->ActivePet); return Existing; }
 	FActorSpawnParameters P;
 	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	P.bDeferConstruction = true;
@@ -166,6 +166,7 @@ ACMPuppy* ACMPuppy::SpawnFor(ACMHero* InHero)
 	ACMPuppy* Pup = W->SpawnActor<ACMPuppy>(ACMPuppy::StaticClass(), FTransform(At), P);
 	if (!Pup) return nullptr;
 	Pup->Hero = InHero;
+	Pup->PetKind = FMath::Clamp(InHero->ActivePet, 0, CMPet::Count() - 1);
 	Pup->FinishSpawning(FTransform(At));
 	Pup->AddTickPrerequisiteActor(InHero);
 	UE_LOG(LogCrystal, Log, TEXT("Puppy: spawned with the hero at %s"), *At.ToString());
@@ -192,9 +193,54 @@ void ACMPuppy::BeginPlay()
 // Body: rigid voxel parts from Content/Models/Puppy.cmmodel.json
 // ---------------------------------------------------------------------------------------------
 
+void ACMPuppy::SetPetKind(int32 Kind)
+{
+	Kind = FMath::Clamp(Kind, 0, CMPet::Count() - 1);
+	if (Kind == PetKind && Parts.Num() > 0) return;
+	PetKind = Kind;
+	if (!HasActorBegunPlay()) return; // BeginPlay builds it
+	// Whatever the last pet was doing ends here; the new one carries on with its order.
+	ACMHero* H = Hero.Get();
+	if (!bStaged && H && Activity != EAct::None) { EndActivity(H, false); }
+	PetTime = -1.f; PetLength = 1.4f; bPetPickUp = false;
+	AnimOver.Stop(0.f);
+	BuildBody();
+	if (!bStaged && !bPreviewModel && !bAway)
+	{
+		if (UCMVoxelFX* FX = UCMVoxelFX::Get(this)) { FX->Dust(GetActorLocation(), 10, 45.f, 4.f, 0.45f); }
+	}
+}
+
+void ACMPuppy::SetBodyBrightness(float B)
+{
+	if (Material) { Material->SetScalarParameterValue(TEXT("BodyBrightness"), B); }
+}
+
 bool ACMPuppy::BuildBody()
 {
-	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), TEXT("Puppy.cmmodel.json"));
+	const CMPet::FDef& Def = CMPet::Def(PetKind);
+	// A rebuild (another pet): the old parts go; props riding on them drop back to the root, hidden.
+	if (FetchArrow) { FetchArrow->DestroyComponent(); FetchArrow = nullptr; }
+	TSet<USceneComponent*> OldParts;
+	for (const auto& It : Parts) { if (It.Value) { OldParts.Add(It.Value.Get()); } }
+	for (USceneComponent* Old : OldParts)
+	{
+		const TArray<TObjectPtr<USceneComponent>> Kids = Old->GetAttachChildren();
+		for (USceneComponent* K : Kids)
+		{
+			if (K && !OldParts.Contains(K)) { K->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform); K->SetVisibility(false, true); }
+		}
+	}
+	for (USceneComponent* Old : OldParts) { Old->DestroyComponent(); }
+	Parts.Reset();
+	RestLoc.Reset();
+	RestHidden.Reset();
+	BodyScale = CMPet::BodyScaleOf(PetKind);
+	BodyRoot->SetRelativeScale3D(FVector(BodyScale));
+	PromptBox->SetBoxExtent(FVector(26.f, 14.f, 24.f) * (BodyScale / 0.85f));
+	PromptBox->SetRelativeLocation(FVector(0, 0, 24.f * (BodyScale / 0.85f)));
+
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Models"), Def.Model);
 	FString Text;
 	TSharedPtr<FJsonObject> J;
 	if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
@@ -202,12 +248,13 @@ bool ACMPuppy::BuildBody()
 		UE_LOG(LogCrystal, Error, TEXT("Puppy: can't read %s"), *Path);
 		return false;
 	}
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel")))
+	if (UMaterialInterface* Base = Material ? nullptr : LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/M_Voxel.M_Voxel")))
 	{
 		Material = UMaterialInstanceDynamic::Create(Base, this);
 		Material->SetScalarParameterValue(TEXT("BodyBrightness"), 0.1f);
 	}
-	const float Vox = J->HasField(TEXT("voxelSize")) ? (float)J->GetNumberField(TEXT("voxelSize")) : 3.f;
+	// In rig units: a bigger pet's model is brought to the puppy's size, so the Puppy clips fit it.
+	const float Vox = (J->HasField(TEXT("voxelSize")) ? (float)J->GetNumberField(TEXT("voxelSize")) : 3.f) * Def.RigScale;
 	TArray<uint8> Pal;
 	for (const TSharedPtr<FJsonValue>& CV : J->GetArrayField(TEXT("palette")))
 	{
@@ -239,7 +286,7 @@ bool ACMPuppy::BuildBody()
 			for (int32 N = 0; N < Bytes[I] && K < G.Data.Num(); ++N) { G.Data[K++] = Col; }
 		}
 		USceneComponent* Parent = Comps.FindRef(FName(*ParentName));
-		UProceduralMeshComponent* Part = NewObject<UProceduralMeshComponent>(this, Name);
+		UProceduralMeshComponent* Part = NewObject<UProceduralMeshComponent>(this, MakeUniqueObjectName(this, UProceduralMeshComponent::StaticClass(), Name));
 		Part->SetupAttachment(Parent ? Parent : BodyRoot.Get());
 		Part->SetRelativeLocation(Offset * Vox);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -253,7 +300,7 @@ bool ACMPuppy::BuildBody()
 		if (P->TryGetBoolField(TEXT("hidden"), bRestHidden) && bRestHidden) { RestHidden.Add(Name); Part->SetVisibility(false, false); }
 		Comps.Add(Name, Part);
 	}
-	UE_LOG(LogCrystal, Log, TEXT("Puppy: %d parts from %s"), Parts.Num(), *Path);
+	UE_LOG(LogCrystal, Log, TEXT("Puppy: %s, %d parts from %s (scale %.2f)"), Def.Name, Parts.Num(), *Path, BodyScale);
 	return Parts.Num() > 0;
 }
 
@@ -903,14 +950,14 @@ bool ACMPuppy::CanMakeSound(const ACMHero* H) const
 
 void ACMPuppy::Yip(bool bOverlay)
 {
-	CMSfx::PlayAt(this, TEXT("PupYip"), GetActorLocation() + FVector(0, 0, 40.f), 0.34f, FMath::FRandRange(0.96f, 1.1f), 0.04f);
+	CMSfx::PlayAt(this, TEXT("PupYip"), GetActorLocation() + FVector(0, 0, 40.f), 0.34f, FMath::FRandRange(0.96f, 1.1f) * (CanBeHeld() ? 1.f : 0.72f), 0.04f); // a big dog barks lower
 	if (bOverlay) { AnimOver.Play(ClipBark, true); }
 }
 
 FText ACMPuppy::GetInteractVerb() const
 {
 	if (Activity == EAct::Fetch && Phase == 5) return NSLOCTEXT("CM", "PromptThrow", "Throw");
-	return NSLOCTEXT("CM", "PromptPuppy", "Puppy");
+	return PetKind == 0 ? NSLOCTEXT("CM", "PromptPuppy", "Puppy") : FText::FromString(PetName());
 }
 
 FString ACMPuppy::InteractBlockForTest(const ACMHero* H) const
@@ -951,7 +998,7 @@ void ACMPuppy::BeginPet(ACMHero* H, float Duration, const FVector* StandAt)
 	}
 	PetTime = 0.f;
 	PetLength = FMath::Max(1.4f, Duration);
-	bPetPickUp = H && CMAnim::FLibrary::Get().Find(PupRig, FName(TEXT("PickedUp"))) != nullptr;
+	bPetPickUp = H && CanBeHeld() && CMAnim::FLibrary::Get().Find(PupRig, FName(TEXT("PickedUp"))) != nullptr;
 	if (Mode == EMode::Sleep || Mode == EMode::LieDown || Mode == EMode::Scratch || Mode == EMode::Move || Mode == EMode::Stand) { SetMode(EMode::Sit); }
 	if (H) { Yaw = (HeroFeet(H) - GetActorLocation()).Rotation().Yaw; SetActorRotation(FRotator(0, Yaw, 0)); }
 	if (CanMakeSound(H)) { Yip(); }

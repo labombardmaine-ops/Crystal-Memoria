@@ -48,8 +48,20 @@ public:
 	 *  puppy: Get skips it). Set before FinishSpawning. */
 	bool bPreviewModel = false;
 
-	/** The body scale (like the hero's 85 %). */
-	static constexpr float BodyScale = 0.85f;
+	/** The body scale (like the hero's 85 %); v0.8.0 (Matt): each pet's own (CMPet::BodyScaleOf). */
+	float BodyScale = 0.85f;
+
+	// --- v0.8.0 (Matt): which pet this is (ECMPet). The hero's pet is one actor rebuilt as whichever
+	// pet is active (ACMHero::SetActivePet); every pet shares the puppy's bones, clips and behaviour. ---
+	int32 PetKind = 0;
+	/** Set before FinishSpawning, or later to rebuild it as another pet where it stands. */
+	void SetPetKind(int32 Kind);
+	int32 GetPetKind() const { return PetKind; }
+	const TCHAR* PetName() const { return CMPet::Def(PetKind).Name; }
+	/** Small enough to be picked up and snuggled in PetaDog (Felix is not). */
+	bool CanBeHeld() const { return CMPet::Def(PetKind).bCanBeHeld; }
+	/** The character window: below 0 it stands in shade (the voxel material's BodyBrightness; 0.1 normally). */
+	void SetBodyBrightness(float B);
 
 	// --- ICMInteractable: "Pet", the lowest priority (the hero only offers it when nothing else is in reach) ---
 	virtual FText GetInteractVerb() const override;

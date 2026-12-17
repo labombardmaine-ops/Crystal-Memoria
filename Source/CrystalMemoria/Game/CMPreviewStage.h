@@ -12,10 +12,14 @@ class UPointLightComponent;
 class ACMPuppy;
 
 /**
- * A small lit stage far from the play area with a copy of the hero on a crystal pedestal,
- * filmed by a scene capture for the Equipment tab. It only renders while shown.
- * v0.8.0 (Matt): his puppy sits beside him; the character window's pages pick who the camera
- * frames and who turns (SetSubject).
+ * A small lit stage far from the play area, filmed by a scene capture for the character window on
+ * the Equipment and Items tabs. It only renders while shown.
+ *
+ * v0.8.0 (Matt): a full stone floor (no pedestal). Hiro stands on the left turned toward the camera
+ * and his pet; the active pet stands beside him; every other pet sits further back in the shade. All
+ * of them play their idles (the pets in the back their Sit). Picking another pet (SetActivePet) walks
+ * the active one away to its left and round to the back, and the new one walks forward to his side.
+ * The character window's pages pick who the camera frames (SetSubject).
  */
 UCLASS()
 class CRYSTALMEMORIA_API ACMPreviewStage : public AActor
@@ -25,14 +29,21 @@ class CRYSTALMEMORIA_API ACMPreviewStage : public AActor
 public:
 	ACMPreviewStage();
 
-	/** Turns the hero and renders one frame into the render target. */
+	/** Moves everyone along and renders one frame into the render target. */
 	void CaptureFrame(float DeltaRealSeconds);
 	UTextureRenderTarget2D* GetTarget() const { return Target; }
-	/** Who the portrait is of: 0 the hero (the puppy at his feet), 1 the puppy (close up, the hero behind). */
+	/** Who the portrait is of: 0 the hero and his pets (wide), 1 the pets (close, the hero out of shot). */
 	void SetSubject(int32 InSubject) { Subject = InSubject; }
 	int32 GetSubject() const { return Subject; }
-	/** Hides the puppy copy (no puppy in this world yet). */
+	/** Hides the pet copies (no pet in this world yet). */
 	void SetPuppyShown(bool bShown);
+	/** The pet beside him (ECMPet). The first call places everyone; later ones walk the swap. */
+	void SetActivePet(int32 Pet);
+	int32 GetActivePet() const { return ActivePet; }
+	/** A swap is still walking (tests). */
+	bool IsPetSwapping() const;
+	/** Tests: where a pet copy stands, in stage space, and whether it is in the front spot. */
+	FVector PetSpotForTest(int32 Pet) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -46,12 +57,30 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> RimLight;
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> Target;
 	UPROPERTY(Transient) TObjectPtr<ACMHero> Model;
-	UPROPERTY(Transient) TObjectPtr<ACMPuppy> PupModel;
-	/** Fixed facings (180 faces the camera): a three-quarter view each. */
-	float Yaw = 200.f;
-	float PupYaw = 215.f;
+	/** One copy of every pet, by ECMPet. */
+	UPROPERTY(Transient) TArray<TObjectPtr<ACMPuppy>> PetModels;
+
+	struct FStagePet
+	{
+		FVector Pos = FVector::ZeroVector;   // stage space, feet
+		float Yaw = 200.f;
+		TArray<FVector> Path;                // waypoints still to walk
+		FName Clip;                          // what it plays now
+		float Bright = 0.1f;
+	};
+	TArray<FStagePet> Pets;
+	int32 ActivePet = -1;
+	bool bPetsShown = true;
+	/** Back-row slot of a pet that is not active (0 nearest). */
+	int32 BackSlotOf(int32 Pet) const;
+	static FVector FrontSpot();
+	static FVector BackSpot(int32 Slot);
+	void TickPets(float Dt);
+
+	/** Hiro's facing (180 faces the camera): turned in toward his pet on his left of the frame. */
+	float Yaw = 158.f;
 	int32 Subject = 0;
-	/** 0 framing the hero .. 1 framing the puppy (eased). */
+	/** 0 framing the hero .. 1 framing the pets (eased). */
 	float Blend = 0.f;
 	bool bFirstFrame = true;
 };

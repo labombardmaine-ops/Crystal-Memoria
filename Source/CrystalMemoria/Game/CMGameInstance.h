@@ -49,6 +49,9 @@ struct FCMHeroState
 	UPROPERTY(SaveGame) int32 PuppyOrder = 0;
 	/** v0.8.0 (Matt): the puppy's level, experience and needs (the character window's Puppy page). */
 	UPROPERTY(SaveGame) FCMPupState Pup;
+	/** v0.8.0 (Matt): the pet with him (ECMPet; Pup is its stats) and the others' stats by ECMPet index. */
+	UPROPERTY(SaveGame) int32 ActivePet = 0;
+	UPROPERTY(SaveGame) TArray<FCMPupState> PetStash;
 };
 
 /** One save file ("File 1..3"), written only at a Memory Crystal. */

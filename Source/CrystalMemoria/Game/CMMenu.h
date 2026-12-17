@@ -167,6 +167,8 @@ private:
 	void DrawHeroPage(float X, float PW, float LY, float StY, ACMHero* Hero);
 	void DrawPupPage(float X, float IY, float IW, float IH, float PW, float LY, float StY, ACMHero* Hero, ACMPuppy* Pup);
 	void FlipCharPage(int32 Dir);
+	/** v0.8.0 (Matt): the character window's pet arrows: the next (Dir 1) or previous pet goes with him. */
+	void CyclePet(ACMHero* Hero, int32 Dir);
 	int32 CharPage = 0;
 	/** The puppy page's note by Call (why it is greyed, or that he is coming). */
 	FString PupNote;

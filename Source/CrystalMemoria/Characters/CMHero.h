@@ -93,6 +93,13 @@ public:
 	int32 PuppyOrder = 0;
 	/** v0.8.0 (Matt): the puppy's level, experience and needs; it lives here so it travels and saves with him. */
 	FCMPupState PupStats;
+	/** v0.8.0 (Matt): which pet is with him (ECMPet); PupStats are always the active pet's, and the
+	 *  others' wait here by ECMPet index (the active pet's own entry is stale). */
+	int32 ActivePet = 0;
+	TArray<FCMPupState> PetStash;
+	/** Swaps pets: the active pet's stats go into the stash, the new one's come out, and the pet in
+	 *  the world is rebuilt as the new one (it keeps its order and place). */
+	void SetActivePet(int32 Pet);
 	/** The puppy wheel's gesture: the clip if it exists, else the quick reach (Feed, Give Bone) or nothing. */
 	void PupGesture(FName Clip);
 	/** Pet from the wheel: the PetaDog kneel if the clip exists, else the quick reach. */
