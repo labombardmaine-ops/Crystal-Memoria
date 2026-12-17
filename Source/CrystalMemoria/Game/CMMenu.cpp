@@ -1539,19 +1539,23 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const int32 BagLines = bItemsTab ? 5 : 4;
 	const float BagH = 54.f * S + BagLines * (Cell + RowGap) + SepH + 6.f * S;
 	Kit->Glass(RX, BagY, RW, BagH, Appear);
-	// v0.8.0 (Matt): the heading in bold with a line running on from it, like TOOLS below; the line
-	// stops short of the button note on the right.
+	// v0.8.0 (Matt): the heading in bold with a line running on from it to the end, like TOOLS below.
+	// The "Press ... to equip" note is gone; only while picking a button does "Now press ..." show
+	// on the right, and the line stops short of it.
 	const TCHAR* BagLabel = bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT");
 	Kit->TextBold(BagLabel, RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const bool bPadUI = Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad();
 	{
-		const FString Note = !BindPick.IsNone()
-			? (bPadUI ? FString(TEXT("Now press {X} {Y} {B} or {DPad}")) : FString(TEXT("Now press {K} {J} {L} or {1}-{4}")))
-			: (bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip")));
-		const float NW = Kit->TextWithButtons(Note, 0, 0, Px2, FLinearColor::White, false);
-		const float NX = RX + RW - 24.f * S - NW;
-		Kit->TextWithButtons(Note, NX, BagY + 20.f * S, Px2, Fade(BindPick.IsNone() ? UCMUIKit::TextDim : UCMUIKit::GoldText));
-		const float LX0 = RX + 36.f * S + Kit->TextWidthBold(BagLabel, Px2), LX1 = NX - 16.f * S;
+		float LX1 = RX + RW - 24.f * S;
+		if (!BindPick.IsNone())
+		{
+			const FString Note = bPadUI ? FString(TEXT("Now press {X} {Y} {B} or {DPad}")) : FString(TEXT("Now press {K} {J} {L} or {1}-{4}"));
+			const float NW = Kit->TextWithButtons(Note, 0, 0, Px2, FLinearColor::White, false);
+			const float NX = RX + RW - 24.f * S - NW;
+			Kit->TextWithButtons(Note, NX, BagY + 20.f * S, Px2, Fade(UCMUIKit::GoldText));
+			LX1 = NX - 16.f * S;
+		}
+		const float LX0 = RX + 36.f * S + Kit->TextWidthBold(BagLabel, Px2);
 		if (LX1 > LX0) { Kit->Rect(LX0, BagY + 20.f * S + 4.f * Px2, LX1 - LX0, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f))); }
 	}
 	CellAbility.Reset();
