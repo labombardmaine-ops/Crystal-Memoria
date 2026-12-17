@@ -1520,7 +1520,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const float BoxW = bMemoria ? 2.f * DiaR : Cell;
 			const float LX = RX + I * QW + (QW - (LW + LabelGap + BoxW)) * 0.5f;
 			const float BX = LX + LW + LabelGap;
-			Kit->Text(AccNames[I], LX, MidY - 4.f * Px2s, Px2s, Fade(bMemoria ? UCMUIKit::GoldText : UCMUIKit::Accent));
+			Kit->Text(AccNames[I], LX, MidY - 4.f * Px2s, Px2s, Fade(UCMUIKit::Accent));
 			Register(Id, BX, MidY - BoxW * 0.5f, BoxW, BoxW);
 			const float F = FocusAnim(Id);
 			if (bMemoria) { Kit->GlassDiamond(BX + DiaR, MidY, DiaR, Appear * 0.9f, F, true); }
@@ -1613,7 +1613,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 				: E.Ability == TEXT("Bone") ? Hero->Bones : E.Ability == TEXT("PuppyFood") ? Hero->PuppyFood : -1;
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
 			// v0.8.0 (Matt): a sword's, armor's or shield's bonus in the box's bottom-right corner.
-			else if (Def) { Kit->TextRight(CMItems::StatBonus(*Def), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::GoldText)); }
+			else if (Def) { Kit->TextRight(CMItems::StatBonus(*Def), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
 			if (IsFocused(Id))
 			{
 				FocusCellCenter = FVector2D(CXp + Cell * 0.5f, RY + Cell * 0.5f);
@@ -1741,12 +1741,12 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
 			// v0.8.0 (Matt): the bag's button hint here, in place of "Equipped".
 			Foot = bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip"));
-			FootCol = bWorn ? UCMUIKit::TextDim : UCMUIKit::GoldText;
+			FootCol = UCMUIKit::TextDim;
 		}
 	}
 	Kit->Text(Title, RX + 24.f * S, DY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
 	// v0.8.0 (Matt): the item's bonus to the right of its name.
-	if (!TitleStat.IsEmpty()) { Kit->Text(TitleStat, RX + 24.f * S + Kit->TextWidth(Title, Px3) + 18.f * S, DY + 24.f * S, Px2, Fade(UCMUIKit::GoldText)); }
+	if (!TitleStat.IsEmpty()) { Kit->Text(TitleStat, RX + 24.f * S + Kit->TextWidth(Title, Px3) + 18.f * S, DY + 24.f * S, Px2, Fade(UCMUIKit::Accent)); }
 	if (!Foot.IsEmpty())
 	{
 		const float FW = Kit->TextWithButtons(Foot, 0, 0, Px2, FLinearColor::White, false);
