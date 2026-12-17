@@ -18,8 +18,8 @@
 namespace
 {
 	/** Pets in the back stand in the shade: the voxel material's BodyBrightness there (0.1 is normal). */
-	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), 0.05f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit). Their shade comes from lighting channel 1: no sun, the sky and a dim fill only."));
-	TAutoConsoleVariable<float> CVarStageShadeLight(TEXT("cm.Menu.PetShadeLight"), 30.f, TEXT("Character window: candelas of the dim fill on the pets waiting in the back."));
+	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), 0.f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit). Their shade comes from lighting channel 1: no sun, the sky and a dim fill only."));
+	TAutoConsoleVariable<float> CVarStageShadeLight(TEXT("cm.Menu.PetShadeLight"), 14.f, TEXT("Character window: candelas of the dim fill on the pets waiting in the back."));
 	/** Where Hiro stands: the left of the frame (screen right is +Y, the camera looks along +X). */
 	const FVector StageHeroSpot(0.f, -62.f, 0.f);
 	/** Facings (180 faces the camera): the front pet turned in toward him, the back row toward the camera. */
@@ -31,7 +31,7 @@ namespace
 }
 
 FVector ACMPreviewStage::FrontSpot() { return FVector(-18.f, 52.f, 0.f); }
-FVector ACMPreviewStage::BackSpot(int32 Slot) { return FVector(175.f + 45.f * Slot, 112.f - 85.f * Slot, 0.f); }
+FVector ACMPreviewStage::BackSpot(int32 Slot) { return FVector(175.f + 45.f * Slot, 138.f - 85.f * Slot, 0.f); }
 
 ACMPreviewStage::ACMPreviewStage()
 {
@@ -84,7 +84,7 @@ ACMPreviewStage::ACMPreviewStage()
 	ShadeLight->SetupAttachment(Root);
 	ShadeLight->SetRelativeLocation(FVector(40.f, 40.f, 220.f));
 	ShadeLight->SetIntensityUnits(ELightUnits::Candelas);
-	ShadeLight->SetIntensity(30.f); // 6 left them a black silhouette
+	ShadeLight->SetIntensity(14.f); // 6 left them a black silhouette, 30 barely dimmer
 	ShadeLight->SetLightColor(FLinearColor(0.6f, 0.75f, 1.f));
 	ShadeLight->SetAttenuationRadius(700.f);
 	ShadeLight->SetCastShadows(false);
@@ -348,7 +348,7 @@ void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 	}
 	// The camera: wide on Hiro head to boots with his pet beside him and the back row, or low and
 	// closer on the pets (the front one and the back row both in frame, for the swap walk).
-	Capture->SetRelativeLocation(FMath::Lerp(FVector(-435.f, 4.f, 138.f), FVector(-262.f, 72.f, 64.f), Blend));
+	Capture->SetRelativeLocation(FMath::Lerp(FVector(-435.f, 4.f, 138.f), FVector(-305.f, 48.f, 70.f), Blend));
 	Capture->SetRelativeRotation(FMath::Lerp(FRotator(-5.f, 0.f, 0.f), FRotator(-7.f, 0.f, 0.f), Blend));
 	Capture->CaptureScene();
 }
