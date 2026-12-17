@@ -1054,17 +1054,18 @@ float ACMHUD::DrawClock(float X, float Y, float UI)
 
 void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 {
-	// HUD glass redesign (Matt): a square map in a frame of the menu's glass. Options > Game >
-	// Minimap picks Large, Small or Off. The edge tiles are cut to the map's rounded square, so its
-	// inner edge is a clean line instead of a staircase of whole tiles.
+	// HUD glass redesign (Matt): a round map in a frame of the menu's glass. Options > Game >
+	// Minimap picks Large, Small or Off. The edge tiles are cut to the circle, so its inner edge is
+	// a clean line instead of a staircase of whole tiles.
 	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
 	const int32 Size = GI ? FMath::Clamp(GI->MinimapSize, 0, 2) : 1;
 	if (Size == 2) return;
-	const float R = (Size == 0 ? 78.f : 115.f) * UI; // half the side
-	const float Pad = 7.f * UI, Corner = 12.f * UI;
+	const float R = (Size == 0 ? 78.f : 115.f) * UI; // the map's radius
+	const float Pad = 8.f * UI;
 	const FVector2D C(Canvas->ClipX - 34.f * UI - Pad - R, Canvas->ClipY - 34.f * UI - Pad - R);
-	const TArray<FVector2D> Frame = HudRoundBox(C.X - R - Pad, C.Y - R - Pad, 2.f * (R + Pad), 2.f * (R + Pad), Corner + Pad, Corner + Pad);
-	const TArray<FVector2D> Window = HudRoundBox(C.X - R, C.Y - R, 2.f * R, 2.f * R, Corner, Corner);
+	auto Circle = [&C](float Rad, int32 Seg) { TArray<FVector2D> P; for (int32 K = 0; K < Seg; ++K) { const float Ang = K * 2.f * PI / Seg; P.Add(C + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rad); } return P; };
+	const TArray<FVector2D> Frame = Circle(R + Pad, 72);
+	const TArray<FVector2D> Window = Circle(R, 72);
 	if (bShadowPass) { DrawPoly(Frame, FLinearColor::Black); return; }
 	DrawGlassPoly(Frame, UI, 0.95f, 0.f, true);
 	DrawPoly(Window, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f));
@@ -1077,7 +1078,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	const FVector HeroLoc = Hero->GetActorLocation();
 	const float Scale = R / (MinimapWorldWidth * 0.5f);
 	auto ToScreen = [&](float WX, float WY) { const FVector2D D(WX - HeroLoc.X, WY - HeroLoc.Y); return C + FVector2D(FVector2D::DotProduct(D, Right), -FVector2D::DotProduct(D, Fwd)) * Scale; };
-	auto Inside = [&](const FVector2D& P, float Margin) { return FMath::Abs(P.X - C.X) <= R - Margin && FMath::Abs(P.Y - C.Y) <= R - Margin; };
+	auto Inside = [&](const FVector2D& P, float Margin) { return FVector2D::Distance(P, C) <= R - Margin; };
 
 	if (const ACMArea* A = Area.Get())
 	{
@@ -1086,8 +1087,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 		const FVector Origin = A->GetActorLocation();
 		const float TS = CMWorld::TileSize;
 		const FIntPoint HT = A->WorldToTile(HeroLoc);
-		// The square's corners reach about 1.42x as far as its sides as the map turns.
-		const int32 Reach = FMath::CeilToInt(MinimapWorldWidth * 0.5f * 1.42f / TS) + 2;
+		const int32 Reach = FMath::CeilToInt(MinimapWorldWidth * 0.5f / TS) + 2;
 		const TArray<CMWorld::FHouse>& Houses = A->GetHouses();
 		static const FLinearColor Roofs[3] = { FLinearColor(0.7f, 0.22f, 0.17f), FLinearColor(0.16f, 0.5f, 0.55f), FLinearColor(0.38f, 0.42f, 0.52f) };
 		TArray<FCanvasUVTri> Tris;
@@ -1098,7 +1098,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 			{
 				const float WX = Origin.X + (TX + 0.5f) * TS, WY = Origin.Y + (TY + 0.5f) * TS;
 				const FVector2D Center = ToScreen(WX, WY);
-				if (FMath::Abs(Center.X - C.X) > R + TileHalf || FMath::Abs(Center.Y - C.Y) > R + TileHalf) continue;
+				if (FVector2D::Distance(Center, C) > R + TileHalf) continue;
 				const TCHAR T = Map.TerrainAt(TX, TY);
 				FLinearColor Col = A->IsHiddenSecretTile(TX, TY) ? TileColor('R', 6, TX, TY) : TileColor(T, Map.HeightAt(TX, TY), TX, TY);
 				if (T == 'H')
@@ -1117,7 +1117,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 				const float X0 = Origin.X + TX * TS, Y0 = Origin.Y + TY * TS;
 				TArray<FVector2D> Q = { ToScreen(X0, Y0), ToScreen(X0 + TS, Y0), ToScreen(X0 + TS, Y0 + TS), ToScreen(X0, Y0 + TS) };
 				// Tiles near the edge are cut to the window; the rest go in whole.
-				const bool bWhole = Inside(Center, TileHalf + Corner);
+				const bool bWhole = Inside(Center, TileHalf + 1.f);
 				if (!bWhole) { Q = HudClipConvex(Q, Window); }
 				for (int32 I = 1; I + 1 < Q.Num(); ++I)
 				{
@@ -1164,11 +1164,9 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	DrawBand(Window, FLinearColor(0.f, 0.02f, 0.05f, 0.35f), 4.f * UI);
 	DrawGlassEdge(Window, UI, 0.9f, 0.f);
 
-	// North marker rides the frame as the camera turns (on the square, so it slides along the sides).
+	// North marker rides the frame as the camera turns.
 	const FVector2D North = FVector2D(FVector2D::DotProduct(FVector2D(0, -1), Right), -FVector2D::DotProduct(FVector2D(0, -1), Fwd)).GetSafeNormal();
-	const float Rim = R + Pad * 0.5f;
-	const FVector2D NP = C + North * (Rim / FMath::Max(FMath::Abs(North.X), FMath::Abs(North.Y)));
-	const FVector2D NPC(FMath::Clamp(NP.X, C.X - Rim + Corner * 0.6f, C.X + Rim - Corner * 0.6f), FMath::Clamp(NP.Y, C.Y - Rim + Corner * 0.6f, C.Y + Rim - Corner * 0.6f));
+	const FVector2D NPC = C + North * (R + Pad * 0.5f);
 	const float NR = 11.f * UI;
 	TArray<FVector2D> NDisc;
 	for (int32 K = 0; K < 16; ++K) { const float Ang = K * 2.f * PI / 16.f; NDisc.Add(NPC + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * NR); }
