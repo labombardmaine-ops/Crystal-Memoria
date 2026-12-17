@@ -27,6 +27,10 @@ public:
 	float TextWidth(const FString& Text, float Px) const;
 	static float LineHeight(float Px) { return 11.f * Px; }
 	void Text(const FString& Text, float X, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
+	/** Bold: the text drawn twice, the second copy a font pixel to the right (the pixel font has no bold face). */
+	void TextBold(const FString& Text, float X, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
+	/** TextWidth for TextBold. */
+	float TextWidthBold(const FString& Text, float Px) const { return TextWidth(Text, Px) + FMath::Max(1.f, FMath::RoundToFloat(Px * 0.5f)); }
 	void TextCentered(const FString& Text, float CX, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
 	void TextRight(const FString& Text, float RightX, float Y, float Px, const FLinearColor& Color, bool bShadow = true);
 	/** Splits text into lines no wider than MaxWidth. */
@@ -43,6 +47,14 @@ public:
 
 	/** A frosted glass panel. Highlight brightens the fill and the glow (focused buttons). */
 	void Glass(float X, float Y, float W, float H, float Alpha = 1.f, float Highlight = 0.f, float Radius = -1.f);
+	/**
+	 * A glass box turned 45 degrees (a diamond) around CX, CY; R is half its diagonal, so a box of
+	 * side A has R = A / sqrt(2). bGold gives it a gold edge twice as
+	 * thick; the rest is the usual glass (the Memoria slot).
+	 */
+	void GlassDiamond(float CX, float CY, float R, float Alpha = 1.f, float Highlight = 0.f, bool bGold = false);
+	/** A diamond's outline, Thickness wide, inside the diamond of half-diagonal R. */
+	void DiamondOutline(float CX, float CY, float R, const FLinearColor& Color, float Thickness);
 
 	/**
 	 * A controller button drawn as pixel art with a glossy plastic sheen, centered on CX, CY with

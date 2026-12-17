@@ -47,6 +47,8 @@ namespace CMItems
 	constexpr int32 PuppyFoodPrice = 3;
 	/** "+2 Attack", "+1 Defense, blocks 67%". */
 	CRYSTALMEMORIA_API FString StatLine(const FCMItemDef& Def);
+	/** The short bonus for a bag box's corner: "+2" (attack for a weapon, defense otherwise). */
+	CRYSTALMEMORIA_API FString StatBonus(const FCMItemDef& Def);
 	/** "Weapon", "Armor", "Shield". */
 	CRYSTALMEMORIA_API FText SlotName(ECMEquipSlot Slot);
 }

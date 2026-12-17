@@ -86,6 +86,11 @@ namespace CMItems
 		}
 	}
 
+	FString StatBonus(const FCMItemDef& Def)
+	{
+		return FString::Printf(TEXT("+%d"), Def.Slot == ECMEquipSlot::Weapon ? Def.Attack : Def.Defense);
+	}
+
 	FText SlotName(ECMEquipSlot Slot)
 	{
 		switch (Slot)

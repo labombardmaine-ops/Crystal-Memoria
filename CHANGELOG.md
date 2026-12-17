@@ -36,6 +36,15 @@ Polish for 0.8.0 (Matt's list).
   `cm_setup.py`).
 
 ### Changed
+- **Equipment tab slots (Matt):** the three worn-gear cards at the top are gone; in their place a
+  strip of four bag-size slots, each labelled: Memoria (a glass box turned like a diamond, with a double-thick gold outline; nothing else on
+  the tab is gold),
+  Charm, Ring and Ring. They stay empty until accessories exist. Each sword, armor and shield box
+  shows its bonus (+2) in the bottom-right corner (the gold E for worn gear is gone, and a box's
+  button badge is drawn at the menu's normal button-prompt size), and the description panel shows the full bonus
+  beside the item's name. The EQUIPMENT / ITEMS heading is bold with a line running on from it like
+  TOOLS, and TOOLS / KEY ITEMS are bold too. The "Press ... to equip" note moves into the description box, in place of "Equipped" ("Now press ..." still
+  shows while you pick a button).
 - **The East Gate and the way to Brackenfold Meadow:** no more tunnel. The East Gate is a guarded
   stone gate with a tower each side, walls along the road and two guards; the road then crosses a
   small grassy hill between thick tree lines, with lower rock behind them.
