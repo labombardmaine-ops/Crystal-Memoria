@@ -15,6 +15,8 @@ void ACMHero::CMRenderStats()
 	struct FRow { int32 Comps = 0, Sections = 0, Shadow = 0; int64 Tris = 0; };
 	TMap<FString, FRow> ByOwner;
 	FRow All;
+	struct FBig { FString Name; int64 Tris; };
+	TArray<FBig> Big;
 	const UWorld* W = GetWorld();
 	for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
 	{
@@ -46,6 +48,7 @@ void ACMHero::CMRenderStats()
 		if (Sections == 0) continue;
 		const AActor* O = C->GetOwner();
 		FRow& R = ByOwner.FindOrAdd(FString::Printf(TEXT("%s / %s"), O ? *O->GetClass()->GetName() : TEXT("-"), *C->GetClass()->GetName()));
+		Big.Add({ FString::Printf(TEXT("%s.%s"), O ? *O->GetName() : TEXT("-"), *C->GetName()), Tris });
 		for (FRow* X : { &R, &All }) { X->Comps++; X->Sections += Sections; X->Tris += Tris; X->Shadow += C->CastShadow ? Sections : 0; }
 	}
 	ByOwner.ValueSort([](const FRow& A, const FRow& B) { return A.Sections > B.Sections; });
@@ -56,5 +59,7 @@ void ACMHero::CMRenderStats()
 		UE_LOG(LogCrystal, Log, TEXT("RenderStats:   %-52s %5d comps %6d sections %9lld tris %5d shadow"), *P.Key, P.Value.Comps, P.Value.Sections, P.Value.Tris, P.Value.Shadow);
 		if (++N >= 25) break;
 	}
+	Big.Sort([](const FBig& A, const FBig& B) { return A.Tris > B.Tris; });
+	for (int32 I = 0; I < FMath::Min(12, Big.Num()); ++I) { UE_LOG(LogCrystal, Log, TEXT("RenderStats: biggest %-60s %9lld tris"), *Big[I].Name, Big[I].Tris); }
 #endif
 }
