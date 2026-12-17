@@ -1540,7 +1540,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float BagH = 54.f * S + BagLines * (Cell + RowGap) + SepH + 6.f * S;
 	Kit->Glass(RX, BagY, RW, BagH, Appear);
 	// v0.8.0 (Matt): the heading in bold with a line running on from it to the end, like TOOLS below.
-	// The "Press ... to equip" note is gone; only while picking a button does "Now press ..." show
+	// The "Press ... to equip" note is in the description box now; only while picking a button does "Now press ..." show
 	// on the right, and the line stops short of it.
 	const TCHAR* BagLabel = bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT");
 	Kit->TextBold(BagLabel, RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
@@ -1737,8 +1737,9 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			TitleStat = CMItems::StatLine(*FocusedItem);
 			Desc = FocusedItem->Description.ToString();
 			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
-			Foot = bWorn ? TEXT("Equipped") : TEXT("Select to equip");
-			FootCol = bWorn ? UCMUIKit::Accent : UCMUIKit::GoldText;
+			// v0.8.0 (Matt): the bag's button hint here, in place of "Equipped" (worn gear has the gold E).
+			Foot = bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip"));
+			FootCol = bWorn ? UCMUIKit::TextDim : UCMUIKit::GoldText;
 		}
 	}
 	Kit->Text(Title, RX + 24.f * S, DY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
@@ -1746,8 +1747,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	if (!TitleStat.IsEmpty()) { Kit->Text(TitleStat, RX + 24.f * S + Kit->TextWidth(Title, Px3) + 18.f * S, DY + 24.f * S, Px2, Fade(UCMUIKit::GoldText)); }
 	if (!Foot.IsEmpty())
 	{
-		const float FW = Kit->TextWidth(Foot, Px2);
-		Kit->Text(Foot, RX + RW - 24.f * S - FW, DY + 24.f * S, Px2, Fade(FootCol));
+		const float FW = Kit->TextWithButtons(Foot, 0, 0, Px2, FLinearColor::White, false);
+		Kit->TextWithButtons(Foot, RX + RW - 24.f * S - FW, DY + 24.f * S, Px2, Fade(FootCol));
 	}
 	float TY = DY + 58.f * S;
 	for (const FString& L : Kit->Wrap(Desc, Px2, RW - 48.f * S))
