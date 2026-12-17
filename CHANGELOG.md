@@ -39,7 +39,8 @@ Polish for 0.8.0 (Matt's list).
 - **Equipment tab slots (Matt):** the three worn-gear cards at the top are gone; in their place a
   strip of four bag-size slots, each labelled: Memoria (a gold glass box turned like a diamond),
   Charm, Ring and Ring. They stay empty until accessories exist. Each sword, armor and shield box
-  shows its bonus (+2) in the bottom-right corner, and the description panel shows the full bonus
+  shows its bonus (+2) in the bottom-right corner (the gold E for worn gear is gone, and a box's
+  button badge is drawn at the menu's normal button-prompt size), and the description panel shows the full bonus
   beside the item's name. The EQUIPMENT / ITEMS heading is bold with a line running on from it like
   TOOLS, and TOOLS / KEY ITEMS are bold too. The "Press ... to equip" note moves into the description box, in place of "Equipped" ("Now press ..." still
   shows while you pick a button).

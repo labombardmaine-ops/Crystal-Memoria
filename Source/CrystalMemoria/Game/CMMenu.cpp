@@ -1597,16 +1597,18 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			FName IconName = Def ? Def->Icon : E.Ability;
 			if (IconName == TEXT("CallPup") && Hero->ActivePet == (int32)ECMPet::Felix) { IconName = TEXT("CallFelix"); } // the pet along
 			Kit->Icon(IconName, CXp + (Cell - IconSz) * 0.5f, RY + (Cell - IconSz) * 0.5f, IconPx, Appear);
-			// Worn: a gold E in the corner.
+			// v0.8.0 (Matt): no gold E on worn gear any more. On a button: the button's badge at the
+			// size the menu's button prompts use, in the top-right corner. The worn blade carries the
+			// sword's button.
 			const bool bWorn = Def && Hero->GetEquipped(Def->Slot) == Def->Id;
-			if (bWorn)
-			{
-				Kit->Diamond(CXp + 12.f * S, RY + 12.f * S, 9.f * S, Fade(FLinearColor(0.1f, 0.08f, 0.02f, 0.9f)));
-				Kit->Text(TEXT("E"), CXp + 8.f * S, RY + 5.f * S, Kit->FontPx(1.8f), Fade(UCMUIKit::GoldText), false);
-			}
-			// On a button: the button's badge. The worn blade carries the sword's button.
 			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() && !bKey ? Hero->FindBinding(E.Ability) : -1);
-			if (B >= 0) { Kit->PadButton(ACMHero::BindButtonName(B, bPadUI), CXp + Cell - 11.f * S, RY + 11.f * S, 10.f * S, Appear); }
+			if (B >= 0)
+			{
+				const FString BName = ACMHero::BindButtonName(B, bPadUI);
+				const float BR = 6.f * Px2;                    // as in UCMUIKit::TextWithButtons
+				const float BW = Kit->PadButtonWidth(BName, BR);
+				Kit->PadButton(BName, CXp + Cell - 4.f * S - BW * 0.5f, RY + 4.f * S + BR, BR, Appear);
+			}
 			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards
 				: E.Ability == TEXT("Bone") ? Hero->Bones : E.Ability == TEXT("PuppyFood") ? Hero->PuppyFood : -1;
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
@@ -1737,7 +1739,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			TitleStat = CMItems::StatLine(*FocusedItem);
 			Desc = FocusedItem->Description.ToString();
 			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
-			// v0.8.0 (Matt): the bag's button hint here, in place of "Equipped" (worn gear has the gold E).
+			// v0.8.0 (Matt): the bag's button hint here, in place of "Equipped".
 			Foot = bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip"));
 			FootCol = bWorn ? UCMUIKit::TextDim : UCMUIKit::GoldText;
 		}
