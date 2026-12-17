@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Forest deer model and rig** from Matt's concept (`Docs/Images/deer_concept.jpg`): a stag with
+  three-pronged antlers, white back spots, a cream bib and muzzle and dark hooves, built from 3 cm
+  voxels by `Tools/deer/gen_deer.py` into `Content/Models/Deer.cmmodel.json` (same cm-model layout as
+  the puppy). 19 rigid parts with two-piece legs (knees and hocks), a jaw, ears, tail and antlers.
+  Ten starter clips in `Content/Anim/Deer` (rig "Deer"): Idle, Walk, Run, GrazeDown, Graze, GrazeUp,
+  Alert, LieDown, Rest, GetUp (`Tools/deer/make_deer_clips.py`). Previews: `Tools/deer/render_deer.py`.
+  Not spawned in the world yet.
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.
