@@ -32,3 +32,9 @@ Read by `FCMTileMap::PaintAt` and used in `CMArea.cpp` (`BuildChunkGrids`, `Spaw
 
 A spawn line may end with `r=<tiles>`, e.g. `Capling 12 34 r=6`: how far that enemy wanders from
 where it is placed (otherwise its type's default: Capling 3.5, Slime 2.6, Tuskboar 3).
+
+## Custom walls
+
+The painter's "Custom wall" brush paints a wall from any model in `Content/Models/Props`. It exports
+ordinary PR 14 model lines, one per tile, turned to join neighbours (a corner or crossing gets both
+turns): `Model x y x y name=<model> yaw=0|90 collision=box wall=1`. Build the model east-west, 1 m long.

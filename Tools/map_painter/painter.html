@@ -184,6 +184,7 @@ const TILES = [
   ['N','Tunnel floor','#6e5a40','Special','Floor of a gate tunnel.'],
 ];
 const TK = Object.fromEntries(TILES.map(t=>[t[0],t]));
+TK['@']=['@','Custom wall','#c9b6e8','Built',''];
 const DENS = [
   {k:'flowers',label:'Wildflowers',col:'#ff8fc0',on:'grass',tip:'Pink, white, yellow and blue flowers on grass. 3 ≈ a flowery tile, 9 = a carpet.'},
   {k:'grass',label:'Grass tufts',col:'#b6f27a',on:'grass',tip:'Little patches of grass blades. 6 and up adds tall blades.'},
@@ -201,6 +202,7 @@ const MODELS = ['rock1','rock_bundle1','bush1','flowers1','single_grass_blade1',
 const ASSETS = [];
 const A = (grp,kind,id,label,col,extra={}) => ASSETS.push({grp,kind,id,label,col,...extra});
 TILES.forEach(t=>A('Tiles: '+t[3],'tile',t[0],t[1],t[2],{tip:t[4]}));
+A('Custom walls (your models)','tile','@','Custom wall','#c9b6e8',{tip:'Paint a wall made from any model (Asset Extractor or Model Workshop). Set the model name in Brush. Segments turn and join up on their own. Needs PR 14 in the game.',pr:'PR 14'});
 A('Trees','tree','tree0','Tree (mixed)','#3f8a4a',{kindv:255,tip:'The game picks broadleaf or pine (2 in 5 broadleaf).'});
 A('Trees','tree','tree1','Broadleaf tree','#4f9a3a',{kindv:1,tip:'Round rustling crown.'});
 A('Trees','tree','tree2','Pine tree','#2f6f40',{kindv:2,tip:'Tall evergreen.'});
@@ -249,7 +251,7 @@ function parseMap(text){
     if(!line){continue;}
     if(line.startsWith('#')){
       if(cur.name==='spawns') m.spawns.push({comment:line});
-      else if(cur.name==='props') m.props.push({comment:line});
+      else if(cur.name==='props'){if(!line.startsWith('# Map Painter custom walls'))m.props.push({comment:line});}
       else if(['size','terrain','height'].includes(cur.name)||cur.name.startsWith('paint ')) {/* regenerated */}
       else pending.push(line); // likely a comment introducing the next section
       continue;
@@ -272,10 +274,22 @@ function parseMap(text){
   if(!m.h)m.h=T.length; if(!m.w)m.w=(T[0]||'').length;
   if(!m.w||!m.h||T.length<m.h) throw new Error('This does not look like a Crystal Memoria map file (no [terrain] rows).');
   const N=m.w*m.h;
+  m.walls=new Map();
+  m.props=m.props.filter(o=>{if(o.type==='Model'&&o.vals.wall==='1'&&o.x0===o.x1&&o.y0===o.y1){m.walls.set(o.y0*m.w+o.x0,o.vals.name||'wall');return false;}return true;});
   m.terrain=new Uint8Array(N);m.height=new Uint8Array(N);
   for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(T[y]||'')[x]||'R';m.terrain[y*m.w+x]=c.charCodeAt(0);const hc=(H[y]||'')[x];m.height[y*m.w+x]=hc>='0'&&hc<='9'?+hc:0;}
   for(const [k,rows] of Object.entries(P)){const a=new Uint8Array(N).fill(255);for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(rows[y]||'')[x];if(c>='0'&&c<='9')a[y*m.w+x]=+c;}m.paint[k]=a;}
   return m;
+}
+function wallLines(m){
+  if(!m.walls||!m.walls.size)return [];
+  const out=['# Map Painter custom walls: one model per tile, turned to join its neighbours (needs PR 14).'];
+  const has=(x,y)=>x>=0&&y>=0&&x<m.w&&y<m.h&&m.walls.has(y*m.w+x);
+  for(const i of [...m.walls.keys()].sort((a,b)=>a-b)){const x=i%m.w,y=i/m.w|0,name=m.walls.get(i);
+    const ns=has(x,y-1)||has(x,y+1),ew=has(x-1,y)||has(x+1,y);
+    const yaws=ns&&ew?[0,90]:ns?[90]:[0];
+    for(const yw of yaws)out.push(`Model ${x} ${y} ${x} ${y} name=${name} yaw=${yw} collision=box wall=1`);}
+  return out;
 }
 const qv = v => (v===''||/[\s"]/.test(v))?'"'+String(v).replace(/"/g,"'")+'"':v;
 function serialize(m){
@@ -284,7 +298,7 @@ function serialize(m){
   const order=m.sections.map(s=>s.name).filter(n=>!n.startsWith('paint '));
   for(const n of ['size','terrain','height']) if(!order.includes(n)) order.push(n);
   if(!order.includes('spawns')&&m.spawns.some(x=>!x.comment))order.push('spawns');
-  if(!order.includes('props')&&m.props.some(x=>!x.comment))order.push('props');
+  if(!order.includes('props')&&(m.props.some(x=>!x.comment)||m.walls.size))order.push('props');
   const paintLayers=Object.keys(m.paint).filter(k=>m.paint[k].some(v=>v!==255));
   const emitted=new Set();
   for(const n of order){
@@ -303,7 +317,7 @@ function serialize(m){
       }
     }
     else if(n==='spawns'){for(const s of m.spawns){if(s.comment){out.push(s.comment);continue;}if(s.raw&&s.orig===sig(s)){out.push(s.raw);continue;}out.push([s.type,s.x,s.y,...(s.r!=null&&!isNaN(s.r)?['r='+s.r]:[]),...s.extra].join(' '));}}
-    else if(n==='props'){for(const p of m.props){if(p.comment){out.push(p.comment);continue;}if(p.raw&&p.orig===sig(p)){out.push(p.raw);continue;}out.push([p.type,p.x0,p.y0,p.x1,p.y1,...Object.entries(p.vals).map(([k,v])=>k+'='+qv(v))].join(' '));}}
+    else if(n==='props'){for(const l of wallLines(m))out.push(l);for(const p of m.props){if(p.comment){out.push(p.comment);continue;}if(p.raw&&p.orig===sig(p)){out.push(p.raw);continue;}out.push([p.type,p.x0,p.y0,p.x1,p.y1,...Object.entries(p.vals).map(([k,v])=>k+'='+qv(v))].join(' '));}}
     else out.push(...sec.raw);
   }
   return out.join('\n')+'\n';
@@ -417,6 +431,9 @@ function draw(){
     if(a){const [x0,y0,x1,y1]=visRect();ctx.fillStyle=col;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const v=a[y*M.w+x];if(v===255)continue;ctx.globalAlpha=0.08+v*0.045;ctx.fillRect(view.ox+x*s,view.oy+y*s,s,s);}ctx.globalAlpha=1;}
   }
   ctx.drawImage(paintCv,view.ox,view.oy,M.w*s,M.h*s);
+  if(M.walls.size){ctx.fillStyle='#c9b6e8';ctx.strokeStyle='rgba(40,20,70,.7)';ctx.lineWidth=1;const hw=(x,y)=>M.walls.has(y*M.w+x)&&inB(x,y);
+    for(const i of M.walls.keys()){const x=i%M.w,y=i/M.w|0,X=view.ox+x*s,Y=view.oy+y*s,a=s*.3,b=s*.4;
+      ctx.fillRect(X+a,Y+a,b,b);if(hw(x,y-1))ctx.fillRect(X+a,Y,b,a+1);if(hw(x,y+1))ctx.fillRect(X+a,Y+a+b-1,b,a+1);if(hw(x-1,y))ctx.fillRect(X,Y+a,a+1,b);if(hw(x+1,y))ctx.fillRect(X+a+b-1,Y+a,a+1,b);}}
   if(SHOW.changes)drawChanges();
   if(SHOW.grid&&s>=7){
     const [x0,y0,x1,y1]=visRect();ctx.strokeStyle='rgba(0,0,0,.14)';ctx.lineWidth=1;ctx.beginPath();
@@ -527,7 +544,7 @@ function activeLayer(){return tool==='dens'?brush.dlayer:(selLayerView||null);}
 let selLayerView=null;
 function saveBrush(){LS.set('cm-painter:brush',brush);}
 function sizeRow(){return `<div class="lbl">Size <b id="bsz">${brush.size}</b> <span class="kbd">[</span> <span class="kbd">]</span></div><div class="row"><input type="range" min="1" max="25" value="${brush.size}" id="bSize" style="flex:1"><button class="${brush.shape==='round'?'on':''}" data-shape="round">Round</button><button class="${brush.shape==='square'?'on':''}" data-shape="square">Square</button></div>`;}
-function tileChip(){const t=TK[curTile];return `<div class="row" style="margin-top:6px"><span class="it on" style="cursor:default"><span class="sw" style="background:${t[2]}">${esc(t[0])}</span>${esc(t[1])}</span><span class="mute small">Pick a tile in Assets</span></div>`;}
+function tileChip(){const t=TK[curTile];return (curTile==='@'?`<div class="lbl">Wall model name (a file in Content/Models/Props)</div><input type="text" id="bWall" value="${esc(brush.wallModel||'')}" list="wallModels" placeholder="e.g. wall_stone_low" style="width:100%"><datalist id="wallModels">${[...new Set([...MODELS,...[...M.walls.values()]])].map(m=>`<option value="${esc(m)}">`).join('')}</datalist><p class="small mute">Build the model along east-west, one tile (1 m) long. Painting any other tile over a wall removes it.</p>`:'')+`<div class="row" style="margin-top:6px"><span class="it on" style="cursor:default"><span class="sw" style="background:${t[2]}">${esc(t[0])}</span>${esc(t[1])}</span><span class="mute small">Pick a tile in Assets</span></div>`;}
 function renderToolBody(){
   const T=TOOLS.find(t=>t.k===tool);$('toolName').textContent=T?T.label:'';
   let h='';
@@ -558,6 +575,7 @@ function renderToolBody(){
   on('#bWZ','change',e=>{brush.waterZero=e.target.checked;saveBrush();});
   on('#bEdge','change',e=>{brush.edgeOn=e.target.checked;saveBrush();});
   on('#bBank','change',e=>{brush.banks=e.target.checked;saveBrush();});
+  on('#bWall','change',e=>{brush.wallModel=e.target.value.trim();saveBrush();});
   on('#onlyOn','change',e=>{brush.onlyOn=e.target.value;saveBrush();});
   on('#bMc','input',e=>{brush.mcount=+e.target.value;e.target.previousElementSibling.querySelector('b').textContent=brush.mcount;saveBrush();});
 }
@@ -567,8 +585,8 @@ function waterOpts(shapes){
 }
 
 // ============================================================ editing ops
-function snap(){return {t:M.terrain.slice(),h:M.height.slice(),p:Object.fromEntries(Object.entries(M.paint).map(([k,v])=>[k,v.slice()])),s:JSON.stringify(M.spawns),o:JSON.stringify(M.props)};}
-function restore(S){M.terrain=S.t;M.height=S.h;M.paint=S.p;M.spawns=JSON.parse(S.s);M.props=JSON.parse(S.o);}
+function snap(){return {w:new Map(M.walls),t:M.terrain.slice(),h:M.height.slice(),p:Object.fromEntries(Object.entries(M.paint).map(([k,v])=>[k,v.slice()])),s:JSON.stringify(M.spawns),o:JSON.stringify(M.props)};}
+function restore(S){M.walls=S.w;M.terrain=S.t;M.height=S.h;M.paint=S.p;M.spawns=JSON.parse(S.s);M.props=JSON.parse(S.o);}
 function begin(){const st=R[REG];st.undo.push(snap());if(st.undo.length>150)st.undo.shift();st.redo=[];}
 function undo(){const st=R[REG];if(!st.undo.length)return toast('Nothing to undo');st.redo.push(snap());restore(st.undo.pop());sel.clear();bakeAll();changed();}
 function redo(){const st=R[REG];if(!st.redo.length)return toast('Nothing to redo');st.undo.push(snap());restore(st.redo.pop());sel.clear();bakeAll();changed();}
@@ -588,7 +606,10 @@ let strokeTouched=null, dirtyRect=null;
 function touch(x,y){if(!dirtyRect)dirtyRect=[x,y,x,y];else{dirtyRect[0]=Math.min(dirtyRect[0],x);dirtyRect[1]=Math.min(dirtyRect[1],y);dirtyRect[2]=Math.max(dirtyRect[2],x);dirtyRect[3]=Math.max(dirtyRect[3],y);}}
 function flush(){if(dirtyRect){retile(...dirtyRect);dirtyRect=null;}}
 function setTile(x,y,c){
-  const i=y*M.w+x;const code=c.charCodeAt(0);
+  const i=y*M.w+x;
+  if(c==='@'){const nm=(brush.wallModel||'').trim();if(!nm)return;if(M.walls.get(i)!==nm){M.walls.set(i,nm);touch(x,y);}return;}
+  if(M.walls.delete(i))touch(x,y);
+  const code=c.charCodeAt(0);
   if(M.terrain[i]===code&&!(c==='W'||c==='w'))return;
   M.terrain[i]=code;
   if((c==='W'||c==='w')&&brush.waterZero)M.height[i]=0;
@@ -612,7 +633,7 @@ function applyBrush(tx,ty){
       if(a[i]!==v){a[i]=v;touch(x,y);}}
   }
   else if(tool==='scatter'){
-    if(!curAsset)return;
+    if(!curAsset||curAsset.id==='@'){if(curAsset)toast('Use Paint, Line or Shape for custom walls');return;}
     for(const [x,y] of cells){const i=y*M.w+x;if(strokeTouched.has(i))continue;strokeTouched.add(i);const t=chr(M.terrain[i]);
       if(scatterErase){const c=scatterChar();if(t===c&&(curAsset.kind!=='tree'||treeMatch(i))){M.terrain[i]=71;if(M.paint.treekind)M.paint.treekind[i]=255;touch(x,y);}continue;}
       if(!(t==='G'||t==='g'||t==='T'))continue;
@@ -799,7 +820,7 @@ function updateHud(){
   const dens=DENS.filter(d=>M.paint[d.k]&&M.paint[d.k][i]!==255).map(d=>d.label+' '+M.paint[d.k][i]);
   const tk=M.paint.treekind&&c==='E'?M.paint.treekind[i]:255;
   const o=hitTest(hover.wx,hover.wy);
-  $('hud').innerHTML=`<b>${hover.tx}, ${hover.ty}</b> · ${esc(TK[c]?TK[c][1]:c)}${c==='E'?(tk===1?' (broadleaf)':tk===2?' (pine)':' (mixed)'):''} · height ${M.height[i]}${dens.length?' · '+esc(dens.join(', ')):''}${o?' · <b>'+esc(objLabel(o))+'</b>':''}`;
+  $('hud').innerHTML=`<b>${hover.tx}, ${hover.ty}</b> · ${M.walls.has(i)?'Custom wall ('+esc(M.walls.get(i))+') on ':''}${esc(TK[c]?TK[c][1]:c)}${c==='E'?(tk===1?' (broadleaf)':tk===2?' (pine)':' (mixed)'):''} · height ${M.height[i]}${dens.length?' · '+esc(dens.join(', ')):''}${o?' · <b>'+esc(objLabel(o))+'</b>':''}`;
 }
 function objLabel(o){if(isSpawn(o))return nice(o.type)+(isEnemy(o.type)?' (wanders '+(o.r!=null?o.r:ENEMY[o.type][0])+' tiles)':'');if(o.type==='Model')return 'Model: '+(o.vals.name||'?')+(+(o.vals.count||1)>1?' ×'+o.vals.count:'');return (o.vals.name||o.vals.gate||nice(o.type))+(o.type==='SignText'?': '+String(o.vals.text||'').split('|')[0]:'');}
 
@@ -856,6 +877,7 @@ function build3d(focus){
   inst(box,'#a59d8c',lists.low,(m,[x,y,g])=>{m.makeScale(.55,.75,.55);m.setPosition(x+.5,g+.37,y+.5);});
   inst(box,'#7a5530',lists.fence,(m,[x,y,g])=>{m.makeScale(.15,.9,.15);m.setPosition(x+.5,g+.45,y+.5);});
   inst(new T.ConeGeometry(.35,.8,5),'#3e7a2e',lists.tall,(m,[x,y,g])=>{m.identity();m.setPosition(x+.5,g+.4,y+.5);});
+  inst(box,'#c9b6e8',[...M.walls.keys()].map(i=>[i%M.w,i/M.w|0,gnd(i%M.w,i/M.w|0)]),(m,[x,y,g])=>{m.makeScale(.6,1.2,.6);m.setPosition(x+.5,g+.6,y+.5);});
   // props: boxes (buildings get roofs)
   for(const p of M.props){if(p.comment||p.type==='SignText'||p.type==='Arrival'||p.type==='LegacySave')continue;
     const w=p.x1-p.x0+1,d=p.y1-p.y0+1,g=gnd(p.x0,p.y0);
