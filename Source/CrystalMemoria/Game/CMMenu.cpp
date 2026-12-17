@@ -1293,9 +1293,10 @@ void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 		}
 	}
 	// The name, top left on the portrait (the hero's name from Matt's mock-up; the puppy has none yet).
-	// v0.8.0 (Matt): the pet's page is named for the pet with him.
-	const FString PageName = bPupPage ? FString(CMPet::Def(Hero->ActivePet).Name) : FString(TEXT("Hiro"));
-	Kit->Text(PageName, IX + 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(UCMUIKit::GoldText));
+	// v0.8.0 (Matt): Hiro's name top left, the pet's top right; the page's own name in gold, the other dimmer.
+	const FLinearColor NameDim(0.85f, 0.9f, 0.95f, 0.75f);
+	Kit->Text(TEXT("Hiro"), IX + 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(bPupPage ? NameDim : UCMUIKit::GoldText));
+	Kit->TextRight(CMPet::Def(Hero->ActivePet).Name, IX + IW - 16.f * S, IY + 14.f * S, Kit->FontPx(4.6f), Fade(bPupPage ? UCMUIKit::GoldText : NameDim));
 	// One dot per page, bottom centre (Z / C or LT / RT flip pages; a click on a dot too).
 	for (int32 I = 0; I < CharPageCount; ++I)
 	{
@@ -1313,7 +1314,6 @@ void UCMMenu::DrawCharCard(float X, float Y, float PW, float PH, ACMHero* Hero)
 	const float ArW = 40.f * S, ArH = 46.f * S, ArGap = 6.f * S;
 	const float ArY = IY + IH - ArH - 10.f * S;
 	const float ArX0 = IX + IW - 14.f * S - 2.f * ArW - ArGap;
-	Kit->TextRight(FString::Printf(TEXT("Pet: %s"), CMPet::Def(Hero->ActivePet).Name), IX + IW - 16.f * S, ArY - 22.f * S, Kit->FontPx(1.8f), Fade(UCMUIKit::TextColor));
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const FName Id = Side == 0 ? FName(TEXT("CharPrev")) : FName(TEXT("CharNext"));
@@ -1399,7 +1399,7 @@ void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float
 		{
 			const FString Why = Pup->CallBlocked(Hero);
 			const float CW = 150.f * S, CH = 46.f * S;
-			const float CX = IX + IW - CW - 16.f * S, CY = IY + 14.f * S;
+			const float CX = IX + IW - CW - 16.f * S, CY = IY + 64.f * S; // under the pet's name
 			if (Button(TEXT("PupCall"), CX, CY, CW, CH, TEXT("Call"), Why.IsEmpty()))
 			{
 				Pup->Call(Hero);
@@ -1410,7 +1410,7 @@ void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float
 		}
 		if (!PupNote.IsEmpty() && Now - PupNoteTime < 2.5f)
 		{
-			Kit->TextRight(PupNote, IX + IW - 16.f * S, IY + 68.f * S, PxS, Fade(UCMUIKit::GoldText));
+			Kit->TextRight(PupNote, IX + IW - 16.f * S, IY + 118.f * S, PxS, Fade(UCMUIKit::GoldText));
 		}
 	}
 
