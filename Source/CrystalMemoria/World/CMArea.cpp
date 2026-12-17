@@ -33,6 +33,7 @@ static TAutoConsoleVariable<int32> CVarGrassTufts(TEXT("cm.Grass.Tufts"), 1, TEX
 #include "PhysicsEngine/BodySetup.h"
 #include "HAL/IConsoleManager.h"
 #include "World/CMWaterfall.h"
+#include "World/CMModelProp.h"
 #include "Combat/CMPickup.h"
 #include "Effects/CMVoxelFX.h"
 #include "EngineUtils.h"
@@ -3913,6 +3914,7 @@ void ACMArea::SpawnTownFolk()
 	SpawnFoam();
 	SpawnShardClusters();
 	SpawnSwayTrees();
+	SpawnModelProps();
 	// v0.8.0 (Matt): fish in the rivers too, not only the ponds the map names: a small school every
 	// few metres of open fresh water, away from the banks and from the schools the map places.
 	if (MapName != TEXT("Tidewell"))
@@ -4825,4 +4827,83 @@ void ACMArea::SpawnSwayTrees()
 			Sway->AddTree(G, FVector(7.f, 7.f, 3.f), Loc, VoxelSize, VoxelMaterial);
 		}
 	UE_LOG(LogCrystal, Log, TEXT("Swaying trees: %d (%d broadleaf crowns)"), Sway->Num(), Sway->NumBroadleaf());
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.8: models from the Asset Extractor, placed by the map's [props] lines:
+//   Model x0 y0 x1 y1 name=<file in Content/Models/Props> [key=value ...]
+//   count=N        how many (default 1). One model in a one-tile box sits in the tile's middle; one
+//                  model in a bigger box sits in the box's middle; more are scattered in the box.
+//   yaw=deg|random turn (default 0; random gives each copy its own).
+//   scale=a | a-b  size (a range gives each copy its own).
+//   on=ground      (default) on the tile's ground; scattered copies skip water, bridges and buildings.
+//   on=water       floating on the water surface (lily pads); scattered copies only go on water.
+//   on=any         on the ground or the water, whichever the tile is.
+//   tiles=wS       scattered copies only on these terrain letters (here shallows and sand banks).
+//   deck=1         a structure whose walkable deck lines up with the ground of the box's first tile
+//                  (a jetty or bridge whose posts reach down into the water).
+//   z=cm           extra height. collision=auto|none|box|voxel. seed=N for a different scatter.
+// ---------------------------------------------------------------------------------------------
+void ACMArea::SpawnModelProps()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+	int32 Spawned = 0;
+	for (int32 LineNo = 0; LineNo < Map.Props.Num(); ++LineNo)
+	{
+		const FCMPropEntry& P = Map.Props[LineNo];
+		if (P.Type != TEXT("Model")) continue;
+		const FName Model(*P.Get(TEXT("name")));
+		FBox Bounds;
+		if (Model.IsNone() || !ACMModelProp::GetBounds(Model, Bounds)) continue;
+		const int32 Count = FMath::Clamp(FCString::Atoi(*P.Get(TEXT("count"), TEXT("1"))), 1, 400);
+		const uint32 Seed = (uint32)FCString::Atoi(*P.Get(TEXT("seed"), TEXT("0"))) * 7919u + (uint32)LineNo * 104729u;
+		const FString On = P.Get(TEXT("on"), TEXT("ground"));
+		const FString YawS = P.Get(TEXT("yaw"), TEXT("0"));
+		FString ScaleA = P.Get(TEXT("scale"), TEXT("1")), ScaleB;
+		if (!ScaleA.Split(TEXT("-"), &ScaleA, &ScaleB)) { ScaleB = ScaleA; }
+		const float S0 = FMath::Max(0.05f, FCString::Atof(*ScaleA)), S1 = FMath::Max(0.05f, FCString::Atof(*ScaleB));
+		const float ExtraZ = FCString::Atof(*P.Get(TEXT("z"), TEXT("0")));
+		const FString ColS = P.Get(TEXT("collision"), TEXT("auto"));
+		const ECMPropCollision Col = ColS == TEXT("none") ? ECMPropCollision::None : ColS == TEXT("box") ? ECMPropCollision::Box : ColS == TEXT("voxel") ? ECMPropCollision::Voxel : ECMPropCollision::Auto;
+		const float DeckTop = P.Get(TEXT("deck")) == TEXT("1") ? ACMModelProp::GetDeckTop(Model) : -1.f;
+		const int32 W = P.Max.X - P.Min.X + 1, H = P.Max.Y - P.Min.Y + 1;
+		const FString Tiles = P.Get(TEXT("tiles"));
+		auto IsWater = [](TCHAR T) { return T == 'W' || T == 'w'; };
+		int32 Placed = 0;
+		for (int32 Try = 0; Placed < Count && Try < Count * 12; ++Try)
+		{
+			FVector2D At;
+			if (Count == 1) { At = FVector2D(P.Min.X + W * 0.5f, P.Min.Y + H * 0.5f); }
+			else { At = FVector2D(P.Min.X + CMHash01(Try, LineNo, 32, Seed) * W, P.Min.Y + CMHash01(Try, LineNo, 33, Seed) * H); }
+			const FIntPoint T(FMath::FloorToInt(At.X), FMath::FloorToInt(At.Y));
+			const TCHAR Ter = Map.TerrainAt(T.X, T.Y);
+			const bool bWater = IsWater(Ter);
+			if (Count > 1)
+			{
+				if (!Tiles.IsEmpty() && !Tiles.Contains(FString::Chr(Ter), ESearchCase::CaseSensitive)) continue;
+				if (On == TEXT("water") && !bWater) continue;
+				if (On == TEXT("ground") && (bWater || Ter == 'B' || Ter == 'K' || Ter == 'H' || HouseAt(TileToWorld(T)) >= 0)) continue;
+			}
+			// The ground of the tile; water carries things on its surface, one voxel below the bank.
+			float Z = Map.HeightAt(T.X, T.Y) * LevelHeight;
+			if (bWater && On != TEXT("ground")) { Z -= CMWorld::VoxelSize; }
+			if (DeckTop >= 0.f) { Z = Map.HeightAt(P.Min.X, P.Min.Y) * LevelHeight - DeckTop; }
+			const float Yaw = YawS == TEXT("random") ? CMHash01(Try, LineNo, 34, Seed) * 360.f : FCString::Atof(*YawS);
+			const float Scale = FMath::Lerp(S0, S1, CMHash01(Try, LineNo, 35, Seed));
+			const FTransform Xf(FRotator(0.f, Yaw, 0.f), GetActorLocation() + FVector(At.X * TileSize, At.Y * TileSize, Z + ExtraZ));
+			if (ACMModelProp* Prop = World->SpawnActorDeferred<ACMModelProp>(ACMModelProp::StaticClass(), Xf, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				Prop->Model = Model;
+				Prop->Scale = Scale;
+				Prop->Collision = Col;
+				Prop->Material = VoxelMaterial;
+				Prop->AnimStart = CMHash01(Try, LineNo, 36, Seed) * 10.f;
+				Prop->FinishSpawning(Xf);
+				++Placed;
+			}
+		}
+		Spawned += Placed;
+	}
+	if (Spawned > 0) { UE_LOG(LogCrystal, Log, TEXT("Model props: %d in %s"), Spawned, *MapName); }
 }

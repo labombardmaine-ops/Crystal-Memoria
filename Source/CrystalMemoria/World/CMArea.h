@@ -270,6 +270,8 @@ private:
 	void SpawnShardClusters();
 	/** The evergreens' canopies as swaying meshes (the trunks stay in the terrain). */
 	void SpawnSwayTrees();
+	/** v0.8: the map's [props] Model lines: voxel models from the Asset Extractor (ACMModelProp). */
+	void SpawnModelProps();
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> FarSea;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Underlay;
 	UPROPERTY(Transient)
