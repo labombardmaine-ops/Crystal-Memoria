@@ -1,0 +1,139 @@
+{
+ "label": "Humanoid (hero: upper arm, forearm, hand, thigh, shin, foot)",
+ "bones": {
+  "Torso": {
+   "maxDeg": [
+    20,
+    30,
+    15
+   ],
+   "minVox": 40
+  },
+  "Head": {
+   "maxDeg": [
+    30,
+    60,
+    20
+   ]
+  },
+  "ArmL": {
+   "maxDeg": [
+    90,
+    60,
+    90
+   ]
+  },
+  "ForearmL": {
+   "maxDeg": [
+    120,
+    20,
+    20
+   ]
+  },
+  "HandL": {
+   "maxDeg": [
+    45,
+    30,
+    30
+   ],
+   "minVox": 6
+  },
+  "LegL": {
+   "maxDeg": [
+    70,
+    25,
+    30
+   ]
+  },
+  "ShinL": {
+   "maxDeg": [
+    110,
+    10,
+    10
+   ]
+  },
+  "FootL": {
+   "maxDeg": [
+    25,
+    15,
+    15
+   ],
+   "minVox": 6
+  }
+ },
+ "groups": [
+  {
+   "bones": [
+    "Torso"
+   ],
+   "parent": null,
+   "seed": [
+    0.3,
+    0.7,
+    0.35,
+    0.65,
+    0.36,
+    0.55
+   ]
+  },
+  {
+   "bones": [
+    "Head"
+   ],
+   "parent": "Torso",
+   "seed": [
+    0.2,
+    0.8,
+    0.3,
+    0.7,
+    0.75,
+    0.97
+   ]
+  },
+  {
+   "bones": [
+    "ArmL",
+    "ForearmL",
+    "HandL"
+   ],
+   "parent": "Torso",
+   "seed": [
+    0,
+    1,
+    0,
+    0.14,
+    0.34,
+    0.6
+   ],
+   "split": "geo",
+   "at": [
+    0.4,
+    0.75
+   ],
+   "mirror": true
+  },
+  {
+   "bones": [
+    "LegL",
+    "ShinL",
+    "FootL"
+   ],
+   "parent": null,
+   "attach": "Torso",
+   "seed": [
+    0,
+    1,
+    0.2,
+    0.45,
+    0,
+    0.22
+   ],
+   "split": "down",
+   "at": [
+    0.37,
+    0.77
+   ],
+   "mirror": true
+  }
+ ]
+}

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Characters/CMEnemy.h"
+#include "Game/CMBalance.h"
 #include "CMEnemyTypes.generated.h"
 
 class UProceduralMeshComponent;
@@ -81,7 +82,7 @@ protected:
 	virtual void UpdateAI(float DeltaSeconds) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
-	virtual float CurrentContactDamage() const override { return State == EState::Charge ? ContactDamage * 1.4f : ContactDamage; }
+	virtual float CurrentContactDamage() const override { return State == EState::Charge ? ContactDamage * FCMBalance::Get(TEXT("Tuskboar"), TEXT("ChargeContactScale"), 1.4f) : ContactDamage; }
 	virtual bool IsContactDangerous() const override { return State != EState::Dazed && State != EState::Crash && State != EState::Shake && State != EState::Recover; }
 	void SetState(EState S);
 	/** Sharp stop against blocking geometry: debris by what was hit, then dazed. */
@@ -135,7 +136,7 @@ protected:
 	virtual bool CanBeHurtBy(const FCMHit& Hit) const override;
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
 	virtual bool IsContactDangerous() const override { return State != EState::Sleep && State != EState::Recover; }
-	virtual float CurrentContactDamage() const override { return State == EState::Lunge ? 18.f : ContactDamage; }
+	virtual float CurrentContactDamage() const override { return State == EState::Lunge ? FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("LungeDamage"), 18.f) : ContactDamage; }
 	virtual void Die(const FCMHit& Hit) override;
 	virtual void DeathBurst(const FCMHit& Hit) override;
 	void SetState(EState S);

@@ -1,0 +1,161 @@
+{
+ "label": "Quadruped (deer: neck, upper and lower legs)",
+ "bones": {
+  "Body": {
+   "maxDeg": [
+    10,
+    10,
+    10
+   ],
+   "minVox": 40
+  },
+  "Neck": {
+   "maxDeg": [
+    40,
+    40,
+    15
+   ]
+  },
+  "Head": {
+   "maxDeg": [
+    35,
+    45,
+    20
+   ]
+  },
+  "Tail": {
+   "maxDeg": [
+    45,
+    45,
+    20
+   ],
+   "minVox": 4
+  },
+  "LegFL": {
+   "maxDeg": [
+    60,
+    15,
+    15
+   ]
+  },
+  "ShinFL": {
+   "maxDeg": [
+    90,
+    5,
+    5
+   ]
+  },
+  "LegBL": {
+   "maxDeg": [
+    60,
+    15,
+    15
+   ]
+  },
+  "ShinBL": {
+   "maxDeg": [
+    90,
+    5,
+    5
+   ]
+  }
+ },
+ "groups": [
+  {
+   "bones": [
+    "Body"
+   ],
+   "parent": null,
+   "seed": [
+    0.15,
+    0.7,
+    0.15,
+    0.85,
+    0.4,
+    0.55
+   ]
+  },
+  {
+   "bones": [
+    "Neck"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.6,
+    0.8,
+    0.35,
+    0.65,
+    0.62,
+    0.82
+   ]
+  },
+  {
+   "bones": [
+    "Head"
+   ],
+   "parent": "Neck",
+   "seed": [
+    0.65,
+    1,
+    0.3,
+    0.7,
+    0.9,
+    1
+   ]
+  },
+  {
+   "bones": [
+    "Tail"
+   ],
+   "parent": "Body",
+   "seed": [
+    0,
+    0.04,
+    0.35,
+    0.65,
+    0.5,
+    0.65
+   ]
+  },
+  {
+   "bones": [
+    "LegFL",
+    "ShinFL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.55,
+    0.8,
+    0,
+    0.42,
+    0,
+    0.3
+   ],
+   "split": "down",
+   "at": [
+    0.45
+   ],
+   "mirror": true
+  },
+  {
+   "bones": [
+    "LegBL",
+    "ShinBL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0,
+    0.3,
+    0,
+    0.42,
+    0,
+    0.3
+   ],
+   "split": "down",
+   "at": [
+    0.45
+   ],
+   "mirror": true
+  }
+ ]
+}

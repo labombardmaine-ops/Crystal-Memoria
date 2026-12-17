@@ -1,4 +1,5 @@
 #include "Characters/CMEnemy.h"
+#include "Game/CMBalance.h"
 #include "Game/CMSfx.h"
 #include "Characters/CMHero.h"
 #include "Combat/CMPickup.h"
@@ -79,6 +80,8 @@ void ACMEnemy::TickSpring(float Dt)
 
 void ACMEnemy::BeginPlay()
 {
+	// Numbers from the Balance Editor (Content/Data/EnemyBalance.csv) before Health is filled from MaxHealth.
+	FCMBalance::ApplyEnemy(this);
 	Super::BeginPlay();
 	// The spring pivots at the feet: SpringRoot sits there and BodyRoot rides on it.
 	if (SpringRoot && BodyRoot)

@@ -1,0 +1,94 @@
+{
+ "label": "Humanoid NPC (one-piece arms and legs)",
+ "bones": {
+  "Torso": {
+   "maxDeg": [
+    20,
+    30,
+    15
+   ],
+   "minVox": 30
+  },
+  "Head": {
+   "maxDeg": [
+    30,
+    60,
+    20
+   ]
+  },
+  "ArmL": {
+   "maxDeg": [
+    90,
+    60,
+    90
+   ]
+  },
+  "LegL": {
+   "maxDeg": [
+    70,
+    25,
+    30
+   ]
+  }
+ },
+ "groups": [
+  {
+   "bones": [
+    "Torso"
+   ],
+   "parent": null,
+   "seed": [
+    0.3,
+    0.7,
+    0.35,
+    0.65,
+    0.3,
+    0.48
+   ]
+  },
+  {
+   "bones": [
+    "Head"
+   ],
+   "parent": "Torso",
+   "seed": [
+    0.2,
+    0.8,
+    0.3,
+    0.7,
+    0.72,
+    0.97
+   ]
+  },
+  {
+   "bones": [
+    "ArmL"
+   ],
+   "parent": "Torso",
+   "seed": [
+    0,
+    1,
+    0,
+    0.12,
+    0.28,
+    0.5
+   ],
+   "mirror": true
+  },
+  {
+   "bones": [
+    "LegL"
+   ],
+   "parent": "Torso",
+   "seed": [
+    0,
+    1,
+    0.26,
+    0.47,
+    0,
+    0.15
+   ],
+   "mirror": true
+  }
+ ]
+}

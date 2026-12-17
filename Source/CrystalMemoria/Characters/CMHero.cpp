@@ -307,7 +307,9 @@ int32 ACMHero::GetDefense() const
 
 float ACMHero::ModifyDamage(const FCMHit& Hit, float Damage) const
 {
-	return Damage * 12.f / (12.f + GetDefense());
+	const float D = Damage * 12.f / (12.f + GetDefense());
+	// Combat sandbox: hits land (hurt, knockback) but never knock the hero out.
+	return !SandboxType.IsEmpty() && bSandboxGod ? FMath::Min(D, FMath::Max(0.f, Health - 1.f)) : D;
 }
 
 void ACMHero::MarkOutlineParts()

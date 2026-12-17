@@ -288,6 +288,14 @@ public:
 	UFUNCTION(Exec) void CMLockOn(int32 On);
 	/** Dev: sets the quiver count. */
 	UFUNCTION(Exec) void CMArrows(int32 N) { Arrows = FMath::Clamp(N, 0, MaxArrows); }
+	/** Combat sandbox: CMSandbox <Enemy> [Count] clears nearby enemies and spawns one (or Count) of that
+	 *  type 6 m in front, respawning each one 1.5 s after it dies (with the Balance Editor's latest CSV).
+	 *  While it is on: the hero cannot lose health, MP or stamina, and every enemy shows its contact
+	 *  reach (red), notice range (yellow) and capsule. Enemy: Slime, Capling, Reedskitter, Shoalcrab,
+	 *  Tuskboar, CrystalSnapper. CMSandbox Off ends it. */
+	UFUNCTION(Exec) void CMSandbox(const FString& Enemy = TEXT(""), int32 Count = 1);
+	/** Sandbox toggles: CMSandboxSet God|Resources|Hitboxes|Respawn 0|1, or SlowMo <time scale>. */
+	UFUNCTION(Exec) void CMSandboxSet(const FString& What, float Value);
 	/** Dev: CMAnimPlay <Clip> plays one clip alone on the hero until CMAnimPlay None.
 	 *  CMAnimPlay <Rig> <Clip> [base|overlay|face] plays it on that layer over the live game
 	 *  (base and overlay once, then back; face loops until CMAnimPlay <Rig> None face). Rig Puppy plays
@@ -356,6 +364,15 @@ public:
 	/** Dev: spawns an enemy (Slime, Capling, ...) in front of the hero. */
 	UFUNCTION(Exec) void CMSpawn(FName Type, float Distance = 300.f);
 
+private:
+	// Combat sandbox state (CMHeroSandbox.cpp).
+	FTimerHandle SandboxTimer;
+	FString SandboxType;
+	TArray<TWeakObjectPtr<class ACMEnemy>> SandboxEnemies;
+	TArray<float> SandboxDeadAt;
+	bool bSandboxGod = true, bSandboxResources = true, bSandboxHitboxes = true, bSandboxRespawn = true;
+	void SandboxTick();
+	class ACMEnemy* SandboxSpawn(int32 Index);
 protected:
 	virtual float ModifyDamage(const FCMHit& Hit, float Damage) const override;
 	virtual void BeginPlay() override;
