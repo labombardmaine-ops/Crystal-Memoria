@@ -13,7 +13,7 @@ Every key is listed above `ACMArea::SpawnModelProps` in CMArea.cpp.
 |---|---|---|---|---|---|
 | rock1 | prop | 3 cm | 1.2 × 1.0 × 0.7 m | box | none |
 | rock_bundle1 | prop | 3 cm | 1.4 × 1.3 × 0.9 m | box | none |
-| bush1 | plant | 12.5 cm | 1.25 × 1.25 × 1.1 m | none | Sway 2.5 s |
+| bush1 | plant | 12.5 cm | 1.7 × 1.55 × 0.9 m (rebuilt, Felix batch) | none | Sway |
 | flowers1 | plant | 3 cm | 0.45 × 0.45 × 0.5 m | none | Sway 2.5 s |
 | single_grass_blade1 | plant | 12.5 cm | 1 m tall | none | Sway 2.5 s |
 | single_grass_blade_high | plant | 3 cm | 0.75 m tall | none | Sway 2.5 s |
@@ -21,3 +21,4 @@ Every key is listed above `ACMArea::SpawnModelProps` in CMArea.cpp.
 | lilypad_small | plant | 12.5 cm | 0.75 m across | none | Sway 2.8 s (bob) |
 | lilypad_large | plant | 3 cm | 1.1 m across | none | Sway 2.5 s (bob) |
 | bridge_wooden_4_post | structure | 3 cm | 4 × 2 × 2.25 m | voxels | none |
+| sword_emerald | prop | 1 cm | 1.23 × 0.35 × 0.08 m, lying flat | none | none |
