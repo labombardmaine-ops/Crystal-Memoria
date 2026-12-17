@@ -10,6 +10,9 @@ Called by cm_setup.py; can also be run on its own:
   UnrealEditor-Cmd.exe "<path>\\CrystalMemoria.uproject" -ExecutePythonScript="<path>\\Content\\Python\\cm_materials.py" -unattended -nosplash -nullrhi
 """
 import unreal
+import os, sys
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import cm_voxel_look
 
 FADE_PATH = "/Game/Voxel/M_VoxelFade"
 SLIME_PATH = "/Game/Voxel/M_VoxelSlime"
@@ -68,9 +71,8 @@ def make_fade_material():
     mat = fresh(FADE_PATH)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
     mat.set_editor_property("used_with_static_lighting", False)
-    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -100)
-    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(const(mat, 0.85, -500, 50), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # v0.8.0: the same voxel look as M_Voxel, so a roof or a body swapping to it does not change.
+    cm_voxel_look.add_voxel_surface(mat, -2400, -300, flash=True)
     fade = scalar(mat, "Fade", 0.0, -1100, 300)
     inv = mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -850, 300)
     mel.connect_material_expressions(fade, "", inv, "")
@@ -245,9 +247,8 @@ def make_sway_material():
     """M_VoxelSway: vertex-colored like M_Voxel, with a World Position Offset bend for brush-by plants."""
     mat = fresh(SWAY_PATH)
     mat.set_editor_property("used_with_static_lighting", False)
-    vc = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -900, -200)
-    mel.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(const(mat, 0.85, -500, 0), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # v0.8.0: the same voxel look as M_Voxel (edges, shine, detail); no hit flash on plants.
+    vc = cm_voxel_look.add_voxel_surface(mat, -2400, -300, flash=False)
     c = custom(mat, SWAY_CODE, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
                ["WP", "W", "P0", "P1", "P2", "R0", "R1", "R2", "Time", "Push", "Breeze"], -400, 300)
     wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -900, 200)

@@ -5,6 +5,7 @@
 #include "Game/CMGameMode.h"
 #include "Game/CMSfx.h"
 #include "Voxel/CMVoxelMesher.h"
+#include "Voxel/CMVoxelLook.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -51,8 +52,7 @@ namespace
 
 	void MeshToSection(UProceduralMeshComponent* Comp, int32 Section, const FCMMeshData& M, UMaterialInterface* Mat)
 	{
-		TArray<FProcMeshTangent> Tangents;
-		Comp->CreateMeshSection_LinearColor(Section, M.Vertices, M.Triangles, M.Normals, M.UVs, M.Colors, Tangents, false);
+		CMVoxelMesher::CreateSection(Comp, Section, M, false);
 		if (Mat) { Comp->SetMaterial(Section, Mat); }
 	}
 }
@@ -342,6 +342,8 @@ void ACMDayNight::Tick(float DeltaSeconds)
 		static float LoggedDaylight = -1.f;
 		if (FMath::Abs(LoggedDaylight - Daylight) > 0.3f) { LoggedDaylight = Daylight; UE_LOG(LogCrystal, Log, TEXT("Daylight %.2f (hour %.1f)"), Daylight, Hour); }
 	}
+	// v0.8.0 voxel look: the Graphics tab's material switches (edge highlights, detail, glow).
+	CMVoxelLook::Apply(this);
 
 	// The dome of stars and the moon follow the camera so they always sit at the horizon's distance.
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())

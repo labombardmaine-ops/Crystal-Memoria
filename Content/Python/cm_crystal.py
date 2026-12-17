@@ -66,7 +66,7 @@ def make():
     else:
         log("no cube map found; using a sky gradient")
 
-    names = ["VC", "F", "B", "FL", "FC", "T", "WP", "CUBE", "D"]
+    names = ["VC", "F", "B", "FL", "FC", "T", "WP", "CUBE", "D", "V"]
     code = """
 float3 Tint = VC.rgb * VC.rgb;   // deepen the pale crystal colors
 // Facets shimmer: a slow sparkle that steps across the voxel grid.
@@ -82,6 +82,13 @@ float3 E = Tint * (B * 0.9 + 0.08) * Band       // inner glow
          + Sky * Tint * (0.15 + Rim * 0.7)      // reflected sky, tinted by the crystal
          + FC * FL * 2.0                        // pulse
          + float3(0.9, 0.97, 1.0) * Spark * (0.6 + B);
+// v0.8.0 voxel look: fake depth instead of real see-through (which would fight the water and
+// slimes for sorting). A second layer of sparkles lies "inside", shifted away from the camera,
+// so it slides against the surface as you move; and light glows through the body face-on.
+float3 Q2 = floor((WP - V * 30.0) / 12.5);
+float S2 = frac(sin(dot(Q2, float3(41.31, 289.17, 17.73))) * 43758.5453);
+float Inner = step(0.9, frac(S2 + T * 0.2)) * (1.0 - Rim);
+E += Tint * Inner * (0.5 + B) + Tint * (1.0 - Rim) * 0.25 * B;
 return E;
 """
     c = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -900, 100)
@@ -100,6 +107,8 @@ return E;
     mel.connect_material_expressions(fcol, "", c, "FC")
     mel.connect_material_expressions(tm, "", c, "T")
     mel.connect_material_expressions(wp, "", c, "WP")
+    cv = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1400, 1050)
+    mel.connect_material_expressions(cv, "", c, "V")
     import cm_water
     mel.connect_material_expressions(cm_water.daylight_node(mat, -1400, 900), "", c, "D")
     if cube:
