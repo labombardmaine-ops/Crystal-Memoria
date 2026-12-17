@@ -1563,7 +1563,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const bool bKey = Row == 5 || Row == 8;
 			if (!E.Ability.IsNone() && !bKey) { CellAbility.Add(Id, E.Ability); }
 			if (Row == 0 && Def) { CellBlade.Add(Id, E.Item); }
-			const FName IconName = Def ? Def->Icon : E.Ability;
+			FName IconName = Def ? Def->Icon : E.Ability;
+			if (IconName == TEXT("CallPup") && Hero->ActivePet == (int32)ECMPet::Felix) { IconName = TEXT("CallFelix"); } // the pet along
 			Kit->Icon(IconName, CXp + (Cell - IconSz) * 0.5f, RY + (Cell - IconSz) * 0.5f, IconPx, Appear);
 			// Worn: a gold E in the corner.
 			const bool bWorn = Def && Hero->GetEquipped(Def->Slot) == Def->Id;

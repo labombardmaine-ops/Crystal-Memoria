@@ -18,8 +18,8 @@
 namespace
 {
 	/** Pets in the back stand in the shade: the voxel material's BodyBrightness there (0.1 is normal). */
-	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), 0.f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit). Their shade comes from lighting channel 1: no sun, the sky and a dim fill only."));
-	TAutoConsoleVariable<float> CVarStageShadeLight(TEXT("cm.Menu.PetShadeLight"), 6.f, TEXT("Character window: candelas of the dim fill on the pets waiting in the back."));
+	TAutoConsoleVariable<float> CVarStagePetShade(TEXT("cm.Menu.PetShade"), 0.05f, TEXT("Character window: BodyBrightness of the pets waiting in the back (0.1 is lit). Their shade comes from lighting channel 1: no sun, the sky and a dim fill only."));
+	TAutoConsoleVariable<float> CVarStageShadeLight(TEXT("cm.Menu.PetShadeLight"), 30.f, TEXT("Character window: candelas of the dim fill on the pets waiting in the back."));
 	/** Where Hiro stands: the left of the frame (screen right is +Y, the camera looks along +X). */
 	const FVector StageHeroSpot(0.f, -62.f, 0.f);
 	/** Facings (180 faces the camera): the front pet turned in toward him, the back row toward the camera. */
@@ -84,7 +84,7 @@ ACMPreviewStage::ACMPreviewStage()
 	ShadeLight->SetupAttachment(Root);
 	ShadeLight->SetRelativeLocation(FVector(40.f, 40.f, 220.f));
 	ShadeLight->SetIntensityUnits(ELightUnits::Candelas);
-	ShadeLight->SetIntensity(6.f);
+	ShadeLight->SetIntensity(30.f); // 6 left them a black silhouette
 	ShadeLight->SetLightColor(FLinearColor(0.6f, 0.75f, 1.f));
 	ShadeLight->SetAttenuationRadius(700.f);
 	ShadeLight->SetCastShadows(false);
@@ -150,7 +150,7 @@ void ACMPreviewStage::BeginPlay()
 	CMVoxelMesher::BuildSection(Stage, 1, Wall, VS, FVector(330.f, -40.f * VS, -12.f * VS), false, Mat);
 
 	// The hero copy: no input, no movement, never possessed.
-	const FTransform T(FRotator(0.f, Yaw, 0.f), GetActorLocation() + StageHeroSpot + FVector(0, 0, 113.f));
+	const FTransform T(FRotator::ZeroRotator, GetActorLocation() + StageHeroSpot + FVector(0, 0, 113.f));
 	Model = GetWorld()->SpawnActorDeferred<ACMHero>(ACMHero::StaticClass(), T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Model)
 	{
@@ -332,7 +332,8 @@ void ACMPreviewStage::CaptureFrame(float DeltaRealSeconds)
 	Blend = bFirstFrame ? Target01 : FMath::FInterpTo(Blend, Target01, Dt, 6.f);
 	if (Model)
 	{
-		Model->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		Model->SetActorRotation(FRotator::ZeroRotator);
+		Model->SetFacingYaw(Yaw);
 		Model->RefreshEquipmentLook();
 		Model->TickMenuPose(Dt);
 	}

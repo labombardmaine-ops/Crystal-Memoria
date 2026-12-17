@@ -80,10 +80,10 @@ private:
 	static FVector BackSpot(int32 Slot);
 	void TickPets(float Dt);
 
-	/** Hiro's actor yaw. His body is turned by his BodyYaw (90) and his model faces back along it, so
-	 *  he looks along Yaw - 90: 270 would face the camera; 235 is three-quarters toward it, turned
-	 *  in toward his pet on the right (the PC's pictures: 158 showed his back, 200 his side). */
-	float Yaw = 235.f;
+	/** Which way Hiro faces, as his own BodyYaw (world yaw with his actor at 0, as in play: 180 faces
+	 *  the camera). 145 is three-quarters toward it, turned in toward his pet on the right. (Turning
+	 *  the actor instead added his BodyYaw of 90 on top: the PC's pictures showed his back.) */
+	float Yaw = 145.f;
 	int32 Subject = 0;
 	/** 0 framing the hero .. 1 framing the pets (eased). */
 	float Blend = 0.f;

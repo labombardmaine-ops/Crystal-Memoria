@@ -69,6 +69,7 @@ namespace
 		switch (C)
 		{
 		case 'K': Out = FLinearColor(0.05f, 0.06f, 0.09f); return true;   // outline
+		case 'm': Out = FLinearColor(0.2f, 0.2f, 0.22f); return true;      // Felix's dark fur
 		case 'H': Out = FLinearColor(0.32f, 0.58f, 1.f); return true;      // herb blue
 		case 'h': Out = FLinearColor(0.16f, 0.32f, 0.72f); return true;    // herb shade
 		case 'J': Out = FLinearColor(0.3f, 0.6f, 0.3f); return true;       // stem
@@ -198,9 +199,17 @@ namespace
 		TEXT(".KOWWWWWWOK."), TEXT("..KWWPPWWK.."), TEXT("...KKWWKK..."), TEXT(".....KK....."),
 	};
 
+	// v0.8.0 (Matt): Felix's head (dark fur, white muzzle, his blue bandana).
+	const TCHAR* const KitFelixHeadIcon[12] = {
+		TEXT(".K........K."), TEXT("KmK......KmK"), TEXT("KmmK....KmmK"), TEXT("KmmmKKKKmmmK"),
+		TEXT("KmmmmmmmmmmK"), TEXT("KmWmmmmmmWmK"), TEXT("KmmmWWWWmmmK"), TEXT(".KmWWKKWWmK."),
+		TEXT(".KmWWWWWWmK."), TEXT(".KhhhhhhhhK."), TEXT("..KhhhhhhK.."), TEXT("....KhhK...."),
+	};
+
 	const TCHAR* const* KitIconRows(FName Icon)
 	{
 		if (Icon == TEXT("CallPup")) return KitPupHeadIcon;
+		if (Icon == TEXT("CallFelix")) return KitFelixHeadIcon;
 		if (Icon == TEXT("Bone")) return KitBoneIcon;
 		if (Icon == TEXT("PuppyFood")) return KitFoodIcon;
 		if (Icon == TEXT("Paw")) return KitPawIcon;
