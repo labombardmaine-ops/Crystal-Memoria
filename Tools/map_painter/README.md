@@ -21,6 +21,11 @@ One row per map row, one character per tile, like `[height]`: `0`..`9` is a pain
 | lilies | W w (fresh water) | a lily pad on 81% of tiles, also in shallows and nearer the bank |
 | treekind | E | 1 broadleaf, 2 pine, `.` the old 2-in-5 mix |
 
+## `L` tile: low stone wall
+
+A dry-stone field wall about 75 cm tall on grass, mossy on top, joining neighbouring `L` and `Q`
+tiles. It blocks movement like the town wall.
+
 Read by `FCMTileMap::PaintAt` and used in `CMArea.cpp` (`BuildChunkGrids`, `SpawnSwayTrees`).
 
 ## Spawn wander radius

@@ -2450,6 +2450,29 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						C.Block.Box(VX, VY, Top, VX, VY, Top + WallH + 4, 1);
 					}
 				}
+				// v0.8 (Map Painter): 'L' low field wall: dry stone about 75 cm tall on grass, mossy on top,
+				// joining its neighbours (and the town wall) like the fence does.
+				if (T == 'L')
+				{
+					auto IsLow = [&Map](int32 X, int32 Y) { const TCHAR N = Map.TerrainAt(X, Y); return N == 'L' || N == 'Q'; };
+					const bool bN = IsLow(TX, TY - 1), bS = IsLow(TX, TY + 1), bE = IsLow(TX + 1, TY), bW = IsLow(TX - 1, TY);
+					const bool bAcrossX = LX >= 2 && LX <= 5, bAcrossY = LY >= 2 && LY <= 5;
+					// A post in the middle, an arm out to each joining neighbour; a lone tile is a short stub.
+					const bool bLone = !bN && !bS && !bE && !bW;
+					const bool bOn = (bAcrossX && bAcrossY) || (bLone && bAcrossY && LX >= 1 && LX <= 6)
+						|| (bN && bAcrossX && LY <= 3) || (bS && bAcrossX && LY >= 4) || (bE && bAcrossY && LX >= 4) || (bW && bAcrossY && LX <= 3);
+					if (bOn)
+					{
+						const int32 WallH = 5 + (CMHash01(WX >> 1, WY >> 1, 0, 351) < 0.35f ? 1 : 0);
+						for (int32 Z = 0; Z < WallH; ++Z)
+						{
+							const float R = CMHash01(WX >> 1, WY >> 1, Z / 2, 353);
+							const bool bCap = Z == WallH - 1;
+							C.Solid.Set(VX, VY, Top + Z, bCap && R < 0.45f ? CMPal::RuinMoss : (Z % 2 == 1 && R > 0.85f) ? CMPal::Grout : (R < 0.4f ? CMPal::Stone0 : R < 0.75f ? CMPal::Stone1 : CMPal::Stone2));
+						}
+						C.Block.Box(VX, VY, Top, VX, VY, Top + WallH + 4, 1);
+					}
+				}
 				// v0.8: crops on the vegetable plots (no collision): leafy rows with the odd ripe vegetable.
 				if (T == 'V' && WY % 3 == 1)
 				{
@@ -2541,7 +2564,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 							static const int32 N8[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 } };
 							const TCHAR NT = Map.TerrainAt(TX + N8[D][0], TY + N8[D][1]);
 							bByTall |= NT == 'T';
-							bByEdge |= NT == 'E' || NT == 'O' || NT == 'F' || NT == 'H' || NT == 'Q' || NT == 'M' || NT == 'D' || NT == 'P' || NT == 'R';
+							bByEdge |= NT == 'E' || NT == 'O' || NT == 'F' || NT == 'L' || NT == 'H' || NT == 'Q' || NT == 'M' || NT == 'D' || NT == 'P' || NT == 'R';
 						}
 						const float RT = CMHash01(TX, TY, 11, 151);
 						// v0.8 (Map Painter): painted grass, 0..9: the share of tiles with a tuft (tall ones from 6 up).

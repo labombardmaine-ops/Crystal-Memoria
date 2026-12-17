@@ -109,6 +109,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
   <span class="sp"></span>
   <button id="undoB" title="Undo (Ctrl+Z)">↶</button><button id="redoB" title="Redo (Ctrl+Y)">↷</button>
   <button id="openB">Open</button>
+  <button id="v3dB" title="3D preview (T)">3D</button>
   <button id="exportB">Export</button>
   <button class="go" id="sendB" title="Save this map and your notes where Claude can read them"><svg class="spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1l2.2 7.1L21 6l-4.6 5.4L23 15l-7.2.6L14 23l-2-7-2 7-1.8-7.4L1 15l6.6-3.6L3 6l6.8 2.1z"/></svg>Send to Claude</button>
   <span id="save"></span>
@@ -117,7 +118,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
 <main>
   <nav id="rail"></nav>
   <div id="stage">
-    <canvas id="cv"></canvas>
+    <canvas id="cv"></canvas><canvas id="c3d" style="position:absolute;inset:0;width:100%;height:100%;display:none"></canvas>
     <div id="hud">Loading…</div>
     <div id="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit map (F)">⤢</button></div>
     <div id="toast"></div>
@@ -174,7 +175,8 @@ const TILES = [
   ['O','Boulder','#8c877e','Rock','One big boulder per tile (blocks movement).'],
   ['E','Tree','#3f8a4a','Nature','One tree per tile. Use the tree assets to pick broadleaf or pine.'],
   ['F','Fence','#7a5530','Built','Wooden fence that joins its neighbours.'],
-  ['Q','Stone wall','#7b7468','Built','1-tile masonry wall, about 2.5 m, joins its neighbours. Good for borders.'],
+  ['Q','Stone wall','#7b7468','Built','1-tile masonry town wall, about 2.5 m, joins its neighbours.'],
+  ['L','Low stone wall','#9a9282','Built','Dry-stone field wall, about 75 cm, mossy on top, joins its neighbours and the town wall. Needs PR 20.'],
   ['H','House footprint','#c7b894','Built','Each rectangle of H becomes one enterable house. Add a Building prop on it to name it.'],
   ['M','Prop-building footprint','#b9ad92','Built','Blocks movement under a manor, tower or stable prop.'],
   ['Y','Memory Crystal','#9be7ff','Built','The plaza crystal.'],
@@ -356,6 +358,7 @@ function bakeTile(x,y){
     if(k===2){g.fillStyle='#14361f';g.fillRect(X+3,Y+1,2,1);}}
   if(t==='O'){g.fillStyle='#bdb7ab';g.beginPath();g.arc(X+4,Y+4.5,2.8,0,7);g.fill();g.fillStyle='#6f6a62';g.fillRect(X+2,Y+6,4,1);}
   if(t==='F'){g.fillStyle='#5a3c20';g.fillRect(X,Y+3,P,2);}
+  if(t==='L'){g.fillStyle=SHOW.height?shade('#6fae4f',0.82+h*0.045):'#6fae4f';g.fillRect(X,Y,P,P);g.fillStyle='#a59d8c';const j=c=>c===76||c===81;g.fillRect(X+2,Y+2,4,4);if(j(tAt(x,y-1)))g.fillRect(X+2,Y,4,3);if(j(tAt(x,y+1)))g.fillRect(X+2,Y+5,4,3);if(j(tAt(x-1,y)))g.fillRect(X,Y+2,3,4);if(j(tAt(x+1,y)))g.fillRect(X+5,Y+2,3,4);g.fillStyle='#6f8f4a';g.fillRect(X+3,Y+3,2,1);}
   if(t==='Q'){g.fillStyle='rgba(0,0,0,.25)';g.fillRect(X,Y+P-2,P,2);g.fillStyle='rgba(255,255,255,.15)';g.fillRect(X,Y,P,1);g.fillRect(X+3,Y+3,1,2);}
   if(t==='K'||t==='B'||t==='Z'){g.fillStyle='rgba(0,0,0,.2)';for(let i=0;i<P;i+=3)g.fillRect(X,Y+i,P,1);}
   if(t==='P'){g.fillStyle='rgba(0,0,0,.08)';g.fillRect(X,Y,P,1);g.fillRect(X,Y,1,P);}
@@ -800,6 +803,83 @@ function updateHud(){
 }
 function objLabel(o){if(isSpawn(o))return nice(o.type)+(isEnemy(o.type)?' (wanders '+(o.r!=null?o.r:ENEMY[o.type][0])+' tiles)':'');if(o.type==='Model')return 'Model: '+(o.vals.name||'?')+(+(o.vals.count||1)>1?' ×'+o.vals.count:'');return (o.vals.name||o.vals.gate||nice(o.type))+(o.type==='SignText'?': '+String(o.vals.text||'').split('|')[0]:'');}
 
+
+// ============================================================ 3D preview
+let v3=null, is3d=false, v3T=null;
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(s);});}
+async function init3d(){
+  if(v3)return v3;
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js');
+  const T=window.THREE,c=$('c3d');
+  const ren=new T.WebGLRenderer({canvas:c,antialias:true});ren.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  const scene=new T.Scene();scene.background=new T.Color('#9fd3ef');scene.fog=new T.Fog('#9fd3ef',120,320);
+  const cam=new T.PerspectiveCamera(45,1,0.1,1000);
+  const ctl=new T.OrbitControls(cam,c);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*0.49;
+  scene.add(new T.HemisphereLight('#ffffff','#5a6a50',0.75));const sun=new T.DirectionalLight('#fff4dc',0.75);sun.position.set(-40,80,60);scene.add(sun);
+  const group=new T.Group();scene.add(group);
+  v3={T,ren,scene,cam,ctl,group,c};
+  const rs=()=>{const r=$('stage').getBoundingClientRect();ren.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(1,r.height);cam.updateProjectionMatrix();};
+  new ResizeObserver(rs).observe($('stage'));rs();
+  (function loop(){requestAnimationFrame(loop);if(!is3d)return;ctl.update();ren.render(scene,cam);})();
+  return v3;
+}
+const LV=0.5;
+function build3d(focus){
+  if(!v3)return;const {T,group,cam,ctl}=v3;
+  while(group.children.length){const o=group.children.pop();o.geometry&&o.geometry.dispose();}
+  const N=M.w*M.h, col=new T.Color(), m4=new T.Matrix4();
+  const gnd=(x,y)=>{const c=chr(tAt(x,y));return (c==='W'||c==='w')?-0.35:hAt(x,y)*LV;};
+  // ground columns
+  const box=new T.BoxGeometry(1,1,1);
+  const ground=new T.InstancedMesh(box,new T.MeshLambertMaterial(),N);
+  for(let y=0;y<M.h;y++)for(let x=0;x<M.w;x++){const i=y*M.w+x,c=chr(M.terrain[i]);const top=gnd(x,y);const hgt=top+2;
+    m4.makeScale(1,hgt,1);m4.setPosition(x+.5,top-hgt/2,y+.5);ground.setMatrixAt(i,m4);
+    const base=c==='L'||c==='E'||c==='O'||c==='F'?'#6fae4f':(TK[c]||[0,0,'#8f9a8a'])[2];col.set(base);if(c==='W'||c==='w')col.set(c==='W'?'#2a5f86':'#4f97bf');
+    col.offsetHSL(0,0,(hash(x,y,5)-.5)*0.04);ground.setColorAt(i,col);}
+  group.add(ground);
+  // water sheet
+  const wcount=[...M.terrain].filter(c=>c===87||c===119).length;
+  if(wcount){const wm=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshLambertMaterial({color:'#4aa3d8',transparent:true,opacity:.7}),wcount);let k=0;
+    for(let i=0;i<N;i++){if(M.terrain[i]!==87&&M.terrain[i]!==119)continue;m4.makeRotationX(-Math.PI/2);m4.setPosition(i%M.w+.5,-0.08,(i/M.w|0)+.5);wm.setMatrixAt(k++,m4);}group.add(wm);}
+  // tall things per tile
+  const lists={trunk:[],pine:[],broad:[],boulder:[],wall:[],low:[],fence:[],tall:[]};
+  for(let y=0;y<M.h;y++)for(let x=0;x<M.w;x++){const i=y*M.w+x,c=chr(M.terrain[i]),g=gnd(x,y);
+    if(c==='E'){const k=M.paint.treekind?M.paint.treekind[i]:255;const broad=k===1||(k===255&&((hash(x,y,53)*1e6|0)%5<2));lists.trunk.push([x,y,g]);(broad?lists.broad:lists.pine).push([x,y,g]);}
+    else if(c==='O')lists.boulder.push([x,y,g]);else if(c==='Q')lists.wall.push([x,y,g]);else if(c==='L')lists.low.push([x,y,g]);else if(c==='F')lists.fence.push([x,y,g]);else if(c==='T')lists.tall.push([x,y,g]);}
+  const inst=(geo,color,arr,fn)=>{if(!arr.length)return;const im=new T.InstancedMesh(geo,new T.MeshLambertMaterial({color}),arr.length);arr.forEach((a,k)=>{fn(m4,a);im.setMatrixAt(k,m4);});group.add(im);};
+  inst(new T.CylinderGeometry(.12,.16,1,6),'#6b4a2a',lists.trunk,(m,[x,y,g])=>{m.makeScale(1,1.4,1);m.setPosition(x+.5,g+.7,y+.5);});
+  inst(new T.ConeGeometry(.7,2.6,7),'#24603a',lists.pine,(m,[x,y,g])=>{m.identity();m.setPosition(x+.5,g+2.4,y+.5);});
+  inst(new T.IcosahedronGeometry(.95,0),'#4b9a3a',lists.broad,(m,[x,y,g])=>{m.identity();m.setPosition(x+.5,g+2.1,y+.5);});
+  inst(new T.DodecahedronGeometry(.55,0),'#8c877e',lists.boulder,(m,[x,y,g])=>{m.makeScale(1,.7,1);m.setPosition(x+.5,g+.35,y+.5);});
+  inst(box,'#7b7468',lists.wall,(m,[x,y,g])=>{m.makeScale(1,2.4,1);m.setPosition(x+.5,g+1.2,y+.5);});
+  inst(box,'#a59d8c',lists.low,(m,[x,y,g])=>{m.makeScale(.55,.75,.55);m.setPosition(x+.5,g+.37,y+.5);});
+  inst(box,'#7a5530',lists.fence,(m,[x,y,g])=>{m.makeScale(.15,.9,.15);m.setPosition(x+.5,g+.45,y+.5);});
+  inst(new T.ConeGeometry(.35,.8,5),'#3e7a2e',lists.tall,(m,[x,y,g])=>{m.identity();m.setPosition(x+.5,g+.4,y+.5);});
+  // props: boxes (buildings get roofs)
+  for(const p of M.props){if(p.comment||p.type==='SignText'||p.type==='Arrival'||p.type==='LegacySave')continue;
+    const w=p.x1-p.x0+1,d=p.y1-p.y0+1,g=gnd(p.x0,p.y0);
+    const hh=p.type==='Building'?3.2:p.type==='Model'?.6:/Manor|Watchtower/.test(p.type)?6:/Stable|Gatehouse|Ship/.test(p.type)?3.5:/Rapids|Stairs|bridge|Bridge/.test(p.type)?.25:1.2;
+    const many=p.type==='Model'&&+(p.vals.count||1)>1;
+    const mesh=new T.Mesh(new T.BoxGeometry(w*(many?1:.94),hh,d*(many?1:.94)),new T.MeshLambertMaterial({color:p.type==='Building'?'#e9dcc0':propColor(p),transparent:many,opacity:many?.25:1}));
+    mesh.position.set(p.x0+w/2,g+hh/2,p.y0+d/2);group.add(mesh);
+    if(p.type==='Building'){const roof=new T.Mesh(new T.ConeGeometry(Math.max(w,d)*.72,1.8,4),new T.MeshLambertMaterial({color:propColor(p)}));roof.rotation.y=Math.PI/4;roof.scale.set(w/Math.max(w,d),1,d/Math.max(w,d));roof.position.set(p.x0+w/2,g+hh+.9,p.y0+d/2);group.add(roof);}
+  }
+  // spawns: pins, enemies with wander rings
+  const pin=new T.CylinderGeometry(.22,.22,1,8);
+  for(const sp of M.spawns){if(sp.comment||!inB(sp.x,sp.y))continue;const g=gnd(sp.x,sp.y);
+    const m=new T.Mesh(pin,new T.MeshLambertMaterial({color:spawnColor(sp.type)}));m.position.set(sp.x+.5,g+.5,sp.y+.5);group.add(m);
+    if(isEnemy(sp.type)&&SHOW.wander){const r=sp.r!=null?sp.r:ENEMY[sp.type][0];if(r>0){const ring=new T.Mesh(new T.RingGeometry(r-.08,r+.08,48),new T.MeshBasicMaterial({color:'#ff5d4d',side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(sp.x+.5,g+.06,sp.y+.5);group.add(ring);}}}
+  if(focus){const c=hover&&inB(hover.tx,hover.ty)?[hover.tx,hover.ty]:[M.w/2,M.h/2];ctl.target.set(c[0],0,c[1]);cam.position.set(c[0],45,c[1]+45);}
+}
+async function set3d(on){
+  if(on){$('v3dB').disabled=true;try{await init3d();}catch(e){$('v3dB').disabled=false;toast('The 3D view could not load ('+e.message+')');return;}$('v3dB').disabled=false;}
+  is3d=on;$('zoom').style.display=on?'none':'';$('c3d').style.display=on?'block':'none';$('cv').style.visibility=on?'hidden':'visible';$('v3dB').classList.toggle('on',on);
+  $('hud').textContent=on?'3D preview: drag to orbit, right-drag to pan, scroll to zoom. Press T or 3D to go back and edit.':'';
+  if(on)build3d(true);else updateHud();
+}
+$('v3dB').onclick=()=>set3d(!is3d);
+
 // ============================================================ keyboard
 document.addEventListener('keydown',e=>{
   if(e.target.matches('input,textarea,select'))return;
@@ -822,6 +902,8 @@ document.addEventListener('keydown',e=>{
   if(tool==='dens'&&/^[0-9]$/.test(k)){brush.dval=+k;brush.dmode='set';saveBrush();renderToolBody();return;}
   if(tool==='dens'&&(k==='e'||k==='E')){brush.dmode='erase';saveBrush();renderToolBody();return;}
   if(tool==='height'&&/^[0-9]$/.test(k)){brush.hval=+k;brush.hmode='set';saveBrush();renderToolBody();return;}
+  if(k==='t'||k==='T'){set3d(!is3d);return;}
+  if(is3d)return;
   const T=TOOLS.find(t=>t.key.toLowerCase()===k.toLowerCase());if(T){setTool(T.k);return;}
 });
 document.addEventListener('keyup',e=>{if(e.key===' '){spaceDown=false;cv.style.cursor='';}});
@@ -930,6 +1012,7 @@ function changed(soft){
   const st=R[REG];st.dirty=true;
   $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
   if(!soft)renderInspector();renderWarnings();updateHud();draw();
+  if(is3d){clearTimeout(v3T);v3T=setTimeout(()=>build3d(false),300);}
   clearTimeout(saveT);$('save').textContent='Unsaved changes';saveT=setTimeout(()=>saveAll(false),1500);
 }
 async function saveAll(loud){
@@ -951,6 +1034,7 @@ function switchRegion(k){
   bakeAll();fit();renderRegions();renderInspector();renderWarnings();renderRefs();renderSnaps();updateHud();
   $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
   LS.set('cm-painter:region',k);
+  if(is3d)build3d(true);
 }
 function renderRegions(){$('regions').innerHTML=REGIONS.map(r=>`<button data-r="${r.k}" class="${REG===r.k?'on':''}">${esc(r.label)}</button>`).join('');$('regions').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>switchRegion(b.dataset.r));}
 $('notes').addEventListener('input',e=>{R[REG].notes=e.target.value;clearTimeout(saveT);$('save').textContent='Unsaved changes';saveT=setTimeout(()=>saveAll(false),1500);});
@@ -1090,6 +1174,7 @@ $('helpBody').innerHTML=`<p style="margin-top:0"><b>Tools:</b> ${TOOLS.map(t=>`<
 <p><b>Density:</b> paint how much of each thing grows, 0 (none) to 9 (lots). ✕ hands tiles back to the game's own rule. The dots you see are a preview of where things will land.</p>
 <p><b>Trees:</b> Place plants one per tile, Scatter sprinkles them like a forest edge. Broadleaf or pine is kept per tile.</p>
 <p><b>Enemies:</b> the red circle is how far each one wanders from where you put it. Drag the slider in Selected to change it for that one.</p>
+<p><b>3D:</b> press <span class="kbd">T</span> or the 3D button for a rough 3D look at the area (blocks, not the game's voxels). Undo and redo still work there.</p>
 <p><b>Saving:</b> everything saves itself to your account (and this browser). Versions keep named copies. Send to Claude hands Claude the map, your notes and your pictures.</p>`;
 
 // ============================================================ boot
