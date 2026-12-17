@@ -861,6 +861,24 @@ void UCMMenu::Draw(UCanvas* Canvas)
 	}
 
 	if (GI && GI->bShowFps) { DrawFps(); }
+#if !UE_BUILD_SHIPPING
+	// Options > Dev > Camera positioner: the numbers to send back, top centre.
+	if (GI && GI->bDevCamPositioner && Screen == ECMScreen::None)
+	{
+		if (const ACMHero* CamHero = PC ? Cast<ACMHero>(PC->GetPawn()) : nullptr)
+		{
+			const float S = Kit->Scale(), Px = Kit->FontPx(2.f);
+			const FString L1 = CamHero->DevCameraReadout();
+			const FString L2 = CamHero->IsDevCamHeld() ? TEXT("ADJUSTING: right stick / PgUp PgDn tilt   left stick / W S distance   A D FOV")
+				: TEXT("CAMERA POSITIONER: hold R1 or P to adjust   (zoom with R3 / V for the other levels)");
+			const float W1 = Kit->TextWidth(L1, Px), W2 = Kit->TextWidth(L2, Px);
+			const float BW = FMath::Max(W1, W2) + 40.f * S, BX = (Canvas->ClipX - BW) * 0.5f, BY = 70.f * S;
+			Kit->Rect(BX, BY, BW, 70.f * S, FLinearColor(0.f, 0.03f, 0.06f, 0.6f));
+			Kit->Text(L2, (Canvas->ClipX - W2) * 0.5f, BY + 10.f * S, Px, CamHero->IsDevCamHeld() ? FLinearColor(1.f, 0.85f, 0.4f) : UCMUIKit::TextDim);
+			Kit->Text(L1, (Canvas->ClipX - W1) * 0.5f, BY + 40.f * S, Px, FLinearColor::White);
+		}
+	}
+#endif
 
 	Activated = NAME_None;
 	Adjust = 0;
@@ -2775,6 +2793,9 @@ void UCMMenu::DrawOptions(float X, float Y, float W, float H)
 		{
 			Secs[SecDev].Add({ Id, [&, Id, Label, Do](float RY) { if (Button(Id, RX, RY, RW, RH, Label)) { Do(); } }, Hint });
 		};
+		Toggle(SecDev, TEXT("DevCamPos"), TEXT("Camera positioner"), GI->bDevCamPositioner, nullptr,
+			TEXT("Hold R1 (or P): right stick tilts, left stick moves in / out and changes FOV. The numbers show at the top."));
+		DevButton(TEXT("DevCamReset"), TEXT("Reset camera tweaks"), [DevHero]() { if (DevHero) { DevHero->DevResetCamera(); } }, TEXT("Back to the presets for all three zoom levels."));
 		DevButton(TEXT("DevFreeCam"), TEXT("Free camera"), [this, DevPC]()
 			{
 				Close();

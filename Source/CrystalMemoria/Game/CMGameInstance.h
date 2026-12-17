@@ -220,7 +220,7 @@ public:
 	int32 VoxelMaterialQuality = 2;
 	bool bVirtualShadows = true;
 	/** Options > Dev (development builds; not saved). */
-	bool bDevGod = false, bDevInfiniteMP = false, bDevInfiniteStamina = false, bDevNoClip = false;
+	bool bDevGod = false, bDevInfiniteMP = false, bDevInfiniteStamina = false, bDevNoClip = false, bDevCamPositioner = false;
 	/** First run (no hardware benchmark yet): benchmark the PC and pick the quality preset from it;
 	 * a result below High also turns ray tracing off. */
 	void AutoDetectGraphics();

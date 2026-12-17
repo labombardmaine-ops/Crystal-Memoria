@@ -2366,15 +2366,39 @@ void ACMHero::Tick(float DeltaSeconds)
 			{ -40.f, 1.0f, 35.f, 1.8f, 300.f },
 			{ -22.f, 0.55f, 55.f, 4.f, 150.f }, // close: still a little top-down, sky at the top
 		};
-		const FZoom& Z = Zooms[FMath::Clamp(ZoomLevel, 0, 2)];
-		if (LookPitchInput != 0.f) { PitchOffset = FMath::Clamp(PitchOffset + LookPitchInput * 50.f * DeltaSeconds, ZoomLevel == 2 ? -8.f : -13.f, ZoomLevel == 2 ? 5.f : 10.f); }
+		const int32 Zi = FMath::Clamp(ZoomLevel, 0, 2);
+		const FZoom& Z = Zooms[Zi];
+		// Options > Dev > Camera positioner: while R1 (or P) is held, the sticks push this zoom level
+		// past its preset: right stick Y (PageUp / PageDown) tilts, left stick Y (W / S) moves the
+		// camera in and out, left stick X (A / D) changes the field of view. The hero stands still.
+		float DevPitch = 0.f, DevDist = 1.f, DevFov = 0.f;
+#if !UE_BUILD_SHIPPING
+		{
+			const UCMGameInstance* CamGI = GetGameInstance<UCMGameInstance>();
+			const bool bPos = CamGI && CamGI->bDevCamPositioner;
+			const APlayerController* CamPC = Cast<APlayerController>(GetController());
+			const bool bWasHeld = bDevCamHeld;
+			bDevCamHeld = bPos && CamPC && (CamPC->IsInputKeyDown(EKeys::Gamepad_RightShoulder) || CamPC->IsInputKeyDown(EKeys::P));
+			if (bDevCamHeld)
+			{
+				const float PitchIn = LookPitchInput + (CamPC->IsInputKeyDown(EKeys::PageUp) ? 1.f : 0.f) - (CamPC->IsInputKeyDown(EKeys::PageDown) ? 1.f : 0.f);
+				DevCamPitch[Zi] = FMath::Clamp(DevCamPitch[Zi] + PitchIn * 30.f * DeltaSeconds, -89.f - Z.Pitch, -1.f - Z.Pitch);
+				DevCamDist[Zi] = FMath::Clamp(DevCamDist[Zi] * (1.f - InputUp * 0.6f * DeltaSeconds), 0.1f, 4.f);
+				DevCamFov[Zi] = FMath::Clamp(DevCamFov[Zi] + InputRight * 15.f * DeltaSeconds, 10.f - Z.FOV, 110.f - Z.FOV);
+			}
+			if (bWasHeld && !bDevCamHeld) { UE_LOG(LogCrystal, Log, TEXT("Camera positioner: %s"), *DevCameraReadout()); }
+			if (bPos) { DevPitch = DevCamPitch[Zi]; DevDist = DevCamDist[Zi]; DevFov = DevCamFov[Zi]; }
+		}
+#endif
+		if (LookPitchInput != 0.f && !bDevCamHeld) { PitchOffset = FMath::Clamp(PitchOffset + LookPitchInput * 50.f * DeltaSeconds, ZoomLevel == 2 ? -8.f : -13.f, ZoomLevel == 2 ? 5.f : 10.f); }
 		if (ZoomLevel == 2) { PitchOffset = FMath::Clamp(PitchOffset, -8.f, 5.f); }
-		CurPitch = FMath::FInterpTo(CurPitch, CinePitch != 0.f ? CinePitch : Z.Pitch + PitchOffset, DeltaSeconds, 3.f);
-		CurFOV = FMath::FInterpTo(CurFOV, Z.FOV, DeltaSeconds, 5.f);
+		CurPitch = FMath::FInterpTo(CurPitch, CinePitch != 0.f ? CinePitch : Z.Pitch + PitchOffset + DevPitch, DeltaSeconds, bDevCamHeld ? 12.f : 3.f);
+		CurFOV = FMath::FInterpTo(CurFOV, Z.FOV + DevFov, DeltaSeconds, 5.f);
 		CameraPitch = CurPitch;
 		Camera->SetFieldOfView(CurFOV);
 		if (ZoomArmLen < 0.f) { ZoomArmLen = CameraArm->TargetArmLength; }
-		ZoomArmLen = FMath::FInterpTo(ZoomArmLen, CameraDistance * Z.DistMul * CineDistMul, DeltaSeconds, 3.f);
+		ZoomArmLen = FMath::FInterpTo(ZoomArmLen, CameraDistance * Z.DistMul * DevDist * CineDistMul, DeltaSeconds, bDevCamHeld ? 12.f : 3.f);
+		DevZoomPreset = FVector(Z.Pitch, Z.DistMul, Z.FOV);
 		CameraArm->TargetArmLength = ZoomArmLen;
 		Camera->PostProcessSettings.DepthOfFieldFstop = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldFstop, Z.Fstop, DeltaSeconds, 5.f);
 		Camera->PostProcessSettings.DepthOfFieldSensorWidth = FMath::FInterpTo(Camera->PostProcessSettings.DepthOfFieldSensorWidth, Z.Sensor, DeltaSeconds, 5.f);
@@ -2483,7 +2507,7 @@ void ACMHero::Tick(float DeltaSeconds)
 			if (GetCharacterMovement()->IsMovingOnGround()) { FX->Dust(FeetLocation(), 1, 30.f, 6.f, 0.5f, -DodgeDir * 130.f); }
 		}
 	}
-	else if (!MoveDir.IsNearlyZero())
+	else if (!MoveDir.IsNearlyZero() && !bDevCamHeld) // the camera positioner uses the stick
 	{
 		const bool bBlocking = IsBlocking();
 		const float SpeedScale = bBlocking ? 0.4f : ((bAttackHeld && ChargeHeldTime > 0.2f) ? 0.55f : (SwingTime >= 0.f ? 0.35f : 1.f));
@@ -3039,6 +3063,22 @@ void ACMHero::CMWalk(float Right, float Up, float Seconds)
 		const FVector L = GetActorLocation();
 		UE_LOG(LogCrystal, Log, TEXT("CMWalk done: hero at tile %.1f %.1f, z %.0f"), L.X / 100.f, L.Y / 100.f, L.Z);
 	}), FMath::Max(0.05f, Seconds), false);
+}
+
+FString ACMHero::DevCameraReadout() const
+{
+	static const TCHAR* Names[3] = { TEXT("far"), TEXT("normal"), TEXT("close") };
+	const int32 Zi = FMath::Clamp(ZoomLevel, 0, 2);
+	const float Pitch = DevZoomPreset.X + DevCamPitch[Zi] + PitchOffset;
+	const float DistMul = DevZoomPreset.Y * DevCamDist[Zi];
+	const float Fov = DevZoomPreset.Z + DevCamFov[Zi];
+	return FString::Printf(TEXT("zoom %d (%s): pitch %.1f  distance %.0f cm (x%.2f)  FOV %.1f  yaw %.0f  |  preset pitch %.0f, x%.2f, FOV %.0f  |  stick tilt %.1f"),
+		Zi, Names[Zi], Pitch, CameraDistance * DistMul, DistMul, Fov, CameraYaw, DevZoomPreset.X, DevZoomPreset.Y, DevZoomPreset.Z, PitchOffset);
+}
+
+void ACMHero::DevResetCamera()
+{
+	for (int32 I = 0; I < 3; ++I) { DevCamPitch[I] = 0.f; DevCamDist[I] = 1.f; DevCamFov[I] = 0.f; }
 }
 
 void ACMHero::ApplyDevNoClip()

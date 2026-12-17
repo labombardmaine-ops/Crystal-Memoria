@@ -342,6 +342,16 @@ public:
 	UFUNCTION(Exec) void CMHour(float Hour);
 	/** Options > Dev > No-clip on or off (flying with no collision). */
 	void ApplyDevNoClip();
+	/** Options > Dev > Camera positioner: per zoom level tweaks past the presets, and a readout of the numbers. */
+	float DevCamPitch[3] = { 0.f, 0.f, 0.f };
+	float DevCamDist[3] = { 1.f, 1.f, 1.f };
+	float DevCamFov[3] = { 0.f, 0.f, 0.f };
+	bool bDevCamHeld = false;
+	/** The current zoom level's preset (pitch, distance multiplier, FOV). */
+	FVector DevZoomPreset = FVector::ZeroVector;
+	FString DevCameraReadout() const;
+	void DevResetCamera();
+	bool IsDevCamHeld() const { return bDevCamHeld; }
 
 	virtual ECMHitResult ReceiveHit(const FCMHit& Hit) override;
 	/** True while the shield is raised (block held, a shield worn, not swinging or dodging). */
