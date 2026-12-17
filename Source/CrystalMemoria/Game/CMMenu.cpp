@@ -1403,7 +1403,9 @@ void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float
 			// with "Resting" when it can't be called.
 			const bool bCan = Why.IsEmpty();
 			const float CW = 124.f * S, CH = 40.f * S;
-			const float CX = IX + IW - CW - 16.f * S, CY = IY + 80.f * S;
+			// Beside the pet's name, on its row (lower down it sat over the back pet's head).
+			const float NameW = Kit->TextWidth(Pup->PetName(), Kit->FontPx(4.6f));
+			const float CX = IX + IW - 16.f * S - NameW - 18.f * S - CW, CY = IY + 14.f * S + (Kit->FontPx(4.6f) * 8.f - CH) * 0.5f;
 			const FName CallId(TEXT("PupCall"));
 			Register(CallId, CX, CY, CW, CH);
 			const float F = FocusAnim(CallId);
@@ -1422,6 +1424,7 @@ void UCMMenu::DrawPupPage(float X, float IY, float IW, float IH, float PW, float
 				PupNoteTime = Now;
 			}
 			else if (IsFocused(CallId) && !bCan) { PupNote = Why; PupNoteTime = Now; }
+			else if (bCan && PupNote != TEXT("On the way!")) { PupNote.Reset(); } // rested: the old reason goes
 		}
 		// The note sits low in the middle, just above its status line (clear of the pets' heads).
 		if (!PupNote.IsEmpty() && Now - PupNoteTime < 2.5f)
