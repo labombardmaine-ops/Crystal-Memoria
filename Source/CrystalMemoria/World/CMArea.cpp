@@ -3200,6 +3200,14 @@ void ACMArea::PrimeStreaming(const FVector& FocusLoc)
 		*MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0, AllTris, Tris[SecSolid], Tris[SecDecor], Tris[SecSway], Tris[SecWater]);
 }
 
+bool ACMArea::IsGroundShownAt(const FVector& World) const
+{
+	if (!Stream.IsValid() || Stream->bAll) return true;
+	const FIntPoint T = WorldToTile(World);
+	const FStreamState::FSlot* S = Stream->Slots.Find(FIntPoint(FMath::FloorToInt((float)T.X / ChunkTiles), FMath::FloorToInt((float)T.Y / ChunkTiles)));
+	return S && S->Mesh != nullptr;
+}
+
 int32 ACMArea::TerrainTriangles(TArray<int32>* PerSection) const
 {
 	int32 N = 0;
@@ -4777,13 +4785,49 @@ void ACMArea::BuildSea()
 		Col.Add(C);
 		return I;
 	};
-	for (int32 GY = 0; GY < GH - 1; ++GY)
-		for (int32 GX = 0; GX < GW - 1; ++GX)
+	// v0.8.0: out at sea, six tiles or more from any shore, the swell is long and low (about seven
+	// tiles from crest to crest), so one quad per tile shows it as well as nine. Those tiles take a
+	// single polygon whose edges keep the in-between vertices wherever a finer tile meets them, so
+	// the sheet has no cracks. This roughly halves Tidewell's sea.
+	constexpr float CoarseFrom = 6.f;
+	TArray<uint8> Kind; Kind.Init(0, DW * DH); // 0 left out, 1 fine, 2 coarse
+	for (int32 Y = 0; Y < DH; ++Y)
+		for (int32 X = 0; X < DW; ++X)
 		{
-			const int32 MX = TX0 + GX / Sub, MY = TY0 + GY / Sub;
+			const int32 MX = TX0 + X, MY = TY0 + Y;
 			if (!Included(MX, MY)) continue;
-			const int32 A = Vert(GX, GY), B = Vert(GX + 1, GY), C = Vert(GX + 1, GY + 1), D = Vert(GX, GY + 1);
-			Tri.Append({ A, C, B, A, D, C });
+			const bool bFar = DistAt(MX, MY) >= CoarseFrom && DistAt(MX + 1, MY) >= CoarseFrom && DistAt(MX, MY + 1) >= CoarseFrom && DistAt(MX + 1, MY + 1) >= CoarseFrom
+				&& X > 2 && Y > 2 && X < DW - 3 && Y < DH - 3; // the faded rim stays fine
+			Kind[Y * DW + X] = bFar ? 2 : 1;
+		}
+	auto KindAt = [&](int32 X, int32 Y) -> uint8 { return (X >= 0 && Y >= 0 && X < DW && Y < DH) ? Kind[Y * DW + X] : 0; };
+	TArray<int32> Ring;
+	for (int32 Y = 0; Y < DH; ++Y)
+		for (int32 X = 0; X < DW; ++X)
+		{
+			const uint8 K = Kind[Y * DW + X];
+			if (K == 0) continue;
+			const int32 GX0 = X * Sub, GY0 = Y * Sub;
+			if (K == 1)
+			{
+				for (int32 SY = 0; SY < Sub; ++SY)
+					for (int32 SX = 0; SX < Sub; ++SX)
+					{
+						const int32 GX = GX0 + SX, GY = GY0 + SY;
+						const int32 A = Vert(GX, GY), B = Vert(GX + 1, GY), C = Vert(GX + 1, GY + 1), D = Vert(GX, GY + 1);
+						Tri.Append({ A, C, B, A, D, C });
+					}
+				continue;
+			}
+			// Coarse: walk the tile's edge (as A, B, C, D go), adding the in-between vertices on a side
+			// shared with a fine tile, then fan from the first corner (same winding as the quads).
+			Ring.Reset();
+			const bool bFine[4] = { KindAt(X, Y - 1) == 1, KindAt(X + 1, Y) == 1, KindAt(X, Y + 1) == 1, KindAt(X - 1, Y) == 1 };
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[0]) Ring.Add(Vert(GX0 + I, GY0)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[1]) Ring.Add(Vert(GX0 + Sub, GY0 + I)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[2]) Ring.Add(Vert(GX0 + Sub - I, GY0 + Sub)); }
+			for (int32 I = 0; I < Sub; ++I) { if (I == 0 || bFine[3]) Ring.Add(Vert(GX0, GY0 + Sub - I)); }
+			for (int32 I = 1; I + 1 < Ring.Num(); ++I) { Tri.Append({ Ring[0], Ring[I + 1], Ring[I] }); }
 		}
 	FActorSpawnParameters P; P.Owner = this;
 	ACMSea* Sea = World->SpawnActor<ACMSea>(ACMSea::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, P);

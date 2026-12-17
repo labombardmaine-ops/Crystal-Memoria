@@ -993,11 +993,24 @@ void ACMTreeSway::DropLeaves(const FTree& T, int32 Count, const FVector2D& Push)
 	}
 }
 
+void ACMTreeSway::UpdateShown()
+{
+	// Every tree is its own mesh (so it can sway), one draw call and one shadow caster each; the
+	// two regions have well over a thousand. Only those over built ground can be seen.
+	const ACMArea* Area = Cast<ACMArea>(GetOwner());
+	for (FTree& T : Trees)
+	{
+		const bool bShow = !Area || Area->IsGroundShownAt(T.Loc);
+		if (T.Mesh && T.Mesh->IsVisible() != bShow) { T.Mesh->SetVisibility(bShow); }
+	}
+}
+
 void ACMTreeSway::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	if ((ShownCheck -= Dt) <= 0.f) { UpdateShown(); ShownCheck = 0.25f; }
 	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (!Hero) return;
 	const FVector HL = Hero->GetActorLocation();
@@ -1011,7 +1024,7 @@ void ACMTreeSway::Tick(float DeltaSeconds)
 	const float Gust = 0.7f + 0.3f * FMath::Sin(Time * 0.23f) + 0.15f * FMath::Sin(Time * 0.61f + 1.f);
 	for (FTree& T : Trees)
 	{
-		if (FVector::DistSquared2D(T.Loc, HL) > FMath::Square(3000.f)) continue;
+		if (FVector::DistSquared2D(T.Loc, HL) > FMath::Square(3000.f) || !T.Mesh->IsVisible()) continue;
 		// Brushing: a character passing within reach of the canopy shoves it away and sets it shivering.
 		for (const ACharacter* C : Movers)
 		{
