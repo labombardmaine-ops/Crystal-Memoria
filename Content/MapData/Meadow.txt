@@ -247,7 +247,7 @@ Model 11 43 11 43 name=rock1 yaw=20
 Model 15 44 15 44 name=rock_bundle1 yaw=-30
 Model 19 43 19 43 name=bush1 yaw=10
 Model 22 44 22 44 name=flowers1
-Model 13 45 13 45 name=sword_emerald yaw=35 collision=none
+Model 13 45 13 45 name=sword_ruby yaw=35 collision=none
 Model 25 43 25 43 name=single_grass_blade1 yaw=60
 Model 8 42 31 46 name=rock1 count=3 yaw=random scale=0.8-1.2 seed=5
 Model 8 42 31 46 name=rock_bundle1 count=2 yaw=random scale=0.9-1.1 seed=6

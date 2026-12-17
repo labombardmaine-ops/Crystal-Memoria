@@ -14,7 +14,7 @@ Polish for 0.8.0 (Matt's list).
   so plants sway with their baked "Sway" clip. Rocks block with a box, structures with their voxels.
   First batch, as a test garden by Brackenfold Meadow's west entry: two rocks, bushes, daisy tufts,
   short and tall grass blades, cattails and lily pads on the river bank, and the four-post wooden bridge as a
-  jetty into the river. A rebuilt, fuller bush1 and a gold-hilted sword lying in the grass came next
+  jetty into the river. A rebuilt, fuller bush1 and a gold-hilted, ruby-set sword lying in the grass came next
   (`Tools/props/bake_props.js` turns the Extractor's files into game files).
 - **Map zoom:** the Map tab has four levels, the area around you, your region, half the world and
   the whole world (W / S, the mouse wheel, + / -, or LT / RT). It eases between them and follows you.

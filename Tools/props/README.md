@@ -21,4 +21,4 @@ Every key is listed above `ACMArea::SpawnModelProps` in CMArea.cpp.
 | lilypad_small | plant | 12.5 cm | 0.75 m across | none | Sway 2.8 s (bob) |
 | lilypad_large | plant | 3 cm | 1.1 m across | none | Sway 2.5 s (bob) |
 | bridge_wooden_4_post | structure | 3 cm | 4 × 2 × 2.25 m | voxels | none |
-| sword_emerald | prop | 1 cm | 1.23 × 0.35 × 0.08 m, lying flat | none | none |
+| sword_ruby | prop | 1 cm | 1.23 × 0.35 × 0.08 m, lying flat | none | none |
