@@ -3194,18 +3194,22 @@ void ACMArea::PrimeStreaming(const FVector& FocusLoc)
 		while (S.Step != FStreamState::Done && S.Step != FStreamState::Cooking) { StepChunk(C, true); }
 		if (S.Step == FStreamState::Cooking) { S.bReady = true; S.Step = FStreamState::Done; S.Build.Reset(); }
 	}
-	UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' built %d chunks at once around chunk %d,%d in %.2fs (%d terrain triangles)"), *MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0, TerrainTriangles());
+	TArray<int32> Tris;
+	const int32 AllTris = TerrainTriangles(&Tris);
+	UE_LOG(LogCrystal, Log, TEXT("Stream: '%s' built %d chunks at once around chunk %d,%d in %.2fs (%d terrain triangles: ground %d, decor %d, plants %d, water %d)"),
+		*MapName, Need.Num(), FC.X, FC.Y, FPlatformTime::Seconds() - T0, AllTris, Tris[SecSolid], Tris[SecDecor], Tris[SecSway], Tris[SecWater]);
 }
 
-int32 ACMArea::TerrainTriangles() const
+int32 ACMArea::TerrainTriangles(TArray<int32>* PerSection) const
 {
 	int32 N = 0;
+	if (PerSection) { PerSection->Init(0, 5); }
 	for (const UProceduralMeshComponent* M : ChunkMeshes)
 	{
 		if (!M) continue;
 		for (int32 I = 0; I < M->GetNumSections(); ++I)
 		{
-			if (const FProcMeshSection* Sec = const_cast<UProceduralMeshComponent*>(M)->GetProcMeshSection(I)) { N += Sec->ProcIndexBuffer.Num() / 3; }
+			if (const FProcMeshSection* Sec = const_cast<UProceduralMeshComponent*>(M)->GetProcMeshSection(I)) { N += Sec->ProcIndexBuffer.Num() / 3; if (PerSection && PerSection->IsValidIndex(I)) { (*PerSection)[I] += Sec->ProcIndexBuffer.Num() / 3; } }
 		}
 	}
 	return N;
