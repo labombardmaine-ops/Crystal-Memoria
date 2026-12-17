@@ -8,7 +8,7 @@ namespace
 {
 	TMap<FString, TMap<FString, float>> GRows;
 	FDateTime GStamp = FDateTime::MinValue();
-	bool GLoaded = false;
+	bool GBalanceLoaded = false;
 
 	// Splits one CSV line (quotes allowed around a cell; "" is a quote inside one).
 	TArray<FString> SplitCsv(const FString& Line)
@@ -28,7 +28,7 @@ namespace
 
 	void Load()
 	{
-		GRows.Reset(); GLoaded = true;
+		GRows.Reset(); GBalanceLoaded = true;
 		const FString P = FCMBalance::Path();
 		GStamp = IFileManager::Get().GetTimeStamp(*P);
 		FString Text;
@@ -56,14 +56,14 @@ FString FCMBalance::Path() { return FPaths::ProjectContentDir() / TEXT("Data") /
 
 void FCMBalance::RefreshIfChanged()
 {
-	if (!GLoaded) { Load(); return; }
+	if (!GBalanceLoaded) { Load(); return; }
 	const FDateTime T = IFileManager::Get().GetTimeStamp(*Path());
 	if (T != GStamp) Load();
 }
 
 float FCMBalance::Get(const FString& Enemy, const TCHAR* Column, float Default)
 {
-	if (!GLoaded) Load();
+	if (!GBalanceLoaded) Load();
 	if (const TMap<FString, float>* Row = GRows.Find(Enemy)) { if (const float* V = Row->Find(Column)) return *V; }
 	return Default;
 }
