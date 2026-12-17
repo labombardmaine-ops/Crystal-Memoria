@@ -11,6 +11,11 @@ namespace CMVoxelMesher
 
 	void Build(const FCMVoxelGrid& G, float VS, const FVector& Origin, FCMMeshData& Out, bool bEdgesAtBounds)
 	{
+		Build(G, VS, Origin, Out, bEdgesAtBounds, nullptr);
+	}
+
+	void Build(const FCMVoxelGrid& G, float VS, const FVector& Origin, FCMMeshData& Out, bool bEdgesAtBounds, const FHiddenBounds* Hidden)
+	{
 		const TArray<FLinearColor>& Pal = CMPal::LinearColors();
 		const int32 Dims[3] = { G.SX, G.SY, G.SZ };
 		// Hand-built geometry may already sit in Out without the voxel-look channels: line them up first.
@@ -54,6 +59,17 @@ namespace CMVoxelMesher
 							int32 Q[3] = { P[0], P[1], P[2] }; Q[D] += Step;
 							const uint8 B = G.Get(Q[0], Q[1], Q[2]);
 							if (A == 0 || B != 0) { Mask[N] = 0; continue; }
+							// Terrain: a face onto the neighbour chunk's solid ground, or the underside.
+							if (Hidden && !G.InBounds(Q[0], Q[1], Q[2]))
+							{
+								if (D == 2) { if (Side == 0 && Hidden->bBottom) { Mask[N] = 0; continue; } }
+								else
+								{
+									const TArray<int16>& Floor = Hidden->Side[D * 2 + Side];
+									const int32 Along = D == 0 ? P[1] : P[0];
+									if (Floor.IsValidIndex(Along) && P[2] < Floor[Along]) { Mask[N] = 0; continue; }
+								}
+							}
 							int32 Edges = 0;
 							int32 Nb[3] = { P[0], P[1], P[2] };
 							Nb[U] = I - 1; if (Open(Nb)) { Edges |= 1; }

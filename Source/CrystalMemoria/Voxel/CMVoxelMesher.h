@@ -21,6 +21,20 @@ namespace CMVoxelMesher
 	 */
 	CRYSTALMEMORIA_API void Build(const FCMVoxelGrid& Grid, float VoxelSize, const FVector& Origin, FCMMeshData& Out, bool bEdgesAtBounds);
 
+	/**
+	 * Faces at the grid's border that nobody can see, for terrain chunks: the side walls at the
+	 * seams between chunks (the neighbour chunk's ground fills the other side) and the underside of
+	 * the chunk. Side[i] (0: -X, 1: +X, 2: -Y, 3: +Y) gives, for each cell along that border (Y for
+	 * the X sides, X for the Y sides), how many voxels up from Z 0 the ground just outside is
+	 * certainly solid: a face there below that height is left out. An empty array culls nothing.
+	 */
+	struct FHiddenBounds
+	{
+		bool bBottom = false;
+		TArray<int16> Side[4];
+	};
+	CRYSTALMEMORIA_API void Build(const FCMVoxelGrid& Grid, float VoxelSize, const FVector& Origin, FCMMeshData& Out, bool bEdgesAtBounds, const FHiddenBounds* Hidden);
+
 	/** Uploads mesh data into a section, with the voxel-look channels (UV1..UV3). */
 	CRYSTALMEMORIA_API void CreateSection(UProceduralMeshComponent* Comp, int32 Section, const FCMMeshData& Data, bool bCollision);
 
