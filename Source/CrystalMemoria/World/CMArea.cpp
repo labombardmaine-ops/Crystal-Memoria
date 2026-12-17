@@ -4491,12 +4491,27 @@ void ACMArea::BuildUnderlay()
 		{
 			const TCHAR T = Map.TerrainAt(TX, TY);
 			if (T == 'W' || T == 'w' || T == 'K' || T == 'B') continue; // water shows its own bed
-			// The lowest ground in the tile (ramps and berms slope), one voxel under it.
-			int32 Lo = MAX_int32;
-			for (const FIntPoint L : { FIntPoint(0, 0), FIntPoint(Last, 0), FIntPoint(0, Last), FIntPoint(Last, Last), FIntPoint(Last / 2, Last / 2) })
+			if (T == 'R')
 			{
-				Lo = FMath::Min(Lo, GroundTop(Map, TX, TY, L.X, L.Y));
+				// Waterfalls hollow their cliffs and the ponds above them sink into the rock top,
+				// below anything sampled here: no skin there.
+				FFallPlan F;
+				bool bFall = IsWaterfallSource(Map, TX, TY) || FallPlanAt(Map, TX, TY, F);
+				for (int32 D = -1; D <= 1 && !bFall; ++D) { bFall = FallPlanAt(Map, TX + D, TY + 1, F); }
+				if (bFall) continue;
 			}
+			// The lowest ground in the tile, one voxel under it. Sampled along all four borders (cliff
+			// faces slope down there: their real top is CliffSlopeTop, under GroundTop) and on a grid
+			// inside (ramps, banks and the uneven cliff tops). Corners and the middle alone missed the
+			// sloped cliff faces, and the skin stuck out over them as flat grey slabs.
+			int32 Lo = MAX_int32;
+			auto Sample = [&](int32 LX, int32 LY)
+			{
+				const int32 Full = GroundTop(Map, TX, TY, LX, LY);
+				Lo = FMath::Min(Lo, T == 'R' ? CliffSlopeTop(Map, TX, TY, LX, LY, Full) : Full);
+			};
+			for (int32 K = 0; K <= Last; ++K) { Sample(K, 0); Sample(K, Last); Sample(0, K); Sample(Last, K); }
+			for (int32 LY = 2; LY < Last; LY += 3) { for (int32 LX = 2; LX < Last; LX += 3) { Sample(LX, LY); } }
 			const float Z = (Lo - BaseZ - 1) * VoxelSize - 0.5f;
 			const uint8 C = (T == 'G' || T == 'g' || T == 'E' || T == 'O' || T == 'T') ? CMPal::GrassDark1
 				: (T == 'S') ? CMPal::Sand1 : (T == 'R' || T == 'M' || T == 'Q' || T == 'H') ? CMPal::Stone1 : CMPal::Dirt1;
