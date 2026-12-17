@@ -82,21 +82,20 @@ struct CRYSTALMEMORIA_API FCMTileMap
 	}
 
 	/**
-	 * v0.7.1: rock margins (except the south one, on the camera's side) rise into tall mountains
-	 * past the map edge, so even the closest camera never sees over them.
+	 * Height of a margin tile past the map edge. v0.7.1 raised rock margins into mountains up to 60
+	 * levels (30 m) high; v0.8.0 (Matt) takes them out, since the rest of the world will be built
+	 * out there. A rock margin (except the south one, on the camera's side) now stands only a low
+	 * ledge, 3 levels (1.5 m) above the map tile next to it, so the hero still can't walk off the
+	 * map; everything else keeps the height the map file gives it.
 	 */
 	int32 MarginMountain(int32 X, int32 Y) const
 	{
 		const int32 Side = MarginSide(X, Y);
 		const int32 Base = MarginHeight[Side];
-		if (MarginTerrain[Side] != TEXT('R') || Side == 2) return Base;
-		const int32 D = FMath::Max(FMath::Max(-X, X - Width + 1), FMath::Max(-Y, Y - Height + 1)); // tiles outside
-		if (Y >= Height) return Base; // the south-east / south-west corners stay low too
-		// Ridges along the edge: a smooth bumpy profile, so the skyline isn't a flat wall.
-		const float U = (Side == 0 ? X : Y) * 0.21f;
-		const float Ridge = 0.5f + 0.3f * FMath::Sin(U) + 0.2f * FMath::Sin(U * 2.3f + 1.7f);
-		const int32 Rise = FMath::Min(D, 9) * 4 + FMath::RoundToInt(Ridge * FMath::Min(D, 9) * 2.f);
-		return FMath::Min(Base + Rise, 60);
+		if (MarginTerrain[Side] != TEXT('R') || Side == 2 || Y >= Height) return Base;
+		const int32 EX = FMath::Clamp(X, 0, Width - 1), EY = FMath::Clamp(Y, 0, Height - 1); // the nearest map tile
+		const int32 Edge = Heights.IsValidIndex(EY * Width + EX) ? Heights[EY * Width + EX] : 0;
+		return FMath::Max(Base, Edge + 3);
 	}
 
 	/** Which side's margin an out-of-bounds tile belongs to (north/south win at corners). */

@@ -26,6 +26,10 @@ Polish for 0.8.0 (Matt's list).
   `cm_setup.py`).
 
 ### Changed
+- **The giant edge mountains are gone** (Matt). The rock past the north, east and west edges of
+  Tidewell and the Meadow no longer climbs into walls up to 30 m high: it is now a low ledge, 1.5 m
+  above the ground next to it, which still keeps the hero on the map. The rest of the world will be
+  built out there. Far less terrain to build and draw at the map edges, too.
 - **The East Gate and the way to Brackenfold Meadow:** no more tunnel. The East Gate is a guarded
   stone gate with a tower each side, walls along the road and two guards; the road then crosses a
   small grassy hill between thick tree lines, with lower rock behind them.
