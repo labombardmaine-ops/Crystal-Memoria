@@ -37,7 +37,7 @@ Polish for 0.8.0 (Matt's list).
 
 ### Changed
 - **Equipment tab slots (Matt):** the three worn-gear cards at the top are gone; in their place a
-  strip of four bag-size slots, each labelled: Memoria (a gold glass box turned like a diamond),
+  strip of four bag-size slots, each labelled: Memoria (a glass box turned like a diamond, with a double-thick gold outline),
   Charm, Ring and Ring. They stay empty until accessories exist. Each sword, armor and shield box
   shows its bonus (+2) in the bottom-right corner (the gold E for worn gear is gone, and a box's
   button badge is drawn at the menu's normal button-prompt size), and the description panel shows the full bonus

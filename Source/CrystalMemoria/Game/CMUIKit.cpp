@@ -466,18 +466,16 @@ void UCMUIKit::GlassDiamond(float CX, float CY, float R, float Alpha, float High
 	if (!Canvas) return;
 	const float A = FMath::Clamp(Alpha, 0.f, 1.f);
 	const float Hl = FMath::Clamp(Highlight, 0.f, 1.f);
-	// The same recipe as Glass (glow, frosted fill light at the top, sheen, thin bright edge), in a
-	// cool cyan or, for gold, warm amber glass.
+	// The same recipe as Glass (glow, frosted fill light at the top, sheen, thin bright edge). With
+	// bGold (the Memoria slot) the fill stays the usual glass and the edge and glow are gold, twice
+	// as thick.
+	const float Thick = bGold ? 2.f : 1.f;
 	const FLinearColor GlowBase = bGold ? FLinearColor(1.f, 0.8f, 0.35f, 1.f) : Accent;
-	FLinearColor Glow = GlowBase; Glow.A = (0.14f + 0.26f * Hl) * A;
-	DiamondOutline(CX, CY, R + 7.f * S, Glow * FLinearColor(1, 1, 1, 0.45f), 3.f * S);
-	DiamondOutline(CX, CY, R + 3.5f * S, Glow, 2.5f * S);
-	const FLinearColor Top = bGold
-		? FMath::Lerp(FLinearColor(0.95f, 0.78f, 0.36f, 0.55f), FLinearColor(1.f, 0.9f, 0.55f, 0.68f), Hl)
-		: FMath::Lerp(FLinearColor(0.34f, 0.5f, 0.62f, 0.46f), FLinearColor(0.5f, 0.72f, 0.82f, 0.58f), Hl);
-	const FLinearColor Bottom = bGold
-		? FMath::Lerp(FLinearColor(0.3f, 0.18f, 0.03f, 0.7f), FLinearColor(0.42f, 0.27f, 0.06f, 0.75f), Hl)
-		: FMath::Lerp(FLinearColor(0.06f, 0.12f, 0.2f, 0.62f), FLinearColor(0.12f, 0.24f, 0.34f, 0.68f), Hl);
+	FLinearColor Glow = GlowBase; Glow.A = (0.1f + 0.22f * Hl) * A * (bGold ? 1.4f : 1.f);
+	DiamondOutline(CX, CY, R + (5.f + 3.f * (Thick - 1.f)) * S, Glow * FLinearColor(1, 1, 1, 0.45f), 3.f * Thick * S);
+	DiamondOutline(CX, CY, R + 2.5f * Thick * S, Glow, 2.5f * Thick * S);
+	const FLinearColor Top = FMath::Lerp(FLinearColor(0.34f, 0.5f, 0.62f, 0.46f), FLinearColor(0.5f, 0.72f, 0.82f, 0.58f), Hl);
+	const FLinearColor Bottom = FMath::Lerp(FLinearColor(0.06f, 0.12f, 0.2f, 0.62f), FLinearColor(0.12f, 0.24f, 0.34f, 0.68f), Hl);
 	const FLinearColor Mid = FMath::Lerp(Top, Bottom, 0.5f);
 	auto Tri = [](const FVector2D& P0, const FVector2D& P1, const FVector2D& P2, const FLinearColor& C0, const FLinearColor& C1, const FLinearColor& C2)
 	{
@@ -502,7 +500,7 @@ void UCMUIKit::GlassDiamond(float CX, float CY, float R, float Alpha, float High
 		? FMath::Lerp(FLinearColor(1.f, 0.86f, 0.48f, 0.85f), FLinearColor(1.f, 0.95f, 0.75f, 1.f), Hl)
 		: FMath::Lerp(FLinearColor(0.62f, 0.9f, 0.98f, 0.75f), FLinearColor(0.85f, 1.f, 1.f, 1.f), Hl);
 	Edge.A *= A;
-	DiamondOutline(CX, CY, R, Edge, FMath::Max(1.f, 1.6f * S));
+	DiamondOutline(CX, CY, R, Edge, FMath::Max(1.f, 1.6f * S) * Thick);
 }
 
 void UCMUIKit::Glass(float X, float Y, float W, float H, float Alpha, float Highlight, float Radius)

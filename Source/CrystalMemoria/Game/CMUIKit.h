@@ -49,7 +49,8 @@ public:
 	void Glass(float X, float Y, float W, float H, float Alpha = 1.f, float Highlight = 0.f, float Radius = -1.f);
 	/**
 	 * A glass box turned 45 degrees (a diamond) around CX, CY; R is half its diagonal, so a box of
-	 * side A has R = A / sqrt(2). bGold tints the glass gold (the Memoria slot).
+	 * side A has R = A / sqrt(2). bGold gives it a gold edge and glow
+	 * twice as thick, over the usual glass (the Memoria slot).
 	 */
 	void GlassDiamond(float CX, float CY, float R, float Alpha = 1.f, float Highlight = 0.f, bool bGold = false);
 	/** A diamond's outline, Thickness wide, inside the diamond of half-diagonal R. */

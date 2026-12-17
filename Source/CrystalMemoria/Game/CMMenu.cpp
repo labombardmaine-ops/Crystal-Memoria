@@ -1496,7 +1496,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float PW = 470.f * S;
 	DrawCharCard(X, Y, PW, H, Hero);
 
-	// --- v0.8.0 (Matt): accessory slots in a strip: Memoria (a gold glass diamond), Charm, Ring,
+	// --- v0.8.0 (Matt): accessory slots in a strip: Memoria (a glass diamond with a double-thick gold edge), Charm, Ring,
 	// Ring. The worn sword, armor and shield show in the bag below (the gold E), so the old three
 	// worn-gear cards are gone. The boxes are the bag's size; there are no accessories to put in
 	// them yet, so they stay empty. ---
