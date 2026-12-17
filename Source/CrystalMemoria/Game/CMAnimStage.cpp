@@ -358,7 +358,7 @@ void ACMAnimStage::Tick(float DeltaSeconds)
 	{
 		if (bTreadmill && C && C->MoveSpeed > 0.f && Puppy.IsValid() && !Puppy->bStagePaused)
 		{
-			Scroll = FMath::Fmod(Scroll + C->MoveSpeed * ACMPuppy::BodyScale * Puppy->StageRate * DeltaSeconds, 100.f);
+			Scroll = FMath::Fmod(Scroll + C->MoveSpeed * Puppy->BodyScale * Puppy->StageRate * DeltaSeconds, 100.f);
 		}
 	}
 	else if (bTreadmill && C && C->MoveSpeed > 0.f && !H->bAnimPreviewPaused && !H->IsAnimPreviewBusy())

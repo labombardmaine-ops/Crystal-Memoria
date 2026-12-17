@@ -184,7 +184,7 @@ void UCMMenu::DrawPupWheel()
 		TArray<FVector2D> Hub;
 		for (int32 K = 0; K < 32; ++K) { const float A = K * 2.f * PI / 32.f; Hub.Add(C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * (R0 - 10.f * S)); }
 		Kit->Poly(Hub, Fade(FLinearColor(0.06f, 0.12f, 0.2f, 0.8f)));
-		Kit->TextCentered(TEXT("Puppy"), C.X, C.Y - 26.f * S, Px3, Fade(UCMUIKit::TextColor));
+		Kit->TextCentered(Pup ? FString(Pup->PetName()) : FString(TEXT("Puppy")), C.X, C.Y - 26.f * S, Px3, Fade(UCMUIKit::TextColor));
 		const FString Note = (Now - WheelNoteTime < 1.6f && !WheelNote.IsEmpty()) ? WheelNote : FocusNote;
 		if (!Note.IsEmpty()) { Kit->TextCentered(Note, C.X, C.Y + 10.f * S, Px2, Fade(Note == TEXT("Now") ? UCMUIKit::Accent : UCMUIKit::GoldText)); }
 		const FString Counts = FString::Printf(TEXT("Bones %d  Food %d"), Hero->Bones, Hero->PuppyFood);

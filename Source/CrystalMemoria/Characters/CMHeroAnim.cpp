@@ -1312,7 +1312,8 @@ void ACMHero::TickBallThrow(float DeltaSeconds)
 bool ACMHero::PetWithClip(ACMPuppy* Pup)
 {
 	const FClip* C = bClipsEnabled ? FLibrary::Get().Find(TEXT("Hero"), TEXT("PetaDog")) : nullptr;
-	if (!Pup || !C) return false;
+	// v0.8.0 (Matt): PetaDog picks the pet up; a big dog (Felix) gets the quick pet instead.
+	if (!Pup || !C || !Pup->CanBeHeld()) return false;
 	// Kneel facing it, with it at the clip's reach (the hand ends about 45 cm in front of his feet).
 	const FVector To = (Pup->GetActorLocation() - FeetLocation()) * FVector(1, 1, 0);
 	const FVector Dir = To.IsNearlyZero() ? GetFacing().GetSafeNormal2D() : To.GetSafeNormal();
