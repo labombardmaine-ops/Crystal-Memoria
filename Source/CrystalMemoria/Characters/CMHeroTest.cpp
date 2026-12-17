@@ -1,4 +1,4 @@
-// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
+﻿// Scripted checks for v0.7.1 (dev builds): drive the real menus, dialogue and movement and log
 // PASS/FAIL lines tagged "T071".
 #include "Camera/CameraActor.h"
 #include "Characters/CMSkelBody.h"
@@ -16,6 +16,8 @@
 #include "Game/CMItems.h"
 #include "Combat/CMProjectile.h"
 #include "Game/CMGameMode.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Engine/Engine.h"
 #include "Game/CMGameInstance.h"
 #include "Game/CMPlayerController.h"
 #include "World/CMArea.h"
@@ -1962,6 +1964,35 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([this, T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetHudShown() > 0.9f, FString::Printf(TEXT("HUD Dynamic: back when the arrows change (%.2f)"), Hd ? Hd->GetHudShown() : -1.f)); Shot15(TEXT("hud_dynamic_back")); Arrows += 1; return true; });
 		T->Steps.Add(Wait(0.5f));
+		// HUD touch-ups: a gold pickup spins and hops the HUD coin and floats a green "+N" up from the
+		// count; quick pickups merge into one total, and it all settles and fades.
+		T->Steps.Add([GI](float) { GI->HudMode = 0; return true; });
+		T->Steps.Add(Wait(0.4f));
+		T->Steps.Add([this](float) { Gold += 3; return true; });
+		T->Steps.Add(Wait(0.12f));
+		T->Steps.Add([this, T, HudOf](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 3 && Hd->IsCoinHopping(), FString::Printf(TEXT("coin pickup: the coin hops and \"+3\" shows (+%d, hop %d)"), Hd ? Hd->GetCoinPopAmount() : -1, Hd && Hd->IsCoinHopping() ? 1 : 0)); Gold += 2; return true; });
+		T->Steps.Add(Wait(0.15f));
+		T->Steps.Add([this, T, HudOf, Shot15](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 5, FString::Printf(TEXT("coin pickup: a quick second pickup merges into one total (+%d, want +5)"), Hd ? Hd->GetCoinPopAmount() : -1)); Shot15(TEXT("hud_coin_pop")); Gold -= 4; return true; });
+		T->Steps.Add(Wait(1.6f));
+		T->Steps.Add([this, T, HudOf](float) { const ACMHUD* Hd = HudOf(); T->Check(Hd && Hd->GetCoinPopAmount() == 0 && !Hd->IsCoinHopping(), FString::Printf(TEXT("coin pickup: it settles and fades, and spending shows nothing (+%d, hop %d)"), Hd ? Hd->GetCoinPopAmount() : -1, Hd && Hd->IsCoinHopping() ? 1 : 0)); Gold -= 1; return true; });
+		T->Steps.Add(Wait(0.3f));
+		// HUD glass redesign: Options > Game > Minimap (Small / Large / Off), saved with the settings.
+		TSharedRef<int32> MapWas = MakeShared<int32>(GI->MinimapSize);
+		T->Steps.Add([GI, Shot15](float) { GI->MinimapSize = 1; Shot15(TEXT("hud_glass_large")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([GI](float) { GI->MinimapSize = 0; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Shot15](float) { Shot15(TEXT("hud_minimap_small")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([GI](float) { GI->MinimapSize = 2; return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, GI, Shot15, MapWas](float) {
+			Shot15(TEXT("hud_minimap_off"));
+			GI->SaveSettings(); GI->MinimapSize = 1; GI->LoadSettings();
+			T->Check(GI->MinimapSize == 2, FString::Printf(TEXT("minimap Off is saved in the settings (%d)"), GI->MinimapSize));
+			GI->MinimapSize = *MapWas; GI->SaveSettings();
+			return true; });
+		T->Steps.Add(Wait(0.3f));
 		// All four are saved.
 		T->Steps.Add([T, GI](float) {
 			GI->LockOnMode = 2; GI->HudMode = 1; GI->PromptStyle = 1; GI->bRumble = false; GI->SaveSettings();
@@ -2399,6 +2430,101 @@ void ACMHero::CMTest071(int32 Which)
 		T->Steps.Add([this](float) { WatchYaw = 180.f; WatchPitch = -12.f; return true; }); T->Steps.Add(Wait(0.6f));
 		T->Steps.Add([Shot](float) { Shot(TEXT("back_of_head")); return true; }); T->Steps.Add(Wait(0.3f));
 		T->Steps.Add([this, T, BScale](float) { WatchActor = nullptr; AnimBangs.Rate = 1.f; if (BScale) { BScale->Set(1.f, ECVF_SetByConsole); } T->Check(true, TEXT("pictures taken")); return true; });
+	}
+	else if (Which == 31)
+	{
+		// --- v0.8.0 Options rebuild (Matt): submenus down the left, the panel on the right. A row opens
+		// its submenu; Esc steps back to the list; presets and per-setting graphics take effect; the
+		// new options save; Save / Load and System show. Pictures in Saved/Screenshots/T31. Ends with
+		// every setting as it was. ---
+		UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+		ACMPlayerController* OPC = Cast<ACMPlayerController>(GetController());
+		UGameUserSettings* GUS = UGameUserSettings::GetGameUserSettings();
+		auto Shot = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots") / TEXT("T31") / FString::Printf(TEXT("%s.png"), Name)), true, false); };
+		struct FWas { Scalability::FQualityLevels Q; int32 Shake, Text; bool bFps, bMBlur; float Bright, Master; };
+		TSharedRef<FWas> Was = MakeShared<FWas>(FWas{ GUS->ScalabilityQuality, GI->CameraShake, GI->TextSpeed, GI->bShowFps, GI->bMotionBlur, GI->Brightness, GI->MasterVolume });
+		auto Section = [Menu]() { return Menu->DevGetOptSection(); };
+		// Each submenu opens and draws.
+		const TCHAR* Probe[UCMMenu::OptSectionCount] = { TEXT("OptLockOn"), TEXT("OptWindow"), TEXT("OptPreset"), TEXT("OptMaster"), TEXT("OptPrompts"), TEXT("OptShake"), TEXT("OptSec6"), TEXT("SysQuit") };
+		for (int32 K = 0; K < UCMMenu::OptSectionCount; ++K)
+		{
+			const FName Id(Probe[K]);
+			T->Steps.Add([OPC, Id](float) { OPC->CMOptions(Id); return true; });
+			if (K == UCMMenu::SecFiles) { T->Steps.Add([Menu](float) { Menu->DevFocus = TEXT("OptSec6"); return true; }); }
+			T->Steps.Add(Wait(0.6f));
+			T->Steps.Add([T, Menu, Section, K, Id, Shot](float) {
+				if (K == UCMMenu::SecFiles) { Menu->HandleKey(EKeys::Enter, IE_Pressed); Menu->HandleKey(EKeys::Enter, IE_Released); }
+				T->Check(Section() == K && Menu->IsOptionsOpen(), FString::Printf(TEXT("options: %s opens submenu %d (shows %d, focus %s)"), *Id.ToString(), K, Section(), *Menu->DevGetFocus().ToString()));
+				Shot(*FString::Printf(TEXT("section_%d"), K)); return true; });
+			T->Steps.Add(Wait(0.4f));
+		}
+		// Esc in a panel goes back to the submenu list, not out of the menu.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptShadow")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) { T->Check(Menu->IsOptionsOpen() && Menu->DevGetFocus() == TEXT("OptSec2"), FString::Printf(TEXT("Esc in the Graphics panel focuses the Graphics submenu (%s)"), *Menu->DevGetFocus().ToString())); return true; });
+		// Down on the list opens the next submenu.
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Down")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Section](float) { T->Check(Section() == UCMMenu::SecAudio, FString::Printf(TEXT("Down on the list opens Audio (%d)"), Section())); return true; });
+		// Preset: Low, then a per-setting change makes it Custom.
+		T->Steps.Add([OPC, GUS](float) { GUS->SetOverallScalabilityLevel(1); OPC->CMOptions(TEXT("OptPreset")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([T, GUS, Shot](float) {
+			const bool bAllLow = GUS->GetShadowQuality() == 0 && GUS->GetGlobalIlluminationQuality() == 0 && GUS->GetReflectionQuality() == 0 && GUS->GetViewDistanceQuality() == 0 && GUS->GetFoliageQuality() == 0 && GUS->GetTextureQuality() == 0 && GUS->GetPostProcessingQuality() == 0 && GUS->GetShadingQuality() == 0;
+			T->Check(bAllLow, FString::Printf(TEXT("preset Low sets every group (shadows %d, GI %d, shading %d)"), GUS->GetShadowQuality(), GUS->GetGlobalIlluminationQuality(), GUS->GetShadingQuality()));
+			const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"));
+			T->Check(V && V->GetInt() == 0, FString::Printf(TEXT("and it is applied (sg.ShadowQuality %d)"), V ? V->GetInt() : -1));
+			Shot(TEXT("preset_low")); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptGI")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Right")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([T, GUS](float) { T->Check(GUS->GetGlobalIlluminationQuality() == 1 && GUS->GetOverallScalabilityLevel() == -1, FString::Printf(TEXT("GI up one: Medium, and the preset reads Custom (GI %d, overall %d)"), GUS->GetGlobalIlluminationQuality(), GUS->GetOverallScalabilityLevel())); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptPreset")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Shot](float) { Shot(TEXT("preset_row_low")); T->Check(true, TEXT("preset row picture (should read Low)")); return true; });
+		// Camera shake off, text speed, FPS counter, brightness: in effect and saved.
+		T->Steps.Add([OPC, GI](float) { GI->CameraShake = 0; GI->bShowFps = false; OPC->CMOptions(TEXT("OptShake")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Left")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("OptFps")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.5f));
+		T->Steps.Add([T, GI, Shot](float) {
+			T->Check(GI->CameraShake == 2 && GI->CameraShakeScale() == 0.f, FString::Printf(TEXT("camera shake: Left from Full wraps to Off (%d)"), GI->CameraShake));
+			T->Check(GI->bShowFps, TEXT("FPS counter on"));
+			Shot(TEXT("fps_counter"));
+			GI->TextSpeed = 3; GI->Brightness = 0.7f; GI->ApplyGraphics();
+			T->Check(ACMGameMode::TypeSpeed > 1000.f && GEngine && FMath::IsNearlyEqual(GEngine->DisplayGamma, 2.4f, 0.01f), FString::Printf(TEXT("text speed Instant and brightness 70 take effect (speed %.0f, gamma %.2f)"), ACMGameMode::TypeSpeed, GEngine ? GEngine->DisplayGamma : 0.f));
+			GI->SaveSettings();
+			GI->CameraShake = 0; GI->TextSpeed = 1; GI->bShowFps = false; GI->Brightness = 0.5f; GI->LoadSettings();
+			T->Check(GI->CameraShake == 2 && GI->TextSpeed == 3 && GI->bShowFps && FMath::IsNearlyEqual(GI->Brightness, 0.7f), TEXT("the new options are saved"));
+			return true; });
+		// System: About / Credits opens and Esc closes it.
+		T->Steps.Add([OPC](float) { OPC->CMOptions(TEXT("SysCredits")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Enter")); return true; });
+		T->Steps.Add(Wait(0.6f));
+		T->Steps.Add([T, Menu, Shot](float) { T->Check(Menu->DevGetFocus() == TEXT("CredBack"), FString::Printf(TEXT("About / Credits opens (focus %s)"), *Menu->DevGetFocus().ToString())); Shot(TEXT("credits")); return true; });
+		T->Steps.Add([OPC](float) { OPC->CMMenuKey(TEXT("Escape")); return true; });
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([T, Menu](float) { T->Check(Menu->DevGetFocus() == TEXT("SysCredits") && Menu->IsOptionsOpen(), FString::Printf(TEXT("Esc closes the credits (focus %s)"), *Menu->DevGetFocus().ToString())); return true; });
+		// Put everything back.
+		T->Steps.Add([GI, GUS, Was, Menu](float) {
+			GUS->ScalabilityQuality = Was->Q; // every group as it was
+			GUS->ApplyNonResolutionSettings(); GUS->SaveSettings();
+			GI->CameraShake = Was->Shake; GI->TextSpeed = Was->Text; GI->bShowFps = Was->bFps; GI->bMotionBlur = Was->bMBlur; GI->Brightness = Was->Bright; GI->MasterVolume = Was->Master;
+			GI->ApplyGraphics(); GI->SaveSettings();
+			Menu->Close();
+			return true; });
 	}
 	else if (Which == 30)
 	{

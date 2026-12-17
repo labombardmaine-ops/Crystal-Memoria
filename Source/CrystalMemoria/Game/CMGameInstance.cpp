@@ -4,6 +4,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMMusic.h"
+#include "Game/CMGameMode.h"
+#include "Engine/Engine.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,6 +23,7 @@ void UCMGameInstance::Init()
 	LoadSettings();
 	ApplyBackground();
 	ApplyPromptStyle();
+	ApplyGraphics();
 	ResetJourney();
 	Music = NewObject<UCMMusic>(this);
 	Music->Start(this);
@@ -144,10 +147,20 @@ void UCMGameInstance::LoadSettings()
 		PromptStyle = FMath::Clamp(S->PromptStyle, 0, 1);
 		bRumble = S->bRumble;
 		HudMode = FMath::Clamp(S->HudMode, 0, 2);
+		MinimapSize = FMath::Clamp(S->MinimapSize, 0, 2);
 		bBackgroundPad = S->bBackgroundPad;
 		bBackgroundAudio = S->bBackgroundAudio;
 		MusicVolume = S->MusicVolume;
 		SoundVolume = S->SoundVolume;
+		MasterVolume = FMath::Clamp(S->MasterVolume, 0.f, 1.f);
+		bMotionBlur = S->bMotionBlur;
+		bRayTracing = S->bRayTracing;
+		AAMethod = FMath::Clamp(S->AAMethod, 0, 3);
+		Brightness = FMath::Clamp(S->Brightness, 0.f, 1.f);
+		bShowFps = S->bShowFps;
+		CameraShake = FMath::Clamp(S->CameraShake, 0, 2);
+		TextSpeed = FMath::Clamp(S->TextSpeed, 0, 3);
+		VoxelMaterialQuality = FMath::Clamp(S->VoxelMaterialQuality, 0, 2);
 	}
 }
 
@@ -162,10 +175,20 @@ void UCMGameInstance::SaveSettings()
 	S->PromptStyle = PromptStyle;
 	S->bRumble = bRumble;
 	S->HudMode = HudMode;
+	S->MinimapSize = MinimapSize;
 	S->bBackgroundPad = bBackgroundPad;
 	S->bBackgroundAudio = bBackgroundAudio;
 	S->MusicVolume = MusicVolume;
 	S->SoundVolume = SoundVolume;
+	S->MasterVolume = MasterVolume;
+	S->bMotionBlur = bMotionBlur;
+	S->bRayTracing = bRayTracing;
+	S->AAMethod = AAMethod;
+	S->Brightness = Brightness;
+	S->bShowFps = bShowFps;
+	S->CameraShake = CameraShake;
+	S->TextSpeed = TextSpeed;
+	S->VoxelMaterialQuality = VoxelMaterialQuality;
 	UGameplayStatics::SaveGameToSlot(S, SettingsSlot, 0);
 }
 
@@ -186,13 +209,36 @@ void UCMGameInstance::ApplyBackground()
 	UE_LOG(LogCrystal, Log, TEXT("Background options: controller %s, audio %s"), bBackgroundPad ? TEXT("on") : TEXT("off"), bBackgroundAudio ? TEXT("on") : TEXT("off"));
 }
 
+static TAutoConsoleVariable<int32> CVarVoxelMaterialQuality(TEXT("cm.VoxelMaterialQuality"), 2,
+	TEXT("Voxel material detail from Options > Graphics: 0 low, 1 medium, 2 high. The voxel materials read it."));
+
+void UCMGameInstance::ApplyGraphics()
+{
+	// Set by code: these cvars are project settings, which outrank game-setting priority.
+	auto SetCVar = [](const TCHAR* Name, int32 Value)
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name)) { V->Set(Value, ECVF_SetByCode); }
+	};
+	// Lumen's hardware ray tracing; off falls back to software Lumen (faster on most GPUs).
+	SetCVar(TEXT("r.Lumen.HardwareRayTracing"), bRayTracing ? 1 : 0);
+	static const int32 AAValues[4] = { 4, 2, 1, 0 }; // TSR, TAA, FXAA, none
+	SetCVar(TEXT("r.AntiAliasingMethod"), AAValues[FMath::Clamp(AAMethod, 0, 3)]);
+	SetCVar(TEXT("cm.VoxelMaterialQuality"), FMath::Clamp(VoxelMaterialQuality, 0, 2));
+	// Brightness through the display gamma: 0.5 is the normal 2.2.
+	if (GEngine) { GEngine->DisplayGamma = 1.7f + FMath::Clamp(Brightness, 0.f, 1.f); }
+	static const float TextSpeeds[4] = { 30.f, 60.f, 110.f, 100000.f };
+	ACMGameMode::TypeSpeed = TextSpeeds[FMath::Clamp(TextSpeed, 0, 3)];
+	UE_LOG(LogCrystal, Log, TEXT("Graphics options: ray tracing %d, AA %d, gamma %.2f, text speed %d, voxel materials %d"),
+		bRayTracing ? 1 : 0, AAMethod, GEngine ? GEngine->DisplayGamma : 0.f, TextSpeed, VoxelMaterialQuality);
+}
+
 void UCMGameInstance::ApplyAudio(UObject* Context)
 {
 	USoundMix* Mix = LoadObject<USoundMix>(nullptr, TEXT("/Game/Audio/SM_CMVolume.SM_CMVolume"));
 	USoundClass* MusicClass = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_Music.SC_Music"));
 	USoundClass* Sfx = LoadObject<USoundClass>(nullptr, TEXT("/Game/Audio/SC_SFX.SC_SFX"));
 	if (!Mix || !Context) return;
-	if (MusicClass) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, MusicClass, MusicVolume, 1.f, 0.1f, true); }
-	if (Sfx) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Sfx, SoundVolume, 1.f, 0.1f, true); }
+	if (MusicClass) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, MusicClass, MusicVolume * MasterVolume, 1.f, 0.1f, true); }
+	if (Sfx) { UGameplayStatics::SetSoundMixClassOverride(Context, Mix, Sfx, SoundVolume * MasterVolume, 1.f, 0.1f, true); }
 	UGameplayStatics::PushSoundMixModifier(Context, Mix);
 }

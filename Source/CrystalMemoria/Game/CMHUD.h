@@ -68,6 +68,11 @@ private:
 	void DrawOutline(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness);
 	void DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 32);
 	void DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments = 48);
+	/** HUD glass redesign: the Options menu's frosted glass on any convex shape, and its parts. */
+	void DrawGlassPoly(const TArray<FVector2D>& Pts, float UI, float Alpha = 1.f, float Highlight = 0.f, bool bEdge = true);
+	void DrawGlassEdge(const TArray<FVector2D>& Pts, float UI, float Alpha = 1.f, float Highlight = 0.f);
+	void DrawGradPoly(const TArray<FVector2D>& Pts, const FLinearColor& Top, const FLinearColor& Bottom);
+	void DrawBand(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness);
 	void DrawPixelIcon(FName Icon, float X, float Y, float Pixel, bool bGray);
 	void DrawPanel(float X, float Y, float W, float H);
 	void DrawCrystal(float CX, float CY, float Size, float Fill, bool bFull);
@@ -94,7 +99,8 @@ private:
 	float VialSlosh[3] = { 0.f, 0.f, 0.f };
 	/** The D-pad under the action wheel, with the items put on its four directions. */
 	void DrawDPad(const class ACMHero* Hero, const FVector2D& Center, float UI);
-	void DrawClock(float UI);
+	/** The time of day on a small glass tab with its top-left at X, Y; returns its height. */
+	float DrawClock(float X, float Y, float UI);
 	/** v0.8.0: the area intro's big title (ACMCinematic). */
 	void DrawCineTitle(class UCMUIKit* Kit, float UI);
 	/** v0.8.0 targeting: a ground ring under the locked enemy, and stagger arcs over big ones. */
@@ -135,7 +141,27 @@ private:
 	static constexpr float AssignTime = 0.34f;
 	void TickAssignments(const ACMHero* Hero, float Dt);
 	void DrawAssignments(float UI);
+
+	// HUD touch-ups (Matt): when gold is picked up the HUD coin does a spin-hop and settles, and a
+	// small bold green "+N" fades up out of the gold count's top-right corner. Pickups that land
+	// while the "+N" is still up merge into one rising total instead of stacking.
+	void TickCoin(const ACMHero* Hero, float Dt);
+	void DrawEllipse(const FVector2D& C, float RX, float RY, const FLinearColor& Color, int32 Segments = 32);
+	TWeakObjectPtr<const ACMHero> CoinHero;
+	int32 CoinSeen = -1;
+	/** Seconds since the coin's spin-hop started (< 0: resting). */
+	float CoinHopT = -1.f;
+	/** The "+N" total, seconds since it last (re)started, how far it has risen (0..1) and a kick when a pickup merges in. */
+	int32 CoinPopAmount = 0;
+	float CoinPopT = -1.f;
+	float CoinPopRise = 0.f;
+	float CoinPopBump = 0.f;
+	static constexpr float CoinHopTime = 0.55f;
+	static constexpr float CoinPopLife = 1.25f;
 public:
+	/** For tests: the "+N" total on screen (0 when none) and whether the coin is mid spin-hop. */
+	int32 GetCoinPopAmount() const { return CoinPopT >= 0.f && CoinPopT < CoinPopLife ? CoinPopAmount : 0; }
+	bool IsCoinHopping() const { return CoinHopT >= 0.f && CoinHopT < CoinHopTime; }
 	/** For tests: how many assignment animations are running, and the HUD's current alpha in play. */
 	int32 NumAssigning() const { int32 N = 0; for (int32 I = 0; I < 8; ++I) { N += IsAssigning(I) ? 1 : 0; } return N; }
 	float GetHudShown() const { return HudShown; }

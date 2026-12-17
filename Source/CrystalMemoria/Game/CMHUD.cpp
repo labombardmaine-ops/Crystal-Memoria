@@ -1,4 +1,4 @@
-#include "Game/CMHUD.h"
+﻿#include "Game/CMHUD.h"
 #include "Game/CMCinematic.h"
 #include "Game/CMBossCard.h"
 #include "Game/CMAnimStage.h"
@@ -35,8 +35,6 @@ namespace
 	const FLinearColor TextColor(0.95f, 0.96f, 0.9f, 1.f);
 	const FLinearColor CrystalOn(0.55f, 0.95f, 1.f, 1.f);
 	const FLinearColor CrystalOff(0.15f, 0.25f, 0.3f, 0.9f);
-	const FLinearColor GlassBack(0.03f, 0.05f, 0.09f, 0.62f);
-	const FLinearColor Outline(0.97f, 0.98f, 1.f, 0.95f);
 	const FLinearColor HPLiquid(0.7f, 0.0f, 0.03f, 1.f);
 	const FLinearColor MPLiquid(0.04f, 0.28f, 0.9f, 1.f);
 	const FLinearColor STLiquid(0.06f, 0.62f, 0.12f, 1.f);
@@ -67,6 +65,86 @@ namespace
 	{
 		return ClipHalf(ClipHalf(In, Axis, Min, true), Axis, Max, false);
 	}
+
+	FVector2D HudCentroid(const TArray<FVector2D>& P)
+	{
+		FVector2D C = FVector2D::ZeroVector;
+		for (const FVector2D& V : P) { C += V; }
+		return P.Num() ? C / P.Num() : C;
+	}
+
+	/** Keeps the part of a convex polygon inside another convex polygon (either winding). */
+	TArray<FVector2D> HudClipConvex(const TArray<FVector2D>& Subject, const TArray<FVector2D>& Clip)
+	{
+		TArray<FVector2D> Out = Subject;
+		const FVector2D In = HudCentroid(Clip);
+		for (int32 E = 0; E < Clip.Num() && Out.Num() >= 3; ++E)
+		{
+			const FVector2D A = Clip[E], B = Clip[(E + 1) % Clip.Num()];
+			FVector2D N(B.Y - A.Y, A.X - B.X);
+			if (FVector2D::DotProduct(In - A, N) < 0.f) { N = -N; }
+			TArray<FVector2D> Next;
+			for (int32 I = 0; I < Out.Num(); ++I)
+			{
+				const FVector2D& C0 = Out[I];
+				const FVector2D& C1 = Out[(I + 1) % Out.Num()];
+				const float D0 = FVector2D::DotProduct(C0 - A, N), D1 = FVector2D::DotProduct(C1 - A, N);
+				if (D0 >= 0.f) { Next.Add(C0); }
+				if ((D0 >= 0.f) != (D1 >= 0.f)) { Next.Add(C0 + (C1 - C0) * (D0 / (D0 - D1))); }
+			}
+			Out = MoveTemp(Next);
+		}
+		return Out;
+	}
+
+	/** A rounded box, clockwise on screen from the top-left, with its own top and bottom corner radii. */
+	TArray<FVector2D> HudRoundBox(float X, float Y, float W, float H, float RTop, float RBot, int32 Seg = 6)
+	{
+		RTop = FMath::Clamp(RTop, 0.f, FMath::Min(W * 0.5f, H * 0.5f));
+		RBot = FMath::Clamp(RBot, 0.f, FMath::Min(W * 0.5f, H * 0.5f));
+		const FVector2D Centers[4] = { FVector2D(X + RTop, Y + RTop), FVector2D(X + W - RTop, Y + RTop), FVector2D(X + W - RBot, Y + H - RBot), FVector2D(X + RBot, Y + H - RBot) };
+		const float Radii[4] = { RTop, RTop, RBot, RBot };
+		TArray<FVector2D> P;
+		for (int32 C = 0; C < 4; ++C)
+		{
+			const float A0 = PI + C * HALF_PI;
+			for (int32 I = 0; I <= Seg; ++I)
+			{
+				const float A = A0 + HALF_PI * I / Seg;
+				P.Add(Centers[C] + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Radii[C]);
+			}
+		}
+		return P;
+	}
+
+	/** A convex outline pushed out by Off (in by a negative Off), keeping its edges parallel. */
+	TArray<FVector2D> HudGrow(const TArray<FVector2D>& P, float Off)
+	{
+		const int32 N = P.Num();
+		if (N < 3) return P;
+		const FVector2D C = HudCentroid(P);
+		auto EdgeN = [&](int32 I)
+		{
+			const FVector2D A = P[I], B = P[(I + 1) % N];
+			FVector2D Nm = FVector2D(B.Y - A.Y, A.X - B.X).GetSafeNormal();
+			if (FVector2D::DotProduct(A - C, Nm) < 0.f) { Nm = -Nm; }
+			return Nm;
+		};
+		TArray<FVector2D> Out;
+		for (int32 I = 0; I < N; ++I)
+		{
+			const FVector2D N0 = EdgeN((I + N - 1) % N), N1 = EdgeN(I);
+			const FVector2D Avg = (N0 + N1).GetSafeNormal();
+			const float Cos = FMath::Max(0.35f, FVector2D::DotProduct(Avg, N1));
+			Out.Add(P[I] + Avg * (Off / Cos));
+		}
+		return Out;
+	}
+
+	// The Options menu's glass (UCMUIKit::Glass), for shapes the kit has no call for.
+	const FLinearColor HudGlassTop(0.34f, 0.5f, 0.62f, 0.46f);
+	const FLinearColor HudGlassBottom(0.06f, 0.12f, 0.2f, 0.62f);
+	const FLinearColor HudGlassEdge(0.62f, 0.9f, 0.98f, 0.8f);
 
 	/** 12x12 pixel-art icons. Each character picks a color from IconColor. */
 	const TCHAR* const SwordIcon[12] = {
@@ -306,6 +384,83 @@ void ACMHUD::DrawDisc(const FVector2D& C, float R, const FLinearColor& Color, in
 	DrawPoly(Pts, Color);
 }
 
+void ACMHUD::DrawEllipse(const FVector2D& C, float RX, float RY, const FLinearColor& Color, int32 Segments)
+{
+	TArray<FVector2D> Pts;
+	for (int32 I = 0; I < Segments; ++I)
+	{
+		const float A = I * 2.f * PI / Segments;
+		Pts.Add(C + FVector2D(FMath::Cos(A) * RX, FMath::Sin(A) * RY));
+	}
+	DrawPoly(Pts, Color);
+}
+
+void ACMHUD::DrawBand(const TArray<FVector2D>& Pts, const FLinearColor& Color, float Thickness)
+{
+	// A smooth outline of a convex shape: a band of quads from its edge inward by Thickness.
+	if (Pts.Num() < 3) return;
+	const TArray<FVector2D> Q = HudGrow(Pts, -Thickness);
+	const FLinearColor Col = Ink(Color);
+	TArray<FCanvasUVTri> Tris;
+	for (int32 I = 0; I < Pts.Num(); ++I)
+	{
+		const int32 J = (I + 1) % Pts.Num();
+		FCanvasUVTri A, B;
+		A.V0_Pos = Pts[I]; A.V1_Pos = Pts[J]; A.V2_Pos = Q[J];
+		B.V0_Pos = Pts[I]; B.V1_Pos = Q[J]; B.V2_Pos = Q[I];
+		A.V0_Color = A.V1_Color = A.V2_Color = B.V0_Color = B.V1_Color = B.V2_Color = Col;
+		Tris.Add(A); Tris.Add(B);
+	}
+	FCanvasTriangleItem Item(Tris, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+void ACMHUD::DrawGradPoly(const TArray<FVector2D>& Pts, const FLinearColor& Top, const FLinearColor& Bottom)
+{
+	if (Pts.Num() < 3) return;
+	float Y0 = Pts[0].Y, Y1 = Pts[0].Y;
+	for (const FVector2D& P : Pts) { Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+	auto ColorAt = [&](const FVector2D& V) { return Ink(FMath::Lerp(Top, Bottom, Y1 > Y0 ? (V.Y - Y0) / (Y1 - Y0) : 0.f)); };
+	const FVector2D C = HudCentroid(Pts);
+	TArray<FCanvasUVTri> Tris;
+	for (int32 I = 0; I < Pts.Num(); ++I)
+	{
+		FCanvasUVTri T;
+		T.V0_Pos = C; T.V1_Pos = Pts[I]; T.V2_Pos = Pts[(I + 1) % Pts.Num()];
+		T.V0_Color = ColorAt(C); T.V1_Color = ColorAt(T.V1_Pos); T.V2_Color = ColorAt(T.V2_Pos);
+		Tris.Add(T);
+	}
+	FCanvasTriangleItem Item(Tris, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+void ACMHUD::DrawGlassPoly(const TArray<FVector2D>& Pts, float UI, float Alpha, float Highlight, bool bEdge)
+{
+	// The menu's frosted glass: a soft pale-cyan glow, a fill light at the top and deeper below,
+	// a sheen along the top and a thin glowing edge.
+	const float A = FMath::Clamp(Alpha, 0.f, 1.f), Hl = FMath::Clamp(Highlight, 0.f, 1.f);
+	FLinearColor Glow = UCMUIKit::Accent; Glow.A = (0.1f + 0.22f * Hl) * A;
+	DrawBand(HudGrow(Pts, 5.f * UI), Glow * FLinearColor(1, 1, 1, 0.45f), 3.f * UI);
+	DrawBand(HudGrow(Pts, 2.5f * UI), Glow, 2.5f * UI);
+	const FLinearColor Top = FMath::Lerp(HudGlassTop, FLinearColor(0.5f, 0.72f, 0.82f, 0.58f), Hl);
+	const FLinearColor Bottom = FMath::Lerp(HudGlassBottom, FLinearColor(0.12f, 0.24f, 0.34f, 0.68f), Hl);
+	DrawGradPoly(Pts, Top * FLinearColor(1, 1, 1, A), Bottom * FLinearColor(1, 1, 1, A));
+	float Y0 = Pts[0].Y, Y1 = Pts[0].Y;
+	for (const FVector2D& P : Pts) { Y0 = FMath::Min(Y0, P.Y); Y1 = FMath::Max(Y1, P.Y); }
+	const TArray<FVector2D> Sheen = ClipRange(HudGrow(Pts, -2.f * UI), 1, Y0, Y0 + FMath::Min((Y1 - Y0) * 0.35f, 26.f * UI));
+	DrawGradPoly(Sheen, FLinearColor(1.f, 1.f, 1.f, 0.14f * A), FLinearColor(1.f, 1.f, 1.f, 0.f));
+	if (bEdge) { DrawGlassEdge(Pts, UI, A, Hl); }
+}
+
+void ACMHUD::DrawGlassEdge(const TArray<FVector2D>& Pts, float UI, float Alpha, float Highlight)
+{
+	FLinearColor Edge = FMath::Lerp(HudGlassEdge, FLinearColor(0.85f, 1.f, 1.f, 1.f), FMath::Clamp(Highlight, 0.f, 1.f));
+	Edge.A *= FMath::Clamp(Alpha, 0.f, 1.f);
+	DrawBand(Pts, Edge, FMath::Max(1.f, 1.6f * UI));
+}
+
 void ACMHUD::DrawRing(const FVector2D& C, float R0, float R1, const FLinearColor& Color, int32 Segments)
 {
 	TArray<FCanvasUVTri> Tris;
@@ -387,7 +542,8 @@ void ACMHUD::DrawTextBold(const FString& Text, float X, float Y, const FLinearCo
 
 void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float HalfW, float Target, const FLinearColor& Liquid, const FString& Label, float UI)
 {
-	// A hexagonal crystal vial (pointed top and bottom) holding a translucent liquid that sloshes.
+	// HUD glass redesign (Matt): a vial of the menu's glass, well rounded at the top and almost flat
+	// at the bottom, standing on a glass lip that carries its label, holding a liquid that sloshes.
 	const float Dt = GetWorld()->GetDeltaSeconds();
 	const float Now = GetWorld()->GetRealTimeSeconds();
 	Target = FMath::Clamp(Target, 0.f, 1.f);
@@ -403,17 +559,17 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		Slosh = FMath::Max(0.f, Slosh - Dt * 0.7f);
 	}
 
-	const float Tip = HalfW * 1.1f;
-	const TArray<FVector2D> P = {
-		FVector2D(CX, Top), FVector2D(CX + HalfW, Top + Tip), FVector2D(CX + HalfW, Bottom - Tip),
-		FVector2D(CX, Bottom), FVector2D(CX - HalfW, Bottom - Tip), FVector2D(CX - HalfW, Top + Tip) };
-	const float H = Bottom - Top;
-	// Full sits below where the walls start to slant in, with room for the waves, so the surface
+	const float RTop = HalfW * 0.8f, RBot = 4.f * UI;
+	const TArray<FVector2D> P = HudRoundBox(CX - HalfW, Top, 2.f * HalfW, Bottom - Top, RTop, RBot, 8);
+	const float Tip = RBot; // where the liquid's floor is
+	// Full sits below where the dome starts to round in, with room for the waves, so the surface
 	// never pokes out of the glass.
-	const float FullY = Top + Tip + 7.f * UI;
+	const float FullY = Top + RTop * 0.75f + 7.f * UI;
 	auto LevelY = [&](float F) { return Bottom - Tip * 0.35f - F * (Bottom - Tip * 0.35f - FullY); };
 
-	DrawPoly(P, GlassBack);
+	// The empty glass: the menu's glow and frosted fill, a little darker so the liquid reads.
+	DrawGlassPoly(P, UI, 0.95f, 0.f, false);
+	DrawGradPoly(P, FLinearColor(0.02f, 0.04f, 0.08f, 0.25f), FLinearColor(0.02f, 0.04f, 0.08f, 0.35f));
 
 	// Recent-loss trail: a faint pale film above the liquid.
 	if (Lag > Level + 0.004f)
@@ -449,23 +605,8 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		for (int32 K = 0; K < Cols; ++K)
 		{
 			const TArray<FVector2D> Q = { Surface[K], Surface[K + 1], FVector2D(Surface[K + 1].X, BaseY), FVector2D(Surface[K].X, BaseY) };
-			TArray<FVector2D> Clipped = Q;
-			for (int32 E = 0; E < P.Num() && Clipped.Num() >= 3; ++E)
-			{
-				// Clip against each vial edge (the vial is convex and wound clockwise on screen).
-				const FVector2D A = P[E], Bv = P[(E + 1) % P.Num()];
-				const FVector2D N(Bv.Y - A.Y, A.X - Bv.X); // inward normal for clockwise winding
-				TArray<FVector2D> Out;
-				for (int32 I = 0; I < Clipped.Num(); ++I)
-				{
-					const FVector2D& C0 = Clipped[I];
-					const FVector2D& C1 = Clipped[(I + 1) % Clipped.Num()];
-					const float D0 = FVector2D::DotProduct(C0 - A, N), D1 = FVector2D::DotProduct(C1 - A, N);
-					if (D0 >= 0.f) { Out.Add(C0); }
-					if ((D0 >= 0.f) != (D1 >= 0.f)) { Out.Add(C0 + (C1 - C0) * (D0 / (D0 - D1))); }
-				}
-				Clipped = Out;
-			}
+			// Clip to the glass (the old hand-rolled clip had its edge normals flipped and dropped every crest).
+			const TArray<FVector2D> Clipped = HudClipConvex(Q, P);
 			DrawPoly(Clipped, Crest);
 		}
 		// Bright surface line.
@@ -507,40 +648,102 @@ void ACMHUD::DrawVial(int32 Index, float CX, float Top, float Bottom, float Half
 		}
 	}
 
-	// Glass over the liquid: just the outline (no inner facet lines or stripes).
-	DrawOutline(P, Outline, 2.5f * UI);
+	// Glass over the liquid: a soft sheen down the left wall, then the glowing edge.
+	DrawGradPoly(ClipRange(HudClipConvex(P, HudGrow(P, -3.f * UI)), 0, CX - HalfW + 4.f * UI, CX - HalfW * 0.45f),
+		FLinearColor(1.f, 1.f, 1.f, 0.22f), FLinearColor(1.f, 1.f, 1.f, 0.04f));
+	DrawGlassEdge(P, UI, 1.f, 0.15f);
 
-	UFont* Font = GEngine->GetMediumFont();
-	float TW = 0.f, TH = 0.f;
-	GetTextSize(Label, TW, TH, Font, UI * 1.35f);
-	DrawTextBold(Label, CX - TW * 0.5f, Bottom + 8.f * UI, FLinearColor::White, Font, UI * 1.35f);
+	// The lip: a glass base a little wider than the vial, with the label sitting on it.
+	const float LipW = 2.f * HalfW + 10.f * UI, LipH = 22.f * UI;
+	const TArray<FVector2D> Lip = HudRoundBox(CX - LipW * 0.5f, Bottom - 5.f * UI, LipW, LipH, 5.f * UI, 7.f * UI, 4);
+	DrawGlassPoly(Lip, UI, 1.f, 0.2f);
+	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
+	if (Kit)
+	{
+		const float Px = Kit->FontPx(1.75f);
+		Kit->TextCentered(Label, CX, Bottom - 5.f * UI + (LipH - 8.f * Px) * 0.5f, Px, FLinearColor::White);
+	}
+	else
+	{
+		UFont* Font = GEngine->GetMediumFont();
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Label, TW, TH, Font, UI * 1.1f);
+		DrawTextBold(Label, CX - TW * 0.5f, Bottom - 5.f * UI + (LipH - TH) * 0.5f, FLinearColor::White, Font, UI * 1.1f);
+	}
 }
 
 void ACMHUD::DrawCounters(const ACMHero* Hero, float X, float Bottom, float UI)
 {
 	UFont* Font = GEngine->GetMediumFont();
 
-	// Level (small, above the coin).
-	DrawTextBold(FString::Printf(TEXT("LV %d"), Hero->Level), X, Bottom - 118.f * UI, TextColor, Font, UI * 1.15f);
+	// HUD glass redesign (Matt): no level readout; gold and EXP sit higher with the time-of-day
+	// clock underneath, its bottom in line with the vials' lips (Bottom).
+	const float ClockH = 34.f * UI;
+	DrawClock(X - 4.f * UI, Bottom - ClockH, UI);
+	float EW = 0.f, EH = 0.f;
+	GetTextSize(TEXT("EXP "), EW, EH, Font, UI * 1.45f);
+	const float EY = Bottom - ClockH - 12.f * UI - EH;
 
 	// Gold: a coin and a 4-digit count.
-	const FVector2D Coin(X + 16.f * UI, Bottom - 62.f * UI);
+	const FVector2D Coin(X + 16.f * UI, EY - 10.f * UI - 15.f * UI);
 	const float R = 15.f * UI;
-	DrawDisc(Coin + FVector2D(2.f, 2.f), R, FLinearColor(0, 0, 0, 0.5f));
-	DrawDisc(Coin, R, FLinearColor(0.62f, 0.4f, 0.06f));
-	DrawDisc(Coin, R * 0.8f, FLinearColor(1.f, 0.78f, 0.2f));
-	HRect(FLinearColor(0.72f, 0.48f, 0.08f), Coin.X - R * 0.16f, Coin.Y - R * 0.45f, R * 0.32f, R * 0.9f);
-	DrawDisc(Coin + FVector2D(-R * 0.38f, -R * 0.38f), R * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12);
+	// HUD touch-ups: on a pickup the coin hops up spinning one turn about its upright axis, then
+	// lands with a little squash. Its shadow stays put and shrinks while it is up.
+	float Lift = 0.f, SX = 1.f, SY = 1.f;
+	bool bBack = false;
+	if (IsCoinHopping())
+	{
+		const float T = CoinHopT / CoinHopTime;
+		if (T < 0.78f)
+		{
+			const float U = T / 0.78f;
+			Lift = FMath::Sin(PI * U) * 16.f * UI;
+			const float Spin = 2.f * PI * FMath::InterpEaseInOut(0.f, 1.f, U, 2.f);
+			const float Cs = FMath::Cos(Spin);
+			SX = FMath::Max(0.12f, FMath::Abs(Cs));
+			bBack = Cs < 0.f;
+		}
+		else
+		{
+			const float Sq = FMath::Sin(PI * (T - 0.78f) / 0.22f) * 0.16f;
+			SY = 1.f - Sq; SX = 1.f + Sq * 0.6f;
+		}
+	}
+	const float RX = R * SX, RY = R * SY;
+	const FVector2D CC = Coin + FVector2D(0.f, -Lift + R * (1.f - SY));
+	const float ShadowK = 1.f - 0.35f * Lift / (16.f * UI);
+	DrawEllipse(Coin + FVector2D(2.f, 2.f), R * FMath::Max(SX, 0.5f) * ShadowK, R * ShadowK, FLinearColor(0, 0, 0, 0.5f * ShadowK));
+	DrawEllipse(CC, RX, RY, FLinearColor(0.62f, 0.4f, 0.06f));
+	if (SX > 0.2f)
+	{
+		DrawEllipse(CC, RX * 0.8f, RY * 0.8f, bBack ? FLinearColor(0.93f, 0.68f, 0.16f) : FLinearColor(1.f, 0.78f, 0.2f));
+		HRect(FLinearColor(0.72f, 0.48f, 0.08f), CC.X - RX * 0.16f, CC.Y - RY * 0.45f, RX * 0.32f, RY * 0.9f);
+		if (!bBack) { DrawEllipse(CC + FVector2D(-RX * 0.38f, -RY * 0.38f), RX * 0.18f, RY * 0.18f, FLinearColor(1.f, 0.97f, 0.8f, 0.9f), 12); }
+	}
 	const FString GoldText = FString::Printf(TEXT("%04d"), FMath::Clamp(Hero->Gold, 0, 9999));
 	float TW = 0.f, TH = 0.f;
 	GetTextSize(GoldText, TW, TH, Font, UI * 1.7f);
-	DrawTextBold(GoldText, X + 40.f * UI, Coin.Y - TH * 0.5f, FLinearColor(1.f, 0.92f, 0.6f), Font, UI * 1.7f);
+	const float GX = X + 40.f * UI, GY = Coin.Y - TH * 0.5f;
+	DrawTextBold(GoldText, GX, GY, FLinearColor(1.f, 0.92f, 0.6f), Font, UI * 1.7f);
+
+	// The "+N": small, bold and green, rising out of the count's top-right corner and fading out.
+	if (const int32 Pop = GetCoinPopAmount())
+	{
+		const float PA = FMath::Clamp(CoinPopT / 0.12f, 0.f, 1.f) * (1.f - FMath::SmoothStep(0.75f, CoinPopLife, CoinPopT));
+		if (PA > 0.01f)
+		{
+			const FString PopText = FString::Printf(TEXT("+%d"), Pop);
+			const float PS = UI * 1.2f * (1.f + 0.25f * CoinPopBump);
+			float PW = 0.f, PH = 0.f;
+			GetTextSize(PopText, PW, PH, Font, PS);
+			const float PX = GX + TW - PW * 0.3f;
+			const float PY = GY - PH * 0.55f - CoinPopRise * 22.f * UI;
+			DrawTextBold(PopText, PX, PY, FLinearColor(0.38f, 1.f, 0.3f, PA), Font, PS);
+		}
+	}
 
 	// Experience: "EXP" in blue and a 6-digit total.
-	const float EY = Bottom - 30.f * UI;
 	DrawTextBold(TEXT("EXP"), X, EY, ExpBlue, Font, UI * 1.45f);
-	float EW = 0.f, EH = 0.f;
-	GetTextSize(TEXT("EXP "), EW, EH, Font, UI * 1.45f);
 	DrawTextBold(FString::Printf(TEXT("%06d"), FMath::Clamp(Hero->TotalXP, 0, 999999)), X + EW + 4.f * UI, EY, FLinearColor::White, Font, UI * 1.45f);
 }
 
@@ -568,25 +771,29 @@ void ACMHUD::DrawActionWheel(const ACMHero* Hero, float UI)
 		SlotPos[Binds[I]] = S; SlotHalf[Binds[I]] = R * 0.75f;
 		const TArray<FVector2D> Diamond = { S + FVector2D(0, -R), S + FVector2D(R, 0), S + FVector2D(0, R), S + FVector2D(-R, 0) };
 
-		DrawPoly(Diamond, FLinearColor(0.03f, 0.05f, 0.09f, 0.68f));
+		// HUD glass redesign: each slot is a pane of the menu's glass, with a darker well so the icon reads.
+		DrawGlassPoly(Diamond, UI, 1.f, 0.f, false);
+		DrawPoly(HudGrow(Diamond, -6.f * UI), FLinearColor(0.02f, 0.04f, 0.08f, 0.3f));
 		const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(R * 0.075f));
 		if (!Ability.IsNone() && !IsAssigning(Binds[I]))
 		{
-			const FVector2D IconPos = S + Dirs[I] * R * 0.1f - FVector2D(6.f * Pixel, 6.f * Pixel);
+			const FVector2D IconPos = S + Dirs[I] * R * 0.05f - FVector2D(6.f * Pixel, 6.f * Pixel);
 			DrawPixelIcon(Ability, IconPos.X, IconPos.Y, Pixel, bGray);
 		}
 		if (St.Cooldown > 0.f)
 		{
 			DrawPoly(ClipHalf(Diamond, 1, S.Y - R + 2.f * R * FMath::Clamp(St.Cooldown, 0.f, 1.f), false), FLinearColor(0.f, 0.f, 0.f, 0.55f));
 		}
-		DrawOutline(Diamond, bGray ? Outline * FLinearColor(0.7f, 0.7f, 0.7f, 0.8f) : Outline, 2.f * UI);
+		DrawGlassEdge(Diamond, UI, bGray ? 0.6f : 1.f, bGray ? 0.f : 0.3f);
 		if (St.Count >= 0)
 		{
 			const FString N = FString::Printf(TEXT("%d"), St.Count);
 			float TW = 0.f, TH = 0.f;
 			GetTextSize(N, TW, TH, Font, UI * 1.2f);
-			const FVector2D B = S + FVector2D(R * 0.42f, R * 0.12f);
-			DrawDisc(B + FVector2D(TW * 0.5f, TH * 0.5f), FMath::Max(TW, TH) * 0.62f, FLinearColor(0.03f, 0.05f, 0.09f, 0.85f), 16);
+			// Matt: the count sits in the slot's outer corner (away from the wheel's center), where the
+			// button badge toward the center can't cover it: up in the top slot, left in X, right in B.
+			const FVector2D B = S + Dirs[I] * R * 0.7f - FVector2D(TW * 0.5f, TH * 0.5f);
+			DrawDisc(B + FVector2D(TW * 0.5f, TH * 0.5f), FMath::Max(TW, TH) * 0.62f, FLinearColor(0.04f, 0.09f, 0.15f, 0.85f), 16);
 			DrawTextBold(N, B.X, B.Y, St.Count > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), Font, UI * 1.2f);
 		}
 		// The button, as pixel art, toward the wheel's center.
@@ -623,9 +830,10 @@ void ACMHUD::DrawDPad(const ACMHero* Hero, const FVector2D& Center, float UI)
 		const FName Ability = Hero->GetBinding(Binds[I]);
 		const ACMHero::FAbilityStatus St = Hero->GetAbilityStatus(Ability);
 		const bool bGray = Ability.IsNone() || !St.bKnown || !St.bUsable;
-		const TArray<FVector2D> Box = { S + FVector2D(-Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, -Cell * 0.5f), S + FVector2D(Cell * 0.5f, Cell * 0.5f), S + FVector2D(-Cell * 0.5f, Cell * 0.5f) };
-		DrawPoly(Box, FLinearColor(0.03f, 0.05f, 0.09f, Ability.IsNone() ? 0.4f : 0.68f));
-		DrawOutline(Box, Outline * FLinearColor(1, 1, 1, Ability.IsNone() ? 0.4f : 0.85f), 1.5f * UI);
+		// HUD glass redesign: small rounded panes of the menu's glass (an empty one is fainter).
+		const TArray<FVector2D> Pane = HudRoundBox(S.X - Cell * 0.5f, S.Y - Cell * 0.5f, Cell, Cell, 7.f * UI, 7.f * UI, 4);
+		DrawGlassPoly(Pane, UI, Ability.IsNone() ? 0.5f : 1.f, 0.f, false);
+		DrawGlassEdge(Pane, UI, Ability.IsNone() ? 0.45f : 0.95f, 0.f);
 		if (!Ability.IsNone() && !IsAssigning(Binds[I]))
 		{
 			const float Pixel = FMath::Max(2.f, FMath::RoundToFloat(Cell / 15.f));
@@ -815,27 +1023,24 @@ void ACMHUD::DrawCineTitle(UCMUIKit* Kit, float UI)
 	}
 }
 
-void ACMHUD::DrawClock(float UI)
+float ACMHUD::DrawClock(float X, float Y, float UI)
 {
-	// The time of day on a small glass tab above the minimap, with a sun or a moon.
+	// The time of day on a small glass tab, with a sun or a moon (under the gold and EXP).
 	UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr;
-	if (!Kit) return;
+	if (!Kit) return 0.f;
 	Kit->Begin(Canvas);
 	const float Hour = ACMDayNight::GetHour(this);
 	const FString T = ACMDayNight::FormatHour(Hour);
-	const float Px = Kit->FontPx(2.5f);
-	const float R = 115.f * UI;
-	const float CX = Canvas->ClipX - 32.f * UI - R - 10.f * UI;
+	const float Px = Kit->FontPx(2.25f);
 	const float TW = Kit->TextWidth(T, Px);
-	const float W = TW + 64.f * UI, H = 40.f * UI;
-	const float X = CX - W * 0.5f, Y = Canvas->ClipY - 32.f * UI - 2.f * R - 20.f * UI - H - 14.f * UI;
-	Kit->Glass(X, Y, W, H, 0.9f, 0.f, 10.f * UI);
+	const float W = TW + 58.f * UI, H = 34.f * UI;
+	Kit->Glass(X, Y, W, H, 0.9f, 0.f, 9.f * UI);
 	const bool bNight = Hour >= 19.5f || Hour < 5.5f;
-	const FVector2D IC(X + 22.f * UI, Y + H * 0.5f);
+	const FVector2D IC(X + 19.f * UI, Y + H * 0.5f);
 	if (bNight)
 	{
-		DrawDisc(IC, 10.f * UI, FLinearColor(0.92f, 0.94f, 1.f), 16);
-		DrawDisc(IC + FVector2D(5.f, -4.f) * UI, 9.f * UI, FLinearColor(0.06f, 0.09f, 0.16f, 0.95f), 16);
+		DrawDisc(IC, 9.f * UI, FLinearColor(0.92f, 0.94f, 1.f), 16);
+		DrawDisc(IC + FVector2D(4.5f, -3.5f) * UI, 8.f * UI, FLinearColor(0.06f, 0.09f, 0.16f, 0.95f), 16);
 	}
 	else
 	{
@@ -843,19 +1048,31 @@ void ACMHUD::DrawClock(float UI)
 		{
 			const float A = K * PI / 4.f;
 			const FVector2D D(FMath::Cos(A), FMath::Sin(A));
-			DrawLine(IC.X + D.X * 11.f * UI, IC.Y + D.Y * 11.f * UI, IC.X + D.X * 15.f * UI, IC.Y + D.Y * 15.f * UI, FLinearColor(1.f, 0.8f, 0.3f), 2.f * UI);
+			HLine(IC.X + D.X * 10.f * UI, IC.Y + D.Y * 10.f * UI, IC.X + D.X * 13.f * UI, IC.Y + D.Y * 13.f * UI, FLinearColor(1.f, 0.8f, 0.3f), 2.f * UI);
 		}
-		DrawDisc(IC, 9.f * UI, FLinearColor(1.f, 0.85f, 0.3f), 16);
+		DrawDisc(IC, 8.f * UI, FLinearColor(1.f, 0.85f, 0.3f), 16);
 	}
-	Kit->Text(T, X + 42.f * UI, Y + (H - 8.f * Px) * 0.5f, Px, UCMUIKit::TextColor);
+	Kit->Text(T, X + 38.f * UI, Y + (H - 8.f * Px) * 0.5f, Px, UCMUIKit::TextColor);
+	return H;
 }
 
 void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 {
-	const float R = 115.f * UI;
-	const FVector2D C(Canvas->ClipX - 32.f * UI - R - 10.f * UI, Canvas->ClipY - 32.f * UI - R - 10.f * UI);
-	if (bShadowPass) { DrawDisc(C, R + 3.f * UI, FLinearColor::Black, 48); return; }
-	DrawDisc(C, R + 1.f, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f), 48);
+	// HUD glass redesign (Matt): a round map in a frame of the menu's glass. Options > Game >
+	// Minimap picks Large, Small or Off. The edge tiles are cut to the circle, so its inner edge is
+	// a clean line instead of a staircase of whole tiles.
+	const UCMGameInstance* GI = GetGameInstance<UCMGameInstance>();
+	const int32 Size = GI ? FMath::Clamp(GI->MinimapSize, 0, 2) : 1;
+	if (Size == 2) return;
+	const float R = (Size == 0 ? 78.f : 115.f) * UI; // the map's radius
+	const float Pad = 8.f * UI;
+	const FVector2D C(Canvas->ClipX - 34.f * UI - Pad - R, Canvas->ClipY - 34.f * UI - Pad - R);
+	auto Circle = [&C](float Rad, int32 Seg) { TArray<FVector2D> P; for (int32 K = 0; K < Seg; ++K) { const float Ang = K * 2.f * PI / Seg; P.Add(C + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rad); } return P; };
+	const TArray<FVector2D> Frame = Circle(R + Pad, 72);
+	const TArray<FVector2D> Window = Circle(R, 72);
+	if (bShadowPass) { DrawPoly(Frame, FLinearColor::Black); return; }
+	DrawGlassPoly(Frame, UI, 0.95f, 0.f, true);
+	DrawPoly(Window, FLinearColor(0.04f, 0.06f, 0.09f, 0.92f));
 
 	Area = ACMArea::Current(this); // v0.7.9: the region the hero is in
 
@@ -865,6 +1082,7 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	const FVector HeroLoc = Hero->GetActorLocation();
 	const float Scale = R / (MinimapWorldWidth * 0.5f);
 	auto ToScreen = [&](float WX, float WY) { const FVector2D D(WX - HeroLoc.X, WY - HeroLoc.Y); return C + FVector2D(FVector2D::DotProduct(D, Right), -FVector2D::DotProduct(D, Fwd)) * Scale; };
+	auto Inside = [&](const FVector2D& P, float Margin) { return FVector2D::Distance(P, C) <= R - Margin; };
 
 	if (const ACMArea* A = Area.Get())
 	{
@@ -878,13 +1096,13 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 		static const FLinearColor Roofs[3] = { FLinearColor(0.7f, 0.22f, 0.17f), FLinearColor(0.16f, 0.5f, 0.55f), FLinearColor(0.38f, 0.42f, 0.52f) };
 		TArray<FCanvasUVTri> Tris;
 		Tris.Reserve(Reach * Reach * 8);
-		const float Inner = R - TS * Scale * 0.75f;
+		const float TileHalf = TS * Scale * 0.71f; // a tile's half-diagonal on screen
 		for (int32 TY = HT.Y - Reach; TY <= HT.Y + Reach; ++TY)
 			for (int32 TX = HT.X - Reach; TX <= HT.X + Reach; ++TX)
 			{
 				const float WX = Origin.X + (TX + 0.5f) * TS, WY = Origin.Y + (TY + 0.5f) * TS;
 				const FVector2D Center = ToScreen(WX, WY);
-				if (FVector2D::Distance(Center, C) > Inner) continue;
+				if (FVector2D::Distance(Center, C) > R + TileHalf) continue;
 				const TCHAR T = Map.TerrainAt(TX, TY);
 				FLinearColor Col = A->IsHiddenSecretTile(TX, TY) ? TileColor('R', 6, TX, TY) : TileColor(T, Map.HeightAt(TX, TY), TX, TY);
 				if (T == 'H')
@@ -899,13 +1117,19 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 						}
 					}
 				}
+				const FLinearColor Ic = Ink(Col);
 				const float X0 = Origin.X + TX * TS, Y0 = Origin.Y + TY * TS;
-				const FVector2D P0 = ToScreen(X0, Y0), P1 = ToScreen(X0 + TS, Y0), P2 = ToScreen(X0 + TS, Y0 + TS), P3 = ToScreen(X0, Y0 + TS);
-				FCanvasUVTri A0, A1;
-				A0.V0_Pos = P0; A0.V1_Pos = P1; A0.V2_Pos = P2;
-				A1.V0_Pos = P0; A1.V1_Pos = P2; A1.V2_Pos = P3;
-				A0.V0_Color = A0.V1_Color = A0.V2_Color = A1.V0_Color = A1.V1_Color = A1.V2_Color = Ink(Col);
-				Tris.Add(A0); Tris.Add(A1);
+				TArray<FVector2D> Q = { ToScreen(X0, Y0), ToScreen(X0 + TS, Y0), ToScreen(X0 + TS, Y0 + TS), ToScreen(X0, Y0 + TS) };
+				// Tiles near the edge are cut to the window; the rest go in whole.
+				const bool bWhole = Inside(Center, TileHalf + 1.f);
+				if (!bWhole) { Q = HudClipConvex(Q, Window); }
+				for (int32 I = 1; I + 1 < Q.Num(); ++I)
+				{
+					FCanvasUVTri Tri;
+					Tri.V0_Pos = Q[0]; Tri.V1_Pos = Q[I]; Tri.V2_Pos = Q[I + 1];
+					Tri.V0_Color = Tri.V1_Color = Tri.V2_Color = Ic;
+					Tris.Add(Tri);
+				}
 			}
 		FCanvasTriangleItem Item(Tris, GWhiteTexture);
 		Item.BlendMode = HudAlpha < 0.999f ? SE_BLEND_Translucent : SE_BLEND_Opaque;
@@ -916,10 +1140,10 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	auto Block = [&](const FVector& World, const FLinearColor& Col)
 	{
 		const FVector2D P = ToScreen(World.X, World.Y);
-		if (FVector2D::Distance(P, C) > R - 7.f * UI) return;
+		if (!Inside(P, 8.f * UI)) return;
 		const float S = 4.f * UI;
-		DrawRect(FLinearColor(0, 0, 0, 0.85f), P.X - S - 1.5f * UI, P.Y - S - 1.5f * UI, 2.f * S + 3.f * UI, 2.f * S + 3.f * UI);
-		DrawRect(Col, P.X - S, P.Y - S, 2.f * S, 2.f * S);
+		HRect(FLinearColor(0, 0, 0, 0.85f), P.X - S - 1.5f * UI, P.Y - S - 1.5f * UI, 2.f * S + 3.f * UI, 2.f * S + 3.f * UI);
+		HRect(Col, P.X - S, P.Y - S, 2.f * S, 2.f * S);
 	};
 	for (TActorIterator<ACMNPC> It(GetWorld()); It; ++It) { Block(It->GetActorLocation(), FLinearColor::White); }
 	for (TActorIterator<ACMEnemy> It(GetWorld()); It; ++It)
@@ -940,22 +1164,24 @@ void ACMHUD::DrawMinimap(const ACMHero* Hero, float UI)
 	DrawPoly({ Arrow[0], Arrow[1], Arrow[2] }, FLinearColor(1.f, 0.8f, 0.2f));
 	DrawPoly({ Arrow[0], Arrow[2], Arrow[3] }, FLinearColor(0.9f, 0.62f, 0.1f));
 
-	// Bronze ring with a darker inner edge, a light outer rim and four studs.
-	DrawRing(C, R - 3.f * UI, R + 10.f * UI, FLinearColor(0.56f, 0.36f, 0.17f));
-	DrawRing(C, R - 3.f * UI, R + 1.f * UI, FLinearColor(0.24f, 0.14f, 0.06f));
-	DrawRing(C, R + 7.5f * UI, R + 10.f * UI, FLinearColor(0.86f, 0.62f, 0.34f));
-	for (const FVector2D& Dir : { FVector2D(1, 1), FVector2D(-1, 1), FVector2D(1, -1), FVector2D(-1, -1) })
-	{
-		DrawDisc(C + Dir.GetSafeNormal() * (R + 4.f * UI), 4.f * UI, FLinearColor(1.f, 0.82f, 0.4f), 12);
-	}
-	// North marker rides the ring as the camera turns.
+	// The window's inner edge: a thin glass line over the cut tiles, and a faint inner shade.
+	DrawBand(Window, FLinearColor(0.f, 0.02f, 0.05f, 0.35f), 4.f * UI);
+	DrawGlassEdge(Window, UI, 0.9f, 0.f);
+
+	// North marker rides the frame as the camera turns.
 	const FVector2D North = FVector2D(FVector2D::DotProduct(FVector2D(0, -1), Right), -FVector2D::DotProduct(FVector2D(0, -1), Fwd)).GetSafeNormal();
-	const FVector2D NP = C + North * (R + 4.f * UI);
-	UFont* Font = GEngine->GetMediumFont();
-	float TW = 0.f, TH = 0.f;
-	GetTextSize(TEXT("N"), TW, TH, Font, UI * 1.0f);
-	DrawDisc(NP, 11.f * UI, FLinearColor(0.24f, 0.14f, 0.06f), 16);
-	DrawTextBold(TEXT("N"), NP.X - TW * 0.5f, NP.Y - TH * 0.5f, FLinearColor(1.f, 0.9f, 0.6f), Font, UI * 1.0f);
+	const FVector2D NPC = C + North * (R + Pad * 0.5f);
+	const float NR = 11.f * UI;
+	TArray<FVector2D> NDisc;
+	for (int32 K = 0; K < 16; ++K) { const float Ang = K * 2.f * PI / 16.f; NDisc.Add(NPC + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * NR); }
+	DrawGlassPoly(NDisc, UI, 1.f, 0.35f);
+	DrawPoly(HudGrow(NDisc, -2.f * UI), FLinearColor(0.04f, 0.08f, 0.14f, 0.55f));
+	if (UCMUIKit* Kit = Menu ? Menu->GetKit() : nullptr)
+	{
+		Kit->Begin(Canvas);
+		const float Px = Kit->FontPx(1.75f);
+		Kit->TextCentered(TEXT("N"), NPC.X + 0.5f * Px, NPC.Y - 4.f * Px, Px, FLinearColor(1.f, 0.92f, 0.65f));
+	}
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1014,7 +1240,11 @@ void ACMHUD::DrawHUDBody()
 	const float UI = FMath::Clamp(Canvas->ClipY / 1080.f, 0.6f, 2.5f);
 
 	ACMHero* MenuHero = Cast<ACMHero>(GetOwningPawn());
-	if (MenuHero) { TickAssignments(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f)); }
+	if (MenuHero)
+	{
+		TickAssignments(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f));
+		TickCoin(MenuHero, FMath::Min((float)FApp::GetDeltaTime(), 0.05f));
+	}
 	// Full menus draw over the game. v0.7.8: the HUD stays on screen behind them (not on the title
 	// screens), a little dimmed, so assignments can be seen landing in their slots.
 	if (Menu && Menu->IsOpen())
@@ -1148,10 +1378,9 @@ void ACMHUD::DrawHudWidgetsPass(ACMHero* Hero, float UI, float Alpha)
 	DrawVial(0, X1, Bottom - VialH(Hero->MaxHealth), Bottom, HW, Hero->GetHealthFraction(), HPLiquid, TEXT("HP"), UI);
 	DrawVial(1, X2, Bottom - VialH(Hero->MaxMP), Bottom, HW, Hero->MP / FMath::Max(1.f, Hero->MaxMP), MPLiquid, TEXT("MP"), UI);
 	DrawVial(2, X3, Bottom - VialH(Hero->MaxStamina), Bottom, HW, Hero->Stamina / FMath::Max(1.f, Hero->MaxStamina), STLiquid, TEXT("ST"), UI);
-	DrawCounters(Hero, X3 + HW + 30.f * UI, Canvas->ClipY - 30.f * UI, UI);
+	DrawCounters(Hero, X3 + HW + 30.f * UI, Bottom + 17.f * UI, UI);
 	DrawActionWheel(Hero, UI);
 	DrawMinimap(Hero, UI);
-	DrawClock(UI);
 	HudAlpha = 1.f;
 	UCMUIKit::AlphaMul = 1.f;
 	if (Kit) { Kit->Begin(Canvas); }
@@ -1204,6 +1433,47 @@ void ACMHUD::TickAssignments(const ACMHero* Hero, float Dt)
 			if (Before < AssignTime && Assign[I].T >= AssignTime) { CMSfx::Play(this, TEXT("UIConfirm"), 0.3f, 1.6f, 0.03f); } // a soft click as it lands
 			if (Assign[I].T > AssignTime + 0.3f) { Assign[I].T = -1.f; }
 		}
+	}
+}
+
+void ACMHUD::TickCoin(const ACMHero* Hero, float Dt)
+{
+	// A new hero (a load, a respawn) or the title screen just takes the count as it is: no "+N".
+	if (CoinHero.Get() != Hero || (Menu && Menu->IsTitle()))
+	{
+		CoinHero = Hero;
+		CoinSeen = Hero->Gold;
+		CoinHopT = CoinPopT = -1.f;
+		return;
+	}
+	const int32 Gained = Hero->Gold - CoinSeen;
+	CoinSeen = Hero->Gold;
+	if (Gained > 0)
+	{
+		if (GetCoinPopAmount() > 0)
+		{
+			// Still up: add to it, keep it full and rising from where it is, and give it a kick.
+			CoinPopAmount += Gained;
+			CoinPopT = FMath::Min(CoinPopT, 0.12f);
+			CoinPopBump = 1.f;
+		}
+		else
+		{
+			CoinPopAmount = Gained;
+			CoinPopT = 0.f;
+			CoinPopRise = 0.f;
+			CoinPopBump = 0.f;
+		}
+		// Hop again unless it is still on the way up from the last one.
+		if (CoinHopT < 0.f || CoinHopT > CoinHopTime * 0.45f) { CoinHopT = 0.f; }
+	}
+	if (CoinHopT >= 0.f) { CoinHopT += Dt; if (CoinHopT >= CoinHopTime) { CoinHopT = -1.f; } }
+	if (CoinPopT >= 0.f)
+	{
+		CoinPopT += Dt;
+		CoinPopRise = FMath::FInterpTo(CoinPopRise, 1.f, Dt, 3.5f);
+		CoinPopBump = FMath::Max(0.f, CoinPopBump - Dt * 5.f);
+		if (CoinPopT >= CoinPopLife) { CoinPopT = -1.f; CoinPopAmount = 0; }
 	}
 }
 
