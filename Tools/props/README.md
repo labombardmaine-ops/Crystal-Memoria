@@ -16,7 +16,8 @@ Every key is listed above `ACMArea::SpawnModelProps` in CMArea.cpp.
 | bush1 | plant | 12.5 cm | 1.25 × 1.25 × 1.1 m | none | Sway 2.5 s |
 | flowers1 | plant | 3 cm | 0.45 × 0.45 × 0.5 m | none | Sway 2.5 s |
 | single_grass_blade1 | plant | 12.5 cm | 1 m tall | none | Sway 2.5 s |
+| single_grass_blade_high | plant | 3 cm | 0.75 m tall | none | Sway 2.5 s |
 | brown_cat_tail | plant | 3 cm | 1.5 m tall | none | Sway 2.5 s |
-| lilypad_small | plant | 3 cm | 0.5 m across | none | Sway 3 s (bob) |
+| lilypad_small | plant | 12.5 cm | 0.75 m across | none | Sway 2.8 s (bob) |
 | lilypad_large | plant | 3 cm | 1.1 m across | none | Sway 2.5 s (bob) |
 | bridge_wooden_4_post | structure | 3 cm | 4 × 2 × 2.25 m | voxels | none |
