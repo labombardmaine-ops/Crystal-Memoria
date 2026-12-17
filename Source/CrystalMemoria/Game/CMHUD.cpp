@@ -981,7 +981,7 @@ void ACMHUD::DrawShaderProgress()
 	// Pipeline states the GPU still has to build: precache requests (materials meeting new meshes)
 	// plus any left from the bundled pipeline cache. Until they finish, the first frames that use
 	// them hitch, so show it rather than leave the player guessing.
-	const int32 N = PipelineStateCache::NumActivePrecompileRequests() + (int32)FShaderPipelineCache::NumPrecompilesRemaining();
+	const int32 N = (int32)PipelineStateCache::NumActivePrecacheRequests() + (int32)FShaderPipelineCache::NumPrecompilesRemaining();
 	const float Now = GetWorld()->GetRealTimeSeconds();
 	if (N > CVarShaderMin.GetValueOnGameThread())
 	{
