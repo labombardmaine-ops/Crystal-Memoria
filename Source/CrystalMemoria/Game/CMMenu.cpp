@@ -1496,6 +1496,21 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float PW = 470.f * S;
 	DrawCharCard(X, Y, PW, H, Hero);
 
+	// v0.8.0 (Matt): what marks an equipped box (worn gear, a tool or item on a button, and later a
+	// worn charm, ring or Memoria): the fill a little darker for contrast and a slow breathing glow
+	// round the edge, in the glass's own cyan.
+	auto EquippedLook = [&](float BX, float BY, float BW, float BH, float Radius)
+	{
+		const float Breath = 0.5f + 0.5f * FMath::Sin(Now * (2.f * PI / 2.6f)); // one breath every 2.6 s
+		const float In = 2.f * S;
+		Kit->RoundRect(BX + In, BY + In, BW - 2.f * In, BH - 2.f * In, FMath::Max(0.f, Radius - In),
+			Fade(FLinearColor(0.f, 0.02f, 0.05f, 0.22f)), Fade(FLinearColor(0.f, 0.02f, 0.05f, 0.3f)));
+		FLinearColor Glow = UCMUIKit::Accent;
+		Glow.A = 0.18f + 0.42f * Breath;
+		Kit->RoundOutline(BX - 4.f * S, BY - 4.f * S, BW + 8.f * S, BH + 8.f * S, Radius + 4.f * S, Fade(Glow * FLinearColor(1, 1, 1, 0.5f)), 3.f * S);
+		Kit->RoundOutline(BX - 1.5f * S, BY - 1.5f * S, BW + 3.f * S, BH + 3.f * S, Radius + 1.5f * S, Fade(Glow), 2.f * S);
+	};
+
 	// --- v0.8.0 (Matt): accessory slots in a strip: Memoria (a glass diamond with a double-thick gold edge), Charm, Ring,
 	// Ring. The worn sword, armor and shield show in the bag below (the gold E), so the old three
 	// worn-gear cards are gone. The boxes are the bag's size; there are no accessories to put in
@@ -1525,6 +1540,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const float F = FocusAnim(Id);
 			if (bMemoria) { Kit->GlassDiamond(BX + DiaR, MidY, DiaR, Appear * 0.9f, F, true); }
 			else { Kit->Glass(BX, MidY - Cell * 0.5f, Cell, Cell, Appear * 0.88f, F, 8.f * S); }
+			// No accessories exist yet, so nothing here is worn; once they do, a worn charm or ring
+			// gets EquippedLook like the bag (the Memoria diamond will need a diamond version).
 			if (IsFocused(Id)) { FocusedAcc = I; FocusCellCenter = FVector2D(BX + BoxW * 0.5f, MidY); }
 			if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; PlayUI(TEXT("UIError")); } // nothing to put in it yet
 		}
@@ -1589,19 +1606,20 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			Register(Id, CXp, RY, Cell, Cell);
 			const float F = FocusAnim(Id);
 			const bool bPicked = !E.Ability.IsNone() && BindPick == E.Ability && (Row != 0 || BindPickBlade == E.Item);
-			Kit->Glass(CXp, RY, Cell, Cell, Appear * 0.88f, bPicked ? 1.f : F, 8.f * S);
 			const FCMItemDef* Def = E.Item.IsNone() ? nullptr : CMItems::Find(E.Item);
 			const bool bKey = Row == 5 || Row == 8;
+			const bool bWorn = Def && Hero->GetEquipped(Def->Slot) == Def->Id;
+			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() && !bKey ? Hero->FindBinding(E.Ability) : -1);
+			Kit->Glass(CXp, RY, Cell, Cell, Appear * 0.88f, bPicked ? 1.f : F, 8.f * S);
+			if (bWorn || B >= 0) { EquippedLook(CXp, RY, Cell, Cell, 8.f * S); } // worn gear, or a tool / item on a button
 			if (!E.Ability.IsNone() && !bKey) { CellAbility.Add(Id, E.Ability); }
 			if (Row == 0 && Def) { CellBlade.Add(Id, E.Item); }
 			FName IconName = Def ? Def->Icon : E.Ability;
 			if (IconName == TEXT("CallPup") && Hero->ActivePet == (int32)ECMPet::Felix) { IconName = TEXT("CallFelix"); } // the pet along
 			Kit->Icon(IconName, CXp + (Cell - IconSz) * 0.5f, RY + (Cell - IconSz) * 0.5f, IconPx, Appear);
-			// v0.8.0 (Matt): no gold E on worn gear any more. On a button: the button's badge at the
-			// size the menu's button prompts use, in the top-right corner. The worn blade carries the
-			// sword's button.
-			const bool bWorn = Def && Hero->GetEquipped(Def->Slot) == Def->Id;
-			const int32 B = Row == 0 ? (bWorn ? SwordBind : -1) : (!E.Ability.IsNone() && !bKey ? Hero->FindBinding(E.Ability) : -1);
+			// v0.8.0 (Matt): no gold E on worn gear any more (EquippedLook marks it). On a button: the
+			// button's badge at the size the menu's button prompts use, in the top-right corner. The
+			// worn blade carries the sword's button.
 			if (B >= 0)
 			{
 				const FString BName = ACMHero::BindButtonName(B, bPadUI);
