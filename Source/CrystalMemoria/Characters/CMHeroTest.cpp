@@ -201,7 +201,15 @@ void ACMHero::CMTest071(int32 Which)
 			T->Check(F.StartsWith(TEXT("Bag2_")) || F.StartsWith(TEXT("Bag1_")), FString::Printf(TEXT("up arrow goes over the TOOLS line to the gear rows (focus %s)"), *F));
 			Key(EKeys::Gamepad_DPad_Down); return true; });
 		T->Steps.Add(Wait(0.2f));
-		T->Steps.Add([FocusIs, Menu](float) { FocusIs(TEXT("Bag3_0"), TEXT("d-pad down comes back to the tools")); Menu->DevFocus = TEXT("Bag3_9"); return true; });
+		T->Steps.Add([FocusIs, Menu](float) { FocusIs(TEXT("Bag3_0"), TEXT("d-pad down comes back to the tools")); Menu->DevFocus = TEXT("Bag0_0"); return true; });
+		// v0.8.0: up from the swords reaches the accessory strip (Memoria, Charm, Ring, Ring).
+		T->Steps.Add(Wait(0.3f));
+		T->Steps.Add([Key](float) { Key(EKeys::Gamepad_DPad_Up); return true; });
+		T->Steps.Add(Wait(0.2f));
+		T->Steps.Add([T, Menu](float) {
+			const FString F = Menu->DevGetFocus().ToString();
+			T->Check(F.StartsWith(TEXT("Acc")), FString::Printf(TEXT("d-pad up from the swords reaches the accessory slots (focus %s)"), *F));
+			Menu->DevFocus = TEXT("Bag3_9"); return true; });
 		T->Steps.Add(Wait(0.3f));
 		TSharedRef<FName> Before = MakeShared<FName>();
 		T->Steps.Add([this, Key, Before](float) { *Before = GetBinding(BindY); ClearBinding(BindY); Key(EKeys::Gamepad_FaceButton_Top); return true; });

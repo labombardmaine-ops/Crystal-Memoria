@@ -1496,55 +1496,63 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	const float PW = 470.f * S;
 	DrawCharCard(X, Y, PW, H, Hero);
 
-	// --- Worn gear: three cards in a strip ---
+	// --- v0.8.0 (Matt): accessory slots in a strip: Memoria (a gold glass diamond), Charm, Ring,
+	// Ring. The worn sword, armor and shield show in the bag below (the gold E), so the old three
+	// worn-gear cards are gone. The boxes are the bag's size; there are no accessories to put in
+	// them yet, so they stay empty. ---
 	const float RX = X + PW + 30.f * S, RW = X + W - RX;
-	const float SG = 16.f * S, SH = 100.f * S, SW = (RW - 2.f * SG) / 3.f;
+	const float SG = 16.f * S, SH = 116.f * S;
+	const float Cell = 72.f * S;                       // one box, the same as the bag's
 	const FCMItemDef* FocusedItem = nullptr;
-	const float PxName = Kit->FontPx(2.4f);
-	for (int32 I = 0; I < 3; ++I)
+	int32 FocusedAcc = -1;
 	{
-		const FName Id(*FString::Printf(TEXT("Equip%d"), I));
-		const float SX = RX + I * (SW + SG);
-		Register(Id, SX, Y, SW, SH);
-		const float F = FocusAnim(Id);
-		Kit->Glass(SX, Y, SW, SH, Appear, F * 0.8f);
-		const FCMItemDef* Def = CMItems::Find(Hero->GetEquipped((ECMEquipSlot)I));
-		if (IsFocused(Id)) { FocusedItem = Def; }
-		const float Box = SH - 24.f * S;
-		Kit->Glass(SX + 12.f * S, Y + 12.f * S, Box, Box, Appear * 0.8f, 0.f, 8.f * S);
-		if (Def) { Kit->Icon(Def->Icon, SX + 12.f * S + (Box - 60.f * S) * 0.5f, Y + 12.f * S + (Box - 60.f * S) * 0.5f, 5.f * S, Appear); }
-		const float TX = SX + Box + 26.f * S;
-		Kit->Text(CMItems::SlotName((ECMEquipSlot)I).ToString().ToUpper(), TX, Y + 14.f * S, Px2, Fade(UCMUIKit::Accent));
-		Kit->Text(Def ? Def->Name.ToString() : TEXT("(none)"), TX, Y + 38.f * S, PxName, Fade(UCMUIKit::TextColor));
-		if (Def)
+		static const TCHAR* AccNames[4] = { TEXT("Memoria"), TEXT("Charm"), TEXT("Ring"), TEXT("Ring") };
+		Kit->Glass(RX, Y, RW, SH, Appear);
+		const float QW = RW / 4.f, MidY = Y + SH * 0.5f;
+		const float DiaR = Cell * UE_INV_SQRT_2;           // a bag box turned 45 degrees: half its diagonal
+		const float LabelGap = 14.f * S;
+		const float Px2s = Kit->FontPx(2.f);
+		for (int32 I = 0; I < 4; ++I)
 		{
-			// The stat line shrinks to fit the card (a shield's block share makes it long).
-			const FString Stat = CMItems::StatLine(*Def);
-			const float Room = SX + SW - 12.f * S - TX;
-			float PxStat = Px2;
-			while (PxStat > Kit->FontPx(1.4f) && Kit->TextWidth(Stat, PxStat) > Room) { PxStat *= 0.92f; }
-			Kit->Text(Stat, TX, Y + 70.f * S, PxStat, Fade(UCMUIKit::GoldText));
+			const bool bMemoria = I == 0;
+			const FName Id(*FString::Printf(TEXT("Acc%d"), I));
+			const float LW = Kit->TextWidth(AccNames[I], Px2s);
+			const float BoxW = bMemoria ? 2.f * DiaR : Cell;
+			const float LX = RX + I * QW + (QW - (LW + LabelGap + BoxW)) * 0.5f;
+			const float BX = LX + LW + LabelGap;
+			Kit->Text(AccNames[I], LX, MidY - 4.f * Px2s, Px2s, Fade(bMemoria ? UCMUIKit::GoldText : UCMUIKit::Accent));
+			Register(Id, BX, MidY - BoxW * 0.5f, BoxW, BoxW);
+			const float F = FocusAnim(Id);
+			if (bMemoria) { Kit->GlassDiamond(BX + DiaR, MidY, DiaR, Appear * 0.9f, F, true); }
+			else { Kit->Glass(BX, MidY - Cell * 0.5f, Cell, Cell, Appear * 0.88f, F, 8.f * S); }
+			if (IsFocused(Id)) { FocusedAcc = I; FocusCellCenter = FVector2D(BX + BoxW * 0.5f, MidY); }
+			if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; PlayUI(TEXT("UIError")); } // nothing to put in it yet
 		}
-		if (!bBlockWidgets && Activated == Id) { Activated = NAME_None; }
 	}
 
 	// --- Bag ---
 	const float BagY = Y + SH + SG;
-	const float Cell = 72.f * S, CG = 10.f * S, RowGap = 10.f * S;
+	const float CG = 10.f * S, RowGap = 10.f * S;
 	const float SepH = 40.f * S;                       // the divider and label before the second group
 	// v0.7.8: the Items tab always shows three full lines of item boxes and two of key items, so
 	// it is one line taller than the Equipment tab (the description panel below gives way).
 	const int32 BagLines = bItemsTab ? 5 : 4;
 	const float BagH = 54.f * S + BagLines * (Cell + RowGap) + SepH + 6.f * S;
 	Kit->Glass(RX, BagY, RW, BagH, Appear);
-	Kit->Text(bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT"), RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
+	// v0.8.0 (Matt): the heading in bold with a line running on from it, like TOOLS below; the line
+	// stops short of the button note on the right.
+	const TCHAR* BagLabel = bItemsTab ? TEXT("ITEMS") : TEXT("EQUIPMENT");
+	Kit->TextBold(BagLabel, RX + 24.f * S, BagY + 20.f * S, Px2, Fade(UCMUIKit::Accent));
 	const bool bPadUI = Cast<ACMPlayerController>(PC) && Cast<ACMPlayerController>(PC)->IsUsingGamepad();
 	{
 		const FString Note = !BindPick.IsNone()
 			? (bPadUI ? FString(TEXT("Now press {X} {Y} {B} or {DPad}")) : FString(TEXT("Now press {K} {J} {L} or {1}-{4}")))
 			: (bPadUI ? FString(TEXT("Press {X}{Y}{B} {DPad} to equip")) : FString(TEXT("Press {K}{J}{L} {1}-{4} to equip")));
 		const float NW = Kit->TextWithButtons(Note, 0, 0, Px2, FLinearColor::White, false);
-		Kit->TextWithButtons(Note, RX + RW - 24.f * S - NW, BagY + 20.f * S, Px2, Fade(BindPick.IsNone() ? UCMUIKit::TextDim : UCMUIKit::GoldText));
+		const float NX = RX + RW - 24.f * S - NW;
+		Kit->TextWithButtons(Note, NX, BagY + 20.f * S, Px2, Fade(BindPick.IsNone() ? UCMUIKit::TextDim : UCMUIKit::GoldText));
+		const float LX0 = RX + 36.f * S + Kit->TextWidthBold(BagLabel, Px2), LX1 = NX - 16.f * S;
+		if (LX1 > LX0) { Kit->Rect(LX0, BagY + 20.f * S + 4.f * Px2, LX1 - LX0, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f))); }
 	}
 	CellAbility.Reset();
 	CellBlade.Reset();
@@ -1598,6 +1606,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 			const int32 Count = E.Ability == TEXT("Potion") ? Hero->Potions : E.Ability == TEXT("Herb") ? Hero->Herbs : E.Ability == TEXT("Shard") ? Hero->Shards
 				: E.Ability == TEXT("Bone") ? Hero->Bones : E.Ability == TEXT("PuppyFood") ? Hero->PuppyFood : -1;
 			if (Count >= 0) { Kit->TextRight(FString::Printf(TEXT("x%d"), Count), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::TextColor)); }
+			// v0.8.0 (Matt): a sword's, armor's or shield's bonus in the box's bottom-right corner.
+			else if (Def) { Kit->TextRight(CMItems::StatBonus(*Def), CXp + Cell - 5.f * S, RY + Cell - 20.f * S, Kit->FontPx(2.f), Fade(UCMUIKit::GoldText)); }
 			if (IsFocused(Id))
 			{
 				FocusCellCenter = FVector2D(CXp + Cell * 0.5f, RY + Cell * 0.5f);
@@ -1616,9 +1626,9 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	auto Divider = [&](float DY, const TCHAR* Label)
 	{
 		// A thin line with the group's name on it, setting the second group apart.
-		const float LW = Kit->TextWidth(Label, Px2);
+		const float LW = Kit->TextWidthBold(Label, Px2);
 		const float MidY = DY + SepH * 0.5f;
-		Kit->Text(Label, RX + 24.f * S, MidY - 4.f * Px2, Px2, Fade(UCMUIKit::Accent));
+		Kit->TextBold(Label, RX + 24.f * S, MidY - 4.f * Px2, Px2, Fade(UCMUIKit::Accent)); // v0.8.0 (Matt): bold
 		Kit->Rect(RX + 36.f * S + LW, MidY, RW - 60.f * S - LW, FMath::Max(1.f, 1.5f * S), Fade(FLinearColor(0.62f, 0.94f, 1.f, 0.3f)));
 	};
 	TArray<FCellEntry> Swords, Armors, Shields, Tools, Consumables, KeyItems;
@@ -1675,9 +1685,22 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 	// --- Description of the focused item ---
 	const float DY = BagY + BagH + SG, DH = Y + H - DY;
 	Kit->Glass(RX, DY, RW, DH, Appear);
-	FString Title, Desc, Foot;
+	FString Title, Desc, Foot, TitleStat;
 	FLinearColor FootCol = UCMUIKit::Accent;
-	if ((!FocusedSkill.IsNone() || !BindPick.IsNone()) && !(BindPick == TEXT("Sword") && FocusedItem))
+	if (FocusedAcc >= 0 && BindPick.IsNone())
+	{
+		static const TCHAR* AccText[4][2] = {
+			{ TEXT("Memoria"), TEXT("The Memoria slot. Nothing to set here yet.") },
+			{ TEXT("Charm"), TEXT("A charm slot. You have no charms yet.") },
+			{ TEXT("Ring"), TEXT("A ring slot. You have no rings yet.") },
+			{ TEXT("Ring"), TEXT("A ring slot. You have no rings yet.") },
+		};
+		Title = AccText[FocusedAcc][0];
+		Desc = AccText[FocusedAcc][1];
+		Foot = TEXT("Empty");
+		FootCol = UCMUIKit::TextDim;
+	}
+	else if ((!FocusedSkill.IsNone() || !BindPick.IsNone()) && !(BindPick == TEXT("Sword") && FocusedItem))
 	{
 		const FName Sk = !BindPick.IsNone() ? BindPick : FocusedSkill;
 		static const TMap<FName, TPair<FString, FString>> SkillText = {
@@ -1707,6 +1730,7 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		if (FocusedItem)
 		{
 			Title = FocusedItem->Name.ToString();
+			TitleStat = CMItems::StatLine(*FocusedItem);
 			Desc = FocusedItem->Description.ToString();
 			const bool bWorn = Hero->GetEquipped(FocusedItem->Slot) == FocusedItem->Id;
 			Foot = bWorn ? TEXT("Equipped") : TEXT("Select to equip");
@@ -1714,6 +1738,8 @@ void UCMMenu::DrawEquipment(float X, float Y, float W, float H)
 		}
 	}
 	Kit->Text(Title, RX + 24.f * S, DY + 18.f * S, Px3, Fade(UCMUIKit::TextColor));
+	// v0.8.0 (Matt): the item's bonus to the right of its name.
+	if (!TitleStat.IsEmpty()) { Kit->Text(TitleStat, RX + 24.f * S + Kit->TextWidth(Title, Px3) + 18.f * S, DY + 24.f * S, Px2, Fade(UCMUIKit::GoldText)); }
 	if (!Foot.IsEmpty())
 	{
 		const float FW = Kit->TextWidth(Foot, Px2);

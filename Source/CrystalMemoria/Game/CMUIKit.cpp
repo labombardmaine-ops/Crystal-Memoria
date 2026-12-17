@@ -282,6 +282,14 @@ float UCMUIKit::TextWidth(const FString& Text, float Px) const
 	return FMath::Max(0.f, W - Px);
 }
 
+void UCMUIKit::TextBold(const FString& Str, float X, float Y, float Px, const FLinearColor& Color, bool bShadow)
+{
+	const float D = FMath::Max(1.f, FMath::RoundToFloat(Px * 0.5f));
+	if (bShadow) { Text(Str, X + D, Y, Px, Color, true); } // the second copy's shadow first, so it sits under both
+	Text(Str, X, Y, Px, Color, bShadow);
+	Text(Str, X + D, Y, Px, Color, false);
+}
+
 void UCMUIKit::Text(const FString& Str, float X, float Y, float Px, const FLinearColor& InColor, bool bShadow)
 {
 	const FLinearColor Color = Ink(InColor);
@@ -437,6 +445,64 @@ void UCMUIKit::Poly(const TArray<FVector2D>& Pts, const FLinearColor& InColor)
 void UCMUIKit::Diamond(float CX, float CY, float R, const FLinearColor& Color)
 {
 	Poly({ FVector2D(CX, CY - R), FVector2D(CX + R, CY), FVector2D(CX, CY + R), FVector2D(CX - R, CY) }, Color);
+}
+
+void UCMUIKit::DiamondOutline(float CX, float CY, float R, const FLinearColor& Color, float Thickness)
+{
+	// Each side as a quad between the outer diamond and one pulled in by the thickness.
+	const float Ri = FMath::Max(0.f, R - Thickness * UE_SQRT_2);
+	const FVector2D C(CX, CY);
+	const FVector2D Dirs[4] = { FVector2D(0, -1), FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0) };
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FVector2D& A = Dirs[I];
+		const FVector2D& B = Dirs[(I + 1) % 4];
+		Poly({ C + A * R, C + B * R, C + B * Ri, C + A * Ri }, Color);
+	}
+}
+
+void UCMUIKit::GlassDiamond(float CX, float CY, float R, float Alpha, float Highlight, bool bGold)
+{
+	if (!Canvas) return;
+	const float A = FMath::Clamp(Alpha, 0.f, 1.f);
+	const float Hl = FMath::Clamp(Highlight, 0.f, 1.f);
+	// The same recipe as Glass (glow, frosted fill light at the top, sheen, thin bright edge), in a
+	// cool cyan or, for gold, warm amber glass.
+	const FLinearColor GlowBase = bGold ? FLinearColor(1.f, 0.8f, 0.35f, 1.f) : Accent;
+	FLinearColor Glow = GlowBase; Glow.A = (0.14f + 0.26f * Hl) * A;
+	DiamondOutline(CX, CY, R + 7.f * S, Glow * FLinearColor(1, 1, 1, 0.45f), 3.f * S);
+	DiamondOutline(CX, CY, R + 3.5f * S, Glow, 2.5f * S);
+	const FLinearColor Top = bGold
+		? FMath::Lerp(FLinearColor(0.95f, 0.78f, 0.36f, 0.55f), FLinearColor(1.f, 0.9f, 0.55f, 0.68f), Hl)
+		: FMath::Lerp(FLinearColor(0.34f, 0.5f, 0.62f, 0.46f), FLinearColor(0.5f, 0.72f, 0.82f, 0.58f), Hl);
+	const FLinearColor Bottom = bGold
+		? FMath::Lerp(FLinearColor(0.3f, 0.18f, 0.03f, 0.7f), FLinearColor(0.42f, 0.27f, 0.06f, 0.75f), Hl)
+		: FMath::Lerp(FLinearColor(0.06f, 0.12f, 0.2f, 0.62f), FLinearColor(0.12f, 0.24f, 0.34f, 0.68f), Hl);
+	const FLinearColor Mid = FMath::Lerp(Top, Bottom, 0.5f);
+	auto Tri = [](const FVector2D& P0, const FVector2D& P1, const FVector2D& P2, const FLinearColor& C0, const FLinearColor& C1, const FLinearColor& C2)
+	{
+		FCanvasUVTri T;
+		T.V0_Pos = P0; T.V1_Pos = P1; T.V2_Pos = P2;
+		T.V0_Color = UCMUIKit::Ink(C0); T.V1_Color = UCMUIKit::Ink(C1); T.V2_Color = UCMUIKit::Ink(C2);
+		return T;
+	};
+	const FVector2D Up(CX, CY - R), Rt(CX + R, CY), Dn(CX, CY + R), Lf(CX - R, CY);
+	const FLinearColor Am(1, 1, 1, A);
+	TArray<FCanvasUVTri> Tris;
+	Tris.Add(Tri(Up, Rt, Lf, Top * Am, Mid * Am, Mid * Am));
+	Tris.Add(Tri(Lf, Rt, Dn, Mid * Am, Mid * Am, Bottom * Am));
+	// Sheen: a soft lighter cap over the top corner.
+	const float Sh = R * 0.55f;
+	const FVector2D SUp(CX, CY - R + 3.f * S), SRt(CX + Sh, CY - R + Sh + 3.f * S), SLf(CX - Sh, CY - R + Sh + 3.f * S);
+	Tris.Add(Tri(SUp, SRt, SLf, FLinearColor(1, 1, 1, 0.2f * A), FLinearColor(1, 1, 1, 0.f), FLinearColor(1, 1, 1, 0.f)));
+	FCanvasTriangleItem Item(Tris, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+	FLinearColor Edge = bGold
+		? FMath::Lerp(FLinearColor(1.f, 0.86f, 0.48f, 0.85f), FLinearColor(1.f, 0.95f, 0.75f, 1.f), Hl)
+		: FMath::Lerp(FLinearColor(0.62f, 0.9f, 0.98f, 0.75f), FLinearColor(0.85f, 1.f, 1.f, 1.f), Hl);
+	Edge.A *= A;
+	DiamondOutline(CX, CY, R, Edge, FMath::Max(1.f, 1.6f * S));
 }
 
 void UCMUIKit::Glass(float X, float Y, float W, float H, float Alpha, float Highlight, float Radius)
