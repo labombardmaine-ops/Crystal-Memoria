@@ -125,6 +125,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
     <div id="hud">Loading…</div>
     <div id="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit map (F)">⤢</button></div>
     <div id="toast"></div>
+    <div id="worldBar" style="position:absolute;left:10px;top:10px;display:none;gap:6px;flex-wrap:wrap"><button id="wlList">Blocks list</button><button id="wlOpen">Open block files…</button><button id="wlExport">Export all blocks</button><button class="go" id="wlSend">Send all to Claude</button></div>
     <div id="drop">Drop a map file or a picture</div>
   </div>
   <div id="grip" title="Drag to resize"></div>
@@ -154,6 +155,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
 <div id="dlg"><div id="dlgBox"></div></div>
 <div id="viewer"><img alt="Reference picture"></div>
 <input type="file" id="fileIn" accept=".txt,text/plain" hidden>
+<input type="file" id="blocksIn" accept=".txt,text/plain" multiple hidden>
 <input type="file" id="picIn" accept="image/*" multiple hidden>
 <script type="application/json" id="maps">/*__MAPS__*/</script>
 <script>
@@ -448,11 +450,41 @@ let refs=[]; // {id,region,name,note,url,assetId,data,pinned,x,y,w,op}
 const refImgs={};
 function refImg(r){if(!refImgs[r.id]){const im=new Image();im.onload=()=>draw();im.src=r.url||r.data;refImgs[r.id]=im;}return refImgs[r.id];}
 
+// ============================================================ whole-world view
+let worldMode=false, blockView=null;
+const thumbCv={};
+function thumbCanvas(k){if(thumbCv[k])return thumbCv[k];const m=regionState(k).map,c=document.createElement('canvas');c.width=m.w;c.height=m.h;const g=c.getContext('2d'),im=g.createImageData(m.w,m.h);
+  for(let i=0;i<m.w*m.h;i++){const ch=chr(m.terrain[i]);const t=TK[ch];let hex=t?t[2]:'#8f9a8a';if(m.walls.has(i))hex='#c9b6e8';const n=parseInt(hex.slice(1),16),f=0.8+Math.min(m.height[i],20)*0.025;im.data[i*4]=Math.min(255,(n>>16)*f);im.data[i*4+1]=Math.min(255,(n>>8&255)*f);im.data[i*4+2]=Math.min(255,(n&255)*f);im.data[i*4+3]=255;}
+  g.putImageData(im,0,0);return thumbCv[k]=c;}
+function setWorld(on){
+  if(on===worldMode)return;
+  if(on){if(is3d)set3d(false);blockView={...view};worldMode=true;delete thumbCv[REG];fitWorld();}
+  else{worldMode=false;if(blockView)Object.assign(view,blockView);draw();}
+  $('worldB')&&$('worldB').classList.toggle('on',worldMode);$('worldBar').style.display=worldMode?'flex':'none';updateHud();
+}
+function fitWorld(){const r=$('stage').getBoundingClientRect();view.s=Math.min((r.width-20)/(COLS*BS),(r.height-60)/(ROWS*BS));view.ox=(r.width-COLS*BS*view.s)/2;view.oy=(r.height-ROWS*BS*view.s)/2+18;draw();}
+function drawWorld(){
+  const w=cv.width/DPR,h=cv.height/DPR,s=view.s;ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#0e2b3b';ctx.fillRect(0,0,w,h);ctx.imageSmoothingEnabled=false;
+  ctx.fillStyle='#2b6f9e';ctx.fillRect(view.ox,view.oy,COLS*BS*s,ROWS*BS*s);
+  for(const k of known){const o=offOf(k);const [x,y]=toS(o[0],o[1]);ctx.drawImage(thumbCanvas(k),x,y,BS*s,BS*s);}
+  ctx.strokeStyle='rgba(255,255,255,.28)';ctx.lineWidth=1;ctx.beginPath();
+  for(let c=0;c<=COLS;c++){const X=Math.round(view.ox+c*BS*s)+.5;ctx.moveTo(X,view.oy);ctx.lineTo(X,view.oy+ROWS*BS*s);}
+  for(let r=0;r<=ROWS;r++){const Y=Math.round(view.oy+r*BS*s)+.5;ctx.moveTo(view.ox,Y);ctx.lineTo(view.ox+COLS*BS*s,Y);}ctx.stroke();
+  const fs=Math.max(10,Math.min(18,BS*s*.12));ctx.font=`700 ${fs}px Nunito Sans`;ctx.textAlign='left';ctx.textBaseline='top';
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const k=bkey(c,r),o=offOf(k),[x,y]=toS(o[0],o[1]);const n=known.has(k)?(labelTxt(regionState(k).map)||nameOf(regionState(k).map)):'';
+    const t=n||`${c},${r}`;ctx.fillStyle='rgba(0,0,0,.45)';const tw=ctx.measureText(t).width;ctx.fillRect(x+3,y+3,tw+8,fs+4);ctx.fillStyle=n?'#fff':'rgba(255,255,255,.6)';ctx.fillText(t,x+7,y+5);}
+  const o=offOf(REG),[cx,cy]=toS(o[0],o[1]);ctx.strokeStyle='#5ad1c8';ctx.lineWidth=3;ctx.strokeRect(cx,cy,BS*s,BS*s);
+  if(hover&&hover.wb){const [hx,hy]=toS(hover.wb[0],hover.wb[1]);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=2;ctx.strokeRect(hx,hy,BS*s,BS*s);}
+  ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=1.5;ctx.strokeRect(view.ox,view.oy,COLS*BS*s,ROWS*BS*s);
+}
+function worldBlockAt(px,py){const w=toW(px,py);const c=Math.floor(w.x/BS),rr=Math.floor(w.y/BS);if(c<0||rr<0||c>=COLS||rr>=ROWS)return null;return {k:bkey(c,ROWS-1-rr),wb:[c*BS,rr*BS],tx:Math.floor(w.x)-c*BS,ty:Math.floor(w.y)-rr*BS};}
+
 // ============================================================ draw
 let hover=null, sel=new Set(), drag=null, ghost=null;
 function regionRefs(){return refs.filter(r=>r.region===REG);}
 function draw(){
   if(!M)return;
+  if(worldMode){drawWorld();return;}
   const w=cv.width/DPR,h=cv.height/DPR;
   ctx.setTransform(DPR,0,0,DPR,0,0);
   ctx.fillStyle='#0e2b3b';ctx.fillRect(0,0,w,h);
@@ -775,6 +807,7 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);const p=evPos(e);ptrs.set(e.pointerId,p);
   if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.px-b.px,a.py-b.py),s:view.s,cx:(a.px+b.px)/2,cy:(a.py+b.py)/2};drag=null;return;}
+  if(worldMode){drag={mode:'wpan',px:p.px,py:p.py,ox:view.ox,oy:view.oy,moved:false,btn:e.button};return;}
   const t=tileAt(p.px,p.py);
   if(e.button===1||e.button===2||spaceDown){drag={mode:'pan',px:p.px,py:p.py,ox:view.ox,oy:view.oy};return;}
   if(e.button!==0)return;
@@ -815,6 +848,7 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
   const p=evPos(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,p);
   if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()];const d=Math.hypot(a.px-b.px,a.py-b.py);const cx=(a.px+b.px)/2,cy=(a.py+b.py)/2;const w=toW(pinch.cx,pinch.cy);view.s=clamp(pinch.s*d/pinch.d,1.5,90);view.ox=cx-w.x*view.s;view.oy=cy-w.y*view.s;pinch.cx=cx;pinch.cy=cy;pinch.s=view.s;pinch.d=d;draw();return;}
+  if(worldMode){hover=worldBlockAt(p.px,p.py);if(drag&&drag.mode==='wpan'){if(Math.abs(p.px-drag.px)+Math.abs(p.py-drag.py)>4)drag.moved=true;view.ox=drag.ox+p.px-drag.px;view.oy=drag.oy+p.py-drag.py;}updateHud();draw();return;}
   const t=tileAt(p.px,p.py);hover=t;
   if(drag){
     if(drag.mode==='pan'){view.ox=drag.ox+p.px-drag.px;view.oy=drag.oy+p.py-drag.py;}
@@ -832,6 +866,7 @@ cv.addEventListener('pointermove',e=>{
 function endPtr(e){
   ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;
   if(!drag)return;const d=drag;drag=null;
+  if(d.mode==='wpan'){if(!d.moved&&d.btn===0&&hover&&hover.k){const b=hover,k=b.k;worldMode=false;$('worldBar').style.display='none';$('worldB')&&$('worldB').classList.remove('on');switchRegion(k);focusOn(Math.max(0,b.tx),Math.max(0,b.ty));view.s=Math.max(4,blockView?blockView.s:6);focusOn(b.tx,b.ty);}draw();return;}
   if(d.mode==='stroke'||d.mode==='plant'){strokeTouched=null;changed();}
   else if(d.mode==='shape'){commitShape(shapeDrag);shapeDrag=null;}
   else if(d.mode==='move'){if(!d.moved)R[REG].undo.pop();else changed();}
@@ -854,9 +889,10 @@ function resize(){const r=$('stage').getBoundingClientRect();DPR=window.devicePi
 new ResizeObserver(resize).observe($('stage'));
 $('zin').onclick=()=>{const r=$('stage').getBoundingClientRect();zoomAt(1.25,r.width/2,r.height/2);};
 $('zout').onclick=()=>{const r=$('stage').getBoundingClientRect();zoomAt(0.8,r.width/2,r.height/2);};
-$('zfit').onclick=fit;
+$('zfit').onclick=()=>worldMode?fitWorld():fit();
 
 function updateHud(){
+  if(worldMode){$('hud').innerHTML=hover&&hover.k?`<b>${esc(labelOf(hover.k))}</b>${known.has(hover.k)?'':' · open sea'} · click to edit it`:`Whole world: 16 × 9 blocks, 2048 × 1152 tiles · drag to pan, scroll to zoom, click a block to edit it, W to go back`;return;}
   if(!hover||!inB(hover.tx,hover.ty)){$('hud').textContent=`${labelOf(REG)} · ${M.w}×${M.h} tiles · scroll to zoom, right-drag or Space-drag to pan`;return;}
   const i=hover.ty*M.w+hover.tx,c=chr(M.terrain[i]);
   const dens=DENS.filter(d=>M.paint[d.k]&&M.paint[d.k][i]!==255).map(d=>d.label+' '+M.paint[d.k][i]);
@@ -967,7 +1003,8 @@ document.addEventListener('keydown',e=>{
   if(tool==='dens'&&(k==='e'||k==='E')){brush.dmode='erase';saveBrush();renderToolBody();return;}
   if(tool==='height'&&/^[0-9]$/.test(k)){brush.hval=+k;brush.hmode='set';saveBrush();renderToolBody();return;}
   if(k==='t'||k==='T'){set3d(!is3d);return;}
-  if(k==='w'||k==='W'){openWorld();return;}
+  if(k==='w'||k==='W'){setWorld(!worldMode);return;}
+  if(worldMode){if(k==='f'||k==='F')fitWorld();return;}
   if(is3d)return;
   const T=TOOLS.find(t=>t.key.toLowerCase()===k.toLowerCase());if(T){setTool(T.k);return;}
 });
@@ -1074,6 +1111,7 @@ function focusOn(x,y){const r=$('stage').getBoundingClientRect();view.s=Math.max
 // ============================================================ save / load
 let db=null, dl=null, files=null, assets=null, saveT=null;
 function changed(soft){
+  delete thumbCv[REG];
   const st=R[REG];st.dirty=true;
   $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
   if(!soft)renderInspector();renderWarnings();updateHud();draw();
@@ -1104,7 +1142,7 @@ function switchRegion(k,keepView){
 }
 function renderRegions(){const [c,r]=bcr(REG);
   $('regions').innerHTML=`<button id="worldB" title="See all 16 x 9 blocks (W)">World</button><span class="small" style="opacity:.8">Block ${c},${r}</span><input type="text" id="blkLabel" value="${esc(labelTxt(M)||nameOf(M))}" placeholder="Name shown in game" title="The name players see, spaces allowed" style="width:170px;background:rgba(0,0,0,.25);color:#eaf4f0;border-color:rgba(255,255,255,.2)"><input type="text" id="blkName" value="${esc(nameOf(M))}" placeholder="id" title="The block's id in the game (saves, chests, music key on it). Letters, digits and _ only; keep it unique. Changing Tidewell's id resets things keyed on it." style="width:110px;background:rgba(0,0,0,.25);color:#cfe;border-color:rgba(255,255,255,.2);font-size:12px">`;
-  $('worldB').onclick=openWorld;
+  $('worldB').onclick=()=>setWorld(!worldMode);$('worldB').classList.toggle('on',worldMode);
   $('blkName').onchange=e=>{const v=cleanName(e.target.value);setName(M,v);e.target.value=v;LS.set('cm-painter:name:'+REG,labelTxt(M)||v);changed(true);};
   $('blkLabel').onchange=e=>{const v=e.target.value.trim();if(!nameOf(M)&&v){setName(M,cleanName(v));$('blkName').value=nameOf(M);}setLabel(M,v===nameOf(M)?'':v);LS.set('cm-painter:name:'+REG,v||nameOf(M));changed(true);};}
 function thumb(k){const m=regionState(k).map,c=document.createElement('canvas');c.width=m.w;c.height=m.h;const g=c.getContext('2d'),im=g.createImageData(m.w,m.h);
@@ -1141,11 +1179,11 @@ $('exportB').onclick=()=>{
   dialog(`<h2>Export ${esc(labelOf(REG))}</h2>
   <p>Changed since the game version: <b>${d.t}</b> tiles, <b>${d.h}</b> heights, <b>${d.p}</b> density cells, <b>${d.add}</b> things added or changed, <b>${d.rem}</b> removed or changed. ${d.en} enemies on the map.</p>
   <p>This is the whole map file. Put it in <b>Content/MapData/Blocks/${esc(fn)}</b> (replacing the old one), or press <b>Send to Claude</b> and Claude will commit it for you. Density layers need the Map Painter update in the game (they're ignored by older builds).</p>
-  <div class="row" style="margin-bottom:10px">${dl?`<button class="pri" id="dSave">Download ${esc(fn)}</button>`:''}<button id="dCopy">Copy map text</button><button class="ghost" id="dClose">Close</button></div>
+  <div class="row" style="margin-bottom:10px"><button class="pri" id="dSave">Download ${esc(fn)}</button><button id="dCopy">Copy map text</button><button class="ghost" id="dClose">Close</button></div>
   <pre>${esc(text.length>60000?text.slice(0,60000)+'\n…':text)}</pre>`);
   $('dClose').onclick=closeDlg;
   $('dCopy').onclick=async()=>{try{await navigator.clipboard.writeText(text);toast('Copied');}catch(e){toast('Copy was blocked: select the text below');}};
-  if($('dSave'))$('dSave').onclick=async()=>{try{await dl.save({filename:fn,data:text});toast('Saved '+fn);}catch(e){toast('The download was not saved');}};
+  if($('dSave'))$('dSave').onclick=async()=>{toast(await saveFile(fn,text)?'Saved '+fn:'The download was not saved');};
 };
 $('openB').onclick=()=>{
   dialog(`<h2>Open</h2><p class="mute">Start from a map file, the latest copy in the project, or the game's own version.</p>
@@ -1189,6 +1227,18 @@ async function sendAll(){
   dialog(`<h2>${n?'Sent to Claude':'Ready for Claude'}</h2><p>${n?`${n} block${n>1?'s':''} saved where Claude can read them.`:'This view can\'t reach your account, so export each block instead.'}</p><pre style="white-space:pre-wrap;font-size:13px">${esc(msg)}</pre><div class="row"><button class="go" id="sCopy">Copy message</button><button class="ghost" id="dClose">Close</button></div>`);
   $('dClose').onclick=closeDlg;$('sCopy').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Copied');}catch(e){toast('Copy was blocked');}};
 }
+
+// Saving files works everywhere: the page's download capability where it has one, else a normal browser download.
+async function saveFile(fn,text){
+  if(dl){try{await dl.save({filename:fn,data:text});return true;}catch(e){return false;}}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=fn;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);return true;}catch(e){return false;}
+}
+async function exportAll(){if(R[REG].dirty)await saveAll(false);let n=0;for(const k of known){if(await saveFile(k+'.txt',serialize(regionState(k).map)))n++;await new Promise(r=>setTimeout(r,250));}toast(n+' block file'+(n===1?'':'s')+' saved. Put them in Content/MapData/Blocks.');}
+$('blocksIn').onchange=async e=>{const fs=[...e.target.files];e.target.value='';let n=0;
+  for(const f of fs){const g=/B_\d+_\d+/.exec(f.name);if(!g)continue;const k=g[0];try{let t=await f.text();let m=parseMap(t);if(m.w!==BS||m.h!==BS)m=parseMap(padToBlock(t));const st=regionState(k);st.undo.push(snapOf(st.map));st.map=m;remember(k);delete thumbCv[k];delete otherCv[k];LS.set('cm-painter:'+k,{text:serialize(m),savedAt:now(),notes:st.notes||''});if(k===REG){M=m;bakeAll();}n++;}catch(err){toast(f.name+': '+err.message);}}
+  toast(n+' block'+(n===1?'':'s')+' opened');draw();};
+function snapOf(m){const sM=M;M=m;const r=snap();M=sM;return r;}
+$('wlOpen').onclick=()=>$('blocksIn').click();$('wlExport').onclick=exportAll;$('wlSend').onclick=sendAll;$('wlList').onclick=openWorld;
 
 // ============================================================ versions (snapshots)
 let snaps=[];
@@ -1267,7 +1317,7 @@ $('helpBody').innerHTML=`<p style="margin-top:0"><b>Tools:</b> ${TOOLS.map(t=>`<
 <p><b>Trees:</b> Place plants one per tile, Scatter sprinkles them like a forest edge. Broadleaf or pine is kept per tile.</p>
 <p><b>Enemies:</b> the red circle is how far each one wanders from where you put it. Drag the slider in Selected to change it for that one.</p>
 <p><b>3D:</b> press <span class="kbd">T</span> or the 3D button for a rough 3D look at the area (blocks, not the game's voxels). Undo and redo still work there.</p>
-<p><b>World:</b> the world is 16 × 9 blocks of 128 × 128 tiles. Press <span class="kbd">W</span> or World for the overview and click a block to paint it. Name each block in the top bar. Neighbouring blocks show faded around the edges; click one to step over.</p>
+<p><b>World:</b> the world is 16 × 9 blocks of 128 × 128 tiles. Press <span class="kbd">W</span> or World to see the whole world drawn from your painted tiles (zoom in for detail) and click a block to paint it. Name each block in the top bar. Neighbouring blocks show faded around the edges; click one to step over.</p>
 <p><b>Saving:</b> everything saves itself to your account (and this browser). Versions keep named copies. Send to Claude hands Claude the map, your notes and your pictures.</p>`;
 
 // ============================================================ boot
