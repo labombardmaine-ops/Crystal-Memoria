@@ -1,0 +1,9 @@
+# Crystal Memoria enemy balance. Edit in the Balance Editor, or by hand. Blank = the number in code.
+# Distances in cm, speeds in cm/s, chances 0-1. Read by FCMBalance (Source/CrystalMemoria/Game/CMBalance.cpp).
+Enemy,MaxHealth,ContactDamage,ContactRadius,MoveSpeed,AggroRadius,WanderRadius,XPReward,GoldMin,GoldMax,HeartChance,PotionChance,PuffDamage,ChargeDamage,ChargeKnockback,ChargeContactScale,BiteDamage,BiteKnockback,StrikeDamage,StrikeKnockback,WaveDamage,WaveKnockback,ShardDamage,ShardKnockback,LungeDamage
+Slime,22,6,60,200,620,260,8,3,6,0.15,0.1,,,,,,,,,,,,,
+Capling,12,3,60,240,650,350,3,1,3,0.15,0.1,3,,,,,,,,,,,,
+Reedskitter,18,6,60,200,380,150,6,2,5,0.15,0.1,,,,,,,,,,,,,
+Shoalcrab,26,7,60,240,600,200,8,3,6,0.15,0.1,,,,,,,,,,,,,
+Tuskboar,44,9,60,200,850,300,16,5,10,0.3,0.1,,12,520,1.4,,,,,,,,,
+CrystalSnapper,300,9,110,140,1000,350,150,60,80,1,1,,,,,11,650,16,900,8,500,10,600,18

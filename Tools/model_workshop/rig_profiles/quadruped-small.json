@@ -1,0 +1,118 @@
+{
+ "label": "Small quadruped (puppy, Felix: one-piece legs)",
+ "bones": {
+  "Body": {
+   "maxDeg": [
+    10,
+    10,
+    10
+   ],
+   "minVox": 30
+  },
+  "Head": {
+   "maxDeg": [
+    35,
+    45,
+    20
+   ]
+  },
+  "Tail": {
+   "maxDeg": [
+    45,
+    60,
+    20
+   ],
+   "minVox": 4
+  },
+  "LegFL": {
+   "maxDeg": [
+    60,
+    15,
+    15
+   ],
+   "minVox": 6
+  },
+  "LegBL": {
+   "maxDeg": [
+    60,
+    15,
+    15
+   ],
+   "minVox": 6
+  }
+ },
+ "groups": [
+  {
+   "bones": [
+    "Body"
+   ],
+   "parent": null,
+   "seed": [
+    0.3,
+    0.65,
+    0.2,
+    0.8,
+    0.45,
+    0.65
+   ]
+  },
+  {
+   "bones": [
+    "Head"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.8,
+    1,
+    0.3,
+    0.7,
+    0.7,
+    0.97
+   ]
+  },
+  {
+   "bones": [
+    "Tail"
+   ],
+   "parent": "Body",
+   "seed": [
+    0,
+    0.06,
+    0.35,
+    0.65,
+    0.6,
+    0.9
+   ]
+  },
+  {
+   "bones": [
+    "LegFL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.5,
+    0.8,
+    0,
+    0.45,
+    0,
+    0.12
+   ],
+   "mirror": true
+  },
+  {
+   "bones": [
+    "LegBL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.1,
+    0.42,
+    0,
+    0.45,
+    0,
+    0.12
+   ],
+   "mirror": true
+  }
+ ]
+}

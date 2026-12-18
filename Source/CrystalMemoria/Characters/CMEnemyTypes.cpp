@@ -24,6 +24,7 @@
 #include "Components/AudioComponent.h"
 #include "World/CMChest.h"
 #include "World/CMArena.h"
+#include "Game/CMBalance.h"
 
 using namespace CMPal;
 
@@ -108,7 +109,7 @@ void ACMCapling::Spit()
 	{
 		Puff->Velocity = (Hero ? (Hero->GetActorLocation() - From).GetSafeNormal2D() : Facing) * 260.f;
 		Puff->Shooter = this;
-		Puff->Damage = 3.f;
+		Puff->Damage = FCMBalance::Get(TEXT("Capling"), TEXT("PuffDamage"), 3.f);
 		Puff->FinishSpawning(T);
 	}
 	// Recoil: a little hop back.
@@ -558,7 +559,7 @@ void ACMTuskboar::UpdateAI(float DeltaSeconds)
 			if (!Hero->IsDead() && DistToHero() < 190.f && FVector::DotProduct(DirToHero(), ChargeDir) > 0.1f)
 			{
 				FCMHit Hit;
-				Hit.Damage = 12.f; Hit.Source = this; Hit.Direction = ChargeDir; Hit.Knockback = 520.f; Hit.bHeavy = true;
+				Hit.Damage = FCMBalance::Get(TEXT("Tuskboar"), TEXT("ChargeDamage"), 12.f); Hit.Source = this; Hit.Direction = ChargeDir; Hit.Knockback = FCMBalance::Get(TEXT("Tuskboar"), TEXT("ChargeKnockback"), 520.f); Hit.bHeavy = true;
 				if (Hero->ReceiveHit(Hit) == ECMHitResult::Damaged)
 				{
 					const bool bBlocked = Hero->WasLastHitBlocked();
@@ -1329,7 +1330,7 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 				if (FVector::Dist2D(Rk->GetActorLocation(), GetActorLocation()) < DistToHero() + 40.f) { bBiteHit = true; SmashRock(Rk); break; }
 			}
 			const FVector Mouth = GetActorLocation() + Forward() * 300.f;
-			if (FVector::Dist2D(Mouth, Hero->GetActorLocation()) < 170.f) { bBiteHit = true; HurtHero(11.f, GetActorLocation(), 650.f); }
+			if (FVector::Dist2D(Mouth, Hero->GetActorLocation()) < 170.f) { bBiteHit = true; HurtHero(FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("BiteDamage"), 11.f), GetActorLocation(), FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("BiteKnockback"), 650.f)); }
 		}
 		if (StateTime > 0.95f) { NextBite = Now() + FMath::FRandRange(1.6f, 2.6f); State = EState::Walk; StateTime = 0.f; }
 		break;
@@ -1393,7 +1394,7 @@ void ACMCrystalSnapper::UpdateAI(float DeltaSeconds)
 			const FVector A = GetActorLocation() + Forward() * 150.f, B = HeadPart->Bounds.Origin + Forward() * 60.f;
 			const FVector HL = Hero->GetActorLocation();
 			const FVector C = FMath::ClosestPointOnSegment(FVector(HL.X, HL.Y, A.Z), FVector(A.X, A.Y, A.Z), FVector(B.X, B.Y, A.Z));
-			if (FVector::Dist2D(C, HL) < 120.f) { bStrikeHit = true; HurtHero(16.f, GetActorLocation(), 900.f); }
+			if (FVector::Dist2D(C, HL) < 120.f) { bStrikeHit = true; HurtHero(FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("StrikeDamage"), 16.f), GetActorLocation(), FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("StrikeKnockback"), 900.f)); }
 		}
 		if (StateTime > 2.f) { NextStrike = Now() + FMath::FRandRange(4.f, 6.f); SetState(EState::Walk); NextBite = Now() + 1.f; }
 		break;
@@ -1434,7 +1435,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 		{
 			const float D = FVector::Dist2D(Hero->GetActorLocation(), WaveCenter);
 			const bool bAirborne = Hero->GetCharacterMovement()->IsFalling();
-			if (FMath::Abs(D - Radius) < 60.f && !bAirborne) { bWaveHit = true; HurtHero(8.f, WaveCenter, 500.f); }
+			if (FMath::Abs(D - Radius) < 60.f && !bAirborne) { bWaveHit = true; HurtHero(FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("WaveDamage"), 8.f), WaveCenter, FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("WaveKnockback"), 500.f)); }
 		}
 		if (WaveAge > 0.75f) { WaveAge = -1.f; }
 	}
@@ -1470,7 +1471,7 @@ void ACMCrystalSnapper::TickEffects(float DeltaSeconds)
 		if (Hero && !bShardHit && FVector::Dist2D(Hero->GetActorLocation(), Sh.Location) < 95.f)
 		{
 			bShardHit = true;
-			HurtHero(10.f, Sh.Location - LungeDir * 50.f, 600.f);
+			HurtHero(FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("ShardDamage"), 10.f), Sh.Location - LungeDir * 50.f, FCMBalance::Get(TEXT("CrystalSnapper"), TEXT("ShardKnockback"), 600.f));
 		}
 	}
 

@@ -1,0 +1,248 @@
+{
+ "label": "Boss (Snapper: long neck and tail chains, hip, knee, foot)",
+ "bones": {
+  "Body": {
+   "maxDeg": [
+    8,
+    8,
+    8
+   ],
+   "minVox": 100,
+   "rigid": true
+  },
+  "Neck1": {
+   "maxDeg": [
+    20,
+    25,
+    10
+   ]
+  },
+  "Neck2": {
+   "maxDeg": [
+    20,
+    25,
+    10
+   ]
+  },
+  "Neck3": {
+   "maxDeg": [
+    20,
+    25,
+    10
+   ]
+  },
+  "Neck4": {
+   "maxDeg": [
+    20,
+    25,
+    10
+   ]
+  },
+  "Head": {
+   "maxDeg": [
+    30,
+    35,
+    15
+   ]
+  },
+  "Tail1": {
+   "maxDeg": [
+    15,
+    25,
+    10
+   ]
+  },
+  "Tail2": {
+   "maxDeg": [
+    15,
+    25,
+    10
+   ]
+  },
+  "Tail3": {
+   "maxDeg": [
+    15,
+    25,
+    10
+   ]
+  },
+  "Tail4": {
+   "maxDeg": [
+    15,
+    25,
+    10
+   ]
+  },
+  "Tail5": {
+   "maxDeg": [
+    15,
+    25,
+    10
+   ]
+  },
+  "HipFL": {
+   "maxDeg": [
+    35,
+    20,
+    15
+   ]
+  },
+  "KneeFL": {
+   "maxDeg": [
+    50,
+    10,
+    10
+   ]
+  },
+  "FootFL": {
+   "maxDeg": [
+    25,
+    10,
+    10
+   ]
+  },
+  "HipBL": {
+   "maxDeg": [
+    35,
+    20,
+    15
+   ]
+  },
+  "KneeBL": {
+   "maxDeg": [
+    50,
+    10,
+    10
+   ]
+  },
+  "FootBL": {
+   "maxDeg": [
+    25,
+    10,
+    10
+   ]
+  }
+ },
+ "groups": [
+  {
+   "bones": [
+    "Body"
+   ],
+   "parent": null,
+   "seed": [
+    0.4,
+    0.7,
+    0.2,
+    0.8,
+    0.5,
+    0.9
+   ]
+  },
+  {
+   "bones": [
+    "Neck1",
+    "Neck2",
+    "Neck3",
+    "Neck4"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.74,
+    0.82,
+    0.3,
+    0.6,
+    0.35,
+    0.7
+   ],
+   "split": "geo",
+   "at": [
+    0.2,
+    0.4,
+    0.6
+   ]
+  },
+  {
+   "bones": [
+    "Head"
+   ],
+   "parent": "Neck4",
+   "seed": [
+    0.9,
+    1,
+    0.25,
+    0.5,
+    0.55,
+    0.75
+   ]
+  },
+  {
+   "bones": [
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "Tail4",
+    "Tail5"
+   ],
+   "parent": "Body",
+   "seed": [
+    0,
+    0.2,
+    0.45,
+    0.7,
+    0.2,
+    0.5
+   ],
+   "split": "geo",
+   "at": [
+    0.2,
+    0.4,
+    0.6,
+    0.8
+   ]
+  },
+  {
+   "bones": [
+    "HipFL",
+    "KneeFL",
+    "FootFL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.65,
+    0.77,
+    0,
+    0.27,
+    0,
+    0.35
+   ],
+   "split": "down",
+   "at": [
+    0.32,
+    0.68
+   ],
+   "mirror": true
+  },
+  {
+   "bones": [
+    "HipBL",
+    "KneeBL",
+    "FootBL"
+   ],
+   "parent": "Body",
+   "seed": [
+    0.3,
+    0.44,
+    0,
+    0.29,
+    0,
+    0.35
+   ],
+   "split": "down",
+   "at": [
+    0.3,
+    0.62
+   ],
+   "mirror": true
+  }
+ ]
+}

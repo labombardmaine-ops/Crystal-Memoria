@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Enemy balance from a CSV.** Enemy health, contact damage, reach, speeds, rewards, drop chances and
+  the Capling, Tuskboar and Crystal Snapper attack numbers are read from `Content/Data/EnemyBalance.csv`
+  (written by the new Balance Editor tool). A blank cell keeps the number in code. The file is read
+  again when it changes, so a new number shows on the next enemy that spawns, with no rebuild.
+- **Combat sandbox.** `CMSandbox <Enemy> [Count]` clears nearby enemies and spawns that one in front of
+  the hero, respawning it after it dies. The hero keeps his health, MP, stamina and arrows, and each enemy
+  shows its contact reach, notice range, capsule and health. `CMSandboxSet God|Resources|Hitboxes|Respawn 0|1`,
+  `CMSandboxSet SlowMo 0.25`, `CMSandbox Off`.
+- **Rig tools** (`Tools/model_workshop/rig_tool.mjs`, shared with the Model Lab): body-type profiles
+  (humanoid, NPC, quadruped, small quadruped, boss), a part splitter, and a bend test that flags the
+  voxels that crack open, cling to the wrong part, or stray. `joint_gaps.mjs` now runs the same bend test.
+- Pipeline fingerprints (`Tools/model_workshop/app/pipeline.js`): the Model Lab and the Animation Studio
+  mark later stages that were built from an older model or older joints.
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.
