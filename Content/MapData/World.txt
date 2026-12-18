@@ -1,17 +1,16 @@
-# Crystal Memoria world map layout, read by the pause menu's Map tab. Units: tiles.
-# Regions are placed where their exits meet: Tidewell's east gate (row 61, v0.8) opens onto
-# Brackenfold Meadow's west entry (row 40). Everything else is covered by clouds until revealed.
+# Crystal Memoria world: one grid of map blocks, read by the game and the pause menu's Map tab. Units: tiles (1 m).
+# v0.8: 16 x 9 blocks of 128 x 128 tiles (2048 x 1152 tiles, about 2.0 x 1.15 km).
+# Each painted block is Content/MapData/Blocks/B_<col>_<row>.txt (the Map Painter writes them): col 0 is the
+# west edge and row 0 the SOUTH edge, so B_0_0 is the bottom-left block. A block's [name] is its region id
+# (saves, chests, music and signs use it) and its [label] the name shown. Blocks with no file are open sea,
+# and so is everything past the grid.
 [world]
-# width height
-260 180
-[regions]
-# map      x    y   revealed-at-start   label
-Tidewell   18   29  1   Tidewell
-Meadow     118  50  1   Brackenfold Meadow
+2048 1152
+[grid]
+# block tiles, columns, rows
+128 16 9
+[revealed]
+# region names uncovered on the Map tab from the start (the rest are uncovered by walking in)
+Tidewell
 [carve]
-# v0.7.9, the open world: ways opened between regions. x0 y0 x1 y1 terrain height (world tiles,
-# inclusive). Here: the East Gate tunnel runs on through the town's rock, a path crosses the strip
-# outside the wall, and Brackenfold's tunnel runs on west to meet it.
-97   89  99   91  N  0
-100  89  108  91  D  0
-109  89  118  91  N  0
+# x0 y0 x1 y1 terrain height (world tiles, inclusive): ways opened across block edges. None yet.

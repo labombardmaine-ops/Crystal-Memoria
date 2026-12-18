@@ -44,6 +44,8 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 				Height = FCString::Atoi(*Parts[1]);
 			}
 		}
+		else if (Section == TEXT("name")) { Name = Line.TrimStart(); }
+		else if (Section == TEXT("label")) { Label = Line.TrimStart(); }
 		else if (Section == TEXT("terrain")) { TerrainRows.Add(Line); }
 		else if (Section == TEXT("height")) { HeightRows.Add(Line); }
 		else if (Section == TEXT("spawns"))
@@ -130,7 +132,10 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 			if (HeightRows.IsValidIndex(Y) && X < HeightRows[Y].Len())
 			{
 				const TCHAR C = HeightRows[Y][X];
-				Heights[Y * Width + X] = (C >= TEXT('0') && C <= TEXT('9')) ? (uint8)(C - TEXT('0')) : 0;
+				// v0.8 block world: '0'..'9' are levels 0..9 as always, 'a'..'z' (or 'A'..'Z') levels 10..35 (up to 17.5 m).
+				Heights[Y * Width + X] = (C >= TEXT('0') && C <= TEXT('9')) ? (uint8)(C - TEXT('0'))
+					: (C >= TEXT('a') && C <= TEXT('z')) ? (uint8)(10 + C - TEXT('a'))
+					: (C >= TEXT('A') && C <= TEXT('Z')) ? (uint8)(10 + C - TEXT('A')) : 0;
 			}
 		}
 	}

@@ -23,7 +23,7 @@ public:
 
 	/** Map file to use when the level has no ACMArea placed (keyed by level name, e.g. L_Meadow -> Meadow). */
 	UPROPERTY(EditAnywhere, Category = "Area")
-	FString DefaultMapName = TEXT("Meadow");
+	FString DefaultMapName = TEXT("Tidewell");
 
 	void ShowMessage(const FText& Text, float Seconds = 3.f);
 	void OnHeroDied(ACMHero* Hero);
