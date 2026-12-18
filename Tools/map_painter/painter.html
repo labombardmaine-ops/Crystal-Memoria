@@ -105,7 +105,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
 <body>
 <header>
   <h1>Map Painter</h1>
-  <div class="row" id="regions"></div>
+  <span class="small" style="opacity:.75">World part:</span><div class="row" id="regions"></div>
   <span class="sp"></span>
   <button id="undoB" title="Undo (Ctrl+Z)">↶</button><button id="redoB" title="Redo (Ctrl+Y)">↷</button>
   <button id="openB">Open</button>
@@ -180,7 +180,7 @@ const TILES = [
   ['H','House footprint','#c7b894','Built','Each rectangle of H becomes one enterable house. Add a Building prop on it to name it.'],
   ['M','Prop-building footprint','#b9ad92','Built','Blocks movement under a manor, tower or stable prop.'],
   ['Y','Memory Crystal','#9be7ff','Built','The plaza crystal.'],
-  ['X','Exit','#d26b9a','Special','Exit to the next region (see [exits]).'],
+  ['X','Region seam','#d26b9a','Special','Old exit tile from before the open world. In the open world it is just ground where two parts meet (World.txt carves the way through).'],
   ['N','Tunnel floor','#6e5a40','Special','Floor of a gate tunnel.'],
 ];
 const TK = Object.fromEntries(TILES.map(t=>[t[0],t]));
@@ -326,6 +326,14 @@ function serialize(m){
 // ============================================================ regions & state
 const EMBED = JSON.parse($('maps').textContent||'{}');
 const REGIONS = [{k:'Tidewell',label:'Tidewell'},{k:'Meadow',label:'Brackenfold Meadow'}];
+// v0.7.9 open world: World.txt places each region's map on one grid and [carve] opens the ways between them.
+const WORLD={off:{},carves:[]};
+{let sec='';for(const raw of (EMBED.World||'').split(/\r?\n/)){const l=raw.trim();if(!l||l[0]==='#')continue;if(l[0]==='['){sec=l;continue;}const p=l.split(/\s+/);
+  if(sec==='[regions]'&&p.length>=3)WORLD.off[p[0]]=[+p[1],+p[2]];else if(sec==='[carve]'&&p.length>=6)WORLD.carves.push([+p[0],+p[1],+p[2],+p[3],p[4]]);}}
+const offOf=k=>WORLD.off[k]||[0,0];
+const otherCv={};
+function bakeOther(k){const sM=M,sT=terrainCv,sP=paintCv;M=regionState(k).map;bakeAll();otherCv[k]=terrainCv;M=sM;terrainCv=sT;paintCv=sP;}
+function otherAt(tx,ty){const o=offOf(REG);for(const r of REGIONS){if(r.k===REG)continue;const m=regionState(r.k).map,q=offOf(r.k);const x=tx+o[0]-q[0],y=ty+o[1]-q[1];if(x>=0&&y>=0&&x<m.w&&y<m.h)return {k:r.k,x,y};}return null;}
 const R = {}; // region -> {map, base, undo, redo, dirty, savedAt, notes}
 let REG='Tidewell', M=null;
 function baseOf(k){return parseMap(EMBED[k]);}
@@ -424,6 +432,10 @@ function draw(){
   const s=view.s;
   // margins: faint sea / rock beyond the edge
   ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(view.ox-6*s,view.oy-6*s,(M.w+12)*s,(M.h+12)*s);
+  if(SHOW.neighbours){const o=offOf(REG);for(const r of REGIONS){if(r.k===REG)continue;if(!otherCv[r.k])bakeOther(r.k);const q=offOf(r.k),m=regionState(r.k).map;const [nx,ny]=toS(q[0]-o[0],q[1]-o[1]);
+      ctx.globalAlpha=.5;ctx.drawImage(otherCv[r.k],nx,ny,m.w*s,m.h*s);ctx.globalAlpha=1;ctx.strokeStyle='rgba(255,255,255,.35)';ctx.setLineDash([6,5]);ctx.strokeRect(nx,ny,m.w*s,m.h*s);ctx.setLineDash([]);
+      ctx.font='600 16px Pixelify Sans';ctx.fillStyle='rgba(255,255,255,.85)';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(r.label+' (click to edit)',nx+8,ny+8);}
+    for(const c of WORLD.carves){const [a,b]=toS(c[0]-o[0],c[1]-o[1]);ctx.fillStyle=c[4]==='N'?'rgba(110,90,64,.9)':'rgba(191,154,104,.9)';ctx.fillRect(a,b,(c[2]-c[0]+1)*s,(c[3]-c[1]+1)*s);}}
   ctx.drawImage(terrainCv,view.ox,view.oy,M.w*s,M.h*s);
   if(SHOW.refs)for(const r of regionRefs()){if(!r.pinned)continue;const im=refImg(r);if(!im.complete||!im.naturalWidth)continue;const hh=r.w*im.naturalHeight/im.naturalWidth;ctx.globalAlpha=r.op;ctx.imageSmoothingEnabled=true;const [rx,ry]=toS(r.x,r.y);ctx.drawImage(im,rx,ry,r.w*s,hh*s);ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;if(selRef===r.id){ctx.strokeStyle='#5ad1c8';ctx.setLineDash([6,4]);ctx.lineWidth=2;ctx.strokeRect(rx,ry,r.w*s,hh*s);ctx.setLineDash([]);ctx.fillStyle='#5ad1c8';ctx.fillRect(rx+r.w*s-6,ry+hh*s-6,12,12);}}
   if(SHOW.density&&activeLayer()){
@@ -737,6 +749,7 @@ cv.addEventListener('pointerdown',e=>{
   const t=tileAt(p.px,p.py);
   if(e.button===1||e.button===2||spaceDown){drag={mode:'pan',px:p.px,py:p.py,ox:view.ox,oy:view.oy};return;}
   if(e.button!==0)return;
+  if(SHOW.neighbours&&!inB(t.tx,t.ty)){const n=otherAt(t.tx,t.ty);if(n){const o=offOf(REG),q=offOf(n.k);const keep={s:view.s,ox:view.ox+(q[0]-o[0])*view.s,oy:view.oy+(q[1]-o[1])*view.s};switchRegion(n.k,keep);return;}}
   if(tool==='select'){
     const o=hitTest(t.wx,t.wy);
     // resize handle
@@ -820,7 +833,7 @@ function updateHud(){
   const dens=DENS.filter(d=>M.paint[d.k]&&M.paint[d.k][i]!==255).map(d=>d.label+' '+M.paint[d.k][i]);
   const tk=M.paint.treekind&&c==='E'?M.paint.treekind[i]:255;
   const o=hitTest(hover.wx,hover.wy);
-  $('hud').innerHTML=`<b>${hover.tx}, ${hover.ty}</b> · ${M.walls.has(i)?'Custom wall ('+esc(M.walls.get(i))+') on ':''}${esc(TK[c]?TK[c][1]:c)}${c==='E'?(tk===1?' (broadleaf)':tk===2?' (pine)':' (mixed)'):''} · height ${M.height[i]}${dens.length?' · '+esc(dens.join(', ')):''}${o?' · <b>'+esc(objLabel(o))+'</b>':''}`;
+  $('hud').innerHTML=`<b>${hover.tx}, ${hover.ty}</b> <span class="mute">(world ${hover.tx+offOf(REG)[0]}, ${hover.ty+offOf(REG)[1]})</span> · ${M.walls.has(i)?'Custom wall ('+esc(M.walls.get(i))+') on ':''}${esc(TK[c]?TK[c][1]:c)}${c==='E'?(tk===1?' (broadleaf)':tk===2?' (pine)':' (mixed)'):''} · height ${M.height[i]}${dens.length?' · '+esc(dens.join(', ')):''}${o?' · <b>'+esc(objLabel(o))+'</b>':''}`;
 }
 function objLabel(o){if(isSpawn(o))return nice(o.type)+(isEnemy(o.type)?' (wanders '+(o.r!=null?o.r:ENEMY[o.type][0])+' tiles)':'');if(o.type==='Model')return 'Model: '+(o.vals.name||'?')+(+(o.vals.count||1)>1?' ×'+o.vals.count:'');return (o.vals.name||o.vals.gate||nice(o.type))+(o.type==='SignText'?': '+String(o.vals.text||'').split('|')[0]:'');}
 
@@ -1005,7 +1018,7 @@ function renderInspector(soft){
 
 // ============================================================ layers panel
 function renderLayers(){
-  const items=[['grid','Grid'],['height','Height shading'],['heightNum','Height numbers (zoom in)'],['preview','Density preview (flowers, rocks…)'],['density','Tint the density layer being painted'],['objects','Things (spawns and props)'],['labels','Labels'],['wander','Enemy wander circles'],['aggro','Enemy chase range'],['refs','Pinned pictures'],['changes','Changes since the game version']];
+  const items=[['grid','Grid'],['height','Height shading'],['heightNum','Height numbers (zoom in)'],['preview','Density preview (flowers, rocks…)'],['density','Tint the density layer being painted'],['objects','Things (spawns and props)'],['labels','Labels'],['wander','Enemy wander circles'],['aggro','Enemy chase range'],['refs','Pinned pictures'],['changes','Changes since the game version'],['neighbours','The rest of the open world around this part']];
   $('layersBody').innerHTML=items.map(([k,l])=>`<label class="row small" style="margin:4px 0"><input type="checkbox" data-show="${k}" ${SHOW[k]?'checked':''}> ${l}</label>`).join('')+`<div class="lbl">Tint a density layer while using other tools</div><select id="layView" style="width:100%"><option value="">None</option>${DENS.map(d=>`<option value="${d.k}" ${selLayerView===d.k?'selected':''}>${d.label}</option>`).join('')}</select>`;
   $('layersBody').querySelectorAll('[data-show]').forEach(c=>c.onchange=()=>{SHOW[c.dataset.show]=c.checked;LS.set('cm-painter:show',SHOW);if(c.dataset.show==='height'||c.dataset.show==='preview')bakeAll();draw();});
   $('layView').onchange=e=>{selLayerView=e.target.value||null;draw();};
@@ -1049,11 +1062,12 @@ async function loadFromDb(k){
     if(snap.exists){const d=snap.data();const st=regionState(k);if(d.text&&(d.savedAt||'')>(st.savedAt||'')&&!st.undo.length){st.map=parseMap(d.text);st.savedAt=d.savedAt;st.notes=d.notes||'';if(k===REG){M=st.map;bakeAll();$('notes').value=st.notes;draw();renderWarnings();toast('Loaded your latest '+k+' from your account');}}}
   }catch(e){}
 }
-function switchRegion(k){
+function switchRegion(k,keepView){
   if(M&&R[REG].dirty)saveAll(false);
+  if(M){delete otherCv[REG];}
   REG=k;const st=regionState(k);M=st.map;sel.clear();selRef=null;
   $('notes').value=st.notes||'';
-  bakeAll();fit();renderRegions();renderInspector();renderWarnings();renderRefs();renderSnaps();updateHud();
+  bakeAll();if(keepView){Object.assign(view,keepView);draw();}else fit();renderRegions();renderInspector();renderWarnings();renderRefs();renderSnaps();updateHud();
   $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
   LS.set('cm-painter:region',k);
   if(is3d)build3d(true);
