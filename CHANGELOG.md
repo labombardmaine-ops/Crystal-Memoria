@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Map Painter support.** Map files may carry `[paint <layer>]` density grids (flowers, grass,
+  bushes, ferns, rocks, reeds, lily pads) and a `treekind` grid (broadleaf or pine per tree tile),
+  and enemy spawns may set their wander radius with `r=<tiles>`. Unpainted tiles keep the game's
+  own rules, so existing maps build exactly as before. See `Tools/map_painter/README.md`.
+- `L` tiles: a low dry-stone field wall (about 75 cm, mossy cap) that joins neighbouring walls.
+
 ## [0.7.9] - 2026-12-15
 
 The open world: Tidewell and Brackenfold Meadow with no loading between them.

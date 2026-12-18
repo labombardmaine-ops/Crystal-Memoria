@@ -169,6 +169,43 @@ namespace
 		return Best;
 	}
 
+	// v0.8 (Map Painter): the map's [paint <layer>] grids. Each returns FCMTileMap::PaintDefault where
+	// nothing is painted, and the callers then keep the game's own rule.
+	FORCEINLINE uint8 PaintFlowers(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("flowers")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintGrass(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("grass")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintBushes(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("bushes")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintFerns(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("ferns")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintRocks(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("rocks")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintReeds(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("reeds")); return M.PaintAt(N, X, Y); }
+	FORCEINLINE uint8 PaintLilies(const FCMTileMap& M, int32 X, int32 Y) { static const FName N(TEXT("lilies")); return M.PaintAt(N, X, Y); }
+
+	/** An 'E' tree tile's kind: the painted treekind (1 broadleaf, 2 pine), else the old 2-in-5 mix. */
+	bool IsBroadleafTree(const FCMTileMap& M, int32 TX, int32 TY, uint32 Seed)
+	{
+		static const FName N(TEXT("treekind"));
+		const uint8 K = M.PaintAt(N, TX, TY);
+		return K == 1 ? true : K == 2 ? false : (Seed >> 8) % 5 < 2;
+	}
+
+	/** v0.8 (Map Painter): a small stone, 25-75 cm, from the painted rocks layer. */
+	void BuildPebble(FCMVoxelGrid& G, int32 CX, int32 CY, int32 Z0, uint32 Seed, int32 Size)
+	{
+		const float RX = Size + 0.4f + (Seed % 3) * 0.3f, RY = Size + 0.3f + ((Seed >> 3) % 3) * 0.3f, RZ = Size * 0.75f + 0.6f;
+		const int32 IX = FMath::CeilToInt(RX), IY = FMath::CeilToInt(RY), IZ = FMath::CeilToInt(RZ);
+		const bool bMossy = (Seed >> 6) % 3 == 0;
+		for (int32 Z = 0; Z < IZ; ++Z)
+			for (int32 Y = -IY; Y <= IY; ++Y)
+				for (int32 X = -IX; X <= IX; ++X)
+				{
+					const float DX = X / RX, DY = Y / RY, DZ = (Z + 0.35f) / RZ;
+					if (DX * DX + DY * DY + DZ * DZ > 1.f) continue;
+					const bool bTop = (Z + 1.35f) / RZ * ((Z + 1.35f) / RZ) + DX * DX + DY * DY > 1.f;
+					const float NS = CMHash01(CX + X, CY + Y, Z, Seed);
+					const uint8 Col = bTop && bMossy && NS < 0.55f ? CMPal::RuinMoss : bTop ? CMPal::Stone2 : (NS < 0.5f ? CMPal::Stone0 : CMPal::Stone1);
+					G.Set(CX + X, CY + Y, Z0 + Z, Col);
+				}
+	}
+
 	/** Distance in voxels from a voxel to the nearest tile (one tile around) whose terrain is in Chars; 99 if none. */
 	float DistToTerrain(const FCMTileMap& Map, int32 TX, int32 TY, int32 LX, int32 LY, const TCHAR* Chars)
 	{
@@ -1829,11 +1866,14 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					// v0.7.1: salt water gets the swelling sea sheet (ACMSea) instead of a voxel surface.
 					if (bFreshwater) { C.Water.Set(VX, VY, BaseZ - 2, Surface); }
 					// Lily pads drifting in calm fresh water away from the banks.
-					if (bFreshwater && T == 'W' && Dist >= 5.f)
+					// v0.8 (Map Painter): a painted lilies layer sets how many, in shallows too and nearer the banks.
+					const uint8 PLily = PaintLilies(Map, TX, TY);
+					const bool bLilyPaint = PLily != FCMTileMap::PaintDefault;
+					if (bFreshwater && (bLilyPaint ? (PLily > 0 && Dist >= 1.5f) : (T == 'W' && Dist >= 5.f)))
 					{
 						const int32 CellX = WX >> 3, CellY = WY >> 3;
 						const uint32 LH = CMHash(CellX, CellY, 7, 71);
-						if (LH % 100 < 22)
+						if (LH % 100 < (bLilyPaint ? (uint32)PLily * 9u : 22u))
 						{
 							const int32 PCX = CellX * 8 + 2 + (int32)(LH >> 8) % 4, PCY = CellY * 8 + 2 + (int32)(LH >> 12) % 4;
 							const int32 RDX = WX - PCX, RDY = WY - PCY;
@@ -2330,14 +2370,18 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 				if ((T == 'G' || T == 'g' || T == 'T' || T == 'S') && Map.HeightAt(TX, TY) == 0)
 				{
 					const float BD = BankDistance(Map, TX, TY, LX, LY);
-					if (BD < 3.5f)
+					// v0.8 (Map Painter): a painted reeds layer sets how thick and how far up the bank.
+					const uint8 PReed = PaintReeds(Map, TX, TY);
+					const bool bReedPaint = PReed != FCMTileMap::PaintDefault;
+					const float ReedChance = bReedPaint ? PReed * 0.06f : 0.22f;
+					if (BD < (bReedPaint ? 2.f + PReed * 0.4f : 3.5f))
 					{
 						const float R = CMHash01(WX, WY, 8, 73);
 						if (BD < 1.5f && CMHash01(WX >> 1, WY >> 1, 9, 79) < 0.06f)
 						{
 							C.Solid.Set(VX, VY, Top, CMHash01(WX, WY, 10, 83) < 0.5f ? CMPal::Stone1 : CMPal::RuinMoss);
 						}
-						else if (T != 'S' && R < 0.22f)
+						else if (T != 'S' && R < ReedChance)
 						{
 							const int32 H = 4 + (int32)(CMHash01(WX, WY, 11, 89) * 4.f);
 							for (int32 Z = 0; Z < H; ++Z) { C.Decor.Set(VX, VY, Top + Z, Z < H / 2 ? CMPal::ReedDark : CMPal::Reed); }
@@ -2406,6 +2450,29 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 						C.Block.Box(VX, VY, Top, VX, VY, Top + WallH + 4, 1);
 					}
 				}
+				// v0.8 (Map Painter): 'L' low field wall: dry stone about 75 cm tall on grass, mossy on top,
+				// joining its neighbours (and the town wall) like the fence does.
+				if (T == 'L')
+				{
+					auto IsLow = [&Map](int32 X, int32 Y) { const TCHAR N = Map.TerrainAt(X, Y); return N == 'L' || N == 'Q'; };
+					const bool bN = IsLow(TX, TY - 1), bS = IsLow(TX, TY + 1), bE = IsLow(TX + 1, TY), bW = IsLow(TX - 1, TY);
+					const bool bAcrossX = LX >= 2 && LX <= 5, bAcrossY = LY >= 2 && LY <= 5;
+					// A post in the middle, an arm out to each joining neighbour; a lone tile is a short stub.
+					const bool bLone = !bN && !bS && !bE && !bW;
+					const bool bOn = (bAcrossX && bAcrossY) || (bLone && bAcrossY && LX >= 1 && LX <= 6)
+						|| (bN && bAcrossX && LY <= 3) || (bS && bAcrossX && LY >= 4) || (bE && bAcrossY && LX >= 4) || (bW && bAcrossY && LX <= 3);
+					if (bOn)
+					{
+						const int32 WallH = 5 + (CMHash01(WX >> 1, WY >> 1, 0, 351) < 0.35f ? 1 : 0);
+						for (int32 Z = 0; Z < WallH; ++Z)
+						{
+							const float R = CMHash01(WX >> 1, WY >> 1, Z / 2, 353);
+							const bool bCap = Z == WallH - 1;
+							C.Solid.Set(VX, VY, Top + Z, bCap && R < 0.45f ? CMPal::RuinMoss : (Z % 2 == 1 && R > 0.85f) ? CMPal::Grout : (R < 0.4f ? CMPal::Stone0 : R < 0.75f ? CMPal::Stone1 : CMPal::Stone2));
+						}
+						C.Block.Box(VX, VY, Top, VX, VY, Top + WallH + 4, 1);
+					}
+				}
 				// v0.8: crops on the vegetable plots (no collision): leafy rows with the odd ripe vegetable.
 				if (T == 'V' && WY % 3 == 1)
 				{
@@ -2429,7 +2496,9 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 				else if (T == 'G' || T == 'g')
 				{
 					const float R = CMHash01(WX, WY, 3, 37);
-					const float FlowerChance = T == 'g' ? 0.035f : 0.004f;
+					// v0.8 (Map Painter): painted flowers, 0..9 (3 is about a 'g' tile).
+					const uint8 PFlower = PaintFlowers(Map, TX, TY);
+					const float FlowerChance = PFlower != FCMTileMap::PaintDefault ? PFlower * 0.012f : (T == 'g' ? 0.035f : 0.004f);
 					if (R < FlowerChance)
 					{
 						static const uint8 Flowers[4] = { CMPal::FlowerPink, CMPal::FlowerWhite, CMPal::FlowerYellow, CMPal::FlowerBlue };
@@ -2450,6 +2519,19 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 			for (int32 TX = C.ChunkTile.X - 1; TX <= C.ChunkTile.X + ChunkTiles; ++TX)
 			{
 				const TCHAR T = Map.TerrainAt(TX, TY);
+				// v0.8 (Map Painter): painted rocks, 0..9: up to three small stones a tile, bigger ones from 7 up.
+				const uint8 PRock = PaintRocks(Map, TX, TY);
+				if (PRock != FCMTileMap::PaintDefault && PRock > 0 && (T == 'G' || T == 'g' || T == 'T' || T == 'S' || T == 'E'))
+				{
+					const int32 RZ0 = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
+					for (int32 K = 0; K < 3; ++K)
+					{
+						if (CMHash01(TX, TY, 20 + K, 173) >= PRock * 0.045f) continue;
+						const uint32 RS = CMHash(TX, TY, 23 + K, 179);
+						const int32 Size = PRock >= 7 && RS % 4 == 0 ? 3 : 1 + (int32)((RS >> 4) % 2);
+						BuildPebble(C.Solid, TX * TileVoxels + 2 + (int32)((RS >> 8) % 4) - OX, TY * TileVoxels + 2 + (int32)((RS >> 12) % 4) - OY, RZ0, RS, Size);
+					}
+				}
 				if (T == 'G' || T == 'g')
 				{
 					// Scattered bushes, ferns and, near cliffs, crystal clusters.
@@ -2465,9 +2547,13 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 					}
 					const bool bNearWater = IsWaterish(Map.TerrainAt(TX + 1, TY)) || IsWaterish(Map.TerrainAt(TX - 1, TY))
 						|| IsWaterish(Map.TerrainAt(TX, TY + 1)) || IsWaterish(Map.TerrainAt(TX, TY - 1));
+					// v0.8 (Map Painter): painted bushes and ferns replace the game's own chance on their tiles.
+					const uint8 PBush = PaintBushes(Map, TX, TY), PFern = PaintFerns(Map, TX, TY), PGrass = PaintGrass(Map, TX, TY);
+					const bool bBushHere = PBush != FCMTileMap::PaintDefault ? CMHash01(TX, TY, 13, 163) < PBush * 0.04f : (!bNearWater && R > 0.06f && R < 0.095f);
+					const bool bFernHere = PFern != FCMTileMap::PaintDefault ? CMHash01(TX, TY, 14, 167) < PFern * 0.04f : (R > 0.095f && R < 0.16f);
 					if ((bNearCliff && R < 0.06f) || (bFreshwater && !bNearWater && R < 0.014f)) { /* a gatherable crystal cluster (ACMShardCluster) */ }
-					else if (!bNearWater && R > 0.06f && R < 0.095f) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
-					else if (R > 0.095f && R < 0.16f) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
+					else if (bBushHere) { BuildBush(C.Solid, SX, SY, SZ0, CMHash(TX, TY, 4, 139)); }
+					else if (bFernHere) { BuildFern(C.Decor, SX, SY, SZ0, CMHash(TX, TY, 5, 149)); }
 					else
 					{
 						// v0.7.8: blade tufts where grass meets something: tall ones by the tall grass, short
@@ -2478,12 +2564,15 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 							static const int32 N8[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 } };
 							const TCHAR NT = Map.TerrainAt(TX + N8[D][0], TY + N8[D][1]);
 							bByTall |= NT == 'T';
-							bByEdge |= NT == 'E' || NT == 'O' || NT == 'F' || NT == 'H' || NT == 'Q' || NT == 'M' || NT == 'D' || NT == 'P' || NT == 'R';
+							bByEdge |= NT == 'E' || NT == 'O' || NT == 'F' || NT == 'L' || NT == 'H' || NT == 'Q' || NT == 'M' || NT == 'D' || NT == 'P' || NT == 'R';
 						}
 						const float RT = CMHash01(TX, TY, 11, 151);
-						const bool bTall = bByTall && RT < 0.45f;
+						// v0.8 (Map Painter): painted grass, 0..9: the share of tiles with a tuft (tall ones from 6 up).
+						const bool bGrassPaint = PGrass != FCMTileMap::PaintDefault;
+						const bool bTall = bGrassPaint ? (PGrass >= 6 && RT < (PGrass - 5) * 0.2f) || (bByTall && RT < 0.45f) : bByTall && RT < 0.45f;
+						const bool bTuft = bGrassPaint ? RT < PGrass * 0.105f : (bTall || (bByTall && RT < 0.7f) || (bByEdge && RT < 0.22f) || RT < 0.025f);
 						static IConsoleVariable* Tufts = IConsoleManager::Get().FindConsoleVariable(TEXT("cm.Grass.Tufts"));
-						if ((!Tufts || Tufts->GetInt() != 0) && (bTall || (bByTall && RT < 0.7f) || (bByEdge && RT < 0.22f) || RT < 0.025f))
+						if ((!Tufts || Tufts->GetInt() != 0) && bTuft)
 						{
 							const uint32 TS = CMHash(TX, TY, 12, 157);
 							BuildBladeTuft(C.Decor, TX * TileVoxels + 1 + (int32)(TS % 6) - OX, TY * TileVoxels + 1 + (int32)((TS >> 4) % 6) - OY, SZ0, TS, bTall);
@@ -2500,7 +2589,7 @@ Reserve(BedX + 1, IY0 + 13, BedX + 5, IY0 + 15);
 				{
 					const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
 					// v0.7.8: only the trunk is terrain; the leafy crown rustles on its own (SpawnSwayTrees).
-					if ((Seed >> 8) % 5 < 2) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed, true, CVarTreeCrowns.GetValueOnAnyThread() == 0); }
+					if (IsBroadleafTree(Map, TX, TY, Seed)) { BuildBroadleaf(C.Solid, CX + JX, CY + JY, Z0, Seed, true, CVarTreeCrowns.GetValueOnAnyThread() == 0); }
 					else
 					{
 						// Only the trunk is terrain; the canopy sways on its own (SpawnSwayTrees).
@@ -4109,7 +4198,12 @@ ACMEnemy* ACMArea::SpawnEnemy(const FCMSpawnEntry& Entry)
 	const FVector Loc = TileToWorld(Entry.Tile) + FVector(0, 0, 120);
 	const FRotator Rot(0, FMath::RandRange(0, 7) * 45.f, 0);
 	ACMEnemy* Enemy = GetWorld()->SpawnActor<ACMEnemy>(*Cls, Loc, Rot, Params);
-	if (Enemy) { Enemy->HomeLocation = Loc; }
+	if (Enemy)
+	{
+		Enemy->HomeLocation = Loc;
+		// v0.8 (Map Painter): "r=<tiles>" on the spawn line sets how far it wanders from home.
+		if (Entry.Wander >= 0.f) { Enemy->WanderRadius = Entry.Wander * TileSize; }
+	}
 	return Enemy;
 }
 
@@ -4505,8 +4599,9 @@ void ACMArea::SpawnSwayTrees()
 			const uint32 Seed = CMHash(TX, TY, 0, 53);
 			const int32 JX = (int32)(Seed % 3) - 1, JY = (int32)((Seed >> 4) % 3) - 1;
 			const int32 Z0 = BaseZ + Map.HeightAt(TX, TY) * LevelVoxels;
-			if ((Seed >> 8) % 5 < 2 && CVarTreeCrowns.GetValueOnAnyThread() == 0) continue;
-			if ((Seed >> 8) % 5 < 2)
+			const bool bBroad = IsBroadleafTree(Map, TX, TY, Seed); // v0.8: the Map Painter can pick the kind
+			if (bBroad && CVarTreeCrowns.GetValueOnAnyThread() == 0) continue;
+			if (bBroad)
 			{
 				// v0.7.8: a broadleaf's crown, pivoting where the branches leave the trunk.
 				const int32 TrunkH = 7 + (Seed % 3);

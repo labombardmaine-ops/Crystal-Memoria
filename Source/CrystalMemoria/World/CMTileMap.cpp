@@ -25,6 +25,7 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 
 	FString Section;
 	TArray<FString> TerrainRows, HeightRows;
+	TMap<FName, TArray<FString>> PaintRows;
 	for (FString Line : Lines)
 	{
 		Line.TrimEndInline();
@@ -46,13 +47,22 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 		}
 		else if (Section == TEXT("terrain")) { TerrainRows.Add(Line); }
 		else if (Section == TEXT("height")) { HeightRows.Add(Line); }
+		else if (Section.StartsWith(TEXT("paint ")))
+		{
+			// v0.8 (Map Painter): "[paint flowers]" then one row of '0'..'9' / '.' per map row.
+			PaintRows.FindOrAdd(FName(*Section.Mid(6).TrimStartAndEnd())).Add(Line.TrimStart());
+		}
 		else if (Section == TEXT("spawns"))
 		{
 			TArray<FString> Parts;
 			Line.ParseIntoArrayWS(Parts);
 			if (Parts.Num() >= 3)
 			{
-				Spawns.Add({ FName(*Parts[0]), FIntPoint(FCString::Atoi(*Parts[1]), FCString::Atoi(*Parts[2])) });
+				FCMSpawnEntry& E = Spawns.Add_GetRef({ FName(*Parts[0]), FIntPoint(FCString::Atoi(*Parts[1]), FCString::Atoi(*Parts[2])) });
+				for (int32 I = 3; I < Parts.Num(); ++I)
+				{
+					if (Parts[I].StartsWith(TEXT("r="))) { E.Wander = FCString::Atof(*Parts[I].Mid(2)); }
+				}
 			}
 		}
 		else if (Section == TEXT("margin"))
@@ -131,6 +141,20 @@ bool FCMTileMap::LoadFromString(const FString& Text, FString& OutError)
 			{
 				const TCHAR C = HeightRows[Y][X];
 				Heights[Y * Width + X] = (C >= TEXT('0') && C <= TEXT('9')) ? (uint8)(C - TEXT('0')) : 0;
+			}
+		}
+	}
+	for (const TPair<FName, TArray<FString>>& L : PaintRows)
+	{
+		TArray<uint8>& Grid = Paint.Add(L.Key);
+		Grid.Init(PaintDefault, Width * Height);
+		for (int32 Y = 0; Y < Height && Y < L.Value.Num(); ++Y)
+		{
+			const FString& Row = L.Value[Y];
+			for (int32 X = 0; X < Width && X < Row.Len(); ++X)
+			{
+				const TCHAR C = Row[X];
+				if (C >= TEXT('0') && C <= TEXT('9')) { Grid[Y * Width + X] = (uint8)(C - TEXT('0')); }
 			}
 		}
 	}
