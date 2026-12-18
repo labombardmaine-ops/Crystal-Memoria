@@ -1,6 +1,7 @@
 #include "Game/CMPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "World/CMLayout.h"
+#include "World/CMWorldMap.h"
 #include "RHIStats.h"
 #include "Components/LightComponent.h"
 #include "DynamicRHI.h"
@@ -78,7 +79,7 @@ void ACMPlayerController::CMLayoutReload()
 	GI->DevReloadYaw = Hero->GetActorRotation().Yaw;
 	GI->CameFromArea = NAME_None;
 	UE_LOG(LogCrystal, Log, TEXT("Layout: reloading %s"), *GM->GetArea()->MapName);
-	UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("L_%s"), *GM->GetArea()->MapName)));
+	UGameplayStatics::OpenLevel(this, FCMWorldLayout::LevelFor(GM->GetArea()->MapName));
 #endif
 }
 

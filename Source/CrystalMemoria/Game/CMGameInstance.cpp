@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Game/CMAnimStage.h"
 #include "Game/CMMusic.h"
+#include "World/CMWorldMap.h"
 #include "Characters/CMHero.h"
 #include "CrystalMemoria.h"
 #include "Kismet/GameplayStatics.h"
@@ -38,7 +39,7 @@ void UCMGameInstance::ResetJourney()
 	CameFromArea = NAME_None;
 	CrystalArea.Reset();
 	CrystalRespawn = FVector::ZeroVector;
-	RevealedRegions = { TEXT("Tidewell"), TEXT("Meadow") };
+	RevealedRegions = { TEXT("Tidewell") }; // v0.8 block world: the rest is uncovered by walking in
 	DefeatedBosses.Reset();
 	OpenedChests.Reset();
 	PlayTime = 0.f;
@@ -128,7 +129,7 @@ bool UCMGameInstance::LoadFromSlot(int32 Slot)
 	if (UWorld* World = GetWorld())
 	{
 		UGameplayStatics::SetGamePaused(World, false);
-		UGameplayStatics::OpenLevel(World, FName(*FString::Printf(TEXT("L_%s"), *S->Area)));
+		UGameplayStatics::OpenLevel(World, FCMWorldLayout::LevelFor(S->Area)); // v0.8: L_Tidewell in the block world
 	}
 	return true;
 }

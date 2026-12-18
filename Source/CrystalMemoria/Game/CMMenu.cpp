@@ -1,5 +1,6 @@
 #include "Game/CMMenu.h"
 #include "World/CMLayout.h"
+#include "World/CMWorldMap.h"
 #include "Game/CMPlayerController.h"
 #include "Game/CMSfx.h"
 #include "Game/CMMusic.h"
@@ -1536,54 +1537,33 @@ void UCMMenu::LoadWorld()
 {
 	bWorldLoaded = true;
 	Regions.Reset();
-	FString Text;
-	if (!FFileHelper::LoadFileToString(Text, *FCMTileMap::MapDataPath(TEXT("World"))))
+	FCMWorldLayout Layout;
+	if (!FCMWorldLayout::Read(Layout, TEXT("Menu")))
 	{
-		UE_LOG(LogCrystal, Warning, TEXT("Menu: World.txt not found, the map shows only clouds."));
+		UE_LOG(LogCrystal, Warning, TEXT("Menu: no world map, the map shows only clouds."));
 		return;
 	}
-	TArray<FString> Lines;
-	Text.ParseIntoArrayLines(Lines);
-	FString Section;
-	for (FString L : Lines)
+	WorldSize = Layout.WorldSize;
+	for (FCMWorldLayout::FEntry& E : Layout.Entries)
 	{
-		L.TrimStartAndEndInline();
-		if (L.IsEmpty() || L.StartsWith(TEXT("#"))) continue;
-		if (L.StartsWith(TEXT("["))) { Section = L; continue; }
-		TArray<FString> P;
-		L.ParseIntoArrayWS(P);
-		if (Section == TEXT("[world]") && P.Num() >= 2)
-		{
-			WorldSize = FIntPoint(FCString::Atoi(*P[0]), FCString::Atoi(*P[1]));
-		}
-		else if (Section == TEXT("[regions]") && P.Num() >= 5)
-		{
-			FRegion R;
-			R.Map = FName(*P[0]);
-			R.Offset = FIntPoint(FCString::Atoi(*P[1]), FCString::Atoi(*P[2]));
-			R.bStartRevealed = P[3] == TEXT("1");
-			TArray<FString> LabelWords;
-			for (int32 I = 4; I < P.Num(); ++I) { LabelWords.Add(P[I]); }
-			R.Label = FString::Join(LabelWords, TEXT(" "));
-			FString Err;
-			if (!R.Tiles.LoadFromFile(FCMTileMap::MapDataPath(P[0]), Err))
+		FRegion R;
+		R.Map = FName(*E.Name);
+		R.Offset = E.Offset;
+		R.bStartRevealed = E.bStartRevealed;
+		R.Label = E.Label;
+		R.Tiles = MoveTemp(E.Map);
+		CMLayout::Apply(R.Tiles, E.Name, nullptr, false); // the map shows the layout editor's town too
+		// Memory Crystals: one marker per cluster of 'Y' tiles.
+		for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
+			for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
 			{
-				UE_LOG(LogCrystal, Warning, TEXT("Menu: world region %s: %s"), *P[0], *Err);
-				continue;
-			}
-			CMLayout::Apply(R.Tiles, P[0], nullptr, false); // the map shows the layout editor's town too
-			// Memory Crystals: one marker per cluster of 'Y' tiles.
-			for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
-				for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
+				if (R.Tiles.TerrainAt(TX, TY) != 'Y') continue;
+				if (!R.Crystals.ContainsByPredicate([&](const FIntPoint& Cr) { return FMath::Abs(Cr.X - TX) < 4 && FMath::Abs(Cr.Y - TY) < 4; }))
 				{
-					if (R.Tiles.TerrainAt(TX, TY) != 'Y') continue;
-					if (!R.Crystals.ContainsByPredicate([&](const FIntPoint& Cr) { return FMath::Abs(Cr.X - TX) < 4 && FMath::Abs(Cr.Y - TY) < 4; }))
-					{
-						R.Crystals.Add(FIntPoint(TX, TY));
-					}
+					R.Crystals.Add(FIntPoint(TX, TY));
 				}
-			Regions.Add(MoveTemp(R));
-		}
+			}
+		Regions.Add(MoveTemp(R));
 	}
 }
 
@@ -1594,13 +1574,40 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 	const float S = Kit->Scale();
 	Kit->Glass(X, Y, W, H, Appear);
 	const float IX = X + 16.f * S, IY = Y + 16.f * S, IW = W - 32.f * S, IH = H - 32.f * S;
-	const float Sc = FMath::Min(IW / WorldSize.X, IH / WorldSize.Y);
-	const float OX = IX + (IW - WorldSize.X * Sc) * 0.5f, OY = IY + (IH - WorldSize.Y * Sc) * 0.5f;
 	const UCMGameInstance* GI = HUD->GetGameInstance<UCMGameInstance>();
 	auto Revealed = [GI](const FRegion& R) { return R.bStartRevealed || (GI && GI->RevealedRegions.Contains(R.Map)); };
 
+	// v0.8 block world: the map frames what is uncovered so far (plus a rim of cloud), not the whole
+	// 2 km grid at once, so the first town isn't a speck. It widens as regions are revealed.
+	FBox2D View(ForceInit);
+	for (const FRegion& R : Regions)
+	{
+		if (!Revealed(R)) continue;
+		View += FVector2D(R.Offset);
+		View += FVector2D(R.Offset + FIntPoint(R.Tiles.Width, R.Tiles.Height));
+	}
+	if (!View.bIsValid) { View = FBox2D(FVector2D::ZeroVector, FVector2D(WorldSize)); }
+	{
+		const FVector2D Mid = View.GetCenter();
+		FVector2D Half = View.GetExtent() + FVector2D(48.f, 48.f);
+		Half = Half.ComponentMax(FVector2D(96.f, 96.f));
+		// Match the panel's shape, then keep inside the world where it fits.
+		const double Aspect = IW / FMath::Max(IH, 1.f);
+		if (Half.X < Half.Y * Aspect) { Half.X = Half.Y * Aspect; } else { Half.Y = Half.X / Aspect; }
+		Half = Half.ComponentMin(FVector2D(WorldSize) * 0.5f).ComponentMax(FVector2D(8.f, 8.f));
+		const FVector2D Ctr(FMath::Clamp(Mid.X, Half.X, WorldSize.X - Half.X), FMath::Clamp(Mid.Y, Half.Y, WorldSize.Y - Half.Y));
+		View = FBox2D(Ctr - Half, Ctr + Half);
+	}
+	const FVector2D ViewSize = View.GetSize();
+	const float VMinX = (float)View.Min.X, VMinY = (float)View.Min.Y, VMaxX = (float)View.Max.X, VMaxY = (float)View.Max.Y;
+	const float Sc = FMath::Min(IW / (float)ViewSize.X, IH / (float)ViewSize.Y);
+	// Screen position of world tile (x, y) is (OX + x * Sc, OY + y * Sc), as before.
+	const float OX = IX + (IW - (VMaxX - VMinX) * Sc) * 0.5f - VMinX * Sc, OY = IY + (IH - (VMaxY - VMinY) * Sc) * 0.5f - VMinY * Sc;
+	const float VX0 = OX + VMinX * Sc, VY0 = OY + VMinY * Sc, VX1 = OX + VMaxX * Sc, VY1 = OY + VMaxY * Sc;
+	auto InView = [&](float PX, float PY) { return PX >= VX0 && PX <= VX1 && PY >= VY0 && PY <= VY1; };
+
 	// Sea under everything (shows at cloud gaps along the coast).
-	Kit->RoundRect(OX, OY, WorldSize.X * Sc, WorldSize.Y * Sc, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
+	Kit->RoundRect(VX0, VY0, VX1 - VX0, VY1 - VY0, 8.f * S, Fade(FLinearColor(0.08f, 0.24f, 0.45f, 0.9f)), Fade(FLinearColor(0.05f, 0.16f, 0.34f, 0.9f)));
 
 	TArray<FCanvasUVTri> Tris;
 	auto Quad = [&Tris](float X0, float Y0, float X1, float Y1, const FLinearColor& Col)
@@ -1622,8 +1629,10 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		{
 			if (E.Type == TEXT("Secret") && !(GI && GI->WorldFlags.Contains(FName(*FString::Printf(TEXT("Secret_%s_%d_%d"), *R.Map.ToString(), E.Tile.X, E.Tile.Y))))) { Hidden.Add(E.Tile); }
 		}
-		for (int32 TY = 0; TY < R.Tiles.Height; ++TY)
-			for (int32 TX = 0; TX < R.Tiles.Width; ++TX)
+		// v0.8: a wide view draws every Nth tile as an N x N block, so each block stays about 3 px or more.
+		const int32 Stride = FMath::Max(1, FMath::CeilToInt(3.f / FMath::Max(Sc, 0.01f)));
+		for (int32 TY = 0; TY < R.Tiles.Height; TY += Stride)
+			for (int32 TX = 0; TX < R.Tiles.Width; TX += Stride)
 			{
 				TCHAR T = R.Tiles.TerrainAt(TX, TY);
 				for (const FIntPoint& HS : Hidden) { if (FMath::Abs(TX - HS.X) <= 3 && FMath::Abs(TY - HS.Y) <= 3) { T = 'R'; } }
@@ -1631,15 +1640,19 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 				if (T == 'R') { Col = Col * FLinearColor(0.62f, 0.62f, 0.66f); } // cliffs read as rock, not sand
 				Col.A = Appear;
 				const float X0 = OX + (R.Offset.X + TX) * Sc, Y0 = OY + (R.Offset.Y + TY) * Sc;
-				Quad(X0, Y0, X0 + Sc + 0.5f, Y0 + Sc + 0.5f, Col);
+				const float Px = Sc * FMath::Min(Stride, R.Tiles.Width - TX), Py = Sc * FMath::Min(Stride, R.Tiles.Height - TY);
+				if (X0 + Px < VX0 || Y0 + Py < VY0 || X0 > VX1 || Y0 > VY1) continue;
+				Quad(FMath::Max(X0, VX0), FMath::Max(Y0, VY0), FMath::Min(X0 + Px + 0.5f, VX1), FMath::Min(Y0 + Py + 0.5f, VY1), Col);
 			}
 	}
 
 	// Clouds over everything not yet uncovered: chunky voxel puffs, slowly drifting.
-	const int32 CellT = 4;
+	// v0.8: cells stay about this many across whatever the view's size (4 tiles each at the closest).
+	const int32 CellT = FMath::Max(4, FMath::CeilToInt(FMath::Max(VMaxX - VMinX, VMaxY - VMinY) / 90.f));
 	const float CellPx = CellT * Sc;
-	for (int32 CY = 0; CY * CellT < WorldSize.Y; ++CY)
-		for (int32 CX = 0; CX * CellT < WorldSize.X; ++CX)
+	const int32 CX0 = FMath::FloorToInt(VMinX / CellT), CY0 = FMath::FloorToInt(VMinY / CellT);
+	for (int32 CY = CY0; CY * CellT < VMaxY; ++CY)
+		for (int32 CX = CX0; CX * CellT < VMaxX; ++CX)
 		{
 			const FVector2D Center((CX + 0.5f) * CellT, (CY + 0.5f) * CellT);
 			float D = 1e6f;
@@ -1661,8 +1674,9 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 			const FLinearColor Shadow(0.52f, 0.6f, 0.76f), Lit(0.98f, 0.99f, 1.f);
 			FLinearColor Col = FMath::Lerp(Shadow, Lit, Step);
 			Col.A = Alpha * Appear;
-			const float X0 = OX + CX * CellPx, Y0 = OY + CY * CellPx;
-			const float X1 = FMath::Min(X0 + CellPx, OX + WorldSize.X * Sc), Y1 = FMath::Min(Y0 + CellPx, OY + WorldSize.Y * Sc);
+			const float X0 = FMath::Max(OX + CX * CellPx, VX0), Y0 = FMath::Max(OY + CY * CellPx, VY0);
+			const float X1 = FMath::Min(OX + (CX + 1) * CellPx, VX1), Y1 = FMath::Min(OY + (CY + 1) * CellPx, VY1);
+			if (X1 <= X0 || Y1 <= Y0) continue;
 			Quad(X0, Y0, X1, Y1, Col);
 		}
 	if (Tris.Num())
@@ -1680,12 +1694,14 @@ void UCMMenu::DrawMap(float X, float Y, float W, float H)
 		for (const FIntPoint& Cr : R.Crystals)
 		{
 			const float CXp = OX + (R.Offset.X + Cr.X + 0.5f) * Sc, CYp = OY + (R.Offset.Y + Cr.Y + 0.5f) * Sc;
+			if (!InView(CXp, CYp)) continue;
 			const float Pulse = 1.f + 0.15f * FMath::Sin(Now * 3.f);
 			Kit->Diamond(CXp, CYp, 11.f * S * Pulse, Fade(FLinearColor(0.02f, 0.08f, 0.14f, 0.85f)));
 			Kit->Diamond(CXp, CYp, 8.f * S * Pulse, Fade(FLinearColor(0.4f, 0.92f, 1.f, 1.f)));
 			Kit->Diamond(CXp, CYp - 2.f * S, 3.f * S, Fade(FLinearColor::White));
 		}
-		const float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = OY + R.Offset.Y * Sc - 34.f * S;
+		const float LX = OX + (R.Offset.X + R.Tiles.Width * 0.5f) * Sc, LY = FMath::Max(OY + R.Offset.Y * Sc - 34.f * S, VY0 + 4.f * S);
+		if (LX < VX0 || LX > VX1 || LY > VY1) continue;
 		const float LW = Kit->TextWidth(R.Label, Px2) + 32.f * S;
 		Kit->Glass(LX - LW * 0.5f, LY, LW, 28.f * S, Appear, 0.3f, 8.f * S);
 		Kit->TextCentered(R.Label, LX, LY + 14.f * S - 4.f * Px2, Px2, Fade(UCMUIKit::TextColor));

@@ -39,6 +39,8 @@ struct CRYSTALMEMORIA_API FCMTileMap
 {
 	int32 Width = 0;
 	int32 Height = 0;
+	/** v0.8 block world: the map's [name] (its id: saves, chests, music key on it) and [label] (shown). Empty if absent. */
+	FString Name, Label;
 	TArray<TCHAR> Terrain;
 	TArray<uint8> Heights;
 	TArray<FCMSpawnEntry> Spawns;
