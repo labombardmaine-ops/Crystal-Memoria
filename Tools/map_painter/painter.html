@@ -95,6 +95,9 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
 #dlgBox pre{background:rgba(0,0,0,.3);padding:10px;border-radius:8px;max-height:40vh;overflow:auto;font-size:11px}
 #viewer{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:30;cursor:zoom-out}
 #viewer img{max-width:94vw;max-height:94vh}
+.wc{aspect-ratio:1;min-height:0;padding:0;border-radius:4px;background:#2b6f9e center/cover no-repeat;image-rendering:pixelated;font-size:10px;color:#fff;align-items:flex-end;justify-content:flex-start;overflow:hidden}
+.wc span{background:rgba(0,0,0,.55);padding:0 3px;border-radius:3px;margin:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.wc.cur{outline:3px solid var(--acc)}
 .spark{width:16px;height:16px;display:inline-block}
 .busy .spark{animation:spin 1.1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -105,7 +108,7 @@ details.sec>summary .n{margin-left:auto;font-weight:600;color:var(--mute);font-s
 <body>
 <header>
   <h1>Map Painter</h1>
-  <span class="small" style="opacity:.75">World part:</span><div class="row" id="regions"></div>
+  <div class="row" id="regions"></div>
   <span class="sp"></span>
   <button id="undoB" title="Undo (Ctrl+Z)">↶</button><button id="redoB" title="Redo (Ctrl+Y)">↷</button>
   <button id="openB">Open</button>
@@ -277,7 +280,7 @@ function parseMap(text){
   m.walls=new Map();
   m.props=m.props.filter(o=>{if(o.type==='Model'&&o.vals.wall==='1'&&o.x0===o.x1&&o.y0===o.y1){m.walls.set(o.y0*m.w+o.x0,o.vals.name||'wall');return false;}return true;});
   m.terrain=new Uint8Array(N);m.height=new Uint8Array(N);
-  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(T[y]||'')[x]||'R';m.terrain[y*m.w+x]=c.charCodeAt(0);const hc=(H[y]||'')[x];m.height[y*m.w+x]=hc>='0'&&hc<='9'?+hc:0;}
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(T[y]||'')[x]||'R';m.terrain[y*m.w+x]=c.charCodeAt(0);const hc=(H[y]||'')[x];m.height[y*m.w+x]=hc>='0'&&hc<='9'?+hc:hc>='a'&&hc<='z'?hc.charCodeAt(0)-87:0;}
   for(const [k,rows] of Object.entries(P)){const a=new Uint8Array(N).fill(255);for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const c=(rows[y]||'')[x];if(c>='0'&&c<='9')a[y*m.w+x]=+c;}m.paint[k]=a;}
   return m;
 }
@@ -309,7 +312,7 @@ function serialize(m){
     if(n==='size')out.push(m.w+' '+m.h);
     else if(n==='terrain'){for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++)r+=String.fromCharCode(m.terrain[y*m.w+x]);out.push(r);}}
     else if(n==='height'){
-      for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++)r+=m.height[y*m.w+x];out.push(r);}
+      for(let y=0;y<m.h;y++){let r='';for(let x=0;x<m.w;x++){const v=m.height[y*m.w+x];r+=v<10?v:String.fromCharCode(87+v);}out.push(r);}
       for(const k of paintLayers){
         out.push(`# Map Painter: ${DK[k]?DK[k].label:k}, 0 none to 9 lots; "." keeps the game's own rule`+(k==='treekind'?' (1 broadleaf, 2 pine)':''));
         out.push('[paint '+k+']');
@@ -325,24 +328,49 @@ function serialize(m){
 
 // ============================================================ regions & state
 const EMBED = JSON.parse($('maps').textContent||'{}');
-const REGIONS = [{k:'Tidewell',label:'Tidewell'},{k:'Meadow',label:'Brackenfold Meadow'}];
-// v0.7.9 open world: World.txt places each region's map on one grid and [carve] opens the ways between them.
-const WORLD={off:{},carves:[]};
-{let sec='';for(const raw of (EMBED.World||'').split(/\r?\n/)){const l=raw.trim();if(!l||l[0]==='#')continue;if(l[0]==='['){sec=l;continue;}const p=l.split(/\s+/);
-  if(sec==='[regions]'&&p.length>=3)WORLD.off[p[0]]=[+p[1],+p[2]];else if(sec==='[carve]'&&p.length>=6)WORLD.carves.push([+p[0],+p[1],+p[2],+p[3],p[4]]);}}
-const offOf=k=>WORLD.off[k]||[0,0];
+// World grid (Matt, v0.8 plan): 16 x 9 blocks of 128 x 128 tiles. Block (c, r): c from the west,
+// r from the SOUTH, file Content/MapData/Blocks/B_<c>_<r>.txt. One block = one map section here.
+const COLS=16, ROWS=9, BS=128;
+const bkey=(c,r)=>`B_${c}_${r}`;
+const bcr=k=>{const m=/^B_(\d+)_(\d+)$/.exec(k);return m?[+m[1],+m[2]]:[0,0];};
+const offOf=k=>{const [c,r]=bcr(k);return [c*BS,(ROWS-1-r)*BS];};
+const blank=()=>{const row='W'.repeat(BS),h='0'.repeat(BS);return `[size]\n${BS} ${BS}\n[terrain]\n${Array(BS).fill(row).join('\n')}\n[height]\n${Array(BS).fill(h).join('\n')}\n[spawns]\n[margin]\nN W 0\nE W 0\nS W 0\nW W 0\n`;};
+// A smaller map (e.g. the old 100 x 100 Tidewell) becomes a block: kept at the top-right, sea filling west and south.
+function padToBlock(text){
+  const m=parseMap(text);if(m.w===BS&&m.h===BS)return text;
+  const dx=BS-Math.min(BS,m.w),N=BS*BS,t=new Uint8Array(N).fill(87),h=new Uint8Array(N);
+  for(let y=0;y<Math.min(BS,m.h);y++)for(let x=0;x<Math.min(BS,m.w);x++){t[y*BS+x+dx]=m.terrain[y*m.w+x];h[y*BS+x+dx]=m.height[y*m.w+x];}
+  const paint={};for(const k in m.paint){const a=new Uint8Array(N).fill(255);for(let y=0;y<Math.min(BS,m.h);y++)for(let x=0;x<Math.min(BS,m.w);x++)a[y*BS+x+dx]=m.paint[k][y*m.w+x];paint[k]=a;}
+  const walls=new Map();for(const [i,n] of m.walls)walls.set((i/m.w|0)*BS+i%m.w+dx,n);
+  m.w=BS;m.h=BS;m.terrain=t;m.height=h;m.paint=paint;m.walls=walls;
+  for(const s of m.spawns)if(!s.comment){s.x+=dx;s.raw=null;}
+  for(const p of m.props)if(!p.comment){p.x0+=dx;p.x1+=dx;p.raw=null;}
+  return serialize(m);
+}
+function nameOf(m){const s=m.sections.find(x=>x.name==='name');return s&&s.raw[0]?s.raw[0]:'';}
+function labelTxt(m){const s=m.sections.find(x=>x.name==='label');return s&&s.raw[0]?s.raw[0]:'';}
+function setLabel(m,v){let s=m.sections.find(x=>x.name==='label');if(!v.trim()){m.sections=m.sections.filter(x=>x!==s);return;}if(!s){s={name:'label',pre:[],raw:[]};const i=m.sections.findIndex(x=>x.name==='name');m.sections.splice(i+1,0,s);}s.raw=[v.trim()];}
+const cleanName=v=>v.replace(/\s+/g,'_').replace(/[^A-Za-z0-9_]/g,'');
+function setName(m,v){let s=m.sections.find(x=>x.name==='name');if(!s){s={name:'name',pre:[],raw:[]};m.sections.unshift(s);}s.raw=v.trim()?[v.trim()]:[];if(!v.trim())m.sections=m.sections.filter(x=>x!==s);}
+const known=new Set(LS.get('cm-painter:blocks',['B_0_0']));
+function remember(k){if(!known.has(k)){known.add(k);LS.set('cm-painter:blocks',[...known]);}}
+const labelOf=k=>{const [c,r]=bcr(k);const n=R[k]?(labelTxt(R[k].map)||nameOf(R[k].map)):(LS.get('cm-painter:name:'+k,''));return (n?n+' ':'')+`(block ${c},${r})`;};
 const otherCv={};
 function bakeOther(k){const sM=M,sT=terrainCv,sP=paintCv;M=regionState(k).map;bakeAll();otherCv[k]=terrainCv;M=sM;terrainCv=sT;paintCv=sP;}
-function otherAt(tx,ty){const o=offOf(REG);for(const r of REGIONS){if(r.k===REG)continue;const m=regionState(r.k).map,q=offOf(r.k);const x=tx+o[0]-q[0],y=ty+o[1]-q[1];if(x>=0&&y>=0&&x<m.w&&y<m.h)return {k:r.k,x,y};}return null;}
-const R = {}; // region -> {map, base, undo, redo, dirty, savedAt, notes}
-let REG='Tidewell', M=null;
-function baseOf(k){return parseMap(EMBED[k]);}
+function neighbourKeys(){const [c,r]=bcr(REG),out=[];for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!dc&&!dr)continue;const C=c+dc,Rw=r+dr;if(C>=0&&Rw>=0&&C<COLS&&Rw<ROWS)out.push(bkey(C,Rw));}return out;}
+function otherAt(tx,ty){const o=offOf(REG);const wx=tx+o[0],wy=ty+o[1];const c=Math.floor(wx/BS),r=ROWS-1-Math.floor(wy/BS);if(c<0||r<0||c>=COLS||r>=ROWS)return null;const k=bkey(c,r);return k===REG?null:{k};}
+const R = {}; // block -> {map, base, undo, redo, dirty, savedAt, notes}
+let REG='B_0_0', M=null;
+function baseOf(k){return parseMap(k==='B_0_0'&&EMBED.Tidewell?padToBlock(EMBED.Tidewell):blank());}
 function regionState(k){
   if(!R[k]){
     const base=baseOf(k);
-    const saved=LS.get('cm-painter:'+k,null);
+    let saved=LS.get('cm-painter:'+k,null);
+    // v0.8 grid: carry over Tidewell edits made before the block grid.
+    if(!saved&&k==='B_0_0'){const old=LS.get('cm-painter:Tidewell',null);if(old&&old.text){try{saved={...old,text:padToBlock(old.text)};}catch(e){}}}
     let map=baseOf(k);
-    if(saved&&saved.text){try{map=parseMap(saved.text);}catch(e){}}
+    if(saved&&saved.text){try{map=parseMap(saved.text);if(map.w!==BS||map.h!==BS)map=parseMap(padToBlock(saved.text));}catch(e){}}
+    if(k==='B_0_0'&&!nameOf(map))setName(map,'Tidewell');
     R[k]={map,base,undo:[],redo:[],savedAt:saved?saved.savedAt:'',notes:saved?saved.notes||'':'',dirty:false};
   }
   return R[k];
@@ -371,7 +399,7 @@ function bakeAll(){
 function bakeTile(x,y){
   const g=terrainCv.getContext('2d'), P=PX, t=chr(tAt(x,y)), h=hAt(x,y), X=x*P, Y=y*P;
   const base=(TK[t]||[0,0,'#8f9a8a'])[2];
-  g.fillStyle=SHOW.height?shade(base,0.82+h*0.045):base; g.fillRect(X,Y,P,P);
+  g.fillStyle=SHOW.height?shade(base,0.8+Math.min(h,20)*0.025):base; g.fillRect(X,Y,P,P);
   if(t==='g'){g.fillStyle='#ffe38a';g.fillRect(X+2,Y+2,1,1);g.fillStyle='#ff9fc0';g.fillRect(X+5,Y+5,1,1);}
   if(t==='T'){g.fillStyle='#3e7a2e';for(let i=1;i<P;i+=3)g.fillRect(X+i,Y+2,1,4);}
   if(t==='E'){const k=M.paint.treekind?M.paint.treekind[y*M.w+x]:255;const broad=k===1||(k===255&&((hash(x,y,53)*1e6|0)%5<2));
@@ -380,7 +408,7 @@ function bakeTile(x,y){
     if(k===2){g.fillStyle='#14361f';g.fillRect(X+3,Y+1,2,1);}}
   if(t==='O'){g.fillStyle='#bdb7ab';g.beginPath();g.arc(X+4,Y+4.5,2.8,0,7);g.fill();g.fillStyle='#6f6a62';g.fillRect(X+2,Y+6,4,1);}
   if(t==='F'){g.fillStyle='#5a3c20';g.fillRect(X,Y+3,P,2);}
-  if(t==='L'){g.fillStyle=SHOW.height?shade('#6fae4f',0.82+h*0.045):'#6fae4f';g.fillRect(X,Y,P,P);g.fillStyle='#a59d8c';const j=c=>c===76||c===81;g.fillRect(X+2,Y+2,4,4);if(j(tAt(x,y-1)))g.fillRect(X+2,Y,4,3);if(j(tAt(x,y+1)))g.fillRect(X+2,Y+5,4,3);if(j(tAt(x-1,y)))g.fillRect(X,Y+2,3,4);if(j(tAt(x+1,y)))g.fillRect(X+5,Y+2,3,4);g.fillStyle='#6f8f4a';g.fillRect(X+3,Y+3,2,1);}
+  if(t==='L'){g.fillStyle=SHOW.height?shade('#6fae4f',0.8+Math.min(h,20)*0.025):'#6fae4f';g.fillRect(X,Y,P,P);g.fillStyle='#a59d8c';const j=c=>c===76||c===81;g.fillRect(X+2,Y+2,4,4);if(j(tAt(x,y-1)))g.fillRect(X+2,Y,4,3);if(j(tAt(x,y+1)))g.fillRect(X+2,Y+5,4,3);if(j(tAt(x-1,y)))g.fillRect(X,Y+2,3,4);if(j(tAt(x+1,y)))g.fillRect(X+5,Y+2,3,4);g.fillStyle='#6f8f4a';g.fillRect(X+3,Y+3,2,1);}
   if(t==='Q'){g.fillStyle='rgba(0,0,0,.25)';g.fillRect(X,Y+P-2,P,2);g.fillStyle='rgba(255,255,255,.15)';g.fillRect(X,Y,P,1);g.fillRect(X+3,Y+3,1,2);}
   if(t==='K'||t==='B'||t==='Z'){g.fillStyle='rgba(0,0,0,.2)';for(let i=0;i<P;i+=3)g.fillRect(X,Y+i,P,1);}
   if(t==='P'){g.fillStyle='rgba(0,0,0,.08)';g.fillRect(X,Y,P,1);g.fillRect(X,Y,1,P);}
@@ -432,10 +460,10 @@ function draw(){
   const s=view.s;
   // margins: faint sea / rock beyond the edge
   ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(view.ox-6*s,view.oy-6*s,(M.w+12)*s,(M.h+12)*s);
-  if(SHOW.neighbours){const o=offOf(REG);for(const r of REGIONS){if(r.k===REG)continue;if(!otherCv[r.k])bakeOther(r.k);const q=offOf(r.k),m=regionState(r.k).map;const [nx,ny]=toS(q[0]-o[0],q[1]-o[1]);
-      ctx.globalAlpha=.5;ctx.drawImage(otherCv[r.k],nx,ny,m.w*s,m.h*s);ctx.globalAlpha=1;ctx.strokeStyle='rgba(255,255,255,.35)';ctx.setLineDash([6,5]);ctx.strokeRect(nx,ny,m.w*s,m.h*s);ctx.setLineDash([]);
-      ctx.font='600 16px Pixelify Sans';ctx.fillStyle='rgba(255,255,255,.85)';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(r.label+' (click to edit)',nx+8,ny+8);}
-    for(const c of WORLD.carves){const [a,b]=toS(c[0]-o[0],c[1]-o[1]);ctx.fillStyle=c[4]==='N'?'rgba(110,90,64,.9)':'rgba(191,154,104,.9)';ctx.fillRect(a,b,(c[2]-c[0]+1)*s,(c[3]-c[1]+1)*s);}}
+  if(SHOW.neighbours){const o=offOf(REG);for(const k of neighbourKeys()){const q=offOf(k);const [nx,ny]=toS(q[0]-o[0],q[1]-o[1]);
+      if(known.has(k)){if(!otherCv[k])bakeOther(k);ctx.globalAlpha=.5;ctx.drawImage(otherCv[k],nx,ny,BS*s,BS*s);ctx.globalAlpha=1;}else{ctx.fillStyle='rgba(43,111,158,.35)';ctx.fillRect(nx,ny,BS*s,BS*s);}
+      ctx.strokeStyle='rgba(255,255,255,.35)';ctx.setLineDash([6,5]);ctx.strokeRect(nx,ny,BS*s,BS*s);ctx.setLineDash([]);
+      ctx.font='600 16px Pixelify Sans';ctx.fillStyle='rgba(255,255,255,.85)';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(labelOf(k)+(known.has(k)?'':' · sea')+' (click to edit)',nx+8,ny+8);}}
   ctx.drawImage(terrainCv,view.ox,view.oy,M.w*s,M.h*s);
   if(SHOW.refs)for(const r of regionRefs()){if(!r.pinned)continue;const im=refImg(r);if(!im.complete||!im.naturalWidth)continue;const hh=r.w*im.naturalHeight/im.naturalWidth;ctx.globalAlpha=r.op;ctx.imageSmoothingEnabled=true;const [rx,ry]=toS(r.x,r.y);ctx.drawImage(im,rx,ry,r.w*s,hh*s);ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;if(selRef===r.id){ctx.strokeStyle='#5ad1c8';ctx.setLineDash([6,4]);ctx.lineWidth=2;ctx.strokeRect(rx,ry,r.w*s,hh*s);ctx.setLineDash([]);ctx.fillStyle='#5ad1c8';ctx.fillRect(rx+r.w*s-6,ry+hh*s-6,12,12);}}
   if(SHOW.density&&activeLayer()){
@@ -565,7 +593,7 @@ function renderToolBody(){
   else if(tool==='line') h=tileChip()+`<div class="lbl">Width <b>${brush.lineW}</b></div><input type="range" min="1" max="9" value="${brush.lineW}" id="bLineW">`+waterOpts(true)+`<p class="small mute">Drag from start to end. Great for paths, stone walls, fences and streams.</p>`;
   else if(tool==='shape') h=tileChip()+`<div class="lbl">Shape</div><div class="row"><button data-sm="rect" class="${brush.shapeMode==='rect'?'on':''}">Rectangle</button><button data-sm="ellipse" class="${brush.shapeMode==='ellipse'?'on':''}">Ellipse</button><label><input type="checkbox" id="bFillS" ${brush.fillShape?'checked':''}> Filled</label></div>`+waterOpts(true)+`<p class="small mute">Drag a box. An ellipse of deep water with shallows and banks on makes a pond in one go.</p>`;
   else if(tool==='fill') h=tileChip()+`<p class="small mute">Click to fill all touching tiles of the same kind and height.</p>`;
-  else if(tool==='height') h=sizeRow()+`<div class="lbl">Mode</div><div class="grid4">${['raise','lower','set','smooth'].map(m=>`<button data-hm="${m}" class="${brush.hmode===m?'on':''}">${m[0].toUpperCase()+m.slice(1)}</button>`).join('')}</div>${brush.hmode==='set'?`<div class="lbl">Set to level <b>${brush.hval}</b> (0.5 m each)</div><div class="dens">${[0,1,2,3,4,5,6,7,8,9].map(v=>`<button data-hv="${v}" class="${brush.hval===v?'on':''}">${v}</button>`).join('')}</div>`:''}<p class="small mute">Raise and lower change one level per stroke, not per frame. Two levels or more between neighbours makes a cliff edge (dark line). Use ramps (U) or stairs (Z) to climb.</p>`;
+  else if(tool==='height') h=sizeRow()+`<div class="lbl">Mode</div><div class="grid4">${['raise','lower','set','smooth'].map(m=>`<button data-hm="${m}" class="${brush.hmode===m?'on':''}">${m[0].toUpperCase()+m.slice(1)}</button>`).join('')}</div>${brush.hmode==='set'?`<div class="lbl">Set to level <b>${brush.hval}</b> (0.5 m each, up to 35 = 17.5 m)</div><div class="dens">${[0,1,2,3,4,5,6,7,8,9].map(v=>`<button data-hv="${v}" class="${brush.hval===v?'on':''}">${v}</button>`).join('')}<input type="number" id="hvN" min="0" max="35" value="${brush.hval}" style="padding:2px"></div>`:''}<p class="small mute">Raise and lower change one level per stroke, not per frame. Two levels or more between neighbours makes a cliff edge (dark line). Use ramps (U) or stairs (Z) to climb.</p>`;
   else if(tool==='dens'){const d=DK[brush.dlayer];h=`<div class="lbl">Layer</div><div class="pal">${DENS.map(l=>`<button class="it ${brush.dlayer===l.k?'on':''}" data-dl="${l.k}"><span class="sw" style="background:${l.col}"></span>${esc(l.label)}</button>`).join('')}</div><p class="small mute">${esc(d.tip)}</p>`+sizeRow()+`<div class="lbl">Amount <b>${brush.dval}</b> <span class="mute">(keys 0–9, E = erase)</span></div><div class="dens">${[0,1,2,3,4,5,6,7,8,9].map(v=>`<button data-dv="${v}" class="${brush.dval===v&&brush.dmode==='set'?'on':''}">${v}</button>`).join('')}<button data-dv="erase" class="${brush.dmode==='erase'?'on':''}" title="Back to the game's own rule">✕</button></div><div class="row" style="margin-top:6px"><label><input type="checkbox" id="bSoft" ${brush.soft?'checked':''}> Soft edge (fades toward the rim)</label></div><p class="small mute">0 means none at all, even where the game would add some. ✕ hands the tile back to the game's own rule.</p>`;}
   else if(tool==='scatter') h=`<p class="small mute" style="margin-top:0">Sprinkles the picked tile or tree at random over grass inside the brush, so a forest edge or a boulder field looks natural.</p>`+(curAsset&&(curAsset.kind==='tree'||curAsset.kind==='tile')?`<div class="row"><span class="it on" style="cursor:default"><span class="sw" style="background:${curAsset.col}"></span>${esc(curAsset.label)}</span></div>`:'<p class="small">Pick a tree, boulder, tall grass or any tile in Assets.</p>')+sizeRow()+`<div class="lbl">Amount <b>${brush.scatter}%</b> of the tiles under the brush</div><input type="range" min="2" max="100" value="${brush.scatter}" id="bScat"><p class="small mute">Only lands on plain grass, flowery grass and tall grass, never on paths, water or buildings. Ctrl-drag to remove what you scattered (back to grass).</p>`;
   else if(tool==='place') h=curAsset?`<div class="row"><span class="it on" style="cursor:default"><span class="sw" style="background:${curAsset.col}"></span>${esc(curAsset.label)}</span></div><p class="small mute">${esc(curAsset.tip||'')}${curAsset.kind==='prop'?' Click to drop one at its usual size, or drag to draw its box.':''}${curAsset.kind==='model'?' Click for one, drag a box to scatter several.':''}${curAsset.kind==='tree'?' Click or drag to plant trees one tile at a time.':''}</p>`+(curAsset.kind==='model'?`<div class="lbl">Copies when you drag a box <b>${brush.mcount||8}</b></div><input type="range" min="2" max="80" value="${brush.mcount||8}" id="bMc">`:'' ):'<p class="small mute">Pick something in Assets: an enemy, tree, NPC, chest, building or prop.</p>';
@@ -576,6 +604,7 @@ function renderToolBody(){
   on('#bSize','input',e=>{brush.size=+e.target.value;$('bsz').textContent=brush.size;saveBrush();draw();});
   on('[data-shape]','click',e=>{brush.shape=e.currentTarget.dataset.shape;saveBrush();renderToolBody();});
   on('[data-hm]','click',e=>{brush.hmode=e.currentTarget.dataset.hm;saveBrush();renderToolBody();});
+  on('#hvN','change',e=>{brush.hval=Math.max(0,Math.min(35,+e.target.value|0));saveBrush();renderToolBody();});
   on('[data-hv]','click',e=>{brush.hval=+e.currentTarget.dataset.hv;saveBrush();renderToolBody();});
   on('[data-dl]','click',e=>{brush.dlayer=e.currentTarget.dataset.dl;saveBrush();renderToolBody();draw();});
   on('[data-dv]','click',e=>{const v=e.currentTarget.dataset.dv;if(v==='erase')brush.dmode='erase';else{brush.dmode='set';brush.dval=+v;}saveBrush();renderToolBody();});
@@ -634,7 +663,7 @@ function applyBrush(tx,ty){
   else if(tool==='height'){
     for(const [x,y] of cells){const i=y*M.w+x;const k=x+','+y;if(brush.hmode!=='set'&&brush.hmode!=='smooth'&&strokeTouched.has(k))continue;strokeTouched.add(k);
       let v=M.height[i];
-      if(brush.hmode==='raise')v=Math.min(9,v+1);else if(brush.hmode==='lower')v=Math.max(0,v-1);else if(brush.hmode==='set')v=brush.hval;
+      if(brush.hmode==='raise')v=Math.min(35,v+1);else if(brush.hmode==='lower')v=Math.max(0,v-1);else if(brush.hmode==='set')v=brush.hval;
       else{let s=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(inB(x+dx,y+dy)){s+=M.height[(y+dy)*M.w+x+dx];n++;}v=Math.round(s/n);}
       if(M.height[i]!==v){M.height[i]=v;touch(x,y);}}
   }
@@ -828,7 +857,7 @@ $('zout').onclick=()=>{const r=$('stage').getBoundingClientRect();zoomAt(0.8,r.w
 $('zfit').onclick=fit;
 
 function updateHud(){
-  if(!hover||!inB(hover.tx,hover.ty)){$('hud').textContent=`${REGIONS.find(r=>r.k===REG).label} · ${M.w}×${M.h} tiles · scroll to zoom, right-drag or Space-drag to pan`;return;}
+  if(!hover||!inB(hover.tx,hover.ty)){$('hud').textContent=`${labelOf(REG)} · ${M.w}×${M.h} tiles · scroll to zoom, right-drag or Space-drag to pan`;return;}
   const i=hover.ty*M.w+hover.tx,c=chr(M.terrain[i]);
   const dens=DENS.filter(d=>M.paint[d.k]&&M.paint[d.k][i]!==255).map(d=>d.label+' '+M.paint[d.k][i]);
   const tk=M.paint.treekind&&c==='E'?M.paint.treekind[i]:255;
@@ -938,6 +967,7 @@ document.addEventListener('keydown',e=>{
   if(tool==='dens'&&(k==='e'||k==='E')){brush.dmode='erase';saveBrush();renderToolBody();return;}
   if(tool==='height'&&/^[0-9]$/.test(k)){brush.hval=+k;brush.hmode='set';saveBrush();renderToolBody();return;}
   if(k==='t'||k==='T'){set3d(!is3d);return;}
+  if(k==='w'||k==='W'){openWorld();return;}
   if(is3d)return;
   const T=TOOLS.find(t=>t.key.toLowerCase()===k.toLowerCase());if(T){setTool(T.k);return;}
 });
@@ -1032,7 +1062,7 @@ function computeWarnings(){
   for(const s of M.spawns){if(s.comment||!inB(s.x,s.y))continue;const c=at(s.x,s.y);if(isEnemy(s.type)&&s.type!=='CrystalSnapper'&&'WRQHMOEFC'.includes(c))W.push({t:`${nice(s.type)} at ${s.x}, ${s.y} starts on ${TK[c]?TK[c][1].toLowerCase():c}.`,at:[s.x,s.y]});}
   for(const s of M.spawns){if(!s.comment&&!inB(s.x,s.y))W.push({t:`${nice(s.type)} at ${s.x}, ${s.y} is outside the map.`,at:null});}
   for(const p of M.props){if(p.comment)continue;if(p.type==='Building'){let bad=0;for(let y=p.y0;y<=p.y1;y++)for(let x=p.x0;x<=p.x1;x++)if(inB(x,y)&&at(x,y)!=='H')bad++;if(bad)W.push({t:`${p.vals.name||'Building'}: ${bad} tile${bad>1?'s':''} under it aren't house footprint (H).`,at:[p.x0,p.y0]});}}
-  if(!M.spawns.some(s=>s.type==='Start'))W.push({t:'No hero start (Start) on this map.',at:null});
+  {const me=nameOf(M);if(me)for(const k of known){if(k!==REG&&R[k]&&nameOf(R[k].map)===me)W.push({t:`Another block (${k}) also has the id ${me}. Ids must be unique.`,at:null});}}
   const tk=M.paint.treekind;if(tk){let n=0;for(let i=0;i<tk.length;i++)if(tk[i]!==255&&M.terrain[i]!==69){tk[i]=255;n++;}}
   return W;
 }
@@ -1065,19 +1095,36 @@ async function loadFromDb(k){
 function switchRegion(k,keepView){
   if(M&&R[REG].dirty)saveAll(false);
   if(M){delete otherCv[REG];}
-  REG=k;const st=regionState(k);M=st.map;sel.clear();selRef=null;
+  REG=k;remember(k);const st=regionState(k);M=st.map;sel.clear();selRef=null;
   $('notes').value=st.notes||'';
   bakeAll();if(keepView){Object.assign(view,keepView);draw();}else fit();renderRegions();renderInspector();renderWarnings();renderRefs();renderSnaps();updateHud();
   $('undoB').disabled=!st.undo.length;$('redoB').disabled=!st.redo.length;
   LS.set('cm-painter:region',k);
   if(is3d)build3d(true);
 }
-function renderRegions(){$('regions').innerHTML=REGIONS.map(r=>`<button data-r="${r.k}" class="${REG===r.k?'on':''}">${esc(r.label)}</button>`).join('');$('regions').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>switchRegion(b.dataset.r));}
+function renderRegions(){const [c,r]=bcr(REG);
+  $('regions').innerHTML=`<button id="worldB" title="See all 16 x 9 blocks (W)">World</button><span class="small" style="opacity:.8">Block ${c},${r}</span><input type="text" id="blkLabel" value="${esc(labelTxt(M)||nameOf(M))}" placeholder="Name shown in game" title="The name players see, spaces allowed" style="width:170px;background:rgba(0,0,0,.25);color:#eaf4f0;border-color:rgba(255,255,255,.2)"><input type="text" id="blkName" value="${esc(nameOf(M))}" placeholder="id" title="The block's id in the game (saves, chests, music key on it). Letters, digits and _ only; keep it unique. Changing Tidewell's id resets things keyed on it." style="width:110px;background:rgba(0,0,0,.25);color:#cfe;border-color:rgba(255,255,255,.2);font-size:12px">`;
+  $('worldB').onclick=openWorld;
+  $('blkName').onchange=e=>{const v=cleanName(e.target.value);setName(M,v);e.target.value=v;LS.set('cm-painter:name:'+REG,labelTxt(M)||v);changed(true);};
+  $('blkLabel').onchange=e=>{const v=e.target.value.trim();if(!nameOf(M)&&v){setName(M,cleanName(v));$('blkName').value=nameOf(M);}setLabel(M,v===nameOf(M)?'':v);LS.set('cm-painter:name:'+REG,v||nameOf(M));changed(true);};}
+function thumb(k){const m=regionState(k).map,c=document.createElement('canvas');c.width=m.w;c.height=m.h;const g=c.getContext('2d'),im=g.createImageData(m.w,m.h);
+  for(let i=0;i<m.w*m.h;i++){const t=TK[chr(m.terrain[i])];const hex=t?t[2]:'#8f9a8a';const n=parseInt(hex.slice(1),16),f=0.85+m.height[i]*0.04;im.data[i*4]=Math.min(255,(n>>16)*f);im.data[i*4+1]=Math.min(255,(n>>8&255)*f);im.data[i*4+2]=Math.min(255,(n&255)*f);im.data[i*4+3]=255;}
+  g.putImageData(im,0,0);return c.toDataURL();}
+function openWorld(){
+  let cells='';for(let r=ROWS-1;r>=0;r--)for(let c=0;c<COLS;c++){const k=bkey(c,r),on=known.has(k);const n=on?(labelTxt(regionState(k).map)||nameOf(regionState(k).map)):'';
+    cells+=`<button class="wc ${k===REG?'cur':''}" data-k="${k}" title="Block ${c},${r}${n?': '+esc(n):''}" style="${on?`background-image:url(${thumb(k)})`:''}"><span>${n?esc(n):`${c},${r}`}</span></button>`;}
+  dialog(`<h2>World: 16 × 9 blocks</h2><p class="small mute" style="margin-top:0">Each block is 128 × 128 tiles (128 m). Block 0,0 is the bottom-left. Click a block to paint it; blocks you haven't started are open sea. Name blocks in the bar at the top.</p>
+  <div style="display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px">${cells}</div>
+  <div class="row" style="margin-top:10px"><button class="go" id="sendAll">Send all started blocks to Claude</button><button class="ghost" id="dClose">Close</button></div>`);
+  $('dlgBox').style.maxWidth='1100px';
+  $('dClose').onclick=closeDlg;$('sendAll').onclick=sendAll;
+  $('dlgBox').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{closeDlg();switchRegion(b.dataset.k);});
+}
 $('notes').addEventListener('input',e=>{R[REG].notes=e.target.value;clearTimeout(saveT);$('save').textContent='Unsaved changes';saveT=setTimeout(()=>saveAll(false),1500);});
 $('undoB').onclick=undo;$('redoB').onclick=redo;
 
 // ============================================================ dialogs
-function dialog(html){$('dlgBox').innerHTML=html;$('dlg').style.display='flex';}
+function dialog(html){$('dlgBox').style.maxWidth='';$('dlgBox').innerHTML=html;$('dlg').style.display='flex';}
 function closeDlg(){$('dlg').style.display='none';}
 $('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeDlg();});
 function diffSummary(){
@@ -1091,9 +1138,9 @@ function diffSummary(){
 }
 $('exportB').onclick=()=>{
   const text=serialize(M),fn=REG+'.txt',d=diffSummary();
-  dialog(`<h2>Export ${esc(REGIONS.find(r=>r.k===REG).label)}</h2>
+  dialog(`<h2>Export ${esc(labelOf(REG))}</h2>
   <p>Changed since the game version: <b>${d.t}</b> tiles, <b>${d.h}</b> heights, <b>${d.p}</b> density cells, <b>${d.add}</b> things added or changed, <b>${d.rem}</b> removed or changed. ${d.en} enemies on the map.</p>
-  <p>This is the whole map file. Put it in <b>Content/MapData/${esc(fn)}</b> (replacing the old one), or press <b>Send to Claude</b> and Claude will commit it for you. Density layers need the Map Painter update in the game (they're ignored by older builds).</p>
+  <p>This is the whole map file. Put it in <b>Content/MapData/Blocks/${esc(fn)}</b> (replacing the old one), or press <b>Send to Claude</b> and Claude will commit it for you. Density layers need the Map Painter update in the game (they're ignored by older builds).</p>
   <div class="row" style="margin-bottom:10px">${dl?`<button class="pri" id="dSave">Download ${esc(fn)}</button>`:''}<button id="dCopy">Copy map text</button><button class="ghost" id="dClose">Close</button></div>
   <pre>${esc(text.length>60000?text.slice(0,60000)+'\n…':text)}</pre>`);
   $('dClose').onclick=closeDlg;
@@ -1105,15 +1152,15 @@ $('openB').onclick=()=>{
   <div class="row" style="margin-bottom:10px"><button id="oFile">Open a map file (.txt)…</button>${files?'<button id="oProj">Latest from the project</button>':''}<button id="oBase">Reset to the game version</button><button class="ghost" id="dClose">Close</button></div>
   <p class="small mute">Your current map is saved as a version first, so nothing is lost. You can also drop a .txt map on the canvas.</p><div id="oMsg" class="small"></div>`);
   $('dClose').onclick=closeDlg;$('oFile').onclick=()=>$('fileIn').click();
-  $('oBase').onclick=()=>{loadText(EMBED[REG],'the game version');closeDlg();};
+  $('oBase').onclick=()=>{loadText(serialize(baseOf(REG)),'the starting version');closeDlg();};
   if($('oProj'))$('oProj').onclick=async()=>{try{$('oMsg').textContent='Reading…';const f=await files.read('crystal-memoria/map-painter/maps/'+REG+'.txt');loadText(new TextDecoder().decode(f.bytes),'the project copy');closeDlg();}catch(e){$('oMsg').textContent='Could not read the project copy ('+(e.code||e.message)+').';}};
 };
 async function loadText(text,what){
-  let m;try{m=parseMap(text);}catch(e){toast(e.message);return;}
+  let m;try{m=parseMap(text);if(m.w!==BS||m.h!==BS)m=parseMap(padToBlock(text));}catch(e){toast(e.message);return;}
   await snapshotNow('Before opening '+what,true);
   begin();R[REG].map=m;M=m;sel.clear();bakeAll();fit();changed();toast('Opened '+what);
 }
-$('fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const txt=await f.text();const guess=REGIONS.find(r=>f.name.toLowerCase().startsWith(r.k.toLowerCase()));if(guess&&guess.k!==REG)switchRegion(guess.k);loadText(txt,f.name);closeDlg();};
+$('fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const txt=await f.text();const g=/B_\d+_\d+/.exec(f.name);if(g&&g[0]!==REG)switchRegion(g[0]);loadText(txt,f.name);closeDlg();};
 
 // send to Claude
 $('sendB').onclick=async()=>{
@@ -1126,13 +1173,22 @@ $('sendB').onclick=async()=>{
     if(db){await db.doc('handoff/'+REG).set({region:REG,text,notes:st.notes,refs:JSON.stringify(rs),summary:JSON.stringify(d),sentAt:at});where='account';}
   }catch(e){where='';}
   b.classList.remove('busy');
-  const msg=`Claude, grab my ${REGIONS.find(r=>r.k===REG).label} map from the Map Painter (sent ${fmtTime(at)}) and put it in the game.`;
+  const msg=`Claude, grab my ${labelOf(REG)} map from the Map Painter (sent ${fmtTime(at)}) and put it in the game.`;
   dialog(`<h2>${where?'Sent to Claude':'Ready for Claude'}</h2>
   <p>${where?`Your ${esc(REG)} map, your notes and ${rs.length} reference picture${rs.length===1?'':'s'} are saved where Claude can read them.`:'This view can\'t reach your account, so copy the map text from Export and paste it to Claude.'}</p>
   <p>Tell Claude in the project:</p><pre id="sMsg" style="white-space:pre-wrap;font-size:13px">${esc(msg)}</pre>
   <div class="row"><button class="go" id="sCopy">Copy message</button><button class="ghost" id="dClose">Close</button></div>`);
   $('dClose').onclick=closeDlg;$('sCopy').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Copied');}catch(e){toast('Copy was blocked');}};
 };
+
+async function sendAll(){
+  if(R[REG].dirty)await saveAll(false);
+  const keys=[...known];let n=0;
+  if(db){for(const k of keys){const st=regionState(k);try{await db.doc('handoff/'+k).set({region:k,name:nameOf(st.map),text:serialize(st.map),notes:st.notes||'',sentAt:now()});n++;}catch(e){}}}
+  const msg=`Claude, grab all ${keys.length} started blocks from the Map Painter and put them in the game.`;
+  dialog(`<h2>${n?'Sent to Claude':'Ready for Claude'}</h2><p>${n?`${n} block${n>1?'s':''} saved where Claude can read them.`:'This view can\'t reach your account, so export each block instead.'}</p><pre style="white-space:pre-wrap;font-size:13px">${esc(msg)}</pre><div class="row"><button class="go" id="sCopy">Copy message</button><button class="ghost" id="dClose">Close</button></div>`);
+  $('dClose').onclick=closeDlg;$('sCopy').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Copied');}catch(e){toast('Copy was blocked');}};
+}
 
 // ============================================================ versions (snapshots)
 let snaps=[];
@@ -1197,7 +1253,7 @@ const stage=$('stage');let dragDepth=0;
 stage.addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){dragDepth++;$('drop').style.display='flex';}});
 stage.addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('drop').style.display='none';}});
 stage.addEventListener('dragover',e=>e.preventDefault());
-stage.addEventListener('drop',async e=>{e.preventDefault();dragDepth=0;$('drop').style.display='none';const fs=[...e.dataTransfer.files];const pics=fs.filter(f=>/^image\//.test(f.type));if(pics.length)addPictures(pics);const t=fs.find(f=>/\.txt$/i.test(f.name));if(t){const guess=REGIONS.find(r=>t.name.toLowerCase().startsWith(r.k.toLowerCase()));if(guess&&guess.k!==REG)switchRegion(guess.k);loadText(await t.text(),t.name);}});
+stage.addEventListener('drop',async e=>{e.preventDefault();dragDepth=0;$('drop').style.display='none';const fs=[...e.dataTransfer.files];const pics=fs.filter(f=>/^image\//.test(f.type));if(pics.length)addPictures(pics);const t=fs.find(f=>/\.txt$/i.test(f.name));if(t){const g=/B_\d+_\d+/.exec(t.name);if(g&&g[0]!==REG)switchRegion(g[0]);loadText(await t.text(),t.name);}});
 
 // ============================================================ side panel resize & help
 {const g=$('grip'),side=$('side');const w0=LS.get('cm-painter:side',360);side.style.width=w0+'px';
@@ -1211,19 +1267,20 @@ $('helpBody').innerHTML=`<p style="margin-top:0"><b>Tools:</b> ${TOOLS.map(t=>`<
 <p><b>Trees:</b> Place plants one per tile, Scatter sprinkles them like a forest edge. Broadleaf or pine is kept per tile.</p>
 <p><b>Enemies:</b> the red circle is how far each one wanders from where you put it. Drag the slider in Selected to change it for that one.</p>
 <p><b>3D:</b> press <span class="kbd">T</span> or the 3D button for a rough 3D look at the area (blocks, not the game's voxels). Undo and redo still work there.</p>
+<p><b>World:</b> the world is 16 × 9 blocks of 128 × 128 tiles. Press <span class="kbd">W</span> or World for the overview and click a block to paint it. Name each block in the top bar. Neighbouring blocks show faded around the edges; click one to step over.</p>
 <p><b>Saving:</b> everything saves itself to your account (and this browser). Versions keep named copies. Send to Claude hands Claude the map, your notes and your pictures.</p>`;
 
 // ============================================================ boot
 renderRail();renderPalette();renderLayers();
 curAsset=ASSETS.find(a=>a.kind==='tile'&&a.id==='G');
-switchRegion(LS.get('cm-painter:region','Tidewell'));
+{const k=LS.get('cm-painter:region','B_0_0');switchRegion(/^B_\d+_\d+$/.test(k)?k:'B_0_0');}
 renderToolBody();
 loadRefs();loadSnaps();
 if(window.claude&&claude.use){
   claude.use('downloads').then(d=>{dl=d;}).catch(()=>{});
   claude.use('files').then(f=>{files=f;}).catch(()=>{});
   claude.use('assets').then(a=>{assets=a;}).catch(()=>{});
-  claude.use('db').then(async d=>{db=d;if(!d)return;$('save').textContent='Connected to your account';for(const r of REGIONS)await loadFromDb(r.k);loadRefs();loadSnaps();}).catch(()=>{});
+  claude.use('db').then(async d=>{db=d;if(!d)return;$('save').textContent='Connected to your account';try{const q=await db.collection('maps').get();for(const d of q.docs){if(/^B_\d+_\d+$/.test(d.id)){remember(d.id);await loadFromDb(d.id);}}}catch(e){}renderRegions();loadRefs();loadSnaps();}).catch(()=>{});
 }
 window.addEventListener('beforeunload',()=>{if(M&&R[REG].dirty){LS.set('cm-painter:'+REG,{text:serialize(M),savedAt:now(),notes:R[REG].notes});}});
 }

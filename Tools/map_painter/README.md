@@ -38,3 +38,11 @@ where it is placed (otherwise its type's default: Capling 3.5, Slime 2.6, Tuskbo
 The painter's "Custom wall" brush paints a wall from any model in `Content/Models/Props`. It exports
 ordinary PR 14 model lines, one per tile, turned to join neighbours (a corner or crossing gets both
 turns): `Model x y x y name=<model> yaw=0|90 collision=box wall=1`. Build the model east-west, 1 m long.
+
+## World grid (v0.8 plan)
+
+The painter edits Matt's 16 x 9 grid of 128 x 128 blocks, one block at a time. It writes
+`Content/MapData/Blocks/B_<col>_<row>.txt` (col from the west, row from the south), the same format
+plus `[name]` (the block's id: letters, digits, `_`, unique) and an optional `[label]` (display name).
+Heights may use `a`..`z` for levels 10..35. Tidewell is block 0,0: the old 100 x 100 map shifted 28
+tiles east, with sea in the 28 west columns and 28 south rows.
